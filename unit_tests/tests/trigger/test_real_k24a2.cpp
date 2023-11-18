@@ -4,6 +4,7 @@
 static void doTest(const char* testFile, int expectedRpm, float expectedInstantRpmRange) {
 
 	RealTriggerHelper helper;
+	engineConfiguration->cutSparkOnHardLimit = true;
 	helper.runTest(testFile, trigger_type_e::TT_HONDA_K_CRANK_12_1);
 
 	ASSERT_EQ(0u, helper.eth.recentWarnings()->getCount()) << "warningCounter#vwRealCranking";
