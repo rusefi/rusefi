@@ -121,6 +121,14 @@ Parameterized names contain `/`; with test logging enabled, the missing parent
 directories make the logic-data writer dereference a null `FILE*` on teardown.
 Use explicitly named `TEST` cases sharing a helper when their traces are needed.
 
+#### Scheduling pool tests
+
+In `unit_tests/tests/test_scheduling_pool.cpp`, compare pool occupancy with total queue size. Injection and knock events use pool slots, while spark and dwell events carry their own scheduling objects. On hardware, a large negative `headInUs` suggests overdue work. A large positive `tailInUs` points to events scheduled far ahead. A small queue with an empty pool suggests slots held outside the queue.
+
+Trigger tests that call `moveTimeForwardUs` without running the executor can exhaust the pool and drop injections. Check for `POOL_EXHAUSTED` when diagnosing missing pulses. Verify that injection is active before interpreting a low peak. Failed MAP can yield zero fuel, and duty-cycle protection can suppress long pulses when injector flow is very low.
+
+`EngineTestHelper::spin60_2UntilDeg` assumes a cam-mounted wheel. For the crank-mounted 60-2 on `MINIMAL_PINS`, pass twice the desired RPM. Avoid calling `setTriggerType` with the existing type because it asserts a configuration change.
+
 #### Measuring trigger configuration cost
 
 After building, run `build/rusefi_test --gtest_also_run_disabled_tests
