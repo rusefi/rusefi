@@ -9,6 +9,17 @@
 #include "rusefi_lua.h"
 #include "start_stop.h"
 
+// [tag:max_cylinder_count_engine_guard] the start button tests used to run on PROTEUS_BMW_M73 only for
+// its start/stop pins, but that preset is compiled out when a board's prepend.txt shrinks
+// MAX_CYLINDER_COUNT below 12 (see bmw_m73.cpp). Give TEST_ENGINE equivalent pins instead, before
+// commonInitEngineController() registers the button debounce. The pins only need to be unused by
+// TEST_ENGINE; the pull-up mode is what the tests rely on.
+static void setStartStopButtonPins(engine_configuration_s* configuration) {
+	configuration->starterControlPin = Gpio::D0;
+	configuration->startStopButtonPin = Gpio::D1;
+	configuration->startStopButtonMode = PI_PULLUP;
+}
+
 class StartStopTest : public testing::Test {
 protected:
 	void SetUp() override {
@@ -116,7 +127,7 @@ TEST_F(StartStopTest, buttonStartCancelsStopRequest) {
 }
 
 TEST_F(StartStopTest, BrakeInterlockRequiresPressedPedal) {
-	EngineTestHelper eth(engine_type_e::PROTEUS_BMW_M73);
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
 	engineConfiguration->crankingCondition = CC_BRAKE;
 	engineConfiguration->startButtonSuppressOnStartUpMs = 0;
 	Sensor::setMockValue(SensorType::BatteryVoltage, 15);
@@ -140,7 +151,7 @@ TEST_F(StartStopTest, BrakeInterlockRequiresPressedPedal) {
 }
 
 TEST_F(StartStopTest, ClutchUpInterlockRequiresActiveInput) {
-	EngineTestHelper eth(engine_type_e::PROTEUS_BMW_M73);
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
 	engineConfiguration->crankingCondition = CC_CLUTCH;
 	engineConfiguration->startButtonSuppressOnStartUpMs = 0;
 	Sensor::setMockValue(SensorType::BatteryVoltage, 15);
@@ -166,7 +177,7 @@ TEST_F(StartStopTest, ClutchUpInterlockRequiresActiveInput) {
 TEST_F(StartStopTest, ReleasingClutchDownDoesNotBypassStarterCrankingTimeout) {
 	// Reproduce a button start with the required clutch-down input and no RPM signal.
 	// The starter must eventually time out even if the driver releases the clutch.
-	EngineTestHelper eth(engine_type_e::PROTEUS_BMW_M73);
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
 	engineConfiguration->startCrankingDuration = 2;
 	engineConfiguration->startButtonSuppressOnStartUpMs = 0;
 	engineConfiguration->crankingCondition = CC_CLUTCH_DOWN;
@@ -213,7 +224,7 @@ TEST_F(StartStopTest, luaStartPreservesOtherFuelCuts) {
 
 TEST(start, startStop) {
 	std::unordered_map<SensorType, float> sensorVals = {{ SensorType::AcceleratorPedal, 0 }};
-	EngineTestHelper eth(engine_type_e::PROTEUS_BMW_M73, sensorVals);
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins, sensorVals);
 
 	Sensor::setMockValue(SensorType::BatteryVoltage, 15);
 	eth.moveTimeForwardAndInvokeEventsSec(1); // '0' time has special meaning for implementation so let's move forward

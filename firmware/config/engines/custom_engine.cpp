@@ -140,14 +140,10 @@ void setFrankensoConfiguration() {
 
 	setAlgorithm(engine_load_mode_e::LM_SPEED_DENSITY);
 
-	engineConfiguration->injectionPins[4] = Gpio::Unassigned;
-	engineConfiguration->injectionPins[5] = Gpio::Unassigned;
-	engineConfiguration->injectionPins[6] = Gpio::Unassigned;
-	engineConfiguration->injectionPins[7] = Gpio::Unassigned;
-	engineConfiguration->injectionPins[8] = Gpio::Unassigned;
-	engineConfiguration->injectionPins[9] = Gpio::Unassigned;
-	engineConfiguration->injectionPins[10] = Gpio::Unassigned;
-	engineConfiguration->injectionPins[11] = Gpio::Unassigned;
+	// a board can reduce MAX_CYLINDER_COUNT in its prepend.txt, so never index past it
+	for (int i = 4; i < MAX_CYLINDER_COUNT; i++) {
+		engineConfiguration->injectionPins[i] = Gpio::Unassigned;
+	}
 
 	engineConfiguration->ignitionPins[0] = Gpio::E14;
 	engineConfiguration->ignitionPins[1] = Gpio::C7;

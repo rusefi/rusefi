@@ -155,6 +155,9 @@ TEST(ignition, ColdStartDwellReductionStillProtectsAgainstMissingTeeth) {
 	checkColdStartDwellTransition(true, true);
 }
 
+// [tag:max_cylinder_count_engine_guard] this preset puts all 12 M73 cylinders on one ECU, so it is
+// compiled out when a board's prepend.txt shrinks MAX_CYLINDER_COUNT below 12
+#if MAX_CYLINDER_COUNT >= 12
 TEST(ignition, twoCoils) {
 	EngineTestHelper eth(engine_type_e::FRANKENSO_BMW_M73_F);
 
@@ -186,6 +189,7 @@ TEST(ignition, twoCoils) {
 	ASSERT_EQ(engine->ignitionEvents.elements[3].sparkAngle, 3 * 720 / 12);
 	ASSERT_EQ((void*)engine->ignitionEvents.elements[3].outputs[0], (void*)&enginePins.coils[6]);
 }
+#endif // MAX_CYLINDER_COUNT >= 12
 
 TEST(ignition, ScheduleRebuildTurnsOffPreviouslyChargedCoil) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
