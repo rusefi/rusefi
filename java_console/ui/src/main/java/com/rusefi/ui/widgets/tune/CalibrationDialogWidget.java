@@ -105,6 +105,8 @@ public class CalibrationDialogWidget {
     private final List<UnburnedRowMark> unburnedMarks = new ArrayList<>();
     /** Tables and curves on the page shown, re-marked with the rows. */
     private final List<Runnable> unburnedViewRefreshers = new ArrayList<>();
+    /** [tag:rebin_shared_axes] Editable tables on the page shown, reloaded when another one's re-bin rewrites them. */
+    private final List<TuningTableView> tableViews = new ArrayList<>();
 
     /** Also reports replacements from navigation, undo, discard, and loading another tune. */
     public void setOnViewChanged(Runnable listener) {
@@ -288,6 +290,14 @@ public class CalibrationDialogWidget {
                 refreshUnburnedMarks();
             });
             view.setOnOrientationChange(onTableOrientationChange);
+            tableViews.add(view);
+            view.setOnSharedTablesEdit(() -> {
+                for (TuningTableView other : new ArrayList<>(tableViews)) {
+                    if (other != view) {
+                        other.reloadFromImage();
+                    }
+                }
+            });
             view.show3D(show3D);
             return view.getContent();
         }
@@ -521,6 +531,7 @@ public class CalibrationDialogWidget {
         currentIniFileModel = null;
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
+        tableViews.clear();
         CalibrationFieldFactory.closeHelpPopup();
         clearLiveComponents();
         contentPane.removeAll();
@@ -543,6 +554,7 @@ public class CalibrationDialogWidget {
         expressionRows.clear();
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
+        tableViews.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
@@ -600,6 +612,7 @@ public class CalibrationDialogWidget {
         expressionRows.clear();
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
+        tableViews.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
