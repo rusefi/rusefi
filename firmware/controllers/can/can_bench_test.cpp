@@ -12,6 +12,7 @@
 #include "board_overrides.h"
 #include "board_id.h"
 #include "can_bench_test.h"
+#include "qc_dynamic_outputs.h"
 #include "can_msg_tx.h"
 #include "can_common.h"
 #include "frequency_sensor.h"
@@ -376,12 +377,17 @@ void processCanQcBenchTest(const CANRxFrame& frame) {
 #endif // EFI_CAN_SUPPORT
 
 void initQcBenchControls() {
+    initQcDynamicOutputs();
 #if EFI_CAN_SUPPORT && EFI_PROD_CODE
     addConsoleActionII("qc_etb", [](int index, int direction) {
         qcSetEtbState(index, direction);
     });
 
     addConsoleActionI("qc_output", [](int index) {
+	    if (index < 0 || index >= getBoardMetaOutputsCount()) {
+	      efiPrintf("qc_output: index %d out of range", index);
+	      return;
+	    }
 	    Gpio* boardOutputs = getBoardMetaOutputs();
 	    criticalAssertVoid(boardOutputs != nullptr, "outputs not defined");
       Gpio pin = boardOutputs[index];

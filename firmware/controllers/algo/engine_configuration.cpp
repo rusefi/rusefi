@@ -796,6 +796,7 @@ pca9685_config_s *getPca9685Cfg(size_t n) {
 }
 
 #include "board_overrides.h"
+#include "qc_dynamic_outputs.h"
 
 std::optional<setup_custom_hack_hellen_board_id_type> custom_board_hackHellenBoardId;
 std::optional<setup_custom_on_board_standby_type> custom_board_onBoardStandBy;
@@ -819,6 +820,9 @@ std::optional<setup_custom_board_outputs_type> custom_board_getMetaOutputs;
 std::optional<setup_custom_board_output_type> custom_board_getMetaDcOutputsCount;
 
 int getBoardMetaOutputsCount() {
+	if (qcDynamicOutputsActive()) {
+		return qcDynamicOutputsCount();
+	}
 	if (custom_board_getMetaOutputsCount.has_value()) {
 		return custom_board_getMetaOutputsCount.value()();
 	}
@@ -826,6 +830,9 @@ int getBoardMetaOutputsCount() {
 }
 
 int getBoardMetaLowSideOutputsCount() {
+	if (qcDynamicOutputsActive()) {
+		return qcDynamicLowSideOutputsCount();
+	}
 	if (custom_board_getMetaLowSideOutputsCount.has_value()) {
 		return custom_board_getMetaLowSideOutputsCount.value()();
 	}
@@ -834,6 +841,9 @@ int getBoardMetaLowSideOutputsCount() {
 }
 
 Gpio* getBoardMetaOutputs() {
+	if (qcDynamicOutputsActive()) {
+		return qcDynamicOutputs();
+	}
 	if (custom_board_getMetaOutputs.has_value()) {
 		return custom_board_getMetaOutputs.value()();
 	}
