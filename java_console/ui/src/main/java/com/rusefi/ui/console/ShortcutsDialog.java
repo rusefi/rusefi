@@ -98,6 +98,9 @@ final class ShortcutsDialog extends JDialog {
             "Up and Down toolbar buttons change selected values by the delta field "
                     + "(initially 0.5). The = button sets a value for the selection. These buttons "
                     + "have no dedicated shortcuts. Arrow keys select cells; they do not change values.",
+            "Rebin… moves the axis breakpoints and recalculates the values so the engine sees the "
+                    + "same values; tables sharing an axis are re-binned too. It has no shortcut; in the "
+                    + "dialog, Enter accepts and Esc cancels.",
             "Tune Undo and Redo are toolbar buttons without dedicated shortcuts.",
             "In curve tables, type to replace a cell value, Enter to accept, or Esc to cancel "
                     + "an edit. Curve tables have no dedicated increase/decrease shortcuts.",

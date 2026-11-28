@@ -193,6 +193,36 @@ toolbar's pending-change state is about that baseline, not whether a separate
 `.msq` file has been saved. A lost connection before a burn can therefore
 leave local edits that have not been persisted on the ECU.
 
+### Re-binning table axes
+
+The table editor's **Rebin…** button
+([`RebinPanel`](../../java_console/ui/src/main/java/com/rusefi/ui/widgets/tune/RebinPanel.java),
+`TuningTableView.applyRebin`) moves a table's axis breakpoints and recalculates
+every value. The new values come from a lookup into the old table, so the engine
+sees the same value at every operating point. Points to keep in mind:
+
+- **Breakpoint count is fixed** by the INI array size. A re-bin moves breakpoints;
+  it cannot add them.
+- **Firmware parity** ([`TableRebin`](../../java_console/ui/src/main/java/com/rusefi/ui/widgets/tune/TableRebin.java),
+  `[tag:rebin_firmware_lookup]`): the lookup follows `priv::getBin` and
+  `interpolate2d`/`interpolate3d` in `rusefi/interpolation.h`. Off-scale points take
+  the edge value, and the bin search is the same linear search. Change both
+  together.
+- **Stored breakpoints**: new breakpoints are first rounded to the axis storage
+  and then checked again, because rounding can merge neighbours. Values are
+  resampled at those stored breakpoints. The dialog lists axes low to high as
+  stored, whatever the flip/invert display options.
+- **One edit**: axes and values are written together, as one `onEdit` and one undo
+  step. Invalid input writes nothing. Axes fixed in the INI (PC variables) and
+  read-only views cannot be re-binned.
+- **Shared axes** (`[tag:rebin_shared_axes]`): axis arrays are shared, for example
+  by the 12 ignition/fuel trim cylinders, and VE with both LTFT banks. Other
+  tables using a changed axis are re-binned in the same edit when their values are
+  in the same tune page and their axes fit. The others are listed in the dialog as
+  no longer lining up: learned LTFT on another page, and curves using the axis as
+  X. Other table views on the same page reload through
+  `setOnSharedTablesEdit`/`reloadFromImage`; other windows refresh on any edit.
+
 ### Loading, saving, and compatibility
 
 Save Tune serializes the working image into an `.msq` using the current

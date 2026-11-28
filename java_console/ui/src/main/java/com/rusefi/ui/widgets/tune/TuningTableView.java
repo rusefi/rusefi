@@ -2,6 +2,7 @@ package com.rusefi.ui.widgets.tune;
 
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
+import com.opensr5.ini.CurveModel;
 import com.opensr5.ini.ExpressionEvaluator;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.TableModel;
@@ -171,6 +172,10 @@ public class TuningTableView {
     private boolean applyingSelectionInput;
     private IniFileModel currentIni;
     private String currentTableName;
+    private Runnable onSharedTablesEdit = () -> { };
+    /** The shown axes' names, for the Rebin dialog. */
+    private String shownXName = "";
+    private String shownYName = "";
     private Node orientationNode;
     private boolean flipAxes;
     private boolean invertX;
@@ -327,6 +332,10 @@ public class TuningTableView {
                 smoothSelection();
             }
         };
+        JButton rebinButton = new JButton("Rebin…");
+        rebinButton.setToolTipText("Move the axis breakpoints and recalculate the values, "
+            + "so the engine sees the same values at every operating point");
+        rebinButton.addActionListener(e -> showRebin());
         JButton horizontalButton = new JButton(horizontalAction);
         JButton verticalButton = new JButton(verticalAction);
         JButton interpolateButton = new JButton(interpolateAction);
@@ -350,6 +359,7 @@ public class TuningTableView {
         editControls.add(verticalButton);
         editControls.add(interpolateButton);
         editControls.add(smoothButton);
+        editControls.add(rebinButton);
 
         // Wraps onto further lines in a narrow window rather than squeezing or cutting off controls.
         JPanel topPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 4));
@@ -369,6 +379,7 @@ public class TuningTableView {
             topPanel.add(new JoinedButtons(upButton, downButton, equalsButton));
             topPanel.add(new JoinedButtons(horizontalButton, verticalButton));
             topPanel.add(new JoinedButtons(interpolateButton, smoothButton));
+            topPanel.add(new JoinedButtons(rebinButton));
 
             InputMap inputMap = content.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_H, 0), "interpolateHorizontal");
@@ -638,6 +649,20 @@ public class TuningTableView {
         return menu;
     }
 
+    /**
+     * Shows the table again from its images, after the orientation changes or another table's
+     * re-bin rewrote it ([tag:rebin_shared_axes]). The selection is cleared.
+     */
+    public void reloadFromImage() {
+        if (currentIni == null || currentTableName == null || imageTarget == null) {
+            return;
+        }
+        // Convert the current displayed targets back to source X/Y before applying the orientation.
+        ConfigurationImage sourceX = flipAxes ? yAxisImageTarget : axisImageTarget;
+        ConfigurationImage sourceY = flipAxes ? axisImageTarget : yAxisImageTarget;
+        displayTable(currentIni, currentTableName, imageTarget, sourceX, sourceY);
+    }
+
     private void addOrientationOption(JPopupMenu menu, String label, String key, boolean selected) {
         JCheckBoxMenuItem option = new JCheckBoxMenuItem(label, selected);
         option.addActionListener(event -> {
@@ -646,10 +671,7 @@ public class TuningTableView {
                 return;
             }
             orientationNode.setBoolProperty(key, option.isSelected());
-            // Convert the current displayed targets back to source X/Y before applying the new orientation.
-            ConfigurationImage sourceX = flipAxes ? yAxisImageTarget : axisImageTarget;
-            ConfigurationImage sourceY = flipAxes ? axisImageTarget : yAxisImageTarget;
-            displayTable(currentIni, currentTableName, imageTarget, sourceX, sourceY);
+            reloadFromImage();
             onOrientationChange.run();
         });
         menu.add(option);
@@ -1708,6 +1730,372 @@ public class TuningTableView {
         }
     }
 
+    /**
+     * Re-binning: new breakpoints for the shown axes, in displayed order (null keeps an axis), with
+     * every value resampled from the current table by the firmware's lookup
+     * ([tag:rebin_firmware_lookup]), so the engine sees the same values at every operating point.
+     * Values are resampled at the breakpoints as stored, after rounding. Axes and values are written
+     * together as one edit with one {@code onEdit}, or nothing is written.
+     *
+     * @return why nothing could be written, or null when the table was re-binned or left unchanged
+     */
+    String applyRebin(Double[] newX, Double[] newY) {
+        String unavailable = rebinUnavailable();
+        if (unavailable != null) {
+            return unavailable;
+        }
+        if (!finishXAxisEdit(true) || !finishCellEdit(false)) {
+            return "Finish or cancel the value being edited first";
+        }
+        TuningTableModel model = (TuningTableModel) table.getModel();
+        RebinAxis x = prepareRebinX(model, newX);
+        RebinAxis y = prepareRebinY(model, newY);
+        if (x.error != null) {
+            return x.error;
+        }
+        if (y.error != null) {
+            return y.error;
+        }
+        if (!x.changed && !y.changed) {
+            return null;
+        }
+        // Resample as stored: flip_xy swaps which shown axis is the stored X.
+        RebinAxis storedX = flipAxes ? y : x;
+        RebinAxis storedY = flipAxes ? x : y;
+        Double[][] resampled = TableRebin.resample(storedX.oldStored, storedY.oldStored,
+            toStoredData(model.data), storedX.newStored, storedY.newStored);
+        Double[][] oriented = orientData(resampled);
+        TableModel iniTable = currentIni.getTable(currentTableName);
+        Map<String, Double[][]> changedAxes = new HashMap<>();
+        if (storedX.changed) {
+            changedAxes.put(iniTable.getXBinsConstant(), new Double[][]{storedX.oldStored, storedX.newStored});
+        }
+        if (storedY.changed) {
+            changedAxes.put(iniTable.getYBinsConstant(), new Double[][]{storedY.oldStored, storedY.newStored});
+        }
+        Map<ArrayIniField, Double[][]> sharedValues = resampleSharedTables(changedAxes);
+
+        x.write();
+        y.write();
+        for (Map.Entry<ArrayIniField, Double[][]> shared : sharedValues.entrySet()) {
+            ConfigurationImageGetterSetter.setArrayValues(shared.getKey(), imageTarget, shared.getValue());
+        }
+        for (int row = 0; row < model.data.length; row++) {
+            System.arraycopy(oriented[row], 0, model.data[row], 0, model.data[row].length);
+        }
+        if (x.changed) {
+            System.arraycopy(orientAxis(x.newStored, invertX), 0, model.xBins, 0, model.xBins.length);
+            for (int column = 1; column < table.getColumnCount(); column++) {
+                table.getColumnModel().getColumn(column).setHeaderValue(model.getColumnName(column));
+            }
+            table.getTableHeader().repaint();
+        }
+        if (y.changed) {
+            System.arraycopy(orientAxis(y.newStored, invertY), 0, model.yBins, 0, model.yBins.length);
+        }
+        commitEdit(model, table.getSelectedRows(), table.getSelectedColumns());
+        if (!sharedValues.isEmpty()) {
+            onSharedTablesEdit.run();
+        }
+        return null;
+    }
+
+    /** Runs after a re-bin rewrote other tables, so views of them on the same page reload. */
+    public void setOnSharedTablesEdit(Runnable onSharedTablesEdit) {
+        this.onSharedTablesEdit = onSharedTablesEdit;
+    }
+
+    /** Other tables and curves that use one of this table's stored axes. */
+    static final class SharedAxisUsers {
+        /** Re-binned with this table: values in the same tune page, axes that fit. */
+        final java.util.List<String> rebinned = new java.util.ArrayList<>();
+        /** Not changed, and no longer lined up after a re-bin: learned or other-page values, curves. */
+        final java.util.List<String> kept = new java.util.ArrayList<>();
+    }
+
+    /**
+     * [tag:rebin_shared_axes] Every other table using the stored axis {@code constant}: tables whose
+     * values sit in this table's image are re-binned with it, so the engine still sees the same values;
+     * the others (LTFT trims learned on another page, curves) are listed, since they stop lining up.
+     */
+    SharedAxisUsers sharedAxisUsers(String constant) {
+        SharedAxisUsers users = new SharedAxisUsers();
+        if (currentIni == null || constant == null) {
+            return users;
+        }
+        java.util.Set<String> seenValues = new java.util.HashSet<>();
+        seenValues.add(zBinsField == null ? null : zBinsField.getName());
+        for (TableModel other : currentIni.getTables().values()) {
+            if (!constant.equals(other.getXBinsConstant()) && !constant.equals(other.getYBinsConstant())) {
+                continue;
+            }
+            if (!seenValues.add(other.getZBinsConstant())) {
+                continue;
+            }
+            String title = other.getTitle() == null ? other.getTableId() : other.getTitle();
+            (sharedValuesField(other) != null ? users.rebinned : users.kept).add(title);
+        }
+        for (CurveModel curve : currentIni.getCurves().values()) {
+            if (constant.equals(curve.getxBins())) {
+                users.kept.add(curve.getTitle() == null ? curve.getCurveId() : curve.getTitle());
+            }
+        }
+        // the INI model does not keep its order: "cyl 2" before "cyl 10"
+        users.rebinned.sort(TuningTableView::compareTitles);
+        users.kept.sort(TuningTableView::compareTitles);
+        return users;
+    }
+
+    /** Compares runs of digits as numbers and the rest ignoring case. */
+    static int compareTitles(String a, String b) {
+        java.util.regex.Matcher left = TITLE_PART.matcher(a);
+        java.util.regex.Matcher right = TITLE_PART.matcher(b);
+        while (left.find() && right.find()) {
+            String l = left.group();
+            String r = right.group();
+            int result = Character.isDigit(l.charAt(0)) && Character.isDigit(r.charAt(0))
+                ? new java.math.BigInteger(l).compareTo(new java.math.BigInteger(r))
+                : l.compareToIgnoreCase(r);
+            if (result != 0) {
+                return result;
+            }
+        }
+        return Integer.compare(a.length(), b.length());
+    }
+
+    private static final java.util.regex.Pattern TITLE_PART = java.util.regex.Pattern.compile("\\d+|\\D+");
+
+    /** The values of a table sharing an axis, when they can be re-binned in this table's image; else null. */
+    private ArrayIniField sharedValuesField(TableModel other) {
+        if (zBinsField == null || imageTarget == null) {
+            return null;
+        }
+        Optional<IniField> field = currentIni.findIniField(other.getZBinsConstant());
+        if (!field.isPresent() || !(field.get() instanceof ArrayIniField)
+            || field.get() instanceof PcVariableArrayIniField
+            || field.get().getPageIndex() != zBinsField.getPageIndex()
+            || field.get().getOffset() < 0 || field.get().getOffset() + field.get().getSize() > imageTarget.getSize()) {
+            return null;
+        }
+        ArrayIniField values = (ArrayIniField) field.get();
+        Double[] xBins = sharedTableBins(other.getXBinsConstant());
+        Double[] yBins = sharedTableBins(other.getYBinsConstant());
+        if (xBins == null || yBins == null || xBins.length != values.getCols() || yBins.length != values.getRows()) {
+            return null;
+        }
+        return values;
+    }
+
+    private Double[] sharedTableBins(String constant) {
+        Optional<IniField> field = constant == null ? Optional.empty() : currentIni.findIniField(constant);
+        if (!field.isPresent() || (!(field.get() instanceof PcVariableArrayIniField)
+            && field.get().getPageIndex() != zBinsField.getPageIndex())) {
+            return null;
+        }
+        return extractAxisBins(currentIni, constant, imageTarget);
+    }
+
+    /** The re-binned values of every other table sharing a changed stored axis, by values field. */
+    private Map<ArrayIniField, Double[][]> resampleSharedTables(Map<String, Double[][]> changedAxes) {
+        Map<ArrayIniField, Double[][]> result = new java.util.LinkedHashMap<>();
+        java.util.Set<String> seenValues = new java.util.HashSet<>();
+        seenValues.add(zBinsField.getName());
+        for (TableModel other : currentIni.getTables().values()) {
+            Double[][] xChange = changedAxes.get(other.getXBinsConstant());
+            Double[][] yChange = changedAxes.get(other.getYBinsConstant());
+            if (xChange == null && yChange == null) {
+                continue;
+            }
+            ArrayIniField values = sharedValuesField(other);
+            if (values == null || !seenValues.add(values.getName())) {
+                continue;
+            }
+            Double[] oldX = xChange != null ? xChange[0] : sharedTableBins(other.getXBinsConstant());
+            Double[] newX = xChange != null ? xChange[1] : oldX;
+            Double[] oldY = yChange != null ? yChange[0] : sharedTableBins(other.getYBinsConstant());
+            Double[] newY = yChange != null ? yChange[1] : oldY;
+            result.put(values, TableRebin.resample(oldX, oldY,
+                ConfigurationImageGetterSetter.getArrayValues(values, imageTarget), newX, newY));
+        }
+        return result;
+    }
+
+    /** What {@link #applyRebin} would refuse, without writing anything; null when it would apply. */
+    String checkRebin(Double[] newX, Double[] newY) {
+        String unavailable = rebinUnavailable();
+        if (unavailable != null) {
+            return unavailable;
+        }
+        TuningTableModel model = (TuningTableModel) table.getModel();
+        String error = prepareRebinX(model, newX).error;
+        return error != null ? error : prepareRebinY(model, newY).error;
+    }
+
+    private String rebinUnavailable() {
+        if (viewMode || !(table.getModel() instanceof TuningTableModel) || imageTarget == null
+            || zBinsField == null) {
+            return "This table cannot be edited";
+        }
+        return null;
+    }
+
+    private RebinAxis prepareRebinX(TuningTableModel model, Double[] newX) {
+        return RebinAxis.prepare("X", xBinsField, axisImageTarget, model.xBins, newX, invertX, model.data[0].length);
+    }
+
+    private RebinAxis prepareRebinY(TuningTableModel model, Double[] newY) {
+        return RebinAxis.prepare("Y", yBinsField, yAxisImageTarget, model.yBins, newY, invertY, model.data.length);
+    }
+
+    /**
+     * The Rebin dialog's content. It lists each axis low to high as stored, so its breakpoint
+     * numbers match the error messages; inverted axes are turned back to shown order here.
+     */
+    RebinPanel createRebinPanel() {
+        TuningTableModel model = (TuningTableModel) table.getModel();
+        boolean xEditable = xBinsField != null && axisImageTarget != null && model.xBins != null
+            && model.xBins.length == model.data[0].length;
+        boolean yEditable = yBinsField != null && yAxisImageTarget != null && model.yBins != null
+            && model.yBins.length == model.data.length;
+        TableModel iniTable = currentIni.getTable(currentTableName);
+        String storedXConstant = iniTable == null ? null : iniTable.getXBinsConstant();
+        String storedYConstant = iniTable == null ? null : iniTable.getYBinsConstant();
+        SharedAxisUsers xShared = sharedAxisUsers(flipAxes ? storedYConstant : storedXConstant);
+        SharedAxisUsers yShared = sharedAxisUsers(flipAxes ? storedXConstant : storedYConstant);
+        return new RebinPanel(
+            new RebinPanel.Axis("X axis: " + shownXName, model.xBins == null ? null : orientAxis(model.xBins, invertX),
+                model.xPrecision, xEditable, xShared.rebinned, xShared.kept),
+            new RebinPanel.Axis("Y axis: " + shownYName, model.yBins == null ? null : orientAxis(model.yBins, invertY),
+                model.yPrecision, yEditable, yShared.rebinned, yShared.kept),
+            (x, y) -> checkRebin(shownRebinOrder(x, invertX), shownRebinOrder(y, invertY)));
+    }
+
+    private Double[] shownRebinOrder(Double[] stored, boolean inverted) {
+        return stored == null ? null : orientAxis(stored, inverted);
+    }
+
+    /** Test seam: shows the dialog and returns whether the user accepted it. */
+    protected boolean showRebinDialog(RebinPanel panel) {
+        return panel.showDialog(table, "Rebin " + title);
+    }
+
+    private void showRebin() {
+        if (rebinUnavailable() != null || !finishXAxisEdit(true) || !finishCellEdit(false)) {
+            return;
+        }
+        RebinPanel panel = createRebinPanel();
+        if (!showRebinDialog(panel)) {
+            return;
+        }
+        String error = applyRebin(shownRebinOrder(panel.storedX(), invertX), shownRebinOrder(panel.storedY(), invertY));
+        if (error != null) {
+            JOptionPane.showMessageDialog(table, error, "Rebin", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    /** One shown axis of a re-bin: its breakpoints as stored, before and after encoding. */
+    private static final class RebinAxis {
+        String error;
+        boolean changed;
+        /** Breakpoints in stored order; bin indexes when the table has no such axis. */
+        Double[] oldStored;
+        Double[] newStored;
+        private ArrayIniField field;
+        private ConfigurationImage target;
+        private ConfigurationImage candidate;
+
+        static RebinAxis prepare(String name, ArrayIniField field, ConfigurationImage target, Double[] shownBins,
+                                 Double[] requested, boolean inverted, int count) {
+            RebinAxis axis = new RebinAxis();
+            if (shownBins != null && shownBins.length != count) {
+                // an INI axis that does not match the table: resample by bin index, never edit it
+                shownBins = null;
+                field = null;
+            }
+            axis.oldStored = shownBins == null ? indexBins(count) : reverseIf(shownBins, inverted);
+            axis.newStored = axis.oldStored;
+            if (requested == null || java.util.Arrays.equals(requested, shownBins)) {
+                return axis;
+            }
+            if (field == null || target == null || shownBins == null) {
+                axis.error = "The " + name + " axis breakpoints are fixed and cannot be changed";
+                return axis;
+            }
+            if (requested.length != shownBins.length) {
+                axis.error = String.format(java.util.Locale.ROOT, "The %s axis needs %d breakpoints",
+                    name, shownBins.length);
+                return axis;
+            }
+            Double[] stored = reverseIf(requested, inverted);
+            double min = limit(field.getMin(), Double.NEGATIVE_INFINITY);
+            double max = limit(field.getMax(), Double.POSITIVE_INFINITY);
+            String error = TableRebin.axisError(stored, min, max);
+            if (error == null) {
+                // Rounding to the stored precision can merge neighbours: check what will be stored.
+                axis.candidate = target.clone();
+                ConfigurationImageGetterSetter.setArrayValues(field, axis.candidate, stored);
+                axis.newStored = flatten(ConfigurationImageGetterSetter.getArrayValues(field, axis.candidate));
+                error = TableRebin.axisError(axis.newStored, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY);
+                if (error != null) {
+                    error += " once stored with the axis precision";
+                }
+            }
+            if (error != null) {
+                axis.error = name + " axis: " + error;
+                return axis;
+            }
+            axis.field = field;
+            axis.target = target;
+            axis.changed = !java.util.Arrays.equals(axis.newStored, axis.oldStored);
+            return axis;
+        }
+
+        void write() {
+            if (changed) {
+                int size = field.getSize();
+                System.arraycopy(candidate.getContent(), field.getOffset(), target.getContent(), field.getOffset(), size);
+            }
+        }
+
+        private static double limit(String text, double fallback) {
+            try {
+                return text == null ? fallback : Double.parseDouble(text.trim());
+            } catch (NumberFormatException e) {
+                // an expression limit: the dialog cannot check it
+                return fallback;
+            }
+        }
+
+        private static Double[] indexBins(int count) {
+            Double[] bins = new Double[count];
+            for (int i = 0; i < count; i++) {
+                bins[i] = (double) i;
+            }
+            return bins;
+        }
+
+        private static Double[] reverseIf(Double[] bins, boolean reverse) {
+            Double[] result = bins.clone();
+            if (reverse) {
+                for (int i = 0; i < bins.length; i++) {
+                    result[i] = bins[bins.length - 1 - i];
+                }
+            }
+            return result;
+        }
+
+        private static Double[] flatten(Double[][] values) {
+            Double[] result = new Double[values.length * values[0].length];
+            int index = 0;
+            for (Double[] row : values) {
+                for (Double value : row) {
+                    result[index++] = value;
+                }
+            }
+            return result;
+        }
+    }
+
     private boolean writeBackZBins(TuningTableModel model) {
         if (imageTarget == null || zBinsField == null) {
             return false;
@@ -2032,6 +2420,8 @@ public class TuningTableView {
         String storedYLabel = labels.apply(iniTable.getYLabel());
         String storedXName = axisName(storedXLabel, iniTable.getXBinsChannel(), iniTable.getXBinsConstant());
         String storedYName = axisName(storedYLabel, iniTable.getYBinsChannel(), iniTable.getYBinsConstant());
+        shownXName = flipAxes ? storedYName : storedXName;
+        shownYName = flipAxes ? storedXName : storedYName;
         TuningTableModel model = new TuningTableModel(dataValues, xBins, yBins, precision, !viewMode,
             edited -> commitEdit(edited, table.getSelectedRows(), table.getSelectedColumns()),
             flipAxes ? storedXName + " \\ " + storedYName : storedYName + " \\ " + storedXName);
