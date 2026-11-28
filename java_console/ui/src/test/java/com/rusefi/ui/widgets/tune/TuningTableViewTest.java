@@ -806,6 +806,109 @@ public class TuningTableViewTest {
         });
     }
 
+    @Test
+    public void testCopyPasteBlockStartsAtSelectedCell() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            TuningTableView view = editableView(false, image);
+            java.awt.datatransfer.Clipboard clipboard = new java.awt.datatransfer.Clipboard("test");
+            view.clipboard = () -> clipboard;
+            AtomicInteger edits = new AtomicInteger();
+            view.setOnEdit(edits::incrementAndGet);
+            JTable table = findTable(view.getContent());
+
+            // the axis column is never copied
+            table.setRowSelectionInterval(0, 1);
+            table.setColumnSelectionInterval(0, 2);
+            pressKey(table, "ctrl C");
+            assertEquals("3\t4\n1\t2\n", clipboardText(clipboard));
+
+            table.changeSelection(0, 1, false, false);
+            pressKey(table, "ctrl C");
+            assertEquals("3\n", clipboardText(clipboard));
+            table.changeSelection(1, 2, false, false);
+            pressKey(table, "ctrl V");
+            assertArrayEquals(new byte[]{1, 3, 3, 4}, image.getContent());
+            assertEquals(1, edits.get());
+
+            // a block pastes from the selected cell; what falls outside the table is dropped
+            clipboard.setContents(new java.awt.datatransfer.StringSelection("7\t8\t99\n9\t10\n"), null);
+            table.changeSelection(1, 1, false, false);
+            pressKey(table, "ctrl V");
+            assertArrayEquals(new byte[]{7, 8, 3, 4}, image.getContent());
+            assertEquals(2, edits.get(), "One notification per paste");
+            assertArrayEquals(new int[]{1}, table.getSelectedRows());
+            assertArrayEquals(new int[]{1, 2}, table.getSelectedColumns(), "The pasted cells stay selected");
+
+            // copied from a table and pasted back unchanged
+            table.setRowSelectionInterval(0, 1);
+            table.setColumnSelectionInterval(1, 2);
+            pressKey(table, "ctrl C");
+            table.changeSelection(0, 1, false, false);
+            pressKey(table, "ctrl V");
+            assertArrayEquals(new byte[]{7, 8, 3, 4}, image.getContent());
+            assertEquals(2, edits.get(), "An unchanged paste does not write");
+        });
+    }
+
+    @Test
+    public void testPasteFillsSelectionSkipsEmptyCellsAndRejectsText() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            TuningTableView view = editableView(false, image);
+            JTable table = findTable(view.getContent());
+
+            table.setRowSelectionInterval(0, 1);
+            table.setColumnSelectionInterval(1, 2);
+            assertTrue(view.pasteCells("9\r\n"), "A single value fills the selection");
+            assertArrayEquals(new byte[]{9, 9, 9, 9}, image.getContent());
+
+            table.changeSelection(1, 1, false, false);
+            assertTrue(view.pasteCells("\t5"), "An empty cell keeps its value");
+            assertArrayEquals(new byte[]{9, 5, 9, 9}, image.getContent());
+
+            table.changeSelection(0, 1, false, false);
+            assertTrue(view.pasteCells("6 7"), "Spaces separate cells when a line has no tab");
+            assertArrayEquals(new byte[]{9, 5, 6, 7}, image.getContent());
+
+            assertFalse(view.pasteCells("1\tRPM"));
+            assertFalse(view.pasteCells("NaN"));
+            assertFalse(view.pasteCells(""));
+            assertArrayEquals(new byte[]{9, 5, 6, 7}, image.getContent());
+
+            table.changeSelection(0, 0, false, false);
+            assertTrue(view.pasteCells("1\t2"), "An axis cell pastes into the values beside it");
+            assertArrayEquals(new byte[]{9, 5, 1, 2}, image.getContent());
+        });
+    }
+
+    @Test
+    public void testPasteParsesCommaDecimalsAndReadOnlyTableOnlyCopies() throws Exception {
+        assertArrayEquals(new Double[]{2.5, null, 3.0}, TuningTableView.parseCellBlock("2,5\t\t3\n")[0]);
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            TuningTableView view = editableView(true, image);
+            java.awt.datatransfer.Clipboard clipboard = new java.awt.datatransfer.Clipboard("test");
+            view.clipboard = () -> clipboard;
+            JTable table = findTable(view.getContent());
+            table.changeSelection(1, 1, false, false);
+            pressKey(table, "ctrl C");
+            assertEquals("1\n", clipboardText(clipboard));
+            clipboard.setContents(new java.awt.datatransfer.StringSelection("9"), null);
+            pressKey(table, "ctrl V");
+            assertFalse(view.pasteCells("9"));
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent());
+        });
+    }
+
+    private static String clipboardText(java.awt.datatransfer.Clipboard clipboard) {
+        try {
+            return (String) clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private void loseFocus(Component component, Component opposite) {
         FocusEvent event = new FocusEvent(component,
             FocusEvent.FOCUS_LOST, false, opposite);

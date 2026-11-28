@@ -23,6 +23,10 @@ import javax.swing.table.TableCellRenderer;
 import javax.swing.table.JTableHeader;
 import javax.swing.text.DefaultEditorKit;
 import java.awt.*;
+import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -901,6 +905,25 @@ public class TuningTableView {
         };
         bindKey(table, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, "ESCAPE", "cancelValue", cancel);
         bindKey(field, JComponent.WHEN_FOCUSED, "ESCAPE", "cancelValue", cancel);
+        // Replaces JTable's own copy, which also copied the axis column and pasted nothing.
+        Action copyCells = new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                copySelectedCells();
+            }
+        };
+        Action pasteCells = new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                pasteIntoSelection();
+            }
+        };
+        for (String modifier : new String[]{"ctrl", "meta"}) {
+            bindKey(table, JComponent.WHEN_FOCUSED, modifier + " C", "copyCells", copyCells);
+            bindKey(table, JComponent.WHEN_FOCUSED, modifier + " V", "pasteCells", pasteCells);
+        }
+        bindKey(table, JComponent.WHEN_FOCUSED, "ctrl INSERT", "copyCells", copyCells);
+        bindKey(table, JComponent.WHEN_FOCUSED, "shift INSERT", "pasteCells", pasteCells);
         for (char digit = '0'; digit <= '9'; digit++) {
             bindNumericEntry(digit);
         }
@@ -1459,6 +1482,160 @@ public class TuningTableView {
             }
         }
         commitEdit(model, selectedRows, selectedCols);
+    }
+
+    /** The clipboard Ctrl+C and Ctrl+V use; tests swap in a private one. */
+    Supplier<Clipboard> clipboard = () -> Toolkit.getDefaultToolkit().getSystemClipboard();
+
+    /**
+     * Ctrl+C: the selected value cells as tab-separated rows, top row first, as displayed;
+     * spreadsheets and other tables paste it as a block. The axis column is left out.
+     */
+    void copySelectedCells() {
+        String text = selectedCellsText();
+        if (text == null) {
+            return;
+        }
+        try {
+            clipboard.get().setContents(new StringSelection(text), null);
+        } catch (HeadlessException | IllegalStateException ignored) {
+            // no clipboard, or another application holds it
+        }
+    }
+
+    String selectedCellsText() {
+        if (!(table.getModel() instanceof TuningTableModel) || !finishCellEdit(false)) {
+            return null;
+        }
+        int[] rows = table.getSelectedRows();
+        int[] columns = getSelectedDataColumns();
+        if (rows.length == 0 || columns.length == 0) {
+            return null;
+        }
+        StringBuilder text = new StringBuilder();
+        for (int row : rows) {
+            for (int i = 0; i < columns.length; i++) {
+                if (i > 0) {
+                    text.append('\t');
+                }
+                text.append(table.getModel().getValueAt(row, columns[i]));
+            }
+            text.append('\n');
+        }
+        return text.toString();
+    }
+
+    /** Ctrl+V: pastes the clipboard's text block with its top-left value in the selected cell. */
+    void pasteIntoSelection() {
+        if (viewMode) {
+            return;
+        }
+        String text;
+        try {
+            Clipboard source = clipboard.get();
+            if (!source.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
+                return;
+            }
+            text = (String) source.getData(DataFlavor.stringFlavor);
+        } catch (HeadlessException | IllegalStateException | UnsupportedFlavorException | java.io.IOException e) {
+            return;
+        }
+        pasteCells(text);
+    }
+
+    /**
+     * Writes a block of values (rows on lines, cells separated by tabs, or by spaces when a line
+     * has no tab) starting at the top-left selected value cell; what falls outside the table is
+     * dropped and empty cells keep their value. A single value fills the whole selection.
+     * Nothing changes when any cell is not a number.
+     *
+     * @return whether any value changed
+     */
+    boolean pasteCells(String text) {
+        if (viewMode || text == null || !(table.getModel() instanceof TuningTableModel)
+            || !finishCellEdit(false)) {
+            return false;
+        }
+        Double[][] block = parseCellBlock(text);
+        if (block == null || block.length == 0) {
+            return false;
+        }
+        TuningTableModel model = (TuningTableModel) table.getModel();
+        int[] selectedRows = table.getSelectedRows();
+        int[] selectedColumns = getSelectedDataColumns();
+        if (selectedRows.length == 0 || table.getSelectedColumnCount() == 0) {
+            return false;
+        }
+        int firstRow = selectedRows[0];
+        // an axis-only selection pastes into the first value column beside it
+        int firstColumn = selectedColumns.length == 0 ? 1 : selectedColumns[0];
+        boolean fill = block.length == 1 && block[0].length == 1 && block[0][0] != null;
+        int rowCount = fill ? selectedRows.length : Math.min(block.length, model.getRowCount() - firstRow);
+        int columnCount = 0;
+        if (fill) {
+            columnCount = Math.max(1, selectedColumns.length);
+        } else {
+            for (Double[] line : block) {
+                columnCount = Math.max(columnCount, line.length);
+            }
+            columnCount = Math.min(columnCount, model.getColumnCount() - firstColumn);
+        }
+        int[] rows = new int[rowCount];
+        int[] columns = new int[columnCount];
+        for (int i = 0; i < rowCount; i++) {
+            rows[i] = fill ? selectedRows[i] : firstRow + i;
+        }
+        for (int i = 0; i < columnCount; i++) {
+            columns[i] = fill && selectedColumns.length > 0 ? selectedColumns[i] : firstColumn + i;
+        }
+        boolean changed = false;
+        for (int i = 0; i < rowCount; i++) {
+            int row = model.data.length - 1 - rows[i];
+            Double[] line = fill ? block[0] : block[i];
+            for (int j = 0; j < columnCount; j++) {
+                Double value = fill ? line[0] : j < line.length ? line[j] : null;
+                if (value != null && !value.equals(model.data[row][columns[j] - 1])) {
+                    model.data[row][columns[j] - 1] = value;
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            selectionInput = "";
+            commitEdit(model, rows, columns);
+        }
+        return changed;
+    }
+
+    /** Rows of cell values, null where a cell is empty; null when a cell is not a finite number. */
+    static Double[][] parseCellBlock(String text) {
+        String[] lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n");
+        int count = lines.length;
+        while (count > 0 && lines[count - 1].trim().isEmpty()) {
+            count--;
+        }
+        Double[][] block = new Double[count][];
+        for (int i = 0; i < count; i++) {
+            String line = lines[i];
+            String[] cells = line.indexOf('\t') >= 0 ? line.split("\t", -1) : line.trim().split("\\s+");
+            block[i] = new Double[cells.length];
+            for (int j = 0; j < cells.length; j++) {
+                String cell = cells[j].trim();
+                if (cell.isEmpty()) {
+                    continue;
+                }
+                try {
+                    double value = DecimalInput.parse(cell);
+                    if (!Double.isFinite(value)) {
+                        return null;
+                    }
+                    block[i][j] = value;
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+        }
+        return block;
     }
 
     public void setOnEdit(Runnable onEdit) {
