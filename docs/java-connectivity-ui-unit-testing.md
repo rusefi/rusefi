@@ -153,7 +153,7 @@ add the missing close -> decoder -> status -> UI path.
 | Session state | `DeviceSessionManagerTest` | Manually supplied LOADING/CONNECTED, hardware disappearance, flashing precedence and watchdog pause/resume hooks; no actual watchdog timer/restart execution |
 | Reconnect | `ConsoleUiEcuPortToFollowTest`, `LinkManagerCompatibilityListenerTest` | Port-renumber selection, user-disconnect gate in selection, serial/SocketCAN availability predicate and compatibility notifications; no complete restart lifecycle |
 | Flash recovery | `AbstractAutoFlashJobAwaitEcuPortTest`, `OpenBltManualJobTest`, `OpenBltSwitchJobTest` | Reconnect wait/grace/timeout, completion and scanner handoff, reboot-before-close; fake clocks/probes/actions rather than physical unplug |
-| Startup/integration | `StartupWizardHandoffTest`, `TcpCommunicationIntegrationTest` | Wizard handoff and disconnect decisions; active TCP test covers connection failure only (successful transfer/proxy tests are commented out). Reconnect sandboxes are manual harnesses |
+| Startup/integration | `StartupWizardHandoffTest`, `TcpCommunicationIntegrationTest` | Wizard handoff and disconnect decisions; TCP test covers connection failure, image transfer from the Java ECU (`EcuSimulator`) and the same through `BinaryProtocolProxy`. Reconnect sandboxes are manual harnesses |
 
 ### Coverage-first reproduction and subsequent fix
 

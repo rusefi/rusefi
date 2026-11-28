@@ -4,7 +4,6 @@ import com.devexperts.logging.Logging;
 import com.rusefi.NamedThreadFactory;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.io.IoStream;
-import com.rusefi.io.commands.GetOutputsCommandBrokenHelper;
 import com.rusefi.io.commands.HelloCommand;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.serial.StreamStatistics;
@@ -36,7 +35,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.nio.charset.StandardCharsets;
 
 import static com.devexperts.logging.Logging.getLogging;
-import static com.rusefi.Timeouts.BINARY_IO_TIMEOUT;
 import static com.rusefi.binaryprotocol.BinaryProtocol.sleep;
 
 /**
@@ -52,6 +50,11 @@ public class LocalApplicationProxy implements Closeable {
      */
     private final ServerSocketReference serverHolder;
     private final IoStream authenticatorToProxyStream;
+    /**
+     * Output channels request without offset and size: firmware answers with the whole frame, whatever
+     * its size is for this controller. Any valid command would do to keep the session alive.
+     */
+    public static final byte[] KEEP_ALIVE_REQUEST = {Integration.TS_OUTPUT_COMMAND};
 
     public LocalApplicationProxy(ApplicationRequest applicationRequest, ServerSocketReference serverHolder, IoStream authenticatorToProxyStream) {
         this.applicationRequest = applicationRequest;
@@ -80,24 +83,19 @@ public class LocalApplicationProxy implements Closeable {
     }
 
     /**
-     * @param context
+     * Connects to the proxy server and opens the local port for the tuning application
+     *
      * @param applicationRequest remote session we want to connect to
-     * @param jsonHttpPort
-     * @param disconnectListener
-     * @param connectionListener
+     * @param jsonHttpPort       proxy server JSON API port, used to check that we are compatible
+     * @return local TCP server which the tuning application connects to
      */
-/*
     public static ServerSocketReference startAndRun(LocalApplicationProxyContext context, ApplicationRequest applicationRequest, int jsonHttpPort, TcpIoStream.DisconnectListener disconnectListener, ConnectionListener connectionListener) throws IOException {
         String version = context.executeGet(ProxyClient.getHttpAddress(jsonHttpPort) + ProxyClient.VERSION_PATH);
         log.info("Server says version=" + version);
         if (!version.contains(ProxyClient.BACKEND_VERSION)) {
             String message = "Unexpected backend version " + version + " while we want " + ProxyClient.BACKEND_VERSION;
             log.error(message);
-            System.out.println(message);
-            /**
-             * let's give wrapper script a chance to update us
-             */
-/*
+            // let's give wrapper script a chance to update us
             throw new IncompatibleBackendException(message);
         }
 
@@ -107,44 +105,37 @@ public class LocalApplicationProxy implements Closeable {
         AtomicLong lastActivity = new AtomicLong(System.currentTimeMillis());
         BinaryProtocolProxy.ClientApplicationActivityListener clientApplicationActivityListener = (BinaryProtocolServer.Packet clientRequest) -> lastActivity.set(System.currentTimeMillis());
 
-        /**
-         * We need to entertain proxy server and remote controller while user has already connected to proxy but has not yet started TunerStudio
-         */
-/*
+        // We need to entertain proxy server and remote controller while user has already connected to proxy but has not yet started TunerStudio
         THREAD_FACTORY.newThread(() -> {
             try {
-                while (true) {
+                while (!authenticatorToProxyStream.isClosed()) {
                     sleep(context.gaugePokingPeriod());
-                    if (isTimeForApplicationToConnect(lastActivity.get(), BINARY_IO_TIMEOUT / 2)) {
-                        // TODO: migrate to BinaryProtocol with proper .ini!
-                        byte[] commandPacket = new byte[5];
-                        commandPacket[0] = Integration.TS_OUTPUT_COMMAND;
-                        System.arraycopy(GetOutputsCommandBrokenHelper.createRequest(), 0, commandPacket, 1, 4);
-
+                    if (isTimeForApplicationToConnect(lastActivity.get(), context.gaugePokingIdle())) {
                         // we do not really need the data, we just need to take response from the socket
-                        authenticatorToProxyStream.sendAndGetPacket(commandPacket, "Gauge Poker");
+                        synchronized (authenticatorToProxyStream) {
+                            authenticatorToProxyStream.sendPacket(KEEP_ALIVE_REQUEST);
+                            authenticatorToProxyStream.readPacket();
+                        }
                     }
 
                     if (isTimeForApplicationToConnect(lastActivity.get(), context.startUpIdle())) {
                         // we should not keep controller blocked since we are not connecting application, time to auto-disconnect
                         authenticatorToProxyStream.close();
                         disconnectListener.onDisconnect("Giving up connection");
+                        return;
                     }
                 }
-
-
             } catch (IOException e) {
                 log.error("Gauge poker", e);
             }
         }).start();
-
 
         ServerSocketReference serverHolder = BinaryProtocolProxy.createProxy(authenticatorToProxyStream, context.authenticatorPort(), clientApplicationActivityListener, StatusConsumer.ANONYMOUS);
         LocalApplicationProxy localApplicationProxy = new LocalApplicationProxy(applicationRequest, serverHolder, authenticatorToProxyStream);
         connectionListener.onConnected(localApplicationProxy, authenticatorToProxyStream);
         return serverHolder;
     }
-*/
+
     private static boolean isTimeForApplicationToConnect(long start, int idle) {
         return System.currentTimeMillis() - start > idle;
     }
@@ -153,10 +144,6 @@ public class LocalApplicationProxy implements Closeable {
         log.info("Pushing " + applicationRequest);
         // right from connection push session authentication data
         new HelloCommand(applicationRequest.toJson()).handle(authenticatorToProxyStream);
-    }
-
-    public static void start() {
-        throw new UnsupportedOperationException("TODO");
     }
 
     @Override

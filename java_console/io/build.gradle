@@ -1,5 +1,19 @@
 apply from: '../../android/dependencies.gradle'
 apply from: dependenciesPath
+apply plugin: 'jacoco'
+
+// gradlew :ecu_io:test, coverage report goes to build/reports/jacoco/test/html/index.html
+tasks.named('test') {
+    finalizedBy 'jacocoTestReport'
+}
+
+tasks.named('jacocoTestReport') {
+    dependsOn 'test'
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
 
 configurations {
     all*.exclude group: 'org.hamcrest', module: 'hamcrest-core'

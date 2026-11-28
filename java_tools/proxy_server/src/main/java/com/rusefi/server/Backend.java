@@ -4,6 +4,7 @@ import com.devexperts.logging.Logging;
 import com.rusefi.Listener;
 import com.rusefi.NamedThreadFactory;
 import com.rusefi.Timeouts;
+import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.SensorNames;
 import com.rusefi.core.WellKnownGauges;
 import com.rusefi.io.IoStream;
@@ -19,6 +20,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.takes.Take;
 import org.takes.facets.fork.FkRegex;
+import org.takes.facets.fork.TkFork;
+import org.takes.http.BkBasic;
+import org.takes.http.BkParallel;
+import org.takes.http.BkSafe;
+import org.takes.http.Front;
+import org.takes.http.FtBasic;
+import org.takes.rs.RsHtml;
 import org.takes.rs.RsJson;
 
 import javax.json.Json;
@@ -27,11 +35,13 @@ import javax.json.JsonObject;
 import javax.json.JsonObjectBuilder;
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.util.*;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static com.devexperts.logging.Logging.getLogging;
+import static com.rusefi.Timeouts.SECOND;
 import static com.rusefi.server.Birthday.humanReadableFormat;
 
 /**
@@ -63,7 +73,8 @@ public class Backend implements Closeable {
             (Take) req -> getApplicationsOnline()
     );
 
-    private boolean isClosed;
+    private volatile boolean isClosed;
+    private final ServerSocket httpSocket;
 
     // for simplicity let's have shared locks for both applications and controllers, should be
     // good enough to begin with
@@ -82,73 +93,81 @@ public class Backend implements Closeable {
     private ServerSocketReference applicationConnector;
     private ServerSocketReference controllerConnector;
 
-    public Backend(int applicationTimeout, UserDetailsResolver userDetailsResolver) {
-        this.applicationTimeout = applicationTimeout;
-        this.userDetailsResolver = userDetailsResolver;
+    public Backend(UserDetailsResolver userDetailsResolver, int httpPort) {
+        this(userDetailsResolver, httpPort, APPLICATION_INACTIVITY_TIMEOUT);
     }
 
-    /*
-        public Backend(UserDetailsResolver userDetailsResolver, int httpPort) {
-            this(userDetailsResolver, httpPort, APPLICATION_INACTIVITY_TIMEOUT);
+    public Backend(UserDetailsResolver userDetailsResolver, int httpPort, int applicationTimeout) {
+        this.applicationTimeout = applicationTimeout;
+        this.userDetailsResolver = userDetailsResolver;
+
+        Take forkTake = new TkFork(showOnlineControllers,
+                showOnlineApplications,
+                new Monitoring(this).showStatistics,
+                new FkRegex(ProxyClient.VERSION_PATH, ProxyClient.BACKEND_VERSION),
+                new FkRegex(ProxyClient.UPDATE_CONNECTOR_SOFTWARE, new UpdateRequestHandler(this)),
+                new FkRegex("/", new RsHtml("<html><body>\n" +
+                        "<br/><a href='https://rusefi.com/online/'>rusEFI Online</a>\n" +
+                        "<br/><br/><br/>\n" +
+                        "<img src='https://rusefi.com/style/rusefi_online_color.png'/>" +
+                        "<br/><br/><br/>\n" +
+                        "<br/><br/><br/><a href='" + Monitoring.STATUS + "'>Status</a>\n" +
+                        "<br/><br/><br/><a href='" + ProxyClient.VERSION_PATH + "'>Version</a>\n" +
+                        "<br/><br/><br/><a href='" + ProxyClient.LIST_CONTROLLERS_PATH + "'>Controllers</a>\n" +
+                        "<br/><br/><br/><a href='" + ProxyClient.LIST_APPLICATIONS_PATH + "'>Applications</a>\n" +
+                        "</body></html>\n"))
+        );
+        // binding on the caller thread: by the time constructor returns the JSON API is reachable
+        try {
+            httpSocket = new ServerSocket(httpPort);
+        } catch (IOException e) {
+            throw new IllegalStateException("While binding " + httpPort, e);
         }
+        Front frontEnd = new FtBasic(new BkParallel(new BkSafe(new BkBasic(forkTake)), 4), httpSocket);
 
-        public Backend(UserDetailsResolver userDetailsResolver, int httpPort, int applicationTimeout) {
-            this.applicationTimeout = applicationTimeout;
-            this.userDetailsResolver = userDetailsResolver;
-
-
-            new Thread(() -> {
-                try {
-                    log.info("Starting http backend on " + httpPort);
-                    try {
-                        Take forkTake = new TkFork(showOnlineControllers,
-                                showOnlineApplications,
-                                new Monitoring(this).showStatistics,
-                                new FkRegex(ProxyClient.VERSION_PATH, ProxyClient.BACKEND_VERSION),
-                                new FkRegex(ProxyClient.UPDATE_CONNECTOR_SOFTWARE, new UpdateRequestHandler(this)),
-                                new FkRegex("/", new RsHtml("<html><body>\n" +
-                                        "<br/><a href='https://rusefi.com/online/'>rusEFI Online</a>\n" +
-                                        "<br/><br/><br/>\n" +
-                                        "<img src='https://rusefi.com/style/rusefi_online_color.png'/>" +
-                                        "<br/><br/><br/>\n" +
-                                        "<br/><br/><br/><a href='" + Monitoring.STATUS + "'>Status</a>\n" +
-                                        "<br/><br/><br/><a href='" + ProxyClient.VERSION_PATH + "'>Version</a>\n" +
-                                        "<br/><br/><br/><a href='" + ProxyClient.LIST_CONTROLLERS_PATH + "'>Controllers</a>\n" +
-                                        "<br/><br/><br/><a href='" + ProxyClient.LIST_APPLICATIONS_PATH + "'>Applications</a>\n" +
-                                        "</body></html>\n"))
-                        );
-                        Front frontEnd = new FtBasic(new BkParallel(new BkSafe(new BkBasic(forkTake)), 4), httpPort);
-                        frontEnd.start(() -> isClosed());
-                    } catch (BindException e) {
-                        throw new IllegalStateException("While binding " + httpPort, e);
-                    }
-                    log.info("Shutting down backend on port " + httpPort);
-                } catch (IOException e) {
-                    throw new IllegalStateException(e);
+        new Thread(() -> {
+            log.info("Starting http backend on " + getHttpPort());
+            try {
+                frontEnd.start(this::isClosed);
+            } catch (IOException e) {
+                if (!isClosed()) {
+                    log.error("http backend", e);
                 }
+            }
+            log.info("Shutting down backend on port " + getHttpPort());
+        }, "Http Server Thread").start();
 
-            }, "Http Server Thread").start();
+        APPLICATION_CONNECTION_CLEANUP.newThread(() -> {
+            while (!isClosed()) {
+                log.info(getApplicationsCount() + " applications, " + getControllersCount() + " controllers");
+                runApplicationConnectionsCleanup();
+                BinaryProtocol.sleep(applicationTimeout);
+            }
+        }).start();
 
-            APPLICATION_CONNECTION_CLEANUP.newThread(() -> {
-                while (!isClosed()) {
-                    log.info(getApplicationsCount() + " applications, " + getControllersCount() + " controllers");
-                    runApplicationConnectionsCleanup();
-                    BinaryProtocol.sleep(applicationTimeout);
-                }
-            }).start();
+        GAUGE_POKER.newThread(() -> {
+            while (!isClosed()) {
+                grabOutputs();
+                BinaryProtocol.sleep(SECOND);
+            }
+        }).start();
+    }
 
-            GAUGE_POKER.newThread(() -> {
-                while (!isClosed()) {
-                    grabOutputs();
-                    BinaryProtocol.sleep(SECOND);
-                }
-            }).start();
-        }
+    /**
+     * @return JSON API port actually bound, useful when the backend was created on port 0 (ephemeral)
+     */
+    public int getHttpPort() {
+        return httpSocket.getLocalPort();
+    }
 
+    /**
+     * Controllers are supposed to be poked by the connected application, we take care of the idle ones:
+     * this is how we notice disconnects and keep gauges on the controllers list fresh
+     */
     private void grabOutputs() {
         List<ControllerConnectionState> controllers = getControllers();
         for (ControllerConnectionState controller : controllers) {
-            if (System.currentTimeMillis() - controller.getStream().getStreamStats().getPreviousPacketArrivalTime() > 20 * SECOND) {
+            if (System.currentTimeMillis() - controller.getStream().getStreamStats().getPreviousPacketArrivalTime() > controllerPokingPeriod()) {
                 if (controller.getTwoKindSemaphore().acquireForShortTermUsage()) {
                     try {
                         controller.grabOutputs(this);
@@ -159,7 +178,10 @@ public class Backend implements Closeable {
             }
         }
     }
-    */
+
+    protected int controllerPokingPeriod() {
+        return 20 * SECOND;
+    }
 
     public void runApplicationConnector(int serverPortForApplications, Listener<?> serverSocketCreationCallback) throws IOException {
         this.serverPortForApplications = serverPortForApplications;
@@ -214,6 +236,8 @@ public class Backend implements Closeable {
                 close(applicationConnectionState);
             }
         }, serverPortForApplications, "ApplicationServer", serverSocketCreationCallback, BinaryProtocolServer.SECURE_SOCKET_FACTORY);
+        // in case of an ephemeral port
+        this.serverPortForApplications = applicationConnector.getLocalPort();
     }
 
     @Nullable
@@ -246,7 +270,7 @@ public class Backend implements Closeable {
         }
         log.info("Disconnecting application " + applicationConnectionState);
     }
-/*
+
     public void runControllerConnector(int serverPortForControllers, Listener<?> serverSocketCreationCallback) throws IOException {
         this.serverPortForControllers = serverPortForControllers;
         log.info("Starting controller connector at " + serverPortForControllers);
@@ -266,8 +290,10 @@ public class Backend implements Closeable {
                 close(controllerConnectionState);
             }
         }, serverPortForControllers, "ControllerServer", serverSocketCreationCallback, BinaryProtocolServer.SECURE_SOCKET_FACTORY);
+        // in case of an ephemeral port
+        this.serverPortForControllers = controllerConnector.getLocalPort();
     }
-*/
+
     @NotNull
     private RsJson getApplicationsOnline() throws IOException {
         JsonArrayBuilder builder = Json.createArrayBuilder();
@@ -298,10 +324,9 @@ public class Backend implements Closeable {
         JsonArrayBuilder builder = Json.createArrayBuilder();
         List<ControllerConnectionState> clients = getControllers();
         for (ControllerConnectionState client : clients) {
-            // todo: at the moment we use current OutputChannel layout - a better way would be to take
-            // todo: OutputChannel from .ini file based on controller signature
-            int rpm = (int) client.getSensorsHolder().getValue(WellKnownGauges.RPMGauge.getOutputChannelName());
-            double clt = client.getSensorsHolder().getValue(SensorNames.COOLANT);
+            // NaN until the .ini of this controller is known and its outputs were decoded: not valid JSON
+            int rpm = (int) orZero(client.getSensorsHolder().getValue(WellKnownGauges.RPMGauge.getOutputChannelName()));
+            double clt = orZero(client.getSensorsHolder().getValue(SensorNames.COOLANT));
             UserDetails owner = client.getTwoKindSemaphore().getOwner();
             SessionDetails sessionDetails = client.getSessionDetails();
             ControllerInfo controllerInfo = sessionDetails.getControllerInfo();
@@ -330,6 +355,10 @@ public class Backend implements Closeable {
             builder.add(controllerObject);
         }
         return new RsJson(builder.build());
+    }
+
+    private static double orZero(double value) {
+        return Double.isNaN(value) ? 0 : value;
     }
 
     public UserDetailsResolver getUserDetailsResolver() {
@@ -387,8 +416,15 @@ public class Backend implements Closeable {
     public void close() {
         log.info("Closing...");
         isClosed = true;
+        FileUtil.close(httpSocket);
         FileUtil.close(applicationConnector);
         FileUtil.close(controllerConnector);
+        for (ApplicationConnectionState application : getApplications()) {
+            close(application);
+        }
+        for (ControllerConnectionState controller : getControllers()) {
+            close(controller);
+        }
     }
 
     public boolean isClosed() {

@@ -137,7 +137,7 @@ For detailed technical documentation intended for AI assistants, see:
 - [Console Notes](docs/AI/console-java-notes.md) - Swing invariants and tests, keyboard shortcuts, themes, Java version constants.
 - [Configuration and Code Generation](docs/AI/configuration-codegen.md) - Key concepts, generated configuration layout, generated files never committed.
 - [Documentation Cross-Reference Tags](docs/AI/code-tags.md) - Full `[tag:...]` rules.
-- [Connectivity Notes](docs/AI/connectivity-notes.md) - MCP servers, serial, SLCAN, USB MSD/CDC, WeAct.
+- [Connectivity Notes](docs/AI/connectivity-notes.md) - MCP servers, serial, SLCAN, USB MSD/CDC, WeAct, Java ECU simulator, remote tuning proxy.
 
 ### Key Concepts
 

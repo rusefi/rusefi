@@ -50,7 +50,7 @@ Class counts below are from the original snapshot.
 | `:msq-file` | msq-file | 14 | JAXB model of .msq tune files | inifile |
 | `:trigger-image` | trigger-image | 8 | Trigger wheel image rendering | logging-api |
 | `:tune-tools` | tune-tools | 19+5 | Tune→C conversion (`TuneCanToolRunner`, `TS2C`) | config_definition, ecu_io |
-| `:proxy_server` | proxy_server | 2 main / **19 test** | Remote-tuning proxy backend | logging-api, ecu_io |
+| `:proxy_server` | proxy_server | 11 main / 9 test | Remote-tuning proxy backend, deployable `rusefi_server.jar` | logging-api, ecu_io |
 | `:gcc_map_reader` | gcc_map_reader | 2 | GCC map file analyzer | — |
 | `:enum_to_string` | enum_to_string | 15 | Enum→string codegen | logging |
 | `:enum_generator` | enum_generator | 1 | Enum codegen helper | logging, shared_io |
@@ -71,7 +71,7 @@ Note that `java_console` vs `java_tools` is **not a layering boundary**: tools d
 
 ### 3.1 Severe
 
-1. **`proxy_server`'s production code lives in `src/test/java`.** `src/main` contains only a 2-file vendored log4j shim (`com.devexperts.logging`); the entire server — `Backend`, `BackendLauncher`, `ControllerConnectionState`, the `com.rusefi.proxy.client` code, 19 classes — sits in `src/test/java/com/rusefi/server/` with zero `@Test` annotations. The module has no `Main-Class`/shadowJar, so the server can only be exercised through the test task.
+1. `proxy_server` is a regular module: the server (`Backend`, `BackendLauncher`, `ControllerConnectionState`, ...) lives in `src/main/java/com/rusefi/server/`, its client side (`com.rusefi.proxy`, `com.rusefi.proxy.client`) in `:ecu_io`, tests in `src/test`. `shadowJar` produces `rusefi_server.jar` with `BackendLauncher` as `Main-Class`.
 2. **Full `:ui` dependency removed from `:mcp_ecu` (October 2026).** Shared services live in `:ecu_shared`; the MCP fat jar no longer pulls in the console, flatlaf, or syntax editors.
 3. **Massive split packages.** The same Java package spans multiple modules in ~25 cases, the worst being: `com.rusefi.core` (shared_io, io, inifile, models), `com.rusefi` (5 modules), `com.rusefi.io` (io, models, ui), `com.rusefi.ui` (io, trigger-ui, ui), `com.rusefi.util` (4 modules), `com.rusefi.maintenance[.migration.*]` (io ↔ ui), `com.rusefi.binaryprotocol` (io, ui), `com.rusefi.tools.tune` (config_definition_base, config_definition, tune-tools), `com.opensr5[.ini]` (inifile, io, logging-api). Split packages break JPMS, confuse IDEs/shadow merging, and mean no module owns its API.
 4. **`:ui` is a 333-class dumping ground.** Large clusters have no Swing dependency at all: tune migration domain logic (`com.rusefi.maintenance.*`, ~100 classes smeared across ui and io), sensor log parsing (`com.rusefi.sensor_logs`), the ANTLR LiveData parser (`com.rusefi.livedata.*`), binary protocol helpers, autodetect, and CLI entry points (`ConsoleTools`, `MassUpdater`).
@@ -119,7 +119,7 @@ Note that `java_console` vs `java_tools` is **not a layering boundary**: tools d
 
 ### Medium effort
 
-9. **Move `proxy_server`'s server from `src/test/java` to `src/main/java`**, keep the real tests in test, and give it a `Main-Class`/shadowJar so it is a deployable artifact.
+9. ~~Move `proxy_server`'s server from `src/test/java` to `src/main/java`.~~ Done, including `Main-Class`/shadowJar.
 10. ~~Break `:mcp_ecu`'s dependency on `:ui`.~~ Done via `:ecu_shared`. A further cleanup can separate optional Swing dialogs from the shared maintenance services.
 11. Move test helpers out of main source sets (`com.opensr5.ini.test`, `com.rusefi.util.test`, `Bug3923`, `*Sandbox` mains) into `test`/`testFixtures` — the `java-test-fixtures` plugin is already applied everywhere.
 12. Consolidate `com.rusefi.tools.tune` into one module (currently config_definition_base + config_definition + tune-tools).

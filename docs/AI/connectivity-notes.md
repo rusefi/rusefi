@@ -64,3 +64,49 @@ improved but did not eliminate failures. Do not replay whole tune-write or
 burn requests to compensate: controller arbitration retries address the
 unsent CAN frame. WeAct can acknowledge setup commands even though CANable
 2 omits them; both support the existing V-response setup barrier.
+
+## Java ECU simulator
+
+`com.rusefi.io.tcp.EcuSimulator` (`:ecu_io`) is the ECU side of the TunerStudio binary protocol in pure
+Java. It answers the command set of `TunerStudio::handleCrcCommand` / `handlePlainCommand`
+(`firmware/console/binary/tunerstudio.cpp`) from in-memory pages and an output channel frame; no engine
+logic runs, that is what the C++ simulator is for. Use it wherever a test needs something to connect to.
+
+- Host it with `BinaryProtocolServer.start(EcuSimulator, port, ...)`; port 0 is ephemeral. A detached
+  `LinkManager` (`getBinaryProtocol() == null`) passed to `BinaryProtocolServer.start(LinkManager, ...)`
+  gets a simulator on top of its `BinaryProtocolState`. Tests use `TestHelper.createVirtualController`.
+- Adding a firmware command means adding it to `EcuSimulator.handleCrcCommand` and `EcuSimulatorTest`.
+  Keep quirks: test command (`t`/`T`) is answered without size and CRC even when the request was framed;
+  `TS_IO_TEST_COMMAND` arguments are big-endian; CRC value is big-endian; hello and version carry the
+  terminating zero.
+- Deliberate deviations from firmware: malformed requests which firmware leaves unanswered (short
+  `TS_READ32_COMMAND` / `TS_CRC32_CHECK_COMMAND`, unknown `TS_SET_LOGGER_SWITCH` mode) get an error code,
+  and a framing error does not desynchronize the session. Legacy offset+count forms of read, write and
+  CRC are accepted besides page+offset+count.
+- `setMaxResponseSize` emulates the firmware transmit buffer (oversized read is `TS_RESPONSE_OUT_OF_RANGE`),
+  `setFsImage` the read-only filesystem image pages, `setPage` the pages besides settings. Tooth logger,
+  trigger scope and performance trace buffers are synthetic.
+
+## Remote tuning proxy
+
+Three processes, all testable inside one JVM (`FullServerTest` in `:proxy_server`):
+
+- `NetworkConnector` (`:ecu_io`) sits next to the ECU, connects out to the backend and relays packets
+  to the ECU stream. `TS_ONLINE_PROTOCOL` packets are for the connector itself (update requests,
+  `NetworkConnectorContext` turns them into process exit codes for the wrapper script).
+- `Backend` (`:proxy_server`, `BackendLauncher`) accepts controllers on one port and tuning applications
+  on another, plus a JSON API over http (`ProxyClient` paths). `TwoKindSemaphore` gives one tuner
+  exclusive use of a controller; the backend itself only borrows idle controllers for a moment to poke
+  them.
+- `LocalApplicationProxy` (`:ecu_io`) runs on the tuner side: authenticates against the backend and
+  opens a local TCP port for TunerStudio.
+
+Keep-alive is `TS_OUTPUT_COMMAND` without offset and size (`LocalApplicationProxy.KEEP_ALIVE_REQUEST`):
+firmware answers with the whole frame, so the request does not depend on the output channel layout of
+the connected controller. The backend decodes gauges for the controllers list only when
+`BinaryProtocol.iniFileProvider` knows the `.ini` of that signature.
+
+`rusEFISSLContext` creates plain sockets: nothing on those ports is encrypted.
+
+Coverage: `:ecu_io` and `:proxy_server` apply JaCoCo, `gradlew :proxy_server:test` writes
+`build/reports/jacoco/test/html/index.html` including the `:ecu_io` proxy, server and tcp packages.

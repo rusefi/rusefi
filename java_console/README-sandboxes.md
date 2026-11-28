@@ -12,11 +12,11 @@ sandbox class also carries a brief comment on top describing what it does.
 
 | Sandbox | Purpose |
 | --- | --- |
-| `BinaryProtocolServerSandbox` | Starts a fake device exposing the TS binary protocol over the default TCP proxy port. |
+| `BinaryProtocolServerSandbox` | Java ECU simulator (`EcuSimulator`, pages and output channels shaped by the generated `.ini`) on the default TCP proxy port 2390. |
 | `SerialSandbox` | Basic binary-protocol client over a serial port. |
 | `SerialWriteTuneBurnCrcSandbox` | Real-ECU round-trip: write a tune field -> burn -> read back page CRC and assert it matches the sent tune. |
 | `TcpClientSandbox` | Connects to a (fake or real) ECU over TCP and pulls its configuration. |
-| `TcpServerSandbox` | Fully self-contained fake TCP/IP "ECU" side of the TS protocol. |
+| `TcpServerSandbox` | Same Java ECU simulator on port 29001, where rusEFI console looks for a simulator. Point TunerStudio or the console at `localhost`. |
 | `Elm327Sandbox` | Talks to an ECU over an ELM327 adapter (body currently disabled). |
 | `SandboxCommon` | Shared helpers used by the binaryprotocol sandboxes (no `main`). |
 | `InspectPortSandbox` | Continuously polls all serial ports and prints their detected type. |

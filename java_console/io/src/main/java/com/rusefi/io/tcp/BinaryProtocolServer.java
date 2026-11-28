@@ -37,6 +37,9 @@ import static com.rusefi.config.generated.VariableRegistryValues.*;
 /**
  * This class makes rusEfi console a proxy for other tuning software, this way we can have two tools connected via same
  * serial port simultaneously
+ * <p>
+ * A {@link LinkManager} without a live {@link BinaryProtocol} is not a proxy of anything: its
+ * configuration state is served by {@link EcuSimulator}.
  *
  * See BinaryProtocolServerSandbox
  * @author Andrey Belomutskiy
@@ -46,7 +49,7 @@ import static com.rusefi.config.generated.VariableRegistryValues.*;
 public class BinaryProtocolServer {
     //    public static final String TEST_FILE = "test_log.mlg.Z";
     private static final Logging log = getLogging(BinaryProtocolServer.class);
-    private static final int DEFAULT_PROXY_PORT = 2390;
+    public static final int DEFAULT_PROXY_PORT = 2390;
     public static final String TS_OK = "\0";
 
     private final static boolean MOCK_SD_CARD = true;
@@ -61,6 +64,10 @@ public class BinaryProtocolServer {
     public static final ServerSocketFunction SECURE_SOCKET_FACTORY = rusEFISSLContext::getSSLServerSocket;
 
     private final static ConcurrentHashMap<String, ThreadFactory> THREAD_FACTORIES_BY_NAME = new ConcurrentHashMap<>();
+
+    private final Object simulatorLock = new Object();
+    private BinaryProtocolState simulatorState;
+    private EcuSimulator simulator;
 
     public void start(LinkManager linkManager) {
         try {
@@ -86,6 +93,48 @@ public class BinaryProtocolServer {
         };
 
         return tcpServerSocket(port, "BinaryProtocolServer", clientSocketRunnableFactory, serverSocketCreationCallback, StatusConsumer.ANONYMOUS);
+    }
+
+    /**
+     * Hosts a stand-alone Java ECU, no {@link LinkManager} involved
+     *
+     * @param port zero for an ephemeral port
+     */
+    public ServerSocketReference start(EcuSimulator simulator, int port, Listener serverSocketCreationCallback, Context context) throws IOException {
+        log.info("EcuSimulator on " + port);
+
+        CompatibleFunction<Socket, Runnable> clientSocketRunnableFactory = clientSocket -> () -> {
+            try {
+                runSimulator(simulator, new TcpIoStream("[simulator] ", clientSocket), context);
+            } catch (IOException e) {
+                log.info("simulator connection: " + e);
+            }
+        };
+
+        return tcpServerSocket(port, "EcuSimulator", clientSocketRunnableFactory, serverSocketCreationCallback, StatusConsumer.ANONYMOUS);
+    }
+
+    private static void runSimulator(EcuSimulator simulator, TcpIoStream stream, Context context) throws IOException {
+        try {
+            simulator.runSession(stream, context.getTimeout());
+        } finally {
+            stream.close();
+        }
+    }
+
+    /**
+     * @return simulator which answers for a detached {@link LinkManager}: one per configuration state,
+     * so that writes are visible to the next connection
+     */
+    private EcuSimulator getSimulator(LinkManager linkManager) {
+        BinaryProtocolState state = linkManager.getBinaryProtocolState();
+        synchronized (simulatorLock) {
+            if (simulator == null || simulatorState != state) {
+                simulatorState = state;
+                simulator = new EcuSimulator(state, unknownCommands);
+            }
+            return simulator;
+        }
     }
 
     /**
@@ -151,11 +200,15 @@ public class BinaryProtocolServer {
     private void runProxy(LinkManager linkManager, Socket clientSocket, Context context) throws IOException {
         TcpIoStream stream = new TcpIoStream("[proxy] ", clientSocket);
 
+        if (linkManager.getBinaryProtocol() == null) {
+            // not a proxy of a live ECU: we are the ECU
+            runSimulator(getSimulator(linkManager), stream, context);
+            return;
+        }
+
         IncomingDataBuffer in = stream.getDataBuffer();
 
-        try (SensorCentral.FullOutputLease fullOutputLease = linkManager.getBinaryProtocol() == null
-            ? null
-            : SensorCentral.getInstance().acquireFullOutput()) {
+        try (SensorCentral.FullOutputLease fullOutputLease = SensorCentral.getInstance().acquireFullOutput()) {
             while (true) {
                 Integer length = getPendingPacketLengthOrHandleProtocolCommand(clientSocket, context, in);
                 if (length == null)
@@ -187,26 +240,20 @@ public class BinaryProtocolServer {
                     // todo: relay command
                     stream.sendPacket(TS_OK.getBytes());
                 } else if (command == Integration.TS_OUTPUT_COMMAND) {
-                    byte[] currentOutputs;
-                    if (fullOutputLease == null) {
-                        currentOutputs = linkManager.getBinaryProtocolState().getCurrentOutputs();
-                    } else {
-                        OutputChannelSnapshot snapshot;
-                        try {
-                            snapshot = SensorCentral.getInstance().awaitFullSnapshot(
-                                fullOutputLease.getGeneration(), Timeouts.BINARY_IO_TIMEOUT);
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            throw new IOException("Interrupted waiting for full output snapshot", e);
-                        }
-                        if (snapshot == null) {
-                            stream.sendPacket(new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN});
-                            continue;
-                        }
-                        currentOutputs = snapshot.getResponse();
+                    OutputChannelSnapshot snapshot;
+                    try {
+                        snapshot = SensorCentral.getInstance().awaitFullSnapshot(
+                            fullOutputLease.getGeneration(), Timeouts.BINARY_IO_TIMEOUT);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Interrupted waiting for full output snapshot", e);
+                    }
+                    if (snapshot == null) {
+                        stream.sendPacket(new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN});
+                        continue;
                     }
 
-                    byte[] response = getOutputCommandResponse(payload, currentOutputs);
+                    byte[] response = getOutputCommandResponse(payload, snapshot.getResponse());
                     stream.sendPacket(response);
                 } else if (command == Integration.TS_GET_TEXT) {
                     // todo: relay command

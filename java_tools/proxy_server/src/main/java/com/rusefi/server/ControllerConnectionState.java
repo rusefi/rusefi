@@ -1,19 +1,27 @@
 package com.rusefi.server;
 
 import com.devexperts.logging.Logging;
+import com.opensr5.ini.IniFileModel;
+import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.binaryprotocol.IniNotFoundException;
+import com.rusefi.binaryprotocol.IoHelper;
 import com.rusefi.config.generated.Integration;
-import com.rusefi.config.generated.VariableRegistryValues;
+import com.rusefi.core.ISensorHolder;
+import com.rusefi.core.OutputChannelSnapshot;
+import com.rusefi.core.SensorNames;
+import com.rusefi.core.WellKnownGauges;
+import com.rusefi.proxy.client.LocalApplicationProxy;
 import com.rusefi.core.SignatureHelper;
 import com.rusefi.auth.AuthTokenUtil;
 import com.rusefi.binaryprotocol.IncomingDataBuffer;
 import com.rusefi.core.Pair;
 import com.rusefi.core.SensorsHolder;
 import com.rusefi.io.IoStream;
-import com.rusefi.io.commands.GetOutputsCommandBrokenHelper;
 import com.rusefi.io.commands.HelloCommand;
 import com.rusefi.io.tcp.TcpIoStream;
 import com.rusefi.core.FileUtil;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.net.Socket;
@@ -42,6 +50,12 @@ public class ControllerConnectionState {
     private final SensorsHolder sensorsHolder = new SensorsHolder();
     private final Birthday birthday = new Birthday();
     private int outputRoundAroundDuration;
+    /**
+     * Output channels which the controllers list shows
+     */
+    private static final String[] GAUGES = {WellKnownGauges.RPMGauge.getOutputChannelName(), SensorNames.COOLANT};
+    @Nullable
+    private IniFileModel iniFile;
 
     public ControllerConnectionState(Socket clientSocket, UserDetailsResolver userDetailsResolver) {
         this.clientSocket = clientSocket;
@@ -105,11 +119,12 @@ public class ControllerConnectionState {
         Pair<String, String> p = SignatureHelper.getUrl(sessionDetails.getControllerInfo().getSignature());
         if (p == null)
             throw new IOException("Invalid signature response");
-//        todo: revisit https://github.com/rusefi/rusefi/issues/4462 if ever uncommenting
-//        String localFileName = SignatureHelper.downloadIfNotAvailable(p);
-//        if (localFileName == null)
-//            throw new IOException("Unable to download " + p.second + " from " + p.first);
-//        iniFileModel.readIniFile(localFileName);
+        try {
+            iniFile = BinaryProtocol.iniFileProvider.provide(sessionDetails.getControllerInfo().getSignature());
+        } catch (IniNotFoundException | RuntimeException e) {
+            // relay does not need the .ini, only the gauges on the controllers list do
+            log.info("No .ini for " + sessionDetails.getControllerInfo().getSignature() + ": " + e);
+        }
 
         controllerKey = new ControllerKey(userDetails.getUserId(), sessionDetails.getControllerInfo());
         log.info("User " + userDetails);
@@ -123,25 +138,30 @@ public class ControllerConnectionState {
         return sessionDetails;
     }
 
-    /*
+    /**
+     * Requests the whole output channels frame: this works for every controller, whatever its layout is.
+     * Gauges are decoded only if we know the .ini of this controller.
+     */
     public void getOutputs() throws IOException {
-        // TODO: why is this logic duplicated from BinaryProtocol?
-        byte[] commandPacket = new byte[5];
-        commandPacket[0] = Integration.TS_OUTPUT_COMMAND;
-        System.arraycopy(GetOutputsCommandBrokenHelper.createRequest(), 0, commandPacket, 1, 4);
-
         long start = System.currentTimeMillis();
-        stream.sendPacket(commandPacket);
+        stream.sendPacket(LocalApplicationProxy.KEEP_ALIVE_REQUEST);
 
-        byte[] packet = incomingData.getPacket("msg");
+        byte[] packet = incomingData.getPacket("outputs");
         outputRoundAroundDuration = (int) (System.currentTimeMillis() - start);
         if (packet == null)
             throw new IOException("getOutputs: No response");
-        if (packet.length != 1 + VariableRegistryValues.TS_TOTAL_OUTPUT_SIZE)
-            throw new IOException("getOutputs: unexpected package length " + packet.length);
-        sensorsHolder.grabSensorValues(packet);
+        if (!IoHelper.checkResponseCode(packet))
+            throw new IOException("getOutputs: error code " + (packet.length == 0 ? "none" : Integer.toString(packet[0] & 0xFF)));
+        if (iniFile == null)
+            return;
+        OutputChannelSnapshot snapshot = OutputChannelSnapshot.full(packet);
+        for (String channel : GAUGES) {
+            Double value = ISensorHolder.tryReadOutputChannel(snapshot, packet, channel, iniFile, channel);
+            if (value != null)
+                sensorsHolder.setValue(value, channel);
+        }
     }
-*/
+
     @NotNull
     public TwoKindSemaphore getTwoKindSemaphore() {
         return twoKindSemaphore;
@@ -152,17 +172,15 @@ public class ControllerConnectionState {
         return sensorsHolder;
     }
 
-    /*
     public void grabOutputs(Backend backend) {
         try {
             getOutputs();
         } catch (IOException e) {
-            // todo: this is currently not covered by a unit test
             log.error("grabOutputs " + this, e);
             backend.close(this);
         }
     }
-*/
+
     public void invokeOnlineCommand(byte command) throws IOException {
         byte[] packet = new byte[2];
         packet[0] = Integration.TS_ONLINE_PROTOCOL;
