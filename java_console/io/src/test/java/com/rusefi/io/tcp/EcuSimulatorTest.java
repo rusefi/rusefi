@@ -140,7 +140,7 @@ public class EcuSimulatorTest {
             simulator.handleCrcCommand(request('T')))) {
             assertFalse(response.isFramed());
             String text = text(response.getBytes());
-            assertTrue(text.startsWith(VariableRegistryValues.SIGNATURE_HASH + "\0"), text);
+            assertTrue(text.startsWith(EcuSimulator.SIGNATURE_HASH + "\0"), text);
             assertTrue(text.endsWith(Integration.PROTOCOL_TEST_RESPONSE_TAG + "\r\n"), text);
         }
     }

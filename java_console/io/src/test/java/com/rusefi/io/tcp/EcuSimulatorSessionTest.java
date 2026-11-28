@@ -110,7 +110,7 @@ public class EcuSimulatorSessionTest {
 
             // framed test command is answered without a frame as well
             stream.sendPacket(new byte[]{Integration.TS_TEST_COMMAND});
-            String hash = VariableRegistryValues.SIGNATURE_HASH + "\0";
+            String hash = EcuSimulator.SIGNATURE_HASH + "\0";
             assertEquals(hash, new String(readRaw(stream, hash.length()), StandardCharsets.US_ASCII));
         } finally {
             stream.close();

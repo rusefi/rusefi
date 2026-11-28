@@ -69,8 +69,14 @@ public class EcuSimulator {
     private final List<int[]> ioTestCommands = new ArrayList<>();
     private final AtomicInteger unknownCommands;
 
+    /**
+     * Hash suffix of TS_SIGNATURE. The generated SIGNATURE_HASH constant is not usable here: the code generator
+     * emits it as a Java int, so it is missing whenever the unsigned CRC32 exceeds Integer.MAX_VALUE.
+     */
+    static final String SIGNATURE_HASH = VariableRegistryValues.TS_SIGNATURE.substring(VariableRegistryValues.TS_SIGNATURE.lastIndexOf('.') + 1);
+
     private String signature = VariableRegistryValues.TS_SIGNATURE;
-    private String firmwareVersion = "rusEFI Java simulator v0@" + VariableRegistryValues.SIGNATURE_HASH;
+    private String firmwareVersion = "rusEFI Java simulator v0@" + SIGNATURE_HASH;
     private String configError = "";
     private byte[] fsImage;
     private int bootloader = Integration.TS_QUERY_BOOTLOADER_NONE;
@@ -419,7 +425,7 @@ public class EcuSimulator {
         testCommandCounter++;
         ByteArrayOutputStream response = new ByteArrayOutputStream();
         // firmware sends sizeof() of the hash literal: terminator is part of the response
-        byte[] hash = withTerminator(Integer.toString(VariableRegistryValues.SIGNATURE_HASH));
+        byte[] hash = withTerminator(SIGNATURE_HASH);
         response.write(hash, 0, hash.length);
         String text = " 0 " + testCommandCounter
             + " uptime=" + (System.currentTimeMillis() - startTime) / 1000 + "s "
