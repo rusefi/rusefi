@@ -658,6 +658,35 @@ class TuningToolbarPersistenceDefectTest {
         }
     }
 
+    /** [tag:undo_boundary] Quick one-shot table operations, each ended as TuningPane does, undo one by one. */
+    @Test
+    void editsEndedByUndoBoundariesUndoOneByOne() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                Fixture current = fixture[0];
+                for (byte[][] step : new byte[][][]{{current.a, current.b}, {current.b, current.c}}) {
+                    // well inside the toolbar's idle window, which alone would merge them
+                    current.toolbar.flushBeforeNavigate();
+                    current.session.set(ConfigurationImageTestHelper.newLittleEndian(step[1]));
+                    current.calibration.update((String) null, current.ini, current.session.get());
+                    current.toolbar.onEdit(ConfigurationImageTestHelper.newLittleEndian(step[0]));
+                    current.toolbar.flushBeforeNavigate();
+                }
+                assertFalse(current.toolbar.isUndoTimerRunning());
+                button(current.toolbar, "Undo").doClick();
+                assertArrayEquals(current.b, current.session.get().getContent());
+                button(current.toolbar, "Undo").doClick();
+                assertArrayEquals(current.a, current.session.get().getContent());
+            });
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
     @Test
     void undoDuringBurnSuppressesExitCallbackForReplacedTune() throws Exception {
         Fixture[] fixture = new Fixture[1];

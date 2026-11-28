@@ -197,6 +197,10 @@ public class TuningTableView {
     private boolean previewOn;
     /** Grid editing buttons; disabled while the 3D view replaces the grid. */
     private final java.util.List<Component> editControls = new java.util.ArrayList<>();
+    /** Δ and its + − × ÷ = buttons and keys, remembered per table beside the orientation options. */
+    private final DeltaControls delta = new DeltaControls(this::applyDeltaOperation);
+    private Runnable onUndoBoundary = () -> { };
+
 
     public TuningTableView(String title) {
         this(title, false);
@@ -297,17 +301,6 @@ public class TuningTableView {
         SegmentedControl viewSwitch = new SegmentedControl(tableSegment, bothSegment, surfaceSegment);
         viewSwitch.setMaximumSize(viewSwitch.getPreferredSize());
 
-        JTextField deltaField = new JTextField("0.5", 5);
-        deltaField.setToolTipText("Amount added or subtracted by the Up and Down buttons");
-        deltaField.setHorizontalAlignment(JTextField.RIGHT);
-        // as tall as the joined buttons beside it, so the row lines up
-        deltaField.setPreferredSize(new Dimension(deltaField.getPreferredSize().width, JoinedButtons.HEIGHT));
-        JButton upButton = new JButton("Up");
-        JButton downButton = new JButton("Down");
-        JButton equalsButton = new JButton("=");
-        upButton.setToolTipText("Increase selected values by delta");
-        downButton.setToolTipText("Decrease selected values by delta");
-        equalsButton.setToolTipText("Set selected cells to a value");
         Action horizontalAction = new AbstractAction("H") {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -341,20 +334,12 @@ public class TuningTableView {
         JButton interpolateButton = new JButton(interpolateAction);
         JButton smoothButton = new JButton(smoothAction);
 
-        upButton.addActionListener(e -> applyDelta(deltaField, 1));
-        downButton.addActionListener(e -> applyDelta(deltaField, -1));
-        equalsButton.addActionListener(e -> showSetDialog());
         horizontalButton.setToolTipText("Interpolate Horizontal - Key: H");
         verticalButton.setToolTipText("Interpolate Vertical - Key: V");
-        interpolateButton.setToolTipText("Interpolate selected cells - Key: /");
+        interpolateButton.setToolTipText("Interpolate selected cells - Key: I");
         smoothButton.setToolTipText("Smooth selected cells - Key: S");
 
-        JLabel deltaLabel = new JLabel("Delta");
-        editControls.add(deltaLabel);
-        editControls.add(deltaField);
-        editControls.add(upButton);
-        editControls.add(downButton);
-        editControls.add(equalsButton);
+        editControls.addAll(delta.controls());
         editControls.add(horizontalButton);
         editControls.add(verticalButton);
         editControls.add(interpolateButton);
@@ -370,26 +355,25 @@ public class TuningTableView {
         topPanel.add(unburnedCountLabel);
 
         if (!viewMode) {
-            // The label and its field wrap together.
-            JPanel delta = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-            delta.add(deltaLabel);
-            delta.add(deltaField);
-            topPanel.add(delta);
-            // Related actions share one outlined control, like the other console toolbars.
-            topPanel.add(new JoinedButtons(upButton, downButton, equalsButton));
+            // The label and its field wrap together, then the joined operators.
+            for (JComponent part : delta.toolbarParts()) {
+                topPanel.add(part);
+            }
             topPanel.add(new JoinedButtons(horizontalButton, verticalButton));
             topPanel.add(new JoinedButtons(interpolateButton, smoothButton));
             topPanel.add(new JoinedButtons(rebinButton));
 
-            InputMap inputMap = content.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+            // Only while the grid has focus, so typing in Δ or another field never interpolates.
+            InputMap inputMap = table.getInputMap(JComponent.WHEN_FOCUSED);
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_H, 0), "interpolateHorizontal");
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_V, 0), "interpolateVertical");
-            inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, 0), "interpolateSelection");
+            inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_I, 0), "interpolateSelection");
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, 0), "smoothSelection");
-            content.getActionMap().put("interpolateHorizontal", tableShortcut(horizontalAction));
-            content.getActionMap().put("interpolateVertical", tableShortcut(verticalAction));
-            content.getActionMap().put("interpolateSelection", tableShortcut(interpolateAction));
-            content.getActionMap().put("smoothSelection", tableShortcut(smoothAction));
+            table.getActionMap().put("interpolateHorizontal", tableShortcut(horizontalAction));
+            table.getActionMap().put("interpolateVertical", tableShortcut(verticalAction));
+            table.getActionMap().put("interpolateSelection", tableShortcut(interpolateAction));
+            table.getActionMap().put("smoothSelection", tableShortcut(smoothAction));
+            delta.bindFocusKey(table, () -> !full3D && xAxisEditingColumn < 0);
         }
 
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
@@ -951,8 +935,7 @@ public class TuningTableView {
         }
         bindNumericEntry('.');
         bindNumericEntry(',');
-        bindValueAdjustment('+', 1);
-        bindValueAdjustment('-', -1);
+        delta.bindOperatorKeys(table, () -> !viewMode && xAxisEditingColumn < 0, this::applyDeltaOperation);
         for (boolean backwards : new boolean[]{false, true}) {
             String key = backwards ? "BACK_SPACE" : "DELETE";
             bindKey(table, JComponent.WHEN_FOCUSED, key, key, new AbstractAction() {
@@ -1067,25 +1050,44 @@ public class TuningTableView {
         });
     }
 
-    private void bindValueAdjustment(char character, double delta) {
-        Action action = new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (viewMode || xAxisEditingColumn >= 0) {
-                    return;
-                }
-                if (table.isEditing()) {
-                    ((JTextField) table.getEditorComponent()).replaceSelection(Character.toString(character));
-                } else {
-                    selectionInput = "";
-                    adjustSelectedValues(delta);
+    DeltaControls getDeltaControlsForTests() {
+        return delta;
+    }
+
+    JTextField getDeltaFieldForTests() {
+        return delta.field;
+    }
+
+    /**
+     * Applies Δ to every selected value cell, skipping the axis column: one edit with one
+     * {@code onEdit}. Nothing changes when Δ is not a number, or for ÷ 0.
+     */
+    void applyDeltaOperation(DeltaOperation operation) {
+        if (viewMode || full3D || !(table.getModel() instanceof TuningTableModel)) {
+            return;
+        }
+        double delta = this.delta.value();
+        if (Double.isNaN(delta) || !finishXAxisEdit(true) || !finishCellEdit(false)) {
+            return;
+        }
+        selectionInput = "";
+        TuningTableModel model = (TuningTableModel) table.getModel();
+        int[] selectedRows = table.getSelectedRows();
+        boolean changed = false;
+        for (int selectedRow : selectedRows) {
+            int row = model.data.length - 1 - selectedRow;
+            for (int selectedColumn : getSelectedDataColumns()) {
+                int column = selectedColumn - 1;
+                Double old = model.data[row][column];
+                double value = operation.apply(old == null ? Double.NaN : old, delta);
+                if (old != null && Double.isFinite(old) && Double.isFinite(value) && Double.compare(old, value) != 0) {
+                    model.data[row][column] = value;
+                    changed = true;
                 }
             }
-        };
-        // Character bindings cover the main keyboard and numpad without handling a key twice.
-        for (String modifier : new String[]{"", "shift "}) {
-            bindKey(table, JComponent.WHEN_FOCUSED, modifier + "typed " + character,
-                "adjustValue" + character, action);
+        }
+        if (changed) {
+            commitDiscreteEdit(model, selectedRows, table.getSelectedColumns());
         }
     }
 
@@ -1464,33 +1466,6 @@ public class TuningTableView {
         }
     }
 
-    protected int showConfirmDialog(JPanel panel) {
-        return JOptionPane.showConfirmDialog(table, panel, "Set Value", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-    }
-
-    private void showSetDialog() {
-        int[] selectedRows = table.getSelectedRows();
-        int[] selectedCols = table.getSelectedColumns();
-
-        if (selectedRows.length == 0 || selectedCols.length == 0) {
-            return;
-        }
-
-        JTextField valueField = new JTextField("70", 10);
-        JPanel panel = new JPanel(new GridLayout(0, 1));
-        panel.add(new JLabel("Value:"));
-        panel.add(valueField);
-
-        int result = showConfirmDialog(panel);
-        if (result == JOptionPane.OK_OPTION) {
-            try {
-                double value = DecimalInput.parse(valueField.getText());
-                setValue(value, selectedRows, selectedCols);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-    }
-
     protected void setValue(double value, int[] selectedRows, int[] selectedCols) {
         TuningTableModel model = (TuningTableModel) table.getModel();
 
@@ -1624,7 +1599,7 @@ public class TuningTableView {
         }
         if (changed) {
             selectionInput = "";
-            commitEdit(model, rows, columns);
+            commitDiscreteEdit(model, rows, columns);
         }
         return changed;
     }
@@ -1793,7 +1768,7 @@ public class TuningTableView {
         if (y.changed) {
             System.arraycopy(orientAxis(y.newStored, invertY), 0, model.yBins, 0, model.yBins.length);
         }
-        commitEdit(model, table.getSelectedRows(), table.getSelectedColumns());
+        commitDiscreteEdit(model, table.getSelectedRows(), table.getSelectedColumns());
         if (!sharedValues.isEmpty()) {
             onSharedTablesEdit.run();
         }
@@ -2108,6 +2083,23 @@ public class TuningTableView {
         return true;
     }
 
+    /**
+     * [tag:undo_boundary] Ends the tune's current undo step; the Tuning tab flushes its undo grouping.
+     */
+    public void setOnUndoBoundary(Runnable onUndoBoundary) {
+        this.onUndoBoundary = onUndoBoundary == null ? () -> { } : onUndoBoundary;
+    }
+
+    /**
+     * A one-shot operation (Δ, interpolate, smooth, paste): its own undo step, however fast the
+     * next one follows. Typed digits and wheel steps stay grouped by the toolbar's idle timer.
+     */
+    private void commitDiscreteEdit(TuningTableModel model, int[] selectedRows, int[] selectedCols) {
+        onUndoBoundary.run();
+        commitEdit(model, selectedRows, selectedCols);
+        onUndoBoundary.run();
+    }
+
     private void commitEdit(TuningTableModel model, int[] selectedRows, int[] selectedCols) {
         int leadRow = activeRow();
         int leadColumn = activeColumn();
@@ -2128,31 +2120,6 @@ public class TuningTableView {
         updateSurfaces(model.data, model.xBins, model.yBins);
         if (wroteImage && onEdit != null) {
             onEdit.run();
-        }
-    }
-
-    private void applyDelta(JTextField deltaField, int sign) {
-        try {
-            double delta = DecimalInput.parse(deltaField.getText()) * sign;
-            TuningTableModel model = (TuningTableModel) table.getModel();
-            int[] selectedRows = table.getSelectedRows();
-            int[] selectedCols = table.getSelectedColumns();
-
-            if (selectedRows.length == 0 || selectedCols.length == 0) {
-                return;
-            }
-
-            for (int row : selectedRows) {
-                for (int col : selectedCols) {
-                    if (col == 0) {
-                        continue; // Skip axis column
-                    }
-                    int reversedRowIndex = model.data.length - 1 - row;
-                    model.data[reversedRowIndex][col - 1] += delta;
-                }
-            }
-            commitEdit(model, selectedRows, selectedCols);
-        } catch (NumberFormatException ignored) {
         }
     }
 
@@ -2188,7 +2155,7 @@ public class TuningTableView {
         }
 
         if (changed) {
-            commitEdit(model, selectedRows, table.getSelectedColumns());
+            commitDiscreteEdit(model, selectedRows, table.getSelectedColumns());
         }
     }
 
@@ -2236,7 +2203,7 @@ public class TuningTableView {
         }
 
         if (changed) {
-            commitEdit(model, selectedRows, table.getSelectedColumns());
+            commitDiscreteEdit(model, selectedRows, table.getSelectedColumns());
         }
     }
 
@@ -2280,7 +2247,7 @@ public class TuningTableView {
         }
 
         if (changed) {
-            commitEdit(model, selectedRows, table.getSelectedColumns());
+            commitDiscreteEdit(model, selectedRows, table.getSelectedColumns());
         }
     }
 
@@ -2330,7 +2297,7 @@ public class TuningTableView {
         }
 
         if (changed) {
-            commitEdit(model, selectedRows, table.getSelectedColumns());
+            commitDiscreteEdit(model, selectedRows, table.getSelectedColumns());
         }
     }
 
@@ -2394,6 +2361,7 @@ public class TuningTableView {
         currentIni = iniFile;
         currentTableName = tableName;
         orientationNode = orientationConfig.getChild(tableName);
+        delta.load(orientationNode);
         flipAxes = orientationNode.getBoolProperty("flip_xy");
         invertX = orientationNode.getBoolProperty("invert_x");
         invertY = orientationNode.getBoolProperty("invert_y");

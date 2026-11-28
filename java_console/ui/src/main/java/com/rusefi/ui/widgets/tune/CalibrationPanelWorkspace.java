@@ -43,6 +43,7 @@ public final class CalibrationPanelWorkspace {
     private final WindowFactory windowFactory;
     private final Supplier<List<Rectangle>> screens;
     private Consumer<ConfigurationImage> onConfigChange = image -> { };
+    private Runnable undoBoundary = () -> { };
     private Supplier<ConfigurationImage> burnedImage = () -> null;
     private PinoutLink onShowInPinout = value -> { };
     /** Passes show and preview on to whichever link is set when the button is used. */
@@ -107,6 +108,7 @@ public final class CalibrationPanelWorkspace {
         primary.setOnViewChanged(this::primaryViewChanged);
         primary.setOnTableOrientationChange(() -> orientationChanged(primary));
         primary.setOnConfigChange(changed -> edited(primary, changed));
+        primary.setOnUndoBoundary(() -> undoBoundary.run());
         primary.setOnShowInPinout(pinoutLink);
         primary.setSettingOpener(settingOpener);
         for (int i = 0; i < this.config.getIntProperty("count", 0); i++) {
@@ -137,6 +139,11 @@ public final class CalibrationPanelWorkspace {
 
     public void setOnConfigChange(Consumer<ConfigurationImage> listener) {
         onConfigChange = listener;
+    }
+
+    /** [tag:undo_boundary] Ends the current undo step, for the main page and every detached panel. */
+    public void setOnUndoBoundary(Runnable undoBoundary) {
+        this.undoBoundary = undoBoundary == null ? () -> { } : undoBoundary;
     }
 
     /** [tag:unburned_marks] The last burned tune, for the main page and every detached panel. */
@@ -419,6 +426,7 @@ public final class CalibrationPanelWorkspace {
         panel.widget = new CalibrationDialogWidget(uiContext, tableOrientationConfig);
         panel.scroll = new JScrollPane(panel.widget.getViewportPane());
         panel.widget.setOnConfigChange(changed -> edited(panel.widget, changed));
+        panel.widget.setOnUndoBoundary(() -> undoBoundary.run());
         CalibrationDialogWidget widget = panel.widget;
         panel.widget.setOnTableOrientationChange(() -> orientationChanged(widget));
         panel.widget.setOnShowInPinout(pinoutLink);

@@ -1,0 +1,172 @@
+package com.rusefi.ui.widgets.tune;
+
+import com.opensr5.ConfigurationImage;
+import com.opensr5.ConfigurationImageGetterSetter;
+import com.opensr5.ConfigurationImageTestHelper;
+import com.opensr5.ini.IniFileMetaInfo;
+import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.field.ArrayIniField;
+import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ini.reader.IniFileReaderUtil;
+import org.junit.jupiter.api.Test;
+
+import javax.swing.*;
+import java.awt.event.ActionEvent;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/** Δ with + − × ÷ = on curves: the selected Y values, as on a table's value cells. */
+class CurveDeltaTest {
+    private final IniFileModel ini;
+    private final ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(32);
+    private final ArrayIniField bins;
+    private final ArrayIniField values;
+
+    CurveDeltaTest() throws Throwable {
+        String text = "[Constants]\npage = 1\n"
+            + "ratioBins = array, F32, 0, [4], \"C\", 1, 0, -40, 150, 0\n"
+            + "ratioValues = array, F32, 16, [4], \"ratio\", 1, 0, 0, 5, 2\n"
+            + "[CurveEditor]\ncurve = ratioCurve, \"Ratio\"\n"
+            + "columnLabel = \"Temperature\", \"Ratio\"\n"
+            + "xAxis = -40, 120, 9\nyAxis = 0, 2, 11\n"
+            + "xBins = ratioBins\nyBins = ratioValues\n";
+        IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+        when(meta.getnPages()).thenReturn(1);
+        when(meta.getPageSize(0)).thenReturn(32);
+        when(meta.getSignature()).thenReturn("test");
+        ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))), "test", meta);
+        bins = (ArrayIniField) ini.findIniField("ratioBins").get();
+        values = (ArrayIniField) ini.findIniField("ratioValues").get();
+        ConfigurationImageGetterSetter.setArrayValues(bins, image, new Double[]{-40.0, 0.0, 40.0, 80.0});
+        ConfigurationImageGetterSetter.setArrayValues(values, image, new Double[]{1.0, 1.0, 1.0, 1.0});
+    }
+
+    @Test
+    void keysApplyDeltaToTheSelectedValues() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = curve();
+            StringBuilder events = new StringBuilder();
+            widget.setOnEdit(() -> events.append('e'));
+            widget.setOnUndoBoundary(() -> events.append('|'));
+            JTable table = widget.getTableForTests();
+            table.setRowSelectionInterval(1, 2);
+            table.setColumnSelectionInterval(0, 1);
+            JTextField delta = widget.getDeltaControlsForTests().field;
+            assertEquals("1", delta.getText());
+
+            delta.setText("0,5");
+            pressKey(table, "typed +");
+            assertArrayEquals(new Double[]{1.0, 1.5, 1.5, 1.0}, stored(values));
+            delta.setText("2");
+            pressKey(table, "shift typed *");
+            assertArrayEquals(new Double[]{1.0, 3.0, 3.0, 1.0}, stored(values));
+            pressKey(table, "typed /");
+            pressKey(table, "typed -");
+            // 3 ÷ 2 = 1.5, then 1.5 − 2 stops at the field's minimum of 0
+            assertArrayEquals(new Double[]{1.0, 0.0, 0.0, 1.0}, stored(values));
+            delta.setText("10");
+            pressKey(table, "typed =");
+            assertArrayEquals(new Double[]{1.0, 5.0, 5.0, 1.0}, stored(values), "= stops at the field's maximum of 5");
+            assertEquals("|e||e||e||e||e|", events.toString(), "each operation is its own undo step");
+            assertArrayEquals(new Double[]{-40.0, 0.0, 40.0, 80.0}, stored(bins), "X breakpoints are never changed");
+            assertArrayEquals(new int[]{1, 2}, table.getSelectedRows(), "the selection stays");
+        });
+    }
+
+    @Test
+    void onlyTheXColumnSelectedChangesNothing() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = curve();
+            JTable table = widget.getTableForTests();
+            table.setRowSelectionInterval(0, 3);
+            table.setColumnSelectionInterval(0, 0);
+            pressKey(table, "typed +");
+            assertArrayEquals(new Double[]{1.0, 1.0, 1.0, 1.0}, stored(values));
+            assertArrayEquals(new Double[]{-40.0, 0.0, 40.0, 80.0}, stored(bins));
+        });
+    }
+
+    @Test
+    void typingANumberKeepsItsSignAndDTypesDelta() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = curve();
+            List<JComponent> focused = new ArrayList<>();
+            widget.getDeltaControlsForTests().focusRequest = focused::add;
+            JTable table = widget.getTableForTests();
+            table.changeSelection(1, 1, false, false);
+
+            pressKey(table, "typed d");
+            assertFalse(table.isEditing(), "the d of D does not start an edit");
+            pressKey(table, "D");
+            JTextField delta = widget.getDeltaControlsForTests().field;
+            assertSame(delta, focused.get(0));
+            assertEquals(delta.getText(), delta.getSelectedText());
+            pressKey(delta, "ENTER");
+            assertSame(table, focused.get(1));
+
+            assertTrue(table.editCellAt(1, 1));
+            ((JTextField) table.getEditorComponent()).setText("");
+            pressKey(table, "typed -");
+            pressKey(table, "typed *");
+            assertEquals("-", ((JTextField) table.getEditorComponent()).getText());
+            pressKey(table, "D");
+            assertEquals(2, focused.size(), "D does nothing while a number is being typed");
+        });
+    }
+
+    @Test
+    void deltaIsRememberedPerCurve() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Node settings = new Node();
+            CurveWidget widget = curve();
+            widget.setPreferences(settings.getChild("ratioCurve"));
+            widget.getDeltaControlsForTests().field.setText("0.25");
+            CurveWidget again = curve();
+            again.setPreferences(settings.getChild("ratioCurve"));
+            assertEquals("0.25", again.getDeltaControlsForTests().field.getText());
+        });
+    }
+
+    @Test
+    void readOnlyCurvesHaveNoDelta() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = new CurveWidget(ini.getCurves().get("ratioCurve"), ini, image, image, true);
+            JTable table = widget.getTableForTests();
+            assertNull(table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke("typed +")));
+            assertNull(table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke("D")));
+            assertFalse(widget.getDeltaControlsForTests().field.isShowing());
+            widget.applyDeltaOperation(DeltaOperation.SET);
+            assertArrayEquals(new Double[]{1.0, 1.0, 1.0, 1.0}, stored(values));
+        });
+    }
+
+    private CurveWidget curve() {
+        return new CurveWidget(ini.getCurves().get("ratioCurve"), ini, image);
+    }
+
+    private Double[] stored(ArrayIniField field) {
+        Double[][] cells = ConfigurationImageGetterSetter.getArrayValues(field, image);
+        Double[] flat = new Double[cells.length * cells[0].length];
+        int index = 0;
+        for (Double[] row : cells) {
+            for (Double value : row) {
+                flat[index++] = value;
+            }
+        }
+        return flat;
+    }
+
+    private static void pressKey(JComponent component, String key) {
+        KeyStroke stroke = KeyStroke.getKeyStroke(key);
+        Object actionKey = component.getInputMap(JComponent.WHEN_FOCUSED).get(stroke);
+        Action action = component.getActionMap().get(actionKey);
+        assertNotNull(action, "Missing action for " + key);
+        action.actionPerformed(new ActionEvent(component, ActionEvent.ACTION_PERFORMED, key));
+    }
+}

@@ -107,6 +107,7 @@ public class CalibrationDialogWidget {
     private final List<Runnable> unburnedViewRefreshers = new ArrayList<>();
     /** [tag:rebin_shared_axes] Editable tables on the page shown, reloaded when another one's re-bin rewrites them. */
     private final List<TuningTableView> tableViews = new ArrayList<>();
+    private Runnable onUndoBoundary = () -> { };
 
     /** Also reports replacements from navigation, undo, discard, and loading another tune. */
     public void setOnViewChanged(Runnable listener) {
@@ -127,6 +128,14 @@ public class CalibrationDialogWidget {
 
     public void setOnConfigChange(Consumer<ConfigurationImage> onConfigChange) {
         this.onConfigChange = onConfigChange;
+    }
+
+    /**
+     * [tag:undo_boundary] Ends the tune's current undo step. A table runs it before and after a one-shot
+     * operation (Δ, interpolate, smooth, paste), so each is its own step however fast they follow.
+     */
+    public void setOnUndoBoundary(Runnable onUndoBoundary) {
+        this.onUndoBoundary = onUndoBoundary == null ? () -> { } : onUndoBoundary;
     }
 
     public void setOnShowInPinout(PinoutLink onShowInPinout) {
@@ -298,6 +307,7 @@ public class CalibrationDialogWidget {
                     }
                 }
             });
+            view.setOnUndoBoundary(() -> onUndoBoundary.run());
             view.show3D(show3D);
             return view.getContent();
         }
@@ -380,6 +390,9 @@ public class CalibrationDialogWidget {
                 notifyEdit.run();
                 refreshUnburnedMarks();
             });
+            widget.setOnUndoBoundary(() -> onUndoBoundary.run());
+            // Δ is remembered per curve, beside the tables' per-table options
+            widget.setPreferences(tableOrientationConfig.getChild(curve.getCurveId()));
             return widget.getContentPane();
         }
         if (xField.getPageIndex() != yField.getPageIndex()) {

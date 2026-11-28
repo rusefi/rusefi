@@ -275,23 +275,12 @@ public class TuningTableViewTest {
 
     /**
      * Users with regional settings type a comma as the decimal separator: cells, the cell editor,
-     * axis values, the delta field, the = dialog and the comma key.
+     * axis values, the Δ field and the comma key.
      */
     @Test
     public void commaDecimalSeparator() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            AtomicReference<String> dialogText = new AtomicReference<>();
-            TuningTableView view = new TuningTableView("Comma") {
-                @Override
-                protected int showConfirmDialog(JPanel panel) {
-                    for (Component component : panel.getComponents()) {
-                        if (component instanceof JTextField) {
-                            ((JTextField) component).setText(dialogText.get());
-                        }
-                    }
-                    return JOptionPane.OK_OPTION;
-                }
-            };
+            TuningTableView view = new TuningTableView("Comma");
             IniFileModel ini = mock(IniFileModel.class);
             TableModel definition = mock(TableModel.class);
             ArrayIniField z = new ArrayIniField("z", 0, FieldType.UINT8, 2, 2, "", 0.1, "0", "25", "1");
@@ -319,14 +308,14 @@ public class TuningTableViewTest {
             assertEquals(12.5, ConfigurationImageGetterSetter.getArrayValues(y, image)[0][0], 0.001, "Y axis");
 
             table.changeSelection(1, 1, false, false);
-            findTextField(view.getContent(), "0.5").setText("0,5");
-            findButton(view.getContent(), "Up").doClick();
+            view.getDeltaFieldForTests().setText("0,5");
+            findButton(view.getContent(), "+").doClick();
             assertEquals(1.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[0][0], 0.001, "delta");
 
             table.changeSelection(1, 2, false, false);
-            dialogText.set("7,5");
+            view.getDeltaFieldForTests().setText("7,5");
             findButton(view.getContent(), "=").doClick();
-            assertEquals(7.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[0][1], 0.001, "= dialog");
+            assertEquals(7.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[0][1], 0.001, "= sets Δ");
 
             table.changeSelection(0, 2, false, false);
             assertTrue(table.editCellAt(0, 2));
@@ -1193,14 +1182,7 @@ public class TuningTableViewTest {
     @Test
     public void testAxisEditingWritesSeparateAxisImage() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            AtomicInteger headerDialogs = new AtomicInteger();
-            TuningTableView view = new TuningTableView("Axes") {
-                @Override
-                protected int showConfirmDialog(JPanel panel) {
-                    headerDialogs.incrementAndGet();
-                    return JOptionPane.CANCEL_OPTION;
-                }
-            };
+            TuningTableView view = new TuningTableView("Axes");
             IniFileModel ini = mock(IniFileModel.class);
             TableModel definition = mock(TableModel.class);
             ArrayIniField z = new ArrayIniField("z", 0, FieldType.UINT8, 2, 2, "", 1, "0", "255", "0");
@@ -1228,7 +1210,6 @@ public class TuningTableViewTest {
             Rectangle header = table.getTableHeader().getHeaderRect(1);
             table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
                 System.currentTimeMillis(), 0, header.x + 5, 10, 2, false, MouseEvent.BUTTON1));
-            assertEquals(0, headerDialogs.get(), "Axis editing must not open a dialog");
             JTextField inlineAxis = findTextField(table.getTableHeader(), table.getColumnName(1));
             assertNotNull(inlineAxis);
             assertTrue(inlineAxis.isVisible());
@@ -1313,7 +1294,6 @@ public class TuningTableViewTest {
                 System.currentTimeMillis(), 0, header.x + 5, 10, 2, false, MouseEvent.BUTTON1));
             assertArrayEquals(afterEdits, axisImage.getContent());
             assertFalse(findTextField(comparison.getTableHeader(), "").isVisible());
-            assertEquals(0, headerDialogs.get());
         });
     }
 
@@ -1336,18 +1316,13 @@ public class TuningTableViewTest {
 
         assertTrue(table.isCellSelected(0, 1));
 
-        // Apply delta
-        JTextField deltaField = findTextField(view.getContent(), "0.5");
-        assertNotNull(deltaField);
-
-        // Simulate click Up (via private method access or just calling it if it was public,
-        // but since I'm testing the behavior I'll use the buttons)
-        JButton upButton = findButton(view.getContent(), "Up");
-        assertNotNull(upButton);
-        upButton.doClick();
+        view.getDeltaFieldForTests().setText("0.5");
+        JButton addButton = findButton(view.getContent(), "+");
+        assertNotNull(addButton);
+        addButton.doClick();
 
         // Check selection still exists
-        assertTrue(table.isCellSelected(0, 1), "Selection should be preserved after Up");
+        assertTrue(table.isCellSelected(0, 1), "Selection should be preserved after +");
 
         // Check value updated
         // rowIndex 0 in table is reversedRowIndex 1 in data (data.length - 1 - 0)
@@ -1391,11 +1366,10 @@ public class TuningTableViewTest {
         table.setRowSelectionInterval(0, 0);
         table.setColumnSelectionInterval(1, 1);
 
-        // We can't easily test JOptionPane.showConfirmDialog in a headless unit test
-        // but we can test the underlying logic if we extract it or if we mock JOptionPane.
-        // For now, I'll just verify the button exists.
-        JButton equalsButton = findButton(view.getContent(), "=");
-        assertNotNull(equalsButton);
+        view.getDeltaFieldForTests().setText("7");
+        findButton(view.getContent(), "=").doClick();
+        assertEquals(7.0, data[1][0], 0.001, "= sets the selection to Δ, without a dialog");
+        assertEquals(1.0, data[0][0], 0.001);
     }
 
     @Test
@@ -1414,15 +1388,15 @@ public class TuningTableViewTest {
         assertTrue(interpolateButton.getParent().isVisible());
         assertEquals("Interpolate Horizontal - Key: H", horizontalButton.getToolTipText());
         assertEquals("Interpolate Vertical - Key: V", verticalButton.getToolTipText());
-        assertEquals("Interpolate selected cells - Key: /", interpolateButton.getToolTipText());
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_H, 0)));
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_V, 0)));
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, 0)));
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_S, 0)));
+        assertEquals("Interpolate selected cells - Key: I", interpolateButton.getToolTipText());
+        // grid focus only: typing in Δ or another field never interpolates
+        for (int key : new int[]{KeyEvent.VK_H, KeyEvent.VK_V, KeyEvent.VK_I, KeyEvent.VK_S}) {
+            assertNotNull(table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(key, 0)));
+            assertNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .get(KeyStroke.getKeyStroke(key, 0)));
+        }
+        assertEquals("deltaOperationDIVIDE",
+            table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke("typed /")), "/ now divides");
     }
 
     @Test
@@ -1452,10 +1426,7 @@ public class TuningTableViewTest {
         table.setRowSelectionInterval(0, 1);
         table.setColumnSelectionInterval(1, 3);
 
-        Object actionKey = view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_H, 0));
-        view.getContent().getActionMap().get(actionKey).actionPerformed(
-            new ActionEvent(table, ActionEvent.ACTION_PERFORMED, "H"));
+        pressKey(table, "H");
 
         Double[][] encoded = ConfigurationImageGetterSetter.getArrayValues(zField, image);
         assertArrayEquals(new Double[]{40.0, 61.0, 81.0}, encoded[0]);
@@ -1613,14 +1584,14 @@ public class TuningTableViewTest {
     @Test
     public void testViewModeHidesButtons() {
         TuningTableView view = new TuningTableView("Test", true);
-        assertNull(findButton(view.getContent(), "Up"), "Up button should be hidden in viewMode");
-        assertNull(findButton(view.getContent(), "Down"), "Down button should be hidden in viewMode");
-        assertNull(findButton(view.getContent(), "="), "Equals button should be hidden in viewMode");
+        for (String operator : new String[]{"+", "−", "×", "÷", "="}) {
+            assertNull(findButton(view.getContent(), operator), operator + " should be hidden in viewMode");
+        }
         assertNull(findButton(view.getContent(), "H"), "Horizontal interpolate should be hidden in viewMode");
         assertNull(findButton(view.getContent(), "V"), "Vertical interpolate should be hidden in viewMode");
         assertNull(findButton(view.getContent(), "Interpolate"), "Interpolate should be hidden in viewMode");
         assertNull(findButton(view.getContent(), "Smooth"), "Smooth should be hidden in viewMode");
-        assertNull(findTextField(view.getContent(), "0.5"), "Delta field should be hidden in viewMode");
+        assertNull(findTextField(view.getContent(), "1"), "Δ field should be hidden in viewMode");
     }
 
     @Test
@@ -1682,7 +1653,7 @@ public class TuningTableViewTest {
             JTable table = findTable(view.getContent());
             pressKey(table, "F2");
             JTextField editor = (JTextField) table.getEditorComponent();
-            pressKey(view.getContent(), "S");
+            pressKey(table, "S");
             assertEquals(0, edits.get(), "Bulk shortcuts must not change values while typing an edit");
             for (String invalid : new String[]{"abc", "", "NaN", "Infinity"}) {
                 editor.setText(invalid);

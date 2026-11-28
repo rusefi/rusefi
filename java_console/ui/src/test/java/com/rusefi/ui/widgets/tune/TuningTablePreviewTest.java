@@ -192,11 +192,11 @@ class TuningTablePreviewTest {
             assertTrue(view.is3DShown());
             assertFalse(tableSegment.isSelected(), "Only one view is selected");
             assertFalse(preview.isVisible());
-            assertFalse(findButton(view.getContent(), "Up").isEnabled(), "Grid editing is off while the grid is hidden");
+            assertFalse(findButton(view.getContent(), "+").isEnabled(), "Grid editing is off while the grid is hidden");
             tableSegment.doClick();
             assertFalse(view.is3DShown());
             assertTrue(preview.isVisible());
-            assertTrue(findButton(view.getContent(), "Up").isEnabled());
+            assertTrue(findButton(view.getContent(), "+").isEnabled());
             resize(cards, 600, 180);
             assertFalse(preview.isVisible());
             resize(cards, 600, 400);
@@ -293,7 +293,7 @@ class TuningTablePreviewTest {
                 layoutTree(scroll);
             }
             JPanel toolbar = (JPanel) view.getContent().getComponent(0);
-            for (String text : new String[]{"Table", "Both", "3D", "Up", "Down", "=", "H", "V", "Interpolate", "Smooth"}) {
+            for (String text : new String[]{"Table", "Both", "3D", "+", "−", "×", "÷", "=", "H", "V", "Interpolate", "Smooth"}) {
                 AbstractButton button = findButtonOfType(toolbar, text, AbstractButton.class);
                 assertNotNull(button, text);
                 Rectangle bounds = SwingUtilities.convertRectangle(button.getParent(), button.getBounds(), toolbar);
