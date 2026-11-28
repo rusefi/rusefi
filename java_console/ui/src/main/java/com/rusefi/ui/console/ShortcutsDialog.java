@@ -49,18 +49,24 @@ final class ShortcutsDialog extends JDialog {
                     + "They are off while the table's 3D view is shown; switch to Table or Both to edit.",
             "H  Interpolate horizontally between the selected endpoints in each row.",
             "V  Interpolate vertically between the selected endpoints in each column.",
-            "/  Interpolate the selection: horizontal for one row, vertical for one column,",
+            "I  Interpolate the selection: horizontal for one row, vertical for one column,",
             "   or between the four corners for a rectangular block.",
             "S  Smooth the selected cells using neighboring values.",
-            "These keys have no Ctrl or Alt modifier. Focus in a text field can consume "
-                    + "typing instead, so return focus to the table before using them.",
+            "These keys have no Ctrl or Alt modifier and work only while the table has focus, "
+                    + "so typing in Δ or another field never triggers them.",
             "",
             "Arrow keys    Move the selected cell; stop at the value-grid edges.",
             "Home / End    First / last value column in the current row.",
             "Ctrl+Home / Ctrl+End  First / last row, keeping the current column.",
-            "+ / -         Increase / decrease selected data values by 1, regardless of precision.",
+            "+ / -         Add / subtract Δ (the field beside the + − × ÷ = buttons, 1 by default)",
+            "              to the selected values.",
+            "* / /         Multiply / divide the selected values by Δ; zeros stay 0, and ÷ 0 does nothing.",
+            "=             Set the selected values to Δ.",
+            "D             Type Δ: the cursor goes to Δ with its text selected. Enter or Esc",
+            "              there goes back to the cells, keeping the selection. Example: D 3 Enter + + -.",
+            "              An invalid Δ is outlined in red and the operators do nothing.",
             "              Main keyboard or numpad, with table focus and no Ctrl or Alt modifier.",
-            "              While editing a number, these keys enter signs as text.",
+            "              While editing a number, + and - enter signs as text; * / = do nothing.",
             "Mouse wheel over the grid  Scrolls the page until you click in the table. After a click,",
             "              adjust selected values by their displayed precision, until the pointer",
             "              leaves the table or focus moves elsewhere.",
@@ -91,19 +97,19 @@ final class ShortcutsDialog extends JDialog {
             "Period (.) or comma (,) increments by one precision step outside numeric entry;",
             "within a number either one enters the decimal point. Bulk entry always skips axis values.",
             "Typed numbers accept . or , as the decimal separator (2,5 is 2.5): cells, axis values,",
-            "the delta field and the = dialog, in tables and curves.",
+            "and Δ, in tables and curves.",
             "The active value cell's X and Y scale labels are softly highlighted.",
             "Shift+click extends a selection; Ctrl+click toggles a cell.",
             "",
-            "Up and Down toolbar buttons change selected values by the delta field "
-                    + "(initially 0.5). The = button sets a value for the selection. These buttons "
-                    + "have no dedicated shortcuts. Arrow keys select cells; they do not change values.",
+            "The + − × ÷ = toolbar buttons apply Δ like the keys. Δ is remembered for each table. "
+                    + "Arrow keys select cells; they do not change values.",
             "Rebin… moves the axis breakpoints and recalculates the values so the engine sees the "
                     + "same values; tables sharing an axis are re-binned too. It has no shortcut; in the "
                     + "dialog, Enter accepts and Esc cancels.",
             "Tune Undo and Redo are toolbar buttons without dedicated shortcuts.",
             "In curve tables, type to replace a cell value, Enter to accept, or Esc to cancel "
-                    + "an edit. Curve tables have no dedicated increase/decrease shortcuts.",
+                    + "an edit. Δ and + - * / = and D work as in tables, on the selected Y values; "
+                    + "X breakpoints are left alone. To type a negative value, press F2 or double-click first.",
             "",
             "LOG VIEWER",
             "Ctrl+O  Open a data log (.mlg or .msl) while the Log Viewer tab has focus.",

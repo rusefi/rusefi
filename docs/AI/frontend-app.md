@@ -180,7 +180,10 @@ The tune image has several distinct meanings:
 
 The [`TuningToolbarWidget`](../../java_console/ui/src/main/java/com/rusefi/ui/widgets/tune/TuningToolbarWidget.java)
 owns Undo, Redo, Discard, Load, Save, and Burn controls. Edits are grouped
-into undo steps after a short idle period. A separate short debounce sends
+into undo steps after a short idle period (`IDLE_TIMEOUT_MS`). One-shot edits
+end the current step before and after themselves (`flushBeforeNavigate`,
+`[tag:undo_boundary]`), so each one is its own step even when it follows
+another quickly. A separate short debounce sends
 a snapshot of the working image to the ECU while connected.
 `BinaryProtocol.uploadChangesWithoutBurn` compares it with the ECU image and
 writes only changed byte ranges to ECU RAM. The engine can respond to those
@@ -222,6 +225,33 @@ sees the same value at every operating point. Points to keep in mind:
   no longer lining up: learned LTFT on another page, and curves using the axis as
   X. Other table views on the same page reload through
   `setOnSharedTablesEdit`/`reloadFromImage`; other windows refresh on any edit.
+
+### Editing tables from the keyboard
+
+The table editor
+([`TuningTableView`](../../java_console/ui/src/main/java/com/rusefi/ui/widgets/tune/TuningTableView.java))
+is built so a tuner selects cells with the mouse and does everything else with
+keys. The user-facing key list is `ShortcutsDialog`. The rules behind it:
+
+- **Δ operations.** The Δ field drives `+ − × ÷ =` (`DeltaOperation`). The
+  keys are bound as typed characters, with and without Shift, so the main
+  keyboard and the numpad work on any layout. While a cell is being typed into,
+  `+`/`-` are the number's sign and `* / =` are ignored. Δ defaults to 1 and is
+  stored per table as `delta` in the same preferences node as the flip/invert
+  options. D focuses Δ; Enter or Esc there returns to the grid. Field, buttons
+  and keys live in `DeltaControls`, shared with the curve editor (`CurveWidget`),
+  where they change the selected Y values only, within the field limits; the
+  curve's Δ is stored under its curve id.
+- **Letter shortcuts work only with grid focus.** H, V, I, S and D are bound in
+  the table's `WHEN_FOCUSED` map, not on the panel, so typing in Δ or an axis
+  editor never triggers them.
+- **One-shot operations end the undo step.** Δ operations, interpolate,
+  smooth and paste commit through `commitDiscreteEdit`. It runs the
+  `setOnUndoBoundary` hook before and after the edit. The hook reaches
+  `TuningPane` through `CalibrationDialogWidget` and
+  `CalibrationPanelWorkspace`, for detached panels too. A new one-shot table
+  action must use it. Typed digits and wheel steps must not: their idle
+  grouping keeps a typed number or a scroll as one step.
 
 ### Loading, saving, and compatibility
 

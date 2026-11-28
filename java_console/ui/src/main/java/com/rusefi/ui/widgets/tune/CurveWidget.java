@@ -82,8 +82,12 @@ public class CurveWidget {
     private final JLabel unburnedCountLabel = UnburnedCellMark.createCountLabel();
     /** Plots the whole range the values may take, from the field limits, instead of the INI's suggested range. */
     private final JToggleButton fitToLimitsButton = new JToggleButton("Fit to limits");
-    /** The row above the plot holding the toggle; hidden with it. */
+    /** The row above the plot: Δ and its operators, then the toggle; hidden for read-only curves. */
     private final JPanel toolbar = new JPanel();
+    private final JoinedButtons fitToLimitsGroup = new JoinedButtons(fitToLimitsButton);
+    /** Δ with + − × ÷ =, as in tables; applies to the selected Y values. */
+    private final DeltaControls delta = new DeltaControls(this::applyDeltaOperation);
+    private Runnable onUndoBoundary = () -> { };
 
     public CurveWidget(CurveModel curveModel, IniFileModel iniFileModel, ConfigurationImage ci) {
         this(curveModel, iniFileModel, ci, ci, false);
@@ -166,10 +170,17 @@ public class CurveWidget {
             canvas.repaint();
             table.repaint();
         });
-        toolbar.setLayout(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        toolbar.setLayout(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 0));
         toolbar.setOpaque(false);
-        toolbar.setBorder(BorderFactory.createEmptyBorder(0, 0, JoinedButtons.ROW_GAP, 0));
-        toolbar.add(new JoinedButtons(fitToLimitsButton));
+        toolbar.setBorder(BorderFactory.createEmptyBorder(0, -JoinedButtons.ROW_GAP, JoinedButtons.ROW_GAP, 0));
+        if (!readOnly) {
+            for (JComponent part : delta.toolbarParts()) {
+                toolbar.add(part);
+            }
+            delta.bindOperatorKeys(table, () -> !this.readOnly, this::applyDeltaOperation);
+            delta.bindFocusKey(table, () -> !this.readOnly);
+        }
+        toolbar.add(fitToLimitsGroup);
         gbc.gridx = 0;
         gbc.gridy = 0;
         gbc.gridwidth = 2;
@@ -232,8 +243,9 @@ public class CurveWidget {
         this.xValues = readArray(curveModel.getxBins(), iniFile, valuesImage);
         this.yValues = readArray(curveModel.getyBins(), iniFile, valuesImage);
         // Only where a field has both limits is there a whole range to show.
-        toolbar.setVisible(!readOnly && (Double.isFinite(yMin) && Double.isFinite(yMax) && yMin < yMax
-            || !xBinsFixed && Double.isFinite(xMin) && Double.isFinite(xMax) && xMin < xMax));
+        toolbar.setVisible(!readOnly);
+        fitToLimitsGroup.setVisible(Double.isFinite(yMin) && Double.isFinite(yMax) && yMin < yMax
+            || !xBinsFixed && Double.isFinite(xMin) && Double.isFinite(xMax) && xMin < xMax);
         fitScale();
 
         canvas.setCurve(curveModel, xValues, yValues);
@@ -322,6 +334,61 @@ public class CurveWidget {
 
     public void setOnEdit(Runnable onEdit) {
         this.onEdit = onEdit;
+    }
+
+    /** [tag:undo_boundary] Ends the tune's current undo step, around each Δ operation. */
+    public void setOnUndoBoundary(Runnable onUndoBoundary) {
+        this.onUndoBoundary = onUndoBoundary == null ? () -> { } : onUndoBoundary;
+    }
+
+    /** The node where this curve's Δ is remembered; without one Δ starts at 1 each time. */
+    public void setPreferences(com.rusefi.core.preferences.storage.Node preferences) {
+        delta.load(preferences);
+    }
+
+    DeltaControls getDeltaControlsForTests() {
+        return delta;
+    }
+
+    JTable getTableForTests() {
+        return table;
+    }
+
+    /**
+     * Applies Δ to the selected Y values, within the field limits; X breakpoints are left alone, as
+     * a table's axis column is. One edit with one {@code onEdit}, its own undo step; the selection stays.
+     */
+    void applyDeltaOperation(DeltaOperation operation) {
+        double value = delta.value();
+        if (readOnly || Double.isNaN(value) || yValues == null
+            || table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+            return;
+        }
+        boolean changed = false;
+        for (int row : table.getSelectedRows()) {
+            if (row >= yValues.length || !table.isCellSelected(row, 1) || yValues[row] == null) {
+                continue;
+            }
+            double old = yValues[row];
+            double result = operation.apply(old, value);
+            if (Double.isFinite(result)) {
+                setYValue(row, result);
+                changed |= Double.compare(old, yValues[row]) != 0;
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        onUndoBoundary.run();
+        updatePlotAxes();
+        // rows updated, not the whole table: that would clear the selection
+        ((AbstractTableModel) table.getModel()).fireTableRowsUpdated(0, yValues.length - 1);
+        canvas.repaint();
+        writeBackToImage();
+        if (onEdit != null) {
+            onEdit.run();
+        }
+        onUndoBoundary.run();
     }
 
     private static double resolveLimit(String raw, IniFileModel ini, ConfigurationImage image, double fallback) {

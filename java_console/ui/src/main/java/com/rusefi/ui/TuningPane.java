@@ -188,6 +188,8 @@ public class TuningPane {
 
         // All edit events (dialog fields, table cells, curve drags) flow through onConfigChange.
         // Text fields fire per-keystroke; the toolbar widget coalesces them into one undo point.
+        // [tag:undo_boundary] one-shot table operations end the current undo step before and after
+        workspace.setOnUndoBoundary(toolbar::flushBeforeNavigate);
         workspace.setOnConfigChange(image -> {
             toolbar.onEdit(sessionImage.get());
             // Clone because workingImage is mutated in-place by further edits.
