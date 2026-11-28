@@ -212,8 +212,11 @@ public final class TuneLoadPreparation {
 
     private static void checkUnits(Constant constant, IniField field) {
         String sourceUnits = constant.getUnits();
+        if (sourceUnits == null) {
+            return; // An omitted MSQ attribute uses the INI base representation.
+        }
         String destinationUnits = field.getUnits();
-        boolean sourceUnitsMissing = sourceUnits == null || sourceUnits.isEmpty();
+        boolean sourceUnitsMissing = sourceUnits.isEmpty();
         boolean destinationUnitsMissing = destinationUnits == null || destinationUnits.isEmpty();
         // A TS `{...}` units expression reaches us unevaluated, so a tune saved before a field's ini
         // units became such an expression carries a plain or empty units string that tells us nothing
