@@ -53,6 +53,7 @@ dependencies {
     implementation global_libs.json
     api ts_plugin_libs.httpclient
     api ts_plugin_libs.httpcore
+    implementation 'org.java-websocket:Java-WebSocket:1.5.7'
 
     // Pure-Java extraction of the ECU-served .ini filesystem image (#10349):
     // 7z/LZMA2 for the inner rusefi.ini.7z. FAT12 is parsed by our Fat12Reader.

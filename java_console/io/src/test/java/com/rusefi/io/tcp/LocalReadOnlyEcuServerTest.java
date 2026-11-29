@@ -1,0 +1,163 @@
+package com.rusefi.io.tcp;
+
+import com.opensr5.ConfigurationImage;
+import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.binaryprotocol.IniFileProvider;
+import com.rusefi.binaryprotocol.IoHelper;
+import com.rusefi.config.generated.Integration;
+import com.rusefi.io.ConnectionStatusLogic;
+import com.rusefi.io.LinkManager;
+import com.rusefi.io.commands.ByteRange;
+import com.rusefi.io.commands.HelloCommand;
+import com.rusefi.proxy.MockIniFileProvider;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static com.rusefi.config.generated.VariableRegistryValues.TS_SIGNATURE;
+import static org.junit.jupiter.api.Assertions.*;
+
+class LocalReadOnlyEcuServerTest {
+    @Test
+    void secondConsoleReadsSimulatedEcuWhileOwnerKeepsItsConnection() throws Throwable {
+        IniFileProvider previous = BinaryProtocol.iniFileProvider;
+        BinaryProtocol.iniFileProvider = MockIniFileProvider.create();
+        byte[] image = new byte[15000];
+        image[0] = 42;
+        AtomicInteger ecuReads = new AtomicInteger();
+        AtomicInteger ecuBurns = new AtomicInteger();
+        AtomicInteger ecuOutputs = new AtomicInteger();
+        try (ServerSocket simulatedEcu = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+             Socket ownerSocket = new Socket("127.0.0.1", simulatedEcu.getLocalPort())) {
+            Thread ecuThread = new Thread(() -> {
+                try (Socket socket = simulatedEcu.accept();
+                     TcpIoStream stream = new TcpIoStream("simulated ECU", socket)) {
+                    while (!socket.isClosed()) {
+                        byte[] request = stream.readPacket().getPacket();
+                        byte command = request[0];
+                        if (command == Integration.TS_HELLO_COMMAND) {
+                            new HelloCommand(TS_SIGNATURE).handle(stream);
+                        } else if (command == Integration.TS_READ_COMMAND) {
+                            ByteRange range = ByteRange.valueOf2(request);
+                            byte[] response = new byte[range.getCount() + 1];
+                            System.arraycopy(image, range.getOffset(), response, 1, range.getCount());
+                            ecuReads.incrementAndGet();
+                            stream.sendPacket(response);
+                        } else if (command == Integration.TS_CRC_CHECK_COMMAND) {
+                            stream.sendPacket(BinaryProtocolServer.createCrcResponse(image));
+                        } else if (command == Integration.TS_OUTPUT_COMMAND) {
+                            ecuOutputs.incrementAndGet();
+                            stream.sendPacket(new byte[]{0, 77});
+                        } else if (command == Integration.TS_BURN_COMMAND) {
+                            ecuBurns.incrementAndGet();
+                            stream.sendPacket(new byte[]{(byte) Integration.TS_RESPONSE_BURN_OK});
+                        } else {
+                            throw new IllegalStateException("Unexpected ECU command: " + (char) command);
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // The owner closing its socket ends the simulated ECU session.
+                }
+            }, "local-support-simulated-ecu");
+            ecuThread.setDaemon(true);
+            ecuThread.start();
+
+            LinkManager owner = new LinkManager().setNeedPullData(false);
+            BinaryProtocol ownerProtocol = new BinaryProtocol(owner, new TcpIoStream("owner", ownerSocket));
+            ownerProtocol.signature = TS_SIGNATURE;
+            ownerProtocol.setIniFileForUnitTest(BinaryProtocol.iniFileProvider.provide(TS_SIGNATURE));
+            ownerProtocol.setConfigurationImage(new ConfigurationImage(image, ByteOrder.LITTLE_ENDIAN));
+            owner.setBinaryProtocolForTests(ownerProtocol);
+
+            try (LocalReadOnlyEcuServer support = new LocalReadOnlyEcuServer(owner, 0)) {
+                assertTrue(support.getLocalPort() > 0);
+                LinkManager operator = new LinkManager().setNeedPullData(false);
+                CountDownLatch connected = new CountDownLatch(1);
+                AtomicReference<String> error = new AtomicReference<>();
+                operator.startAndConnect("127.0.0.1:" + support.getLocalPort(), new ConnectionStatusLogic.Listener() {
+                    @Override
+                    public void onConnectionStatus(boolean isConnected) { }
+
+                    @Override
+                    public void onConnectionEstablished() {
+                        connected.countDown();
+                    }
+
+                    @Override
+                    public void onConnectionFailed(String reason) {
+                        error.set(reason);
+                        connected.countDown();
+                    }
+                });
+                assertTrue(connected.await(10, TimeUnit.SECONDS), "operator connection timed out");
+                assertNull(error.get(), "operator connection failed");
+                assertEquals(TS_SIGNATURE, operator.getBinaryProtocol().signature);
+                assertEquals(42, operator.getBinaryProtocol().getControllerConfiguration().getContent()[0]);
+                byte[] read = operator.COMMUNICATION_EXECUTOR.submit(() ->
+                    operator.getBinaryProtocol().executeCommand(
+                        Integration.TS_READ_COMMAND, operator.getBinaryProtocol().smartPacketPrefix(0, 1),
+                        "remote configuration read")).get(5, TimeUnit.SECONDS);
+                assertArrayEquals(new byte[]{0, 42}, read);
+                assertTrue(ecuReads.get() > 0, "configuration must be read from the real owner stream");
+
+                Future<byte[]> localOutput = owner.COMMUNICATION_EXECUTOR.submit(() ->
+                    ownerProtocol.executeCommand(Integration.TS_OUTPUT_COMMAND,
+                        new byte[]{0, 0, 1, 0}, "local output"));
+                Future<byte[]> remoteOutput = operator.COMMUNICATION_EXECUTOR.submit(() ->
+                    operator.getBinaryProtocol().executeCommand(
+                        Integration.TS_OUTPUT_COMMAND, new byte[]{0, 0, 1, 0}, "remote output"));
+                assertArrayEquals(new byte[]{0, 77}, localOutput.get(5, TimeUnit.SECONDS));
+                assertArrayEquals(new byte[]{0, 77}, remoteOutput.get(5, TimeUnit.SECONDS));
+                assertEquals(2, ecuOutputs.get(), "both readers use the owner's serialized ECU stream");
+                try (Socket extraOperator = new Socket("127.0.0.1", support.getLocalPort())) {
+                    extraOperator.setSoTimeout(2000);
+                    assertClosed(extraOperator, "a second operator must not attach");
+                }
+                operator.close();
+                assertFalse(ownerProtocol.isClosed(), "detaching must not close the owner's ECU connection");
+
+                try (Socket rejected = new Socket("127.0.0.1", support.getLocalPort())) {
+                    rejected.setSoTimeout(2000);
+                    rejected.getOutputStream().write(IoHelper.makeCrc32Packet(
+                        new byte[]{(byte) Integration.TS_BURN_COMMAND}));
+                    assertClosed(rejected, "unsupported burn must close without success");
+                }
+                assertEquals(0, ecuBurns.get());
+                try (TcpIoStream again = new TcpIoStream("reattach",
+                        new Socket("127.0.0.1", support.getLocalPort()))) {
+                    again.sendPacket(new byte[]{(byte) Integration.TS_HELLO_COMMAND});
+                    assertTrue(new String(again.readPacket().getPacket(), StandardCharsets.UTF_8).contains(TS_SIGNATURE));
+                }
+                assertFalse(ownerProtocol.isClosed());
+                try (Socket attached = new Socket("127.0.0.1", support.getLocalPort())) {
+                    attached.setSoTimeout(2000);
+                    ownerProtocol.close();
+                    assertClosed(attached, "owner disconnect must close the operator");
+                }
+            } finally {
+                ownerProtocol.close();
+                owner.close();
+            }
+        } finally {
+            BinaryProtocol.iniFileProvider = previous;
+        }
+    }
+
+    private static void assertClosed(Socket socket, String reason) throws Exception {
+        try {
+            assertEquals(-1, socket.getInputStream().read(), reason);
+        } catch (SocketException reset) {
+            // Closing a socket with unread bytes may reset it instead of returning EOF.
+        }
+    }
+}

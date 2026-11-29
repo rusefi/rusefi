@@ -89,6 +89,12 @@ logic runs, that is what the C++ simulator is for. Use it wherever a test needs 
 
 ## Remote tuning proxy
 
+The legacy proxy below is separate from the opt-in, loopback-only
+`LocalReadOnlyEcuServer` described in [Java Frontend App](frontend-app.md).
+Its live `BinaryProtocolServer` path can acknowledge a burn without burning
+the ECU; neither it nor `NetworkConnector` is the read-only support transport.
+Do not expose it as a replacement for owner-serialized support reads.
+
 Three processes, all testable inside one JVM (`FullServerTest` in `:proxy_server`):
 
 - `NetworkConnector` (`:ecu_io`) sits next to the ECU, connects out to the backend and relays packets

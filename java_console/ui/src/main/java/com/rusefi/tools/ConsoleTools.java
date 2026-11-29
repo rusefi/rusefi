@@ -91,6 +91,10 @@ public class ConsoleTools {
 */
         // java -jar rusefi_console.jar local_proxy
         registerTool("local_proxy", ConsoleTools::localProxy, "Detect rusEFI ECU and proxy serial <> TCP");
+        registerTool("support_owner", LocalSupportRelayConsole::owner,
+            "Start a guest support session through the local read-only Console endpoint");
+        registerTool("support_operator", LocalSupportRelayConsole::operator,
+            "Attach a second Console through a loopback-only remote support adapter");
 
         registerTool("detect", ConsoleTools::detect, "Find attached rusEFI");
         registerTool("send_command", new ConsoleTool() {
