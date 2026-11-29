@@ -102,6 +102,16 @@ selected port unless the user has disconnected intentionally. A reconnect
 is a new protocol negotiation and configuration read, not simply a repaint
 of cached values.
 
+For a local two-Console read-only session, starting the USB-owning Console with
+`-Drusefi.localSupportPort=2391` exposes its ECU on `127.0.0.1:2391` for one
+second Console. [`LocalReadOnlyEcuServer`](../../java_console/io/src/main/java/com/rusefi/io/tcp/LocalReadOnlyEcuServer.java)
+forwards supported read requests on the owning LinkManager's communication
+executor, without reopening USB. The second Console can connect to that
+address through its normal TCP connector. Writes, burns, and unknown commands
+close the support connection rather than reporting a false success. This
+loopback-only path is not the legacy state-backed proxy at port 2390 and is
+not an internet relay or a firmware-update transport.
+
 The live connection proceeds in this order:
 
 1. Open a transport stream and exchange a HELLO command to obtain the

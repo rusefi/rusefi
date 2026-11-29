@@ -23,6 +23,7 @@ import com.rusefi.core.net.PropertiesHolder;
 import com.rusefi.core.ui.AutoupdateUtil;
 import com.rusefi.io.*;
 import com.rusefi.io.tcp.BinaryProtocolServer;
+import com.rusefi.io.tcp.LocalReadOnlyEcuServer;
 import com.rusefi.core.FindFileHelper;
 import com.rusefi.core.RusEfiSignature;
 import com.rusefi.core.SignatureHelper;
@@ -47,6 +48,7 @@ import java.awt.*;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.io.File;
+import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
@@ -268,6 +270,7 @@ public class MainFrame {
      * @see StartupFrame
      */
     private final FrameHelper frame;
+    private LocalReadOnlyEcuServer localSupport;
 
     public final ConnectionStatusLogic.Listener listener;
 
@@ -1188,6 +1191,7 @@ public class MainFrame {
             // Splash already did connectAndReadConfiguration. Running it again would re-open the
             // already-open serial port and fail. Run only the post-connect setup here.
             ConnectionWatchdog.init(linkManager);
+            startLocalSupport(linkManager);
             SwingUtilities.invokeLater(() -> {
                 tabbedPane.logsManager.showContent();
                 new BinaryProtocolServer().start(linkManager);
@@ -1214,6 +1218,7 @@ public class MainFrame {
                 @Override
                 public void onConnectionEstablished() {
                     ConnectionWatchdog.init(linkManager);
+                    startLocalSupport(linkManager);
 
                     SwingUtilities.invokeLater(() -> {
 //                    tabbedPane.settingsTab.showContent(linkManager);
@@ -1238,6 +1243,23 @@ public class MainFrame {
             }
         });
         binaryLoggingMenu.refresh();
+    }
+
+    private synchronized void startLocalSupport(LinkManager linkManager) {
+        String configuredPort = System.getProperty("rusefi.localSupportPort");
+        if (configuredPort == null || localSupport != null) {
+            return;
+        }
+        try {
+            int port = Integer.parseInt(configuredPort);
+            if (port < 1 || port > 65535) {
+                throw new IllegalArgumentException("Invalid local support port");
+            }
+            localSupport = new LocalReadOnlyEcuServer(linkManager, port);
+            log.info("Read-only local ECU support on 127.0.0.1:" + localSupport.getLocalPort());
+        } catch (IOException | IllegalArgumentException e) {
+            log.warn("Cannot start read-only local ECU support: " + e);
+        }
     }
 
     public void setTuneActions(Action loadAction, Action saveAction, Action saveAsAction) {
@@ -1408,6 +1430,9 @@ public class MainFrame {
     }
 
     private void windowClosedHandler() {
+        if (localSupport != null) {
+            localSupport.close();
+        }
         consoleUI.closeAssistant();
         configErrorSubscription.remove();
         configErrorHealTimer.stop();
