@@ -7,7 +7,7 @@ import com.rusefi.uds.CanConnector;
 import com.rusefi.util.HexBinary;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.can.isotp.IsoTpCanDecoder;
-import com.rusefi.io.can.isotp.IsoTpConnector;
+import com.rusefi.io.can.isotp.FlowControlledIsoTpConnector;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.tcp.BinaryProtocolServer;
 import org.jetbrains.annotations.Nullable;
@@ -33,7 +33,7 @@ public class SocketCANIoStream extends AbstractIoStream {
         }
     };
 
-    private final IsoTpConnector isoTpConnector = new IsoTpConnector(CAN_ECU_SERIAL_RX_ID) {
+    private final FlowControlledIsoTpConnector isoTpConnector = new FlowControlledIsoTpConnector(CAN_ECU_SERIAL_RX_ID) {
         @Override
         public void sendCanData(byte[] total) {
             sendCanPacket(total);
@@ -70,7 +70,12 @@ public class SocketCANIoStream extends AbstractIoStream {
 
     @Override
     public void write(byte[] bytes) throws IOException {
-        IsoTpConnector.sendStrategy(bytes, isoTpConnector);
+        try {
+            isoTpConnector.write(bytes);
+        } catch (IOException | RuntimeException e) {
+            close();
+            throw e;
+        }
     }
 
     @Override
@@ -90,6 +95,9 @@ public class SocketCANIoStream extends AbstractIoStream {
                     log.debug("Skipping non " + String.format("%X", CAN_ECU_SERIAL_TX_ID) + " packet: " + String.format("%X", rx.id()));
                 return;
             }
+            if (isoTpConnector.acceptFlowControl(rx.payload())) {
+                return;
+            }
             byte[] decode = canDecoder.decodePacket(rx.payload());
             listener.onDataArrived(decode);
         } catch (IOException e) {
@@ -105,6 +113,7 @@ public class SocketCANIoStream extends AbstractIoStream {
         if (isClosed())
             return;
 
+        isoTpConnector.close();
         super.close();
         try {
             socket.close();
