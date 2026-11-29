@@ -49,6 +49,7 @@ import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
@@ -271,6 +272,7 @@ public class MainFrame {
      */
     private final FrameHelper frame;
     private LocalReadOnlyEcuServer localSupport;
+    private LocalSupportPairingDialog supportDialog;
 
     public final ConnectionStatusLogic.Listener listener;
 
@@ -473,6 +475,13 @@ public class MainFrame {
             }
         });
         actionsMenu.add(updateEcuItem);
+
+        if (UiProperties.isRemoteConnectionEnabled()) {
+            JMenuItem supportItem = new JMenuItem("Get Read-only Support Codes…");
+            supportItem.addActionListener(e -> showReadOnlySupport());
+            actionsMenu.addSeparator();
+            actionsMenu.add(supportItem);
+        }
 
         menuBar.add(actionsMenu);
 
@@ -1162,11 +1171,13 @@ public class MainFrame {
                 // this would repaint status label
                 AutoupdateUtil.trueLayoutAndRepaint(tabbedPane.tabbedPane);
                 if (isFirmwareUpdateConnectionReady(status)) {
-                    LocalDateTime dateTime = LocalDateTime.now(ZoneOffset.systemDefault());
-                    String isoDateTime = dateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-                    consoleUI.uiContext.getLinkManager().execute(() -> consoleUI.uiContext.getCommandQueue().write(IoUtil.getSetCommand(Integration.CMD_DATE) +
-                                    " " + isoDateTime, CommandQueue.DEFAULT_TIMEOUT,
-                            InvocationConfirmationListener.VOID, false));
+                    if (shouldSyncEcuTime()) {
+                        LocalDateTime dateTime = LocalDateTime.now(ZoneOffset.systemDefault());
+                        String isoDateTime = dateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+                        consoleUI.uiContext.getLinkManager().execute(() -> consoleUI.uiContext.getCommandQueue().write(IoUtil.getSetCommand(Integration.CMD_DATE) +
+                                        " " + isoDateTime, CommandQueue.DEFAULT_TIMEOUT,
+                                InvocationConfirmationListener.VOID, false));
+                    }
                     BinaryProtocol bp = consoleUI.uiContext.getBinaryProtocol();
                     if (bp != null && bp.signature != null) {
                         maybeShowInstallerAnnouncement();
@@ -1245,6 +1256,10 @@ public class MainFrame {
         binaryLoggingMenu.refresh();
     }
 
+    static boolean shouldSyncEcuTime() {
+        return System.getProperty("rusefi.supportRelayUrl") == null;
+    }
+
     private synchronized void startLocalSupport(LinkManager linkManager) {
         String configuredPort = System.getProperty("rusefi.localSupportPort");
         if (configuredPort == null || localSupport != null) {
@@ -1259,6 +1274,36 @@ public class MainFrame {
             log.info("Read-only local ECU support on 127.0.0.1:" + localSupport.getLocalPort());
         } catch (IOException | IllegalArgumentException e) {
             log.warn("Cannot start read-only local ECU support: " + e);
+        }
+    }
+
+    private void showReadOnlySupport() {
+        if (supportDialog != null) {
+            supportDialog.toFront();
+            return;
+        }
+        LinkManager linkManager = consoleUI.uiContext.getLinkManager();
+        BinaryProtocol protocol = linkManager.getBinaryProtocol();
+        if (protocol == null || protocol.isClosed() || protocol.getControllerConfiguration() == null) {
+            JOptionPane.showMessageDialog(frame.getFrame(), "Connect to the ECU before requesting support.");
+            return;
+        }
+        String origin = System.getProperty("rusefi.supportRelayUrl");
+        if (origin == null) {
+            JOptionPane.showMessageDialog(frame.getFrame(),
+                "Start a local relay and set -Drusefi.supportRelayUrl=http://localhost:<port>.");
+            return;
+        }
+        try {
+            if (localSupport == null) {
+                localSupport = new LocalReadOnlyEcuServer(linkManager, 0);
+            }
+            URI backend = URI.create(origin);
+            supportDialog = new LocalSupportPairingDialog(frame.getFrame(), backend, localSupport.getLocalPort(),
+                () -> supportDialog = null);
+            supportDialog.setVisible(true);
+        } catch (IOException | IllegalArgumentException e) {
+            JOptionPane.showMessageDialog(frame.getFrame(), "Could not start read-only support: " + e.getMessage());
         }
     }
 
@@ -1430,6 +1475,9 @@ public class MainFrame {
     }
 
     private void windowClosedHandler() {
+        if (supportDialog != null) {
+            supportDialog.close();
+        }
         if (localSupport != null) {
             localSupport.close();
         }

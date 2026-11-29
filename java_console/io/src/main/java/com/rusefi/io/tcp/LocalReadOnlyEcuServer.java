@@ -31,9 +31,23 @@ public final class LocalReadOnlyEcuServer implements Closeable {
 
     public LocalReadOnlyEcuServer(LinkManager owner, int port) throws IOException {
         listener = BinaryProtocolServer.tcpServerSocket(socket -> () -> {
-            if (!client.compareAndSet(null, socket)) {
-                closeSocket(socket);
-                return;
+            synchronized (client) {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+                while (client.get() != null) {
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) {
+                        closeSocket(socket);
+                        return;
+                    }
+                    try {
+                        TimeUnit.NANOSECONDS.timedWait(client, remaining);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        closeSocket(socket);
+                        return;
+                    }
+                }
+                client.set(socket);
             }
             try (Socket accepted = socket; TcpIoStream peer = new TcpIoStream("[local support] ", accepted)) {
                 Thread handler = Thread.currentThread();
@@ -51,6 +65,11 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                     });
                 }
                 while (!accepted.isClosed() && owner.getBinaryProtocol() == ecu && !ecu.isClosed()) {
+                    // No operator request yet: an idle owner tunnel must not expire after the normal packet timeout.
+                    if (peer.getDataBuffer().waitForBytes(Timeouts.BINARY_IO_TIMEOUT,
+                        "local support idle", System.currentTimeMillis(), 1)) {
+                        continue;
+                    }
                     int size = BinaryProtocolServer.getPacketLength(peer.getDataBuffer(), () -> {
                         peer.write(TS_PROTOCOL.getBytes());
                         peer.flush();
@@ -85,7 +104,10 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                     Thread.currentThread().interrupt();
                 }
             } finally {
-                client.compareAndSet(socket, null);
+                synchronized (client) {
+                    client.compareAndSet(socket, null);
+                    client.notifyAll();
+                }
             }
         }, port, "local support", ignored -> {},
             p -> new ServerSocket(p, 1, InetAddress.getByName("127.0.0.1")));

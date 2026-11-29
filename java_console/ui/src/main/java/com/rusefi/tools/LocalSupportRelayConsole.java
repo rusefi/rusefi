@@ -1,6 +1,7 @@
 package com.rusefi.tools;
 
 import com.rusefi.io.tcp.LocalSupportRelaySession;
+import com.rusefi.io.tcp.LocalSupportRelayOwner;
 import com.rusefi.io.tcp.LocalSupportRelayTunnel;
 
 import java.io.Console;
@@ -22,14 +23,13 @@ public final class LocalSupportRelayConsole {
         URI backend = URI.create(args[1]);
         int port = Integer.parseInt(args[2]);
         LocalSupportRelaySession session = LocalSupportRelaySession.create(backend);
-        try (LocalSupportRelayTunnel tunnel = LocalSupportRelayTunnel.connectOwner(
+        try (LocalSupportRelayOwner tunnel = new LocalSupportRelayOwner(
                 LocalSupportRelaySession.socketUri(backend, session.getCode(), "owner"),
                 session.getOwnerSecret(), port, System.out::println)) {
             console.printf("Session code: %s%nPassword: %s%nExpires: %s%n",
                 session.getCode(), session.getPassword(), session.getExpiresAt());
             console.readLine("Press Enter to revoke support: ");
-            tunnel.revoke();
-            if (!tunnel.awaitRelayClose(5, TimeUnit.SECONDS)) {
+            if (!tunnel.revokeAndAwait(5, TimeUnit.SECONDS)) {
                 throw new java.io.IOException("Support relay did not confirm revocation");
             }
         }

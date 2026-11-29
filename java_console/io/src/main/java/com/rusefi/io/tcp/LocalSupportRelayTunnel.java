@@ -32,9 +32,14 @@ public final class LocalSupportRelayTunnel implements Closeable {
     private static final int CHUNK_BYTES = 4096;
     private static final int MAX_FRAME_BYTES = 65536;
     private final Socket local;
+    private final boolean owner;
     private final WebSocketClient relay;
     private final Semaphore credits = new Semaphore(1);
     private final CountDownLatch relayClosed = new CountDownLatch(1);
+    private volatile boolean peerDisconnectedBeforeAck;
+    private volatile int closeCode;
+    private volatile boolean peerConnected;
+    private volatile boolean rotateForDetach;
     private final ExecutorService localWriter = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "support relay TCP writer");
         thread.setDaemon(true);
@@ -45,7 +50,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
         URI relayUri, String ownerSecret, int localSupportPort, Consumer<String> status
     ) throws IOException {
         return connect(relayUri, ownerSecret,
-            new Socket("127.0.0.1", localSupportPort), status);
+            new Socket("127.0.0.1", localSupportPort), status, true);
     }
 
     public static ServerSocket listenForOperator(int port) throws IOException {
@@ -64,11 +69,11 @@ public final class LocalSupportRelayTunnel implements Closeable {
             localConsole.close();
             throw new IOException("Invalid support password format");
         }
-        return connect(relayUri, password.toUpperCase(Locale.ROOT), localConsole, status);
+        return connect(relayUri, password.toUpperCase(Locale.ROOT), localConsole, status, false);
     }
 
     private static LocalSupportRelayTunnel connect(
-        URI uri, String credential, Socket socket, Consumer<String> status
+        URI uri, String credential, Socket socket, Consumer<String> status, boolean owner
     ) throws IOException {
         if (!"wss".equalsIgnoreCase(uri.getScheme())
             && !("ws".equalsIgnoreCase(uri.getScheme())
@@ -80,7 +85,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
             socket.close();
             throw new IOException("Missing support relay credential");
         }
-        LocalSupportRelayTunnel tunnel = new LocalSupportRelayTunnel(uri, credential, socket, status);
+        LocalSupportRelayTunnel tunnel = new LocalSupportRelayTunnel(uri, credential, socket, status, owner);
         try {
             if (!tunnel.relay.connectBlocking(10, TimeUnit.SECONDS)) {
                 throw new IOException("Support relay rejected connection");
@@ -99,14 +104,18 @@ public final class LocalSupportRelayTunnel implements Closeable {
         }
     }
 
-    private LocalSupportRelayTunnel(URI uri, String credential, Socket socket, Consumer<String> status) {
+    private LocalSupportRelayTunnel(URI uri, String credential, Socket socket, Consumer<String> status, boolean owner) {
         local = socket;
+        this.owner = owner;
         relay = new WebSocketClient(uri,
             new Draft_6455(Collections.singletonList(new DefaultExtension()), MAX_FRAME_BYTES),
             Collections.singletonMap("Authorization", "Bearer " + credential), 5000) {
             @Override
             public void onOpen(ServerHandshake handshake) {
                 status.accept("relay-connected");
+                if (owner) {
+                    relay.send("{\"type\":\"status\"}");
+                }
             }
 
             @Override
@@ -119,8 +128,19 @@ public final class LocalSupportRelayTunnel implements Closeable {
                     credits.release();
                     return;
                 }
+                if ("{\"type\":\"status\",\"peerConnected\":true}".equals(message)) {
+                    peerConnected = true;
+                } else if ("{\"type\":\"status\",\"peerConnected\":false}".equals(message)) {
+                    peerConnected = false;
+                    if (owner) {
+                        rotateForDetach = true;
+                    }
+                }
                 // The relay sends status/control as text, never ECU bytes.
                 status.accept(message);
+                if (rotateForDetach) {
+                    LocalSupportRelayTunnel.this.close();
+                }
             }
 
             @Override
@@ -152,6 +172,8 @@ public final class LocalSupportRelayTunnel implements Closeable {
 
             @Override
             public void onClose(int code, String reason, boolean remote) {
+                closeCode = code;
+                peerDisconnectedBeforeAck = code == 1013 && "peer disconnected before ack".equals(reason);
                 relayClosed.countDown();
                 status.accept("relay-closed");
                 LocalSupportRelayTunnel.this.close();
@@ -193,14 +215,31 @@ public final class LocalSupportRelayTunnel implements Closeable {
     }
 
     /** The owner can revoke the session; closing a socket alone only detaches it. */
-    public void revoke() {
-        if (relay.isOpen()) {
+    public boolean revoke() {
+        if (!relay.isOpen()) {
+            return false;
+        }
+        try {
             relay.send("{\"type\":\"revoke\"}");
+            return true;
+        } catch (RuntimeException closed) {
+            return false;
         }
     }
 
     public boolean awaitRelayClose(long timeout, TimeUnit unit) throws InterruptedException {
         return relayClosed.await(timeout, unit);
+    }
+
+    /** Only this relay close permits reopening the owner's local TCP stream in the same session. */
+    public boolean needsOwnerReconnect() {
+        return relayClosed.getCount() == 0
+            && (rotateForDetach || peerDisconnectedBeforeAck
+                || (peerConnected && (closeCode == 1000 || closeCode == 1006)));
+    }
+
+    public int getCloseCode() {
+        return closeCode;
     }
 
     @Override

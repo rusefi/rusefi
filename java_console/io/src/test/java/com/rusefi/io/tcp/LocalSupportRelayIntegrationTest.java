@@ -25,6 +25,47 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /** Opt-in local workerd check: no Cloudflare account, Internet relay, or physical ECU. */
 class LocalSupportRelayIntegrationTest {
     @Test
+    void ownerTunnelStaysAvailableWhileWaitingForOperator() throws Exception {
+        String backendUrl = System.getenv("RUSEFI_LOCAL_RELAY_URL");
+        assumeTrue(backendUrl != null && !backendUrl.isEmpty());
+        IniFileProvider previous = BinaryProtocol.iniFileProvider;
+        MockIniFileProvider.install();
+        LinkManager owner = new LinkManager().setNeedPullData(false);
+        try (TestHelper.VirtualController ecu = TestHelper.createVirtualController(
+                 TestHelper.prepareImage(0), 0, Listener.empty(), new BinaryProtocolServer.Context() {
+                     @Override
+                     public int getTimeout() {
+                         return 30_000;
+                     }
+                 })) {
+            try {
+                BinaryProtocol usbSide = connect(owner, "127.0.0.1:" + ecu.getPort());
+                try (LocalReadOnlyEcuServer localSupport = new LocalReadOnlyEcuServer(owner, 0)) {
+                    URI backend = URI.create(backendUrl);
+                    LocalSupportRelaySession session = LocalSupportRelaySession.create(backend);
+                    CountDownLatch ended = new CountDownLatch(1);
+                    try (LocalSupportRelayOwner ignored = new LocalSupportRelayOwner(
+                             LocalSupportRelaySession.socketUri(backend, session.getCode(), "owner"),
+                             session.getOwnerSecret(), localSupport.getLocalPort(),
+                             status -> {
+                                 if (status.startsWith("owner-relay-ended")) {
+                                     ended.countDown();
+                                 }
+                             })) {
+                        // Same idle interval as the passing bad-behavior characterization.
+                        assertFalse(ended.await(12, TimeUnit.SECONDS), "idle owner must stay available");
+                        assertFalse(usbSide.isClosed(), "owner ECU link must remain open");
+                    }
+                }
+            } finally {
+                owner.close();
+            }
+        } finally {
+            BinaryProtocol.iniFileProvider = previous;
+        }
+    }
+
+    @Test
     void twoConsoleConnectionsShareOneSimulatedEcuThroughLocalWorker() throws Exception {
         String backendUrl = System.getenv("RUSEFI_LOCAL_RELAY_URL");
         assumeTrue(backendUrl != null && !backendUrl.isEmpty(),
@@ -34,7 +75,12 @@ class LocalSupportRelayIntegrationTest {
         MockIniFileProvider.install();
         LinkManager owner = new LinkManager().setNeedPullData(false);
         try (TestHelper.VirtualController ecu = TestHelper.createVirtualController(
-                 TestHelper.prepareImage(0), 0, Listener.empty(), new BinaryProtocolServer.Context())) {
+                 TestHelper.prepareImage(0), 0, Listener.empty(), new BinaryProtocolServer.Context() {
+                     @Override
+                     public int getTimeout() {
+                         return 30_000;
+                     }
+                 })) {
             try {
                 BinaryProtocol usbSide = connect(owner, "127.0.0.1:" + ecu.getPort());
                 assertEquals(TS_SIGNATURE, usbSide.signature);
@@ -42,12 +88,22 @@ class LocalSupportRelayIntegrationTest {
                      ServerSocket operatorListener = LocalSupportRelayTunnel.listenForOperator(0)) {
                     LocalSupportRelaySession session = LocalSupportRelaySession.create(backend);
                     CountDownLatch detached = new CountDownLatch(1);
-                    try (LocalSupportRelayTunnel ownerTunnel = LocalSupportRelayTunnel.connectOwner(
+                    CountDownLatch ownerReconnected = new CountDownLatch(1);
+                    CountDownLatch ownerReconnectedAgain = new CountDownLatch(1);
+                    java.util.concurrent.atomic.AtomicInteger reconnects = new java.util.concurrent.atomic.AtomicInteger();
+                    try (LocalSupportRelayOwner ownerTunnel = new LocalSupportRelayOwner(
                             LocalSupportRelaySession.socketUri(backend, session.getCode(), "owner"),
                             session.getOwnerSecret(), localSupport.getLocalPort(),
                             status -> {
                                 if (status.contains("\"peerConnected\":false")) {
                                     detached.countDown();
+                                }
+                                if ("owner-relay-reconnected".equals(status)) {
+                                    if (reconnects.incrementAndGet() == 1) {
+                                        ownerReconnected.countDown();
+                                    } else {
+                                        ownerReconnectedAgain.countDown();
+                                    }
                                 }
                             })) {
                         char[] wrong = new char[]{'B', 'B', 'B', '-', 'B', 'B', 'B'};
@@ -58,12 +114,14 @@ class LocalSupportRelayIntegrationTest {
                                 LocalSupportRelaySession.socketUri(backend, session.getCode(), "operator"),
                                 new String(wrong), accepted, ignored -> {}));
                         }
+                        Thread.sleep(12_000); // the operator may join after the owner's idle packet timeout
                         attach(backend, session, operatorListener, usbSide);
                         assertTrue(detached.await(5, TimeUnit.SECONDS), "owner must see remote detach");
+                        assertTrue(ownerReconnected.await(5, TimeUnit.SECONDS), "owner must rotate its local stream");
                         assertFalse(usbSide.isClosed(), "remote detach must not close the owner");
                         attach(backend, session, operatorListener, usbSide);
-                        ownerTunnel.revoke();
-                        assertTrue(ownerTunnel.awaitRelayClose(5, TimeUnit.SECONDS));
+                        assertTrue(ownerReconnectedAgain.await(5, TimeUnit.SECONDS));
+                        assertTrue(ownerTunnel.revokeAndAwait(5, TimeUnit.SECONDS));
                     }
                 }
             } finally {

@@ -55,6 +55,10 @@ public class UiProperties {
         return ConnectionAndMeta.getBoolean("show_obd_codes_tab", PropertiesHolder.INSTANCE.getProperties());
     }
 
+    public static boolean isRemoteConnectionEnabled() {
+        return ConnectionAndMeta.getBoolean("show_remote_connection", PropertiesHolder.INSTANCE.getProperties());
+    }
+
     public static boolean isSlcanSnifferEnabled() {
         return ConnectionAndMeta.getBoolean("show_slcan_sniffer", PropertiesHolder.INSTANCE.getProperties());
     }

@@ -76,6 +76,23 @@ public class MainFrameUpdateCheckTest {
     }
 
     @Test
+    public void supportOwnerDoesNotSendAutomaticDateCommand() {
+        String previous = System.getProperty("rusefi.supportRelayUrl");
+        try {
+            System.clearProperty("rusefi.supportRelayUrl");
+            assertTrue(MainFrame.shouldSyncEcuTime());
+            System.setProperty("rusefi.supportRelayUrl", "http://localhost:8798");
+            assertFalse(MainFrame.shouldSyncEcuTime());
+        } finally {
+            if (previous == null) {
+                System.clearProperty("rusefi.supportRelayUrl");
+            } else {
+                System.setProperty("rusefi.supportRelayUrl", previous);
+            }
+        }
+    }
+
+    @Test
     public void installerAnnouncementRequiresExtractedPublicWindowsBundleAndCompatibleLiveTarget() {
         String compatibility = "uaefi, proteus_f7";
         String installerUrl = "https://example.test/universal-updater.exe";
