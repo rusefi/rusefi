@@ -148,3 +148,13 @@ the connected controller. The backend decodes gauges for the controllers list on
 
 Coverage: `:ecu_io` and `:proxy_server` apply JaCoCo, `gradlew :proxy_server:test` writes
 `build/reports/jacoco/test/html/index.html` including the `:ecu_io` proxy, server and tcp packages.
+
+### Diagnosing SocketCAN flow control
+
+During internal stimulation the ECU heartbeat can continue through a Console timeout.
+Capture both tuning IDs and the heartbeat together. A segmented request on 0x710
+must wait for the ECU's clear-to-send on 0x720 before sending its first consecutive
+frame. Some receivers advertise zero separation time and still drop closely spaced
+frames under load. Their bundles can set `isotp_consecutive_frame_delay_ms` to pace
+the sender. Exercise a long text command as well as output reads when checking
+pacing. A typical output read needs only one consecutive request frame.
