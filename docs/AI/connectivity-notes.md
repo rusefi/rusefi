@@ -89,6 +89,38 @@ logic runs, that is what the C++ simulator is for. Use it wherever a test needs 
 
 ## Remote tuning proxy
 
+The opt-in `LocalSupportRelayTunnel` can lose the owner's WebSocket when an
+operator disconnects during GUI polling: the relay closes a peer with an
+outstanding binary ACK rather than leaving an ambiguous in-flight ECU request.
+`LocalSupportRelayOwner` reconnects the owner WebSocket with a fresh local TCP
+stream, once per operator attach, without reopening the Console's ECU connection.
+It queries peer status on connection so an operator already attached during
+recovery is counted. An operator should wait for the owner relay to report
+reconnected before reattaching; a rapid reattach can race that rotation.
+The local read-only endpoint briefly waits for a just-closed client handler to
+release its single-client slot before accepting the replacement. The Console
+Actions menu creates and revokes guest read-only pairing credentials when
+`show_remote_connection=true` in `shared_io.properties` and
+`rusefi.supportRelayUrl` names the relay origin. The item is hidden by default;
+this visibility flag does not secure the relay. `LocalSupportTwoGuiSmoke`
+exercises detach/reattach with separate GUI JVMs, a simulated ECU, local
+Wrangler, and a device-masked virtual display. Ordinary Console startup also
+scans serial devices and checks for firmware updates, so local smoke runs must
+isolate `/dev` and block outbound update requests.
+The owner tunnel opens its local TCP stream before the operator attaches. Its
+read-only endpoint waits through idle packet timeouts without disconnecting;
+otherwise an idle owner relay can end before a second machine joins, while the
+operator WebSocket still reports its own connection as successful.
+For loopback HTTP, use `http://localhost:<port>` in the Console property:
+`LocalSupportRelaySession` accepts HTTP only when the URI host is exactly
+`localhost`, even if Wrangler binds to `127.0.0.1`; the latter as a URI host
+fails pairing with an HTTPS-required message.
+The owner GUI normally sends `set date` on connection; it skips that command
+when `rusefi.supportRelayUrl` is set for read-only support.
+Support-mode Console also disables automatic composite logging: the get-composite
+request implicitly enables ECU logging and is deliberately rejected by the
+read-only endpoint. Ordinary output, text and configuration reads remain allowed.
+
 The legacy proxy below is separate from the opt-in, loopback-only
 `LocalReadOnlyEcuServer` described in [Java Frontend App](frontend-app.md).
 Its live `BinaryProtocolServer` path can acknowledge a burn without burning

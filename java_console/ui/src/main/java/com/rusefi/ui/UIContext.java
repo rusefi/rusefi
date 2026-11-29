@@ -60,6 +60,10 @@ public class UIContext {
      */
     public UIContext(com.rusefi.core.io.ConnectedEcuTarget connectedEcuTarget) {
         this.linkManager = new LinkManager(connectedEcuTarget);
+        if (System.getProperty("rusefi.supportRelayUrl") != null) {
+            // Composite reads enable ECU logging and are rejected by the read-only support endpoint.
+            this.linkManager.setCompositeLogicEnabled(false);
+        }
     }
 
     public SensorLogger sensorLogger = new SensorLogger(this::getBinaryProtocol);
