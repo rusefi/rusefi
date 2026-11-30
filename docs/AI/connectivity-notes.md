@@ -156,5 +156,18 @@ Capture both tuning IDs and the heartbeat together. A segmented request on 0x710
 must wait for the ECU's clear-to-send on 0x720 before sending its first consecutive
 frame. Some receivers advertise zero separation time and still drop closely spaced
 frames under load. Their bundles can set `isotp_consecutive_frame_delay_ms` to pace
-the sender. Exercise a long text command as well as output reads when checking
-pacing. A typical output read needs only one consecutive request frame.
+Console-to-ECU consecutive frames.
+
+The reverse direction is negotiated independently. Console advertises
+`isotp_flow_control_separation_time_ms` (STmin) and
+`isotp_flow_control_block_size` (BS) when an ECU-to-Console response starts. A
+nonzero BS makes Console send another clear-to-send after each complete block;
+firmware honors both that limit and standard millisecond or 100-microsecond STmin
+encodings. The defaults remain BS 0 and STmin 0, allowing an unpaced response to
+finish without another flow-control frame. `isotp_flow_control_timeout_ms` controls
+how long Console waits for the first ECU clear-to-send on segmented requests and is
+independent of the overall binary-protocol timeout.
+
+Exercise a long text command as well as output reads when checking pacing. A typical
+output read needs only one consecutive request frame, so it does not exercise block
+renewal or sustained pacing.

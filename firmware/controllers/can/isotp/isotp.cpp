@@ -242,11 +242,9 @@ int CanStreamerState::sendDataTimeout(const uint8_t *txbuf, int numBytes, can_sy
 	offset += numSent;
 	numBytes -= numSent;
 
-	// get a flow control (FC) frame
-#if EFI_UNIT_TEST
-	if (enableFlowControlForTest)
-#endif
-	{
+	uint8_t blockSize = 0;
+	[[maybe_unused]] int separationTimeUs = 0; // Unit tests do not sleep.
+	auto receiveFlowControl = [&]() {
 		CANRxFrame rxmsg;
 		for (size_t numFcReceived = 0; ; numFcReceived++) {
 			if (rxTransport->receiveFlowControl(&rxmsg, timeout) != CAN_MSG_OK) {
@@ -254,10 +252,10 @@ int CanStreamerState::sendDataTimeout(const uint8_t *txbuf, int numBytes, can_sy
 				PRINT("*** ERROR: CAN Flow Control frame not received" PRINT_EOL);
 #endif /* SERIAL_CAN_DEBUG */
 				//warning(ObdCode::CUSTOM_ERR_CAN_COMMUNICATION, "CAN Flow Control frame not received");
-				return 0;
+				return false;
 			}
 			if (rxmsg.DLC < 3) {
-				return 0;
+				return false;
 			}
 			uint8_t frameType = (rxmsg.data8[isoHeaderByteIndex] >> 4) & 0xf;
 			uint8_t flowStatus = rxmsg.data8[isoHeaderByteIndex] & 0xf;
@@ -271,23 +269,35 @@ int CanStreamerState::sendDataTimeout(const uint8_t *txbuf, int numBytes, can_sy
 				efiPrintf("*** ERROR: CAN Flow Control mode not supported");
 #endif /* SERIAL_CAN_DEBUG */
 				//warning(ObdCode::CUSTOM_ERR_CAN_COMMUNICATION, "CAN Flow Control mode not supported");
-				return 0;
+				return false;
 			}
-			uint8_t blockSize = rxmsg.data8[isoHeaderByteIndex + 1];
+			blockSize = rxmsg.data8[isoHeaderByteIndex + 1];
 			uint8_t minSeparationTime = rxmsg.data8[isoHeaderByteIndex + 2];
-			if (blockSize != 0 || minSeparationTime != 0) {
-				// todo: process other Flow Control fields (see ISO 15765-2)
-#ifdef SERIAL_CAN_DEBUG
-				efiPrintf("*** ERROR: CAN Flow Control fields not supported");
-#endif /* SERIAL_CAN_DEBUG */
-				//warning(ObdCode::CUSTOM_ERR_CAN_COMMUNICATION, "CAN Flow Control fields not supported");
+			if (minSeparationTime <= 0x7f) {
+				separationTimeUs = minSeparationTime * 1000;
+			} else if (minSeparationTime >= 0xf1 && minSeparationTime <= 0xf9) {
+				separationTimeUs = (minSeparationTime - 0xf0) * 100;
+			} else {
+				separationTimeUs = 0;
 			}
-			break;
+			return true;
 		}
+	};
+
+	// get the initial flow control (FC) frame
+#if EFI_UNIT_TEST
+	if (enableFlowControlForTest && !receiveFlowControl()) {
+		return 0;
 	}
+#else
+	if (!receiveFlowControl()) {
+		return 0;
+	}
+#endif
 
 	// send the rest of the data
 	int idx = 1;
+	size_t framesInBlock = 0;
 	while (numBytes > 0) {
 		int len = minI(numBytes, 7 - isoHeaderByteIndex);
 		// keep the broadcast pause alive through the whole burst (a 1 KB
@@ -303,6 +313,20 @@ int CanStreamerState::sendDataTimeout(const uint8_t *txbuf, int numBytes, can_sy
 			break;
 		offset += numSent;
 		numBytes -= numSent;
+		framesInBlock++;
+
+#if ! EFI_UNIT_TEST
+		if (separationTimeUs) {
+			chThdSleepMicroseconds(separationTimeUs);
+		}
+#endif // EFI_UNIT_TEST
+
+		if (numBytes > 0 && blockSize > 0 && framesInBlock >= blockSize) {
+			if (!receiveFlowControl()) {
+				break;
+			}
+			framesInBlock = 0;
+		}
 	}
 	return offset;
 }

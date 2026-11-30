@@ -327,6 +327,24 @@ TEST_F(IsoTpFlowControl, ReceiverWaitThenContinueCompletesResponse) {
 	EXPECT_EQ(2u, transport.ctfList.size());
 }
 
+TEST_F(IsoTpFlowControl, HonorsMultipleReceiveBlocks) {
+	std::array<uint8_t, 125> longPayload{};
+	transport.beforeReceive = [&] {
+		if (transport.receiveCalls <= 3) {
+			transport.crfList.push_back(frame({0x30, 8, 1}));
+		}
+	};
+
+	EXPECT_EQ(static_cast<int>(longPayload.size()),
+		state.sendDataTimeout(longPayload.data(), longPayload.size(), 0));
+	EXPECT_EQ(3, transport.receiveCalls);
+	ASSERT_EQ(18u, transport.ctfList.size());
+	auto frameIt = std::next(transport.ctfList.begin());
+	for (size_t index = 1; index < transport.ctfList.size(); index++, frameIt++) {
+		EXPECT_EQ(0x20u | (index & 0x0f), frameIt->data8[0]);
+	}
+}
+
 TEST_F(IsoTpFlowControl, SingleFrameResponseDoesNotReadCommandQueue) {
 	transport.crfList.push_back(frame({0x02, 0x55, 0x66}));
 	EXPECT_EQ(3, state.sendDataTimeout(payload.data(), 3, 0));

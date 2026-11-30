@@ -7,12 +7,41 @@ import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @see IsoTpConnectorTest for opposite
  */
 public class IsoTpCanDecoderTest {
+    @Test
+    void requestsAnotherFlowControlAtEachConfiguredBlockBoundary() {
+        class BlockDecoder extends IsoTpCanDecoder {
+            int flowControls;
+
+            @Override
+            protected void onTpFirstFrame() {
+                flowControls++;
+            }
+
+            @Override
+            protected int flowControlBlockSize() {
+                return 2;
+            }
+        }
+
+        BlockDecoder decoder = new BlockDecoder();
+        decoder.decodePacket(new byte[]{0x10, 28, 1, 2, 3, 4, 5, 6});
+        assertEquals(1, decoder.flowControls);
+        decoder.decodePacket(new byte[]{0x21, 7, 8, 9, 10, 11, 12, 13});
+        assertEquals(1, decoder.flowControls);
+        decoder.decodePacket(new byte[]{0x22, 14, 15, 16, 17, 18, 19, 20});
+        assertEquals(2, decoder.flowControls);
+        decoder.decodePacket(new byte[]{0x23, 21, 22, 23, 24, 25, 26, 27});
+        decoder.decodePacket(new byte[]{0x24, 28});
+        assertEquals(2, decoder.flowControls);
+    }
+
     @Test
     public void firstFrameLengthLowByteIsUnsigned() {
         // #10138: treat 128 as an unsigned ISO-TP length.

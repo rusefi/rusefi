@@ -27,6 +27,7 @@ public abstract class IsoTpCanDecoder {
 
     private int waitingForNumBytes = 0;
     private int waitingForFrameIndex = 0;
+    private int framesInBlock = 0;
     private boolean isComplete;
 
     public IsoTpCanDecoder() {
@@ -72,6 +73,7 @@ public abstract class IsoTpCanDecoder {
                 if (log.debugEnabled())
                     log.debug("Total expected: " + waitingForNumBytes);
                 this.waitingForFrameIndex = 1;
+                this.framesInBlock = 0;
                 numBytesAvailable = Math.min(this.waitingForNumBytes, dataSize - 2 - isoHeaderByteIndex);
                 waitingForNumBytes -= numBytesAvailable;
                 dataOffset = isoHeaderByteIndex + 2;
@@ -98,6 +100,12 @@ public abstract class IsoTpCanDecoder {
                 numBytesAvailable = Math.min(this.waitingForNumBytes, dataSize - 1 - isoHeaderByteIndex);
                 dataOffset = isoHeaderByteIndex + 1;
                 waitingForNumBytes -= numBytesAvailable;
+                framesInBlock++;
+                int configuredBlockSize = flowControlBlockSize();
+                if (waitingForNumBytes > 0 && configuredBlockSize > 0 && framesInBlock >= configuredBlockSize) {
+                    framesInBlock = 0;
+                    onTpBlockBoundary();
+                }
                 if (log.debugEnabled())
                     log.debug("ISO_TP_FRAME_CONSECUTIVE Got " + numBytesAvailable + " byte(s), still expecting: " + waitingForNumBytes + " byte(s)");
                 setComplete(waitingForNumBytes == 0);
@@ -123,6 +131,15 @@ public abstract class IsoTpCanDecoder {
 
     protected abstract void onTpFirstFrame();
 
+    /** Zero means the sender may finish without another flow-control frame. */
+    protected int flowControlBlockSize() {
+        return 0;
+    }
+
+    protected void onTpBlockBoundary() {
+        onTpFirstFrame();
+    }
+
     private byte[] malformedFrame(String message) {
         reset();
         log.warn(message);
@@ -145,6 +162,7 @@ public abstract class IsoTpCanDecoder {
     private void reset() {
         waitingForNumBytes = 0;
         waitingForFrameIndex = 0;
+        framesInBlock = 0;
         setComplete(false);
     }
 }
