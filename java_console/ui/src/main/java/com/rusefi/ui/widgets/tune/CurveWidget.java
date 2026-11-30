@@ -45,7 +45,21 @@ import java.util.function.Supplier;
 public class CurveWidget {
     private final JPanel content = new JPanel(new BorderLayout());
     private final CurveCanvas canvas = new CurveCanvas();
-    private final JTable table = new JTable();
+    private final JTable table = new JTable() {
+        /**
+         * Typing still replaces a cell value (JTable autoStartsEdit), but not with a Δ key: its key
+         * press would open the editor before the typed character applies Δ ([tag:delta_keys_no_cell_edit]).
+         */
+        @Override
+        protected boolean processKeyBinding(KeyStroke stroke, KeyEvent event, int condition, boolean pressed) {
+            if (condition == WHEN_ANCESTOR_OF_FOCUSED_COMPONENT && event != null
+                && event.getID() == KeyEvent.KEY_PRESSED && !isEditing()
+                && DeltaControls.isDeltaKey(event.getKeyChar())) {
+                return false;
+            }
+            return super.processKeyBinding(stroke, event, condition, pressed);
+        }
+    };
     /** Live value of the X axis channel, from {@code xBins = bins, channel} (issue #10670). */
     private final LiveChannelFeed live = new LiveChannelFeed(canvas, () -> {
         canvas.repaint();

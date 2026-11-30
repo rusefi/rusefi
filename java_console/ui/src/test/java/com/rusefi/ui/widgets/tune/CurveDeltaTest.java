@@ -125,13 +125,12 @@ class CurveDeltaTest {
     }
 
     /**
-     * Real key events, through Swing's own key-binding dispatch with the curve grid as focus owner.
-     * Defect: the KEY_PRESSED of an operator key starts a cell edit (JTable autoStartsEdit) before
-     * the typed character reaches the Δ binding, so "+" lands in the cell editor as a sign and "*"
-     * opens an empty editor; no value changes.
+     * Real key events, through Swing's own key-binding dispatch with the curve grid as focus owner:
+     * the key press of a Δ key starts no cell edit, so the typed character applies Δ
+     * ([tag:delta_keys_no_cell_edit]); a digit still starts one.
      */
     @Test
-    void realOperatorKeyStartsACellEditInsteadOfApplyingDelta() throws Exception {
+    void realOperatorKeysApplyDeltaWithoutACellEdit() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             CurveWidget widget = curve();
             JTable table = widget.getTableForTests();
@@ -144,16 +143,27 @@ class CurveDeltaTest {
             try {
                 table.changeSelection(1, 1, false, false);
                 typeKey(table, KeyEvent.VK_ADD, '+');
-                assertTrue(table.isEditing(), "+ opens the cell editor");
-                assertEquals("+", ((JTextField) table.getEditorComponent()).getText());
-                assertArrayEquals(new Double[]{1.0, 1.0, 1.0, 1.0}, stored(values));
-                table.getCellEditor().cancelCellEditing();
+                assertFalse(table.isEditing(), "+ opens no cell editor");
+                assertArrayEquals(new Double[]{-40.0, 0.0, 40.0, 80.0}, stored(bins));
+                assertArrayEquals(new Double[]{1.0, 2.0, 1.0, 1.0}, stored(values));
 
+                widget.getDeltaControlsForTests().field.setText("2");
                 typeKey(table, KeyEvent.VK_MULTIPLY, '*');
-                assertTrue(table.isEditing(), "* opens an empty cell editor");
-                assertEquals("", ((JTextField) table.getEditorComponent()).getText());
+                assertFalse(table.isEditing(), "* opens no cell editor");
+                assertArrayEquals(new Double[]{1.0, 4.0, 1.0, 1.0}, stored(values));
+
+                typeKey(table, KeyEvent.VK_EQUALS, '=');
+                assertFalse(table.isEditing(), "= opens no cell editor");
+                assertArrayEquals(new Double[]{1.0, 2.0, 1.0, 1.0}, stored(values));
+
+                typeKey(table, KeyEvent.VK_D, 'd');
+                assertFalse(table.isEditing(), "D opens no cell editor");
+
+                typeKey(table, KeyEvent.VK_7, '7');
+                assertTrue(table.isEditing(), "a digit still replaces the value");
+                assertEquals("7", ((JTextField) table.getEditorComponent()).getText());
                 table.getCellEditor().cancelCellEditing();
-                assertArrayEquals(new Double[]{1.0, 1.0, 1.0, 1.0}, stored(values));
+                assertArrayEquals(new Double[]{1.0, 2.0, 1.0, 1.0}, stored(values));
             } finally {
                 KeyboardFocusManager.setCurrentKeyboardFocusManager(null);
             }

@@ -110,6 +110,23 @@ final class DeltaControls {
     }
 
     /**
+     * The characters {@link #bindOperatorKeys} and {@link #bindFocusKey} act on. A grid that starts a
+     * cell edit on any key press must not start one for these: the edit would open before the typed
+     * character reaches its binding ([tag:delta_keys_no_cell_edit]).
+     */
+    static boolean isDeltaKey(char character) {
+        if (character == 'd' || character == 'D') {
+            return true;
+        }
+        for (DeltaOperation operation : DeltaOperation.values()) {
+            if (operation.key == character) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The + - * / = keys on {@code grid}, bound as typed characters with and without Shift, so the
      * main keyboard and the numpad work on any layout. While a cell is being typed into, + and - go
      * into the number as its sign.

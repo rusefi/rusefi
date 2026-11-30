@@ -252,6 +252,10 @@ keys. The user-facing key list is `ShortcutsDialog`. The rules behind it:
   and keys live in `DeltaControls`, shared with the curve editor (`CurveWidget`),
   where they change the selected Y values only, within the field limits; the
   curve's Δ is stored under its curve id.
+  The curve grid keeps JTable's start-editing-on-any-key so typing replaces a
+  value, but not for the Δ keys and D (`DeltaControls.isDeltaKey`,
+  `[tag:delta_keys_no_cell_edit]`): their key press would open the editor before
+  the typed character reaches its binding. The table grid has autostart off.
 - **Letter shortcuts work only with grid focus.** H, V, I, S and D are bound in
   the table's `WHEN_FOCUSED` map, not on the panel, so typing in Δ or an axis
   editor never triggers them.
