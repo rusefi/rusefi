@@ -2,7 +2,6 @@ package com.rusefi.ui.widgets.tune;
 
 import com.rusefi.ui.PinoutLookup;
 import com.rusefi.ui.widgets.ConnectorIcon;
-import com.rusefi.ui.widgets.TuningIcons;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
 import com.opensr5.ini.field.EnumIniField;
@@ -48,8 +47,6 @@ public class CalibrationFieldFactory {
      * and a label even 1 px short is cut to "..." several letters early.
      */
     static final int LABEL_TEXT_SLACK = 6;
-    private static final int HELP_ICON_SIZE = 18;
-    private static final Icon SETTING_HELP_ICON = loadHelpIcon();
     private static final Pattern URL_PATTERN = Pattern.compile("https?://[^\\s<>\"']+");
 
     private static class CalibrationTextField extends JTextField {
@@ -289,13 +286,19 @@ public class CalibrationFieldFactory {
         return row;
     }
 
-    private static Icon loadHelpIcon() {
-        ImageIcon source = TuningIcons.load("help");
-        return source == null ? null : new ImageIcon(
-            source.getImage().getScaledInstance(HELP_ICON_SIZE, HELP_ICON_SIZE, Image.SCALE_SMOOTH));
-    }
+
+    static final String ABOUT_PAGE = "About this page";
+    static final String ABOUT_SECTION = "About this section";
 
     static JButton createTopicHelpButton(IniFileModel ini, String reference) {
+        return createTopicHelpButton(ini, reference, ABOUT_PAGE);
+    }
+
+    /**
+     * INI topic help as a link-style button, "About this page" at the right of the page's header row
+     * ("About this section" for a panel inside it), opening the topic card pinned below it.
+     */
+    static JButton createTopicHelpButton(IniFileModel ini, String reference, String text) {
         if (reference == null || reference.trim().isEmpty()) {
             return null;
         }
@@ -309,13 +312,63 @@ public class CalibrationFieldFactory {
         } else {
             return null;
         }
-        JButton button = new JButton("Help", SETTING_HELP_ICON);
+        Color link = TuningStyle.color("Console.Link.foreground", Color.BLUE);
+        JButton button = new JButton(text, new BookIcon(link));
         button.setName("topicHelpButton");
-        button.setToolTipText("Help for this page");
+        button.setForeground(link);
+        button.setBorderPainted(false);
+        button.setContentAreaFilled(false);
+        button.setFocusPainted(true);
+        button.setMargin(new Insets(2, 2, 2, 2));
+        button.setIconTextGap(6);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.getAccessibleContext().setAccessibleName(help == null ? "Topic help" : help.getTitle());
         button.putClientProperty(SettingHelpCard.TOPIC_KEY, card);
         button.addActionListener(event -> SettingHelpCard.showTopic(button, card));
         return button;
+    }
+
+    /** A 15 px open book in the link colour, for "About this page". */
+    static final class BookIcon implements Icon {
+        private final Color color;
+
+        BookIcon(Color color) {
+            this.color = color;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(color);
+                g2.translate(x, y);
+                java.awt.geom.Path2D.Float book = new java.awt.geom.Path2D.Float();
+                book.moveTo(7.5f, 4.5f);
+                book.lineTo(7.5f, 12.5f);
+                book.moveTo(7.5f, 4.5f);
+                book.curveTo(6, 3, 3.5f, 3, 1.5f, 3.5f);
+                book.lineTo(1.5f, 11.5f);
+                book.curveTo(3.5f, 11, 6, 11, 7.5f, 12.5f);
+                book.curveTo(9, 11, 11.5f, 11, 13.5f, 11.5f);
+                book.lineTo(13.5f, 3.5f);
+                book.curveTo(11.5f, 3, 9, 3, 7.5f, 4.5f);
+                g2.draw(book);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 15;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 15;
+        }
     }
 
     /** INI topic help lines may use simple HTML such as {@code <br>}; the card shows plain text. */

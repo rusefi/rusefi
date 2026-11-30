@@ -470,27 +470,46 @@ public class CalibrationDialogWidget {
         }
     }
 
-    // Keep help outside the INI layout, especially panels already using BorderLayout.NORTH.
+    /** Name of the left part of a header row, where page tools such as "Generate base VE..." go. */
+    static final String HEADER_TOOLS = "topicHelpTools";
+
     private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini) {
-        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference);
+        return prepareTopicHelp(container, reference, ini, CalibrationFieldFactory.ABOUT_SECTION);
+    }
+
+    /**
+     * Keeps help outside the INI layout, especially panels already using BorderLayout.NORTH: a header
+     * row above the body with "About this page" (or "About this section") at its right end and room
+     * for tool buttons at its left.
+     */
+    private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini, String linkText) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, linkText);
         if (help == null) {
             return container;
         }
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
-        toolbar.add(help);
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
+        tools.setName(HEADER_TOOLS);
+        JPanel header = new JPanel(new BorderLayout());
+        header.add(tools, BorderLayout.CENTER);
+        JPanel linkCell = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 4));
+        linkCell.add(help);
+        header.add(linkCell, BorderLayout.EAST);
         JPanel body = new JPanel();
         body.setAlignmentX(Component.LEFT_ALIGNMENT);
         container.setLayout(new BorderLayout());
-        container.add(toolbar, BorderLayout.NORTH);
+        container.add(header, BorderLayout.NORTH);
         container.add(body, BorderLayout.CENTER);
         return body;
     }
 
-    /** Like {@link #prepareTopicHelp}, for the page itself: tool buttons join its Help row. */
+    /** Like {@link #prepareTopicHelp}, for the page itself: "About this page", and tool buttons join its header. */
     private JPanel preparePageHelp(JPanel container, String reference, IniFileModel ini) {
-        JPanel body = prepareTopicHelp(container, reference, ini);
-        pageToolbar = body == container ? null
-            : (JPanel) ((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+        JPanel body = prepareTopicHelp(container, reference, ini, CalibrationFieldFactory.ABOUT_PAGE);
+        pageToolbar = null;
+        if (body != container) {
+            JPanel header = (JPanel) ((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+            pageToolbar = (JPanel) ((BorderLayout) header.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        }
         return body;
     }
 
@@ -651,7 +670,7 @@ public class CalibrationDialogWidget {
                 CurveModel curve = iniFileModel.getCurves().get(key);
                 if (curve != null) {
                     viewportPane.fillWidth = true;
-                    JPanel body = prepareTopicHelp(contentPane, curve.getTopicHelp(), iniFileModel);
+                    JPanel body = prepareTopicHelp(contentPane, curve.getTopicHelp(), iniFileModel, CalibrationFieldFactory.ABOUT_PAGE);
                     body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
                     body.add(createCurveView(iniFileModel, curve, notifyEdit));
                 }
