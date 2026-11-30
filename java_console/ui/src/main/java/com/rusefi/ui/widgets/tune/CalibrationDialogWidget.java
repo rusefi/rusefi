@@ -812,8 +812,25 @@ public class CalibrationDialogWidget {
         return width;
     }
 
+    /**
+     * The titled group whose fields are being rendered and that has no header link yet: its first
+     * text line that is only a link becomes "Fuel guide ↗" in its title line instead of a row.
+     */
+    private GradientTitleBorder headerLinkBorder;
+    private JPanel headerLinkGroup;
+
     private void renderField(JPanel container, DialogModel.Field field, IniFileModel iniFileModel,
                               ConfigurationImage ci, int fieldLabelWidth, int fieldEditorWidth) {
+        String uiName = field.getUiName();
+        if (headerLinkBorder != null && CalibrationFieldFactory.isLinkOnly(uiName)
+            && !iniFileModel.findIniField(field.getKey()).isPresent()) {
+            String url = CalibrationFieldFactory.linkUrl(uiName);
+            headerLinkBorder.setLink(headerLinkGroup,
+                CalibrationFieldFactory.linkName(uiName, headerLinkBorder.getTitle()), url,
+                () -> CalibrationFieldFactory.openUrl(url));
+            headerLinkBorder = null;
+            return;
+        }
         Runnable onChange = () -> {
             refreshUnburnedMarks();
             refreshExpressions();
@@ -1082,11 +1099,20 @@ public class CalibrationDialogWidget {
             panelWidget.setName(uiName == null || uiName.isEmpty() ? subDialog.getKey() : uiName);
             // Empty INI titles intentionally group controls without a visible heading/frame.
             // Indicator and readout panels use this too; their keys are only internal IDs.
+            GradientTitleBorder outerLinkBorder = headerLinkBorder;
+            JPanel outerLinkGroup = headerLinkGroup;
             if (isTitled(subDialog)) {
-                GradientTitleBorder.installBorder(uiName, panelWidget);
+                headerLinkBorder = GradientTitleBorder.installBorder(uiName, panelWidget);
+                headerLinkGroup = panelWidget;
             }
-            fillPanel(body, subDialog, iniFileModel, ci,
-                Math.max(0, fieldLabelWidth - panelWidget.getInsets().left), fieldEditorWidth);
+            // an untitled panel's link line goes to the titled group around it, if any
+            try {
+                fillPanel(body, subDialog, iniFileModel, ci,
+                    Math.max(0, fieldLabelWidth - panelWidget.getInsets().left), fieldEditorWidth);
+            } finally {
+                headerLinkBorder = outerLinkBorder;
+                headerLinkGroup = outerLinkGroup;
+            }
 
             if (TriggerImageHelper.isTriggerPanel(subDialog.getKey(), uiName) || "Sub Panel".equals(uiName)) {
                 addTriggerImage(body, subDialog.getKey(), uiName);

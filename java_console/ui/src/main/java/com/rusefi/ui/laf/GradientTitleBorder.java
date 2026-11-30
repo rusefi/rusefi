@@ -20,15 +20,69 @@ public class GradientTitleBorder extends AbstractBorder {
     private static final int VERTICAL_MARGIN = 3;
     private final String title;
     private boolean mouseOver = false;
+    private String linkText;
+    private Component linkGroup;
 
     public GradientTitleBorder(String title) {
         this.title = title;
     }
 
-    public static void installBorder(String uiName, JPanel panelWidget) {
+    /**
+     * A link at the right end of the title line, such as "Fuel guide ↗" for a group whose INI text
+     * line is only a URL. The border paints it; clicks and the hand cursor come from {@code group}.
+     */
+    public void setLink(JComponent group, String text, String tooltip, Runnable open) {
+        linkText = text;
+        linkGroup = group;
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                boolean over = isOverLink(e.getPoint());
+                group.setCursor(over ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : null);
+                group.setToolTipText(over ? tooltip : null);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                group.setCursor(null);
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (isOverLink(e.getPoint())) {
+                    open.run();
+                }
+            }
+        };
+        group.addMouseListener(mouse);
+        group.addMouseMotionListener(mouse);
+        group.repaint();
+    }
+
+    public String getLinkText() {
+        return linkText;
+    }
+
+    /** True when {@code point}, in the group's coordinates, is on the painted link. */
+    public boolean isOverLink(Point point) {
+        Rectangle link = linkGroup == null ? null : linkBounds(linkGroup, 0, 0, linkGroup.getWidth());
+        return link != null && link.contains(point);
+    }
+
+    /** Where the link sits at the right end of the title line, or null without a link. */
+    private Rectangle linkBounds(Component c, int x, int y, int width) {
+        if (linkText == null || c.getFont() == null) {
+            return null;
+        }
+        int linkWidth = c.getFontMetrics(c.getFont()).stringWidth(linkText);
+        return new Rectangle(x + width - PADDING - 4 - linkWidth, y + VERTICAL_MARGIN, linkWidth + 4, TITLE_HEIGHT);
+    }
+
+    public static GradientTitleBorder installBorder(String uiName, JPanel panelWidget) {
         GradientTitleBorder border = new GradientTitleBorder(uiName);
         panelWidget.setBorder(border);
         border.installMouseListener(panelWidget);
+        return border;
     }
 
     /**
@@ -111,7 +165,15 @@ public class GradientTitleBorder extends AbstractBorder {
             g2.setFont(base.deriveFont(Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
             g2.setColor(color("Console.Tuning.section.title", color("Label.foreground", Color.DARK_GRAY)));
-            g2.drawString(title, x + PADDING + 2, y + VERTICAL_MARGIN + (TITLE_HEIGHT - fm.getHeight()) / 2 + fm.getAscent() + 1);
+            int baseline = y + VERTICAL_MARGIN + (TITLE_HEIGHT - fm.getHeight()) / 2 + fm.getAscent() + 1;
+            g2.drawString(title, x + PADDING + 2, baseline);
+
+            Rectangle link = linkBounds(c, x, y, width);
+            if (link != null) {
+                g2.setFont(base);
+                g2.setColor(color("Console.Link.foreground", Color.BLUE));
+                g2.drawString(linkText, link.x + 2, baseline);
+            }
         } finally {
             g2.dispose();
         }
