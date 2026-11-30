@@ -15,6 +15,12 @@ import java.awt.geom.Path2D;
 /** Hover affordance in the form's corner; only the button intercepts mouse input. */
 final class DetachPanelLayer extends LayerUI<JScrollPane> {
     private static final int BUTTON_SIZE = 28;
+    private static final int BUTTON_MARGIN = 6;
+    /**
+     * [tag:detach_button_corner] Width of the page's top-right corner the hover button covers; the
+     * page's header row keeps it free so "About this page" is not under the button.
+     */
+    static final int CORNER_WIDTH = BUTTON_SIZE + 2 * BUTTON_MARGIN;
     private final JButton button = new JButton(new DetachIcon());
     private final JLayer<JScrollPane> layer;
     private final JScrollPane scrollPane;
@@ -107,7 +113,8 @@ final class DetachPanelLayer extends LayerUI<JScrollPane> {
         Rectangle bounds = SwingUtilities.convertRectangle(panel, new Rectangle(panel.getSize()), layer);
         Rectangle viewport = SwingUtilities.convertRectangle(scrollPane.getViewport(),
             new Rectangle(scrollPane.getViewport().getSize()), layer);
-        button.setBounds(bounds.x + bounds.width - BUTTON_SIZE - 6, bounds.y + 6, BUTTON_SIZE, BUTTON_SIZE);
+        button.setBounds(bounds.x + bounds.width - BUTTON_SIZE - BUTTON_MARGIN, bounds.y + BUTTON_MARGIN,
+            BUTTON_SIZE, BUTTON_SIZE);
         button.setVisible(available && mousePosition != null && bounds.contains(mousePosition)
             && viewport.contains(mousePosition) && viewport.contains(button.getBounds()));
     }
