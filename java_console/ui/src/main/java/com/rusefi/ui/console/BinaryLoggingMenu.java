@@ -40,6 +40,9 @@ final class BinaryLoggingMenu {
     /** Notices are a headline, a newline, and a hint on what to do about it. */
     static final String TUNE_NOT_READ_NOTICE = "Logging without the tune — the ECU didn't send it in time.\n"
             + "Stop and start logging again to include it.";
+    static final String SKIP_TUNE = "Skip Tune and Start";
+    /** How long Start waits for the tune; a healthy link reads it in a second or two. */
+    static final int TUNE_READ_TIMEOUT_SECONDS = 15;
     static final String NOT_STARTED_DISCONNECTED_NOTICE = "Logging not started — the ECU disconnected.\n"
             + "Reconnect, then start logging again.";
 
@@ -67,6 +70,9 @@ final class BinaryLoggingMenu {
     private final JMenuItem viewLastItem;
     private final JCheckBoxMenuItem showRecordButtonItem;
     private SwingWorker<byte[], Void> startWorker;
+    /** The file and link of the pending start, for skipping its tune read. */
+    private File pendingFile;
+    private BinaryProtocol pendingProtocol;
     private File lastLog;
     private Consumer<File> viewLogAction;
     private final List<BiConsumer<File, Double>> recordingStoppedListeners = new ArrayList<>();
@@ -97,8 +103,13 @@ final class BinaryLoggingMenu {
 
         startItem = new JMenuItem("Start");
         startItem.setIcon(startIcon);
-        startItem.setToolTipText("Record a data log into the rusEFI logs folder (Ctrl+S)");
-        startItem.addActionListener(e -> startNow());
+        startItem.addActionListener(e -> {
+            if (isStarting()) {
+                skipTune();
+            } else {
+                startNow();
+            }
+        });
         menu.add(startItem);
 
         startAsItem = new JMenuItem("Start As…");
@@ -192,11 +203,12 @@ final class BinaryLoggingMenu {
         return uiContext.sensorLogger.isLogging();
     }
 
-    /** Saving the tune before the recording starts. */
+    /** Reading and saving the tune before the recording starts. */
     boolean isStarting() {
         return startWorker != null;
     }
 
+    /** Whether Start (or, while the tune is read, Skip Tune and Start) is available. */
     boolean canStart() {
         return startItem.isEnabled();
     }
@@ -206,13 +218,37 @@ final class BinaryLoggingMenu {
         return isRecording() ? System.currentTimeMillis() - recordingSince : 0;
     }
 
-    /** Starts recording at once, or stops the recording or pending start: the logging button and Ctrl+S. */
+    /**
+     * The logging button and Ctrl+S: starts recording, stops the recording, or while the tune is still being read,
+     * skips it and records at once.
+     */
     void toggle() {
-        if (isRecording() || isStarting()) {
+        if (isRecording()) {
             stop();
             refresh();
+        } else if (isStarting()) {
+            skipTune();
         } else if (canStart()) {
             startNow();
+        }
+    }
+
+    /** Gives up on the tune being read and records at once without it. */
+    void skipTune() {
+        SwingWorker<byte[], Void> pending = startWorker;
+        if (pending == null) {
+            return;
+        }
+        File file = pendingFile;
+        BinaryProtocol protocol = pendingProtocol;
+        startWorker = null;
+        // interrupting the worker abandons the tune read, freeing the link for the recording
+        pending.cancel(true);
+        if (isLinkUp(protocol)) {
+            start(file, null);
+        } else {
+            notice(NOT_STARTED_DISCONNECTED_NOTICE);
+            refresh();
         }
     }
 
@@ -231,13 +267,17 @@ final class BinaryLoggingMenu {
         boolean isLogging = uiContext.sensorLogger.isLogging();
         boolean isConnected = ConnectionStatusLogic.INSTANCE.getValue() == ConnectionStatusValue.CONNECTED;
         boolean isStarting = startWorker != null;
-        startItem.setText(isStarting ? "Starting..." : "Start");
-        startItem.setEnabled(isConnected && !isLogging && !isStarting);
-        startAsItem.setEnabled(startItem.isEnabled());
+        // while the tune is read, Start becomes Skip Tune and Start; Stop cancels the whole start
+        startItem.setText(isStarting ? SKIP_TUNE : "Start");
+        startItem.setToolTipText(isStarting
+                ? "Stop waiting for the tune and record the data log without it (Ctrl+S)"
+                : "Record a data log into the rusEFI logs folder (Ctrl+S)");
+        startItem.setEnabled(isStarting || (isConnected && !isLogging));
+        startAsItem.setEnabled(isConnected && !isLogging && !isStarting);
         stopItem.setEnabled(isLogging || isStarting);
-        // Only one item owns the accelerator at a time, including while saving the tune.
-        startItem.setAccelerator(isLogging || isStarting ? null : TOGGLE_LOGGING);
-        stopItem.setAccelerator(isLogging || isStarting ? TOGGLE_LOGGING : null);
+        // Only one item owns the accelerator at a time; like the logging button, Ctrl+S skips a pending tune read.
+        startItem.setAccelerator(isLogging ? null : TOGGLE_LOGGING);
+        stopItem.setAccelerator(isLogging ? TOGGLE_LOGGING : null);
         saveTuneItem.setEnabled(!isLogging && !isStarting);
         profileMenu.setText("Profile: " + profiles.selected().getName());
         profileMenu.setEnabled(!isLogging && !isStarting);
@@ -376,7 +416,7 @@ final class BinaryLoggingMenu {
         if (ini == null) {
             throw new IllegalStateException("No ECU tune is available");
         }
-        Msq tune = TuneSnapshot.read(uiContext.getLinkManager(), protocol, ini);
+        Msq tune = TuneSnapshot.read(uiContext.getLinkManager(), protocol, ini, TUNE_READ_TIMEOUT_SECONDS);
         if (cancelled.getAsBoolean()) {
             return null;
         }
@@ -418,7 +458,8 @@ final class BinaryLoggingMenu {
 
     /**
      * Saves the tune first when Save tune is checked, then records into {@code file}. A tune that cannot be read
-     * or saved does not stop the recording: it starts without the tune and a notice says so.
+     * or saved in time does not stop the recording: it starts without the tune and a notice says so. Meanwhile
+     * the logging button reads "Reading tune…" and clicking it records at once without the tune.
      */
     private void startFile(File file) {
         if (!saveTuneItem.isSelected()) {
@@ -427,6 +468,8 @@ final class BinaryLoggingMenu {
         }
 
         BinaryProtocol protocol = uiContext.getBinaryProtocol();
+        pendingFile = file;
+        pendingProtocol = protocol;
         startWorker = new SwingWorker<byte[], Void>() {
             @Override
             protected byte[] doInBackground() throws Exception {
@@ -474,7 +517,8 @@ final class BinaryLoggingMenu {
         SwingWorker<byte[], Void> pending = startWorker;
         startWorker = null;
         if (pending != null) {
-            pending.cancel(false);
+            // interrupting the worker abandons the tune read, freeing the link
+            pending.cancel(true);
         }
         boolean wasLogging = uiContext.sensorLogger.isLogging();
         uiContext.sensorLogger.stop();

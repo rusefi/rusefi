@@ -359,6 +359,18 @@ is recorded. Either outcome is reported with a non-modal warning above
 dialog; the technical cause goes to the console log. Turning off Save tune
 starts logging without that preparatory tune read.
 
+The tune read shares the single link thread with gauge polling, so on a
+slow link it can wait in that queue. While it is pending the logging
+button reads "Reading tune…" and the menu's Start becomes Skip Tune and
+Start. A click, Ctrl+S or that item records at once without the tune,
+while Stop cancels the whole start. If the read is still pending after 3 s
+(`RecordButton.SKIP_HINT_MILLIS`), a hint popup above the button offers
+"Start without tune". It closes once the read ends or recording starts. Start gives the read 15 s
+(`TUNE_READ_TIMEOUT_SECONDS`) before falling back to recording without
+it. Skipping, stopping or a timeout interrupts the worker.
+`TuneSnapshot.read` then requests no further pages, so the link is free
+for the recording after the page in flight.
+
 SensorLogger uses the INI's datalog labels where available and includes
 other raw scalar or enum output fields so incomplete INI datalog sections
 still produce useful logs. Computed or host-only channels, bit fields,
