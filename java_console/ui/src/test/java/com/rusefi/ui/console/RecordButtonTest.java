@@ -157,8 +157,8 @@ class RecordButtonTest {
                     texts.add(((JButton) component).getText());
                 }
             }
-            assertEquals(List.of("<html><b>⚠ Logging without the tune — the ECU didn't send it.</b><br>"
-                    + "Check the USB cable and connection, then stop and start logging again to include it.</html>",
+            assertEquals(List.of("<html><b>⚠ Logging without the tune — the ECU didn't send it in time.</b><br>"
+                    + "Stop and start logging again to include it.</html>",
                     "×"), texts);
         });
     }

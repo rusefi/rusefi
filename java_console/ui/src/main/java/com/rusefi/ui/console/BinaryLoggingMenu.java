@@ -38,8 +38,10 @@ import static com.devexperts.logging.Logging.getLogging;
 final class BinaryLoggingMenu {
     private static final Logging log = getLogging(BinaryLoggingMenu.class);
     /** Notices are a headline, a newline, and a hint on what to do about it. */
-    static final String TUNE_NOT_READ_NOTICE = "Logging without the tune — the ECU didn't send it.\n"
-            + "Check the USB cable and connection, then stop and start logging again to include it.";
+    static final String TUNE_NOT_READ_NOTICE = "Logging without the tune — the ECU didn't send it in time.\n"
+            + "Stop and start logging again to include it.";
+    static final String NOT_STARTED_DISCONNECTED_NOTICE = "Logging not started — the ECU disconnected.\n"
+            + "Reconnect, then start logging again.";
 
     static String tuneFileNotSavedNotice(File folder) {
         return "Logging without the tune — the .msq file couldn't be saved.\n"
@@ -323,6 +325,22 @@ final class BinaryLoggingMenu {
         noticeListeners.add(listener);
     }
 
+    private void notice(String message) {
+        for (Consumer<String> listener : noticeListeners) {
+            listener.accept(message);
+        }
+    }
+
+    /**
+     * Whether the link the tune was read over is still live. The stream check catches a link that has
+     * already closed before the connection status has caught up.
+     */
+    private boolean isLinkUp(BinaryProtocol protocol) {
+        return uiContext.getBinaryProtocol() == protocol
+                && ConnectionStatusLogic.INSTANCE.getValue() == ConnectionStatusValue.CONNECTED
+                && (protocol == null || !protocol.isClosed());
+    }
+
     private static Throwable rootCause(Throwable failure) {
         Throwable cause = failure;
         while (cause.getCause() != null && cause.getCause() != cause) {
@@ -431,19 +449,19 @@ final class BinaryLoggingMenu {
                     return;
                 } catch (ExecutionException failure) {
                     Throwable cause = rootCause(failure);
-                    log.error("Logging without the tune: " + cause, cause);
+                    log.error("Could not save the tune before logging: " + cause, cause);
                     withoutTune = causedBy(failure, TuneFileNotSaved.class)
                             ? tuneFileNotSavedNotice(file.getAbsoluteFile().getParentFile())
                             : TUNE_NOT_READ_NOTICE;
                 }
-                if (uiContext.getBinaryProtocol() == protocol
-                        && ConnectionStatusLogic.INSTANCE.getValue() == ConnectionStatusValue.CONNECTED) {
+                if (isLinkUp(protocol)) {
                     start(file, tune);
                     if (withoutTune != null && isRecording()) {
-                        for (Consumer<String> listener : noticeListeners) {
-                            listener.accept(withoutTune);
-                        }
+                        notice(withoutTune);
                     }
+                } else {
+                    // nothing to record: the ECU went away while its tune was being read
+                    notice(NOT_STARTED_DISCONNECTED_NOTICE);
                 }
                 refresh();
             }

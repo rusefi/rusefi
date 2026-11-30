@@ -1,5 +1,6 @@
 package com.rusefi.ui.console;
 
+import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
@@ -121,22 +122,51 @@ class BinaryLoggingMenuTest {
         });
     }
 
-    /** The ECU link drops while the tune is read, which TuneSnapshot.read reports wrapped by its FutureTask. */
+    private static final Exception READ_FAILED =
+            new ExecutionException(new IOException("Failed to read tune page 0"));
+
+    /** A chunk of the tune read is rejected but the link stays up, e.g. a CRC error on a noisy link. */
     @Test
     void unreadableTuneStillRecords(@TempDir Path folder) throws Exception {
-        assertRecordsWithoutTune(folder, new ExecutionException(new IOException("Failed to read tune page 0")),
-                BinaryLoggingMenu.TUNE_NOT_READ_NOTICE);
+        assertStart(folder, READ_FAILED, protocol -> {
+        }, true, BinaryLoggingMenu.TUNE_NOT_READ_NOTICE);
     }
 
     @Test
     void unsavableTuneFileStillRecords(@TempDir Path folder) throws Exception {
-        assertRecordsWithoutTune(folder, new BinaryLoggingMenu.TuneFileNotSaved(new IOException("Disk full")),
-                BinaryLoggingMenu.tuneFileNotSavedNotice(folder.toFile()));
+        assertStart(folder, new BinaryLoggingMenu.TuneFileNotSaved(new IOException("Disk full")), protocol -> {
+        }, true, BinaryLoggingMenu.tuneFileNotSavedNotice(folder.toFile()));
     }
 
-    private static void assertRecordsWithoutTune(Path folder, Exception tuneFailure, String expectedNotice) throws Exception {
+    /** The cable is pulled while the tune is read: there is nothing to record. */
+    @Test
+    void disconnectDuringTuneReadDoesNotRecord(@TempDir Path folder) throws Exception {
+        assertStart(folder, READ_FAILED, protocol -> SwingUtilities.invokeAndWait(
+                () -> ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.NOT_CONNECTED)),
+                false, BinaryLoggingMenu.NOT_STARTED_DISCONNECTED_NOTICE);
+    }
+
+    /** The link has closed but the connection status has not caught up yet. */
+    @Test
+    void closedLinkDoesNotRecordBeforeTheStatusCatchesUp(@TempDir Path folder) throws Exception {
+        assertStart(folder, READ_FAILED, protocol -> when(protocol.isClosed()).thenReturn(true),
+                false, BinaryLoggingMenu.NOT_STARTED_DISCONNECTED_NOTICE);
+    }
+
+    private interface LinkChange {
+        void apply(BinaryProtocol protocol) throws Exception;
+    }
+
+    /**
+     * Starts logging with Save tune on; while the tune is read {@code duringRead} may drop the link, then the read
+     * fails with {@code tuneFailure}. Checks whether a recording (without tune) started and the one notice shown.
+     */
+    private static void assertStart(Path folder, Exception tuneFailure, LinkChange duringRead,
+                                    boolean expectRecording, String expectedNotice) throws Exception {
         UIContext context = mock(UIContext.class);
         context.sensorLogger = mock(SensorLogger.class);
+        BinaryProtocol link = mock(BinaryProtocol.class);
+        when(context.getBinaryProtocol()).thenReturn(link);
         when(context.sensorLogger.start(any(File.class), any(), any())).thenAnswer(invocation -> {
             when(context.sensorLogger.isLogging()).thenReturn(true);
             return true;
@@ -151,6 +181,7 @@ class BinaryLoggingMenuTest {
                 logging[0].setLogsFolderForTests(folder.toFile());
                 logging[0].addNoticeListener(notices::add);
                 logging[0].setTuneSaverForTests((protocol, logFile, cancelled) -> {
+                    duringRead.apply(protocol);
                     throw tuneFailure;
                 });
                 assertTrue(logging[0].saveTuneItem().isSelected(), "Save tune is on by default");
@@ -158,8 +189,11 @@ class BinaryLoggingMenuTest {
             });
             awaitStarted(logging[0]);
 
-            // the recording starts without the tune, and a plain-language notice says so
-            verify(context.sensorLogger).start(any(File.class), isNull(), any());
+            if (expectRecording) {
+                verify(context.sensorLogger).start(any(File.class), isNull(), any());
+            } else {
+                verify(context.sensorLogger, never()).start(any(File.class), any(), any());
+            }
             assertEquals(Collections.singletonList(expectedNotice), notices);
             assertFalse(expectedNotice.contains("Exception"));
         } finally {
