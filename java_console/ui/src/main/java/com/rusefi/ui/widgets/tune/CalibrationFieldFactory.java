@@ -49,7 +49,6 @@ public class CalibrationFieldFactory {
      */
     static final int LABEL_TEXT_SLACK = 6;
     private static final int HELP_ICON_SIZE = 18;
-    private static final int HELP_COLUMN_WIDTH = 24;
     private static final Icon SETTING_HELP_ICON = loadHelpIcon();
     private static final Pattern URL_PATTERN = Pattern.compile("https?://[^\\s<>\"']+");
 
@@ -117,10 +116,9 @@ public class CalibrationFieldFactory {
         helpText = SettingHelpCard.usefulHelp(helpText);
         boolean hasHelp = helpText != null;
         row.add(Box.createHorizontalStrut(10));
-        row.add(createHelpSlot(helpText));
 
         String labelText = field.getUiName();
-        JLabel label = new JLabel(labelText);
+        JLabel label = hasHelp ? new HelpNameLabel(labelText) : new JLabel(labelText);
         applyStyle(label);
         if (labelWidth > 0) {
             if (labelText != null && label.getPreferredSize().width > labelWidth && !labelText.startsWith("<html>")) {
@@ -184,7 +182,72 @@ public class CalibrationFieldFactory {
         row.putClientProperty(UnburnedRowMark.SLOT, unburnedSlot);
         row.putClientProperty(UnburnedRowMark.EDITOR, showStoredValue);
         SettingHelpCard.attach(row, labelText, iniField.getUnits(), helpText);
+        if (hasHelp) {
+            installHelpOpeners(row, label);
+        }
         return row;
+    }
+
+    /**
+     * Opens the setting's help card, expanded and pinned, on a click on its underlined name or F1 in
+     * its field, in every Help mode; this replaced the ? icon in front of the name.
+     */
+    private static void installHelpOpeners(JPanel row, JLabel name) {
+        name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        name.getAccessibleContext().setAccessibleDescription("Click for help; F1 in the field");
+        name.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 1) {
+                    SettingHelpCard.showExpanded(name);
+                }
+            }
+        });
+        row.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+            .put(KeyStroke.getKeyStroke("F1"), SETTING_HELP_ACTION);
+        row.getActionMap().put(SETTING_HELP_ACTION, new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                SettingHelpCard.showExpanded(name);
+            }
+        });
+    }
+
+    static final String SETTING_HELP_ACTION = "settingHelp";
+
+    /**
+     * A setting name that has help: a dotted underline under the text says the name opens help. A
+     * name wrapped onto two lines (HTML) is not underlined but opens help all the same.
+     */
+    static final class HelpNameLabel extends JLabel {
+        HelpNameLabel(String text) {
+            super(text);
+            setName("settingHelpName");
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            String text = getText();
+            if (text == null || text.isEmpty() || text.startsWith("<html>")) {
+                return;
+            }
+            FontMetrics fm = g.getFontMetrics(getFont());
+            Insets insets = getInsets();
+            int textHeight = fm.getAscent() + fm.getDescent();
+            int baseline = insets.top + (getHeight() - insets.top - insets.bottom - textHeight) / 2 + fm.getAscent();
+            int width = Math.min(fm.stringWidth(text), getWidth() - insets.left - insets.right);
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setColor(TuningStyle.color("Console.Tuning.mutedForeground", Color.GRAY));
+                g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f,
+                    new float[]{1.5f, 2f}, 0f));
+                int y = baseline + 3;
+                g2.drawLine(insets.left, y, insets.left + width, y);
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 
     /**
@@ -194,7 +257,7 @@ public class CalibrationFieldFactory {
      * description too.
      */
     private static JPanel withDescription(JPanel line, String text) {
-        int indent = 10 + HELP_COLUMN_WIDTH;
+        int indent = 10;
         int width = Math.max(120, line.getPreferredSize().width - indent);
         JTextArea description = new JTextArea(text);
         description.setName("settingDescription");
@@ -224,34 +287,6 @@ public class CalibrationFieldFactory {
         row.add(description);
         fixRowHeight(row);
         return row;
-    }
-
-    private static JComponent createHelpSlot(String helpText) {
-        JPanel slot = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        slot.setName("settingHelpSlot");
-        // shows the row's background, including a FieldHighlight tint
-        slot.setOpaque(false);
-        Dimension slotSize = new Dimension(HELP_COLUMN_WIDTH, HELP_ICON_SIZE);
-        slot.setMinimumSize(slotSize);
-        slot.setPreferredSize(slotSize);
-        slot.setMaximumSize(slotSize);
-
-        if (helpText == null || helpText.trim().isEmpty()) {
-            return slot;
-        }
-
-        JButton button = new JButton(SETTING_HELP_ICON);
-        button.setName("settingHelpButton");
-        button.setBorderPainted(false);
-        button.setContentAreaFilled(false);
-        button.setFocusPainted(false);
-        button.setMargin(new Insets(0, 0, 0, 0));
-        button.setPreferredSize(new Dimension(HELP_ICON_SIZE, HELP_ICON_SIZE));
-        button.setMaximumSize(button.getPreferredSize());
-        button.getAccessibleContext().setAccessibleName("Setting help");
-        button.addActionListener(event -> SettingHelpCard.showExpanded(button));
-        slot.add(button);
-        return slot;
     }
 
     private static Icon loadHelpIcon() {
