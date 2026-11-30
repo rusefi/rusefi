@@ -12,11 +12,13 @@ import javax.swing.*;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -117,6 +119,63 @@ class BinaryLoggingMenuTest {
             logging.stop();
             assertEquals(Collections.singletonList("drive.mlg 12.5"), stopped);
         });
+    }
+
+    /** The ECU link drops while the tune is read, which TuneSnapshot.read reports wrapped by its FutureTask. */
+    @Test
+    void unreadableTuneStillRecords(@TempDir Path folder) throws Exception {
+        assertRecordsWithoutTune(folder, new ExecutionException(new IOException("Failed to read tune page 0")),
+                BinaryLoggingMenu.TUNE_NOT_READ_NOTICE);
+    }
+
+    @Test
+    void unsavableTuneFileStillRecords(@TempDir Path folder) throws Exception {
+        assertRecordsWithoutTune(folder, new BinaryLoggingMenu.TuneFileNotSaved(new IOException("Disk full")),
+                BinaryLoggingMenu.tuneFileNotSavedNotice(folder.toFile()));
+    }
+
+    private static void assertRecordsWithoutTune(Path folder, Exception tuneFailure, String expectedNotice) throws Exception {
+        UIContext context = mock(UIContext.class);
+        context.sensorLogger = mock(SensorLogger.class);
+        when(context.sensorLogger.start(any(File.class), any(), any())).thenAnswer(invocation -> {
+            when(context.sensorLogger.isLogging()).thenReturn(true);
+            return true;
+        });
+        List<String> notices = new ArrayList<>();
+        BinaryLoggingMenu[] logging = new BinaryLoggingMenu[1];
+        ConnectionStatusValue previous = ConnectionStatusLogic.INSTANCE.getValue();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.CONNECTED);
+                logging[0] = new BinaryLoggingMenu(context, null, null, null, null, new Node(), null);
+                logging[0].setLogsFolderForTests(folder.toFile());
+                logging[0].addNoticeListener(notices::add);
+                logging[0].setTuneSaverForTests((protocol, logFile, cancelled) -> {
+                    throw tuneFailure;
+                });
+                assertTrue(logging[0].saveTuneItem().isSelected(), "Save tune is on by default");
+                logging[0].startNow();
+            });
+            awaitStarted(logging[0]);
+
+            // the recording starts without the tune, and a plain-language notice says so
+            verify(context.sensorLogger).start(any(File.class), isNull(), any());
+            assertEquals(Collections.singletonList(expectedNotice), notices);
+            assertFalse(expectedNotice.contains("Exception"));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> ConnectionStatusLogic.INSTANCE.setValue(previous));
+        }
+    }
+
+    /** Waits for a pending start (the tune being saved) to finish on the event thread. */
+    private static void awaitStarted(BinaryLoggingMenu logging) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        boolean[] starting = {true};
+        while (starting[0]) {
+            assertTrue(System.currentTimeMillis() < deadline, "the start did not finish");
+            Thread.sleep(10);
+            SwingUtilities.invokeAndWait(() -> starting[0] = logging.isStarting());
+        }
     }
 
     @Test

@@ -349,9 +349,12 @@ the available Start or Stop action.
 
 When Save tune is selected, the menu first reads a tune snapshot, saves
 a dated `.msq` beside the log, and includes the tune bytes in the binary
-log. Recording begins only if that snapshot succeeds and the same live
-connection is still present. Turning off Save tune starts logging without
-that preparatory tune read.
+log. Recording begins once the same live connection is still present after
+that step. If the tune cannot be read from the ECU or its `.msq` cannot be
+written, recording still starts without the tune; the cause goes to the
+console log and `RecordButton` shows a short non-modal warning above the
+button instead of an error dialog. Turning off Save tune starts logging
+without that preparatory tune read.
 
 SensorLogger uses the INI's datalog labels where available and includes
 other raw scalar or enum output fields so incomplete INI datalog sections
