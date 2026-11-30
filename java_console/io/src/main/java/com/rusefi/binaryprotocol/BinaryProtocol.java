@@ -779,10 +779,6 @@ public class BinaryProtocol {
             // that's unusual - most of the protocol is LITTLE_ENDIAN
             bb.order(ByteOrder.BIG_ENDIAN);
             int crc32FromController = bb.getInt();
-            short crc16FromController = (short) crc32FromController;
-
-            log.info(String.format("rusEFI says tune CRC32 0x%x %d\n", crc32FromController, crc32FromController));
-            log.info(String.format("rusEFI says tune CRC16 0x%x %d\n", crc16FromController, crc16FromController));
             return crc32FromController;
         } else {
             return null;
@@ -812,27 +808,113 @@ public class BinaryProtocol {
      *                  whose firmware handler blocks for a while before replying.
      */
     public byte[] executeCommand(char opcode, byte[] packet, String msg, int timeoutMs) {
-        return executeCommand(opcode, packet, msg, timeoutMs, null);
+        linkManager.assertCommunicationThread();
+        try (OwnerMutationGate.Permit ignored = linkManager.enterBinaryCommandForDispatch(
+                null, opcode)) {
+            return exchangeCommand(opcode, packet, msg, timeoutMs);
+        }
+    }
+
+    private byte[] exchangeCommand(char opcode, byte[] packet, String msg, int timeoutMs) {
+        byte[] response = doExecute(opcode, packet, msg, stream, timeoutMs);
+        if (response != null) {
+            // A completed round trip keeps the watchdog from restarting a healthy link
+            // during long operations that delay output polling.
+            HeartBeatListeners.onDataArrived();
+        }
+        return response;
     }
 
     /**
-     * Explicitly authorized binary dispatch for a future owner executor.
-     * Normal console callers must use the overload without authorization.
+     * Applies one page-zero tune command using the owner link. A write is acknowledged
+     * only after the ECU confirms the expected RAM CRC. A burn uses the normal ECU reply.
      */
-    public byte[] executeCommand(char opcode, byte[] packet, String msg, int timeoutMs,
-                                 OwnerMutationGate.OperationAuthorization authorization) {
+    public byte[] executeRemoteTuneCommand(char opcode, byte[] arguments, OwnerMutationGate.Lease lease,
+                                         OwnerMutationGate.OperationAuthorization authorization) {
         linkManager.assertCommunicationThread();
-        try (OwnerMutationGate.Permit ignored = linkManager.enterBinaryCommandForDispatch(
-                authorization, isReadOnlyOpcode(opcode))) {
-            byte[] response = doExecute(opcode, packet, msg, stream, timeoutMs);
-            if (response != null) {
-                // any completed binary round trip proves the link is alive; without this a long
-                // operation monopolizing the communication thread (e.g. SD card file transfer)
-                // starves the output-channel poll and ConnectionWatchdog restarts a healthy link
-                HeartBeatListeners.onDataArrived();
-            }
-            return response;
+        ConfigurationImage expected = getControllerConfiguration();
+        if (authorization == null || lease == null || linkManager.getBinaryProtocol() != this
+                || expected == null || expected.getSize() > 0xffff || getIniFile() == null || isClosed()) {
+            return null;
         }
+        boolean burn = opcode == Integration.TS_BURN_COMMAND;
+        if (burn) {
+            if (!Arrays.equals(arguments, isSinglePageController() ? new byte[0] : new byte[2])) {
+                return null;
+            }
+        } else if (opcode != Integration.TS_CHUNK_WRITE_COMMAND || !applyRemoteChunk(expected, arguments)) {
+            return null;
+        }
+
+        try (OwnerMutationGate.Permit ignored = linkManager.enterBinaryCommandForDispatch(authorization, opcode)) {
+            boolean confirmed = false;
+            try {
+                byte[] response = exchangeCommand(opcode, arguments, burn ? "remote burn" : "remote write",
+                    Timeouts.BINARY_IO_TIMEOUT);
+                int code = response != null && response.length == 1 ? extractCode(response) : -1;
+                if (code == Integration.TS_RESPONSE_CRC_FAILURE || code == Integration.TS_RESPONSE_FRAMING_ERROR
+                        || code == Integration.TS_RESPONSE_OUT_OF_RANGE || code == Integration.TS_RESPONSE_OVERRUN
+                        || code == Integration.TS_RESPONSE_UNDERRUN || code == Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND) {
+                    // A protocol error is an explicit rejection. Do not retry it here.
+                    confirmed = true;
+                    return response;
+                }
+                if (code != (burn ? Integration.TS_RESPONSE_BURN_OK : Integration.TS_RESPONSE_OK)) {
+                    return null;
+                }
+                if (burn) {
+                    mainPageBurnPending = false;
+                    state.setCachedImage(expected);
+                } else {
+                    if (!matchesEcuRam(expected)) {
+                        return null;
+                    }
+                    state.setConfigurationImage(expected);
+                    mainPageBurnPending = true;
+                }
+                confirmed = true;
+                return response;
+            } finally {
+                if (!confirmed) {
+                    lease.freezeAfterAmbiguousOutcome();
+                }
+            }
+        }
+    }
+
+    public boolean matchesEcuRam(ConfigurationImage expected) {
+        if (expected.getSize() > 0xffff) {
+            return false;
+        }
+        Integer crc = getValidatedCrcFromController(expected.getSize());
+        return crc != null && crc == IoHelper.getCrc32(expected.getContent());
+    }
+
+    public void adoptReviewedTune(ConfigurationImage verified) {
+        linkManager.assertCommunicationThread();
+        state.setConfigurationImage(verified);
+        // The owner reviewed RAM. Flash may still contain the previous tune.
+        mainPageBurnPending = true;
+    }
+
+    private boolean applyRemoteChunk(ConfigurationImage expected, byte[] arguments) {
+        boolean singlePage = isSinglePageController();
+        int headerSize = singlePage ? 4 : 6;
+        if (arguments.length <= headerSize) {
+            return false;
+        }
+        ByteBuffer header = ByteBuffer.wrap(arguments).order(getWireByteOrder());
+        if (!singlePage && header.getShort() != 0) {
+            return false;
+        }
+        int offset = Short.toUnsignedInt(header.getShort());
+        int count = Short.toUnsignedInt(header.getShort());
+        if (count != arguments.length - headerSize || count > getBlockingFactor()
+                || offset > expected.getSize() - count) {
+            return false;
+        }
+        System.arraycopy(arguments, headerSize, expected.getContent(), offset, count);
+        return true;
     }
 
     /**
@@ -918,6 +1000,9 @@ public class BinaryProtocol {
 
             byte[] response = executeCommand(Integration.TS_CHUNK_WRITE_COMMAND, packet, "writeImage");
             if (!checkResponseCode(response) || response.length != 1) {
+                if (linkManager.isRemoteSupportOperator()) {
+                    break;
+                }
                 if (response == null) {
                     log.error("writeData: null response Something is wrong, retrying...");
                 } else if (response.length == 0) {
@@ -954,6 +1039,9 @@ public class BinaryProtocol {
                 log.info("BURN OK");
                 mainPageBurnPending = false;
                 return;
+            }
+            if (linkManager.isRemoteSupportOperator()) {
+                break;
             }
             log.warn("BURN HAS FAILED?! Will retry");
         }
