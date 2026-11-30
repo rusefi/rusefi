@@ -472,6 +472,15 @@ public class CalibrationDialogWidget {
 
     /** Name of the left part of a header row, where page tools such as "Generate base VE..." go. */
     static final String HEADER_TOOLS = "topicHelpTools";
+    /** Horizontal padding inside the page card (plus its 1 px border). */
+    static final int FRAME_PADDING = 10;
+    /**
+     * [tag:detach_button_corner] Room kept right of "About this page": the corner the detach button
+     * covers, less what the card padding, its border and the row's 4 px gap already leave free.
+     */
+    static final int HEADER_CORNER_RESERVE = DetachPanelLayer.CORNER_WIDTH - (FRAME_PADDING + 1) - 4;
+    /** Name of the right part of a header row, holding "About this page". */
+    static final String HEADER_LINK = "topicHelpLink";
 
     private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini) {
         return prepareTopicHelp(container, reference, ini, CalibrationFieldFactory.ABOUT_SECTION);
@@ -492,7 +501,12 @@ public class CalibrationDialogWidget {
         JPanel header = new JPanel(new BorderLayout());
         header.add(tools, BorderLayout.CENTER);
         JPanel linkCell = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 4));
+        linkCell.setName(HEADER_LINK);
         linkCell.add(help);
+        if (CalibrationFieldFactory.ABOUT_PAGE.equals(linkText)) {
+            // [tag:detach_button_corner] the page's top-right corner is where the detach button appears on hover
+            linkCell.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, HEADER_CORNER_RESERVE));
+        }
         header.add(linkCell, BorderLayout.EAST);
         JPanel body = new JPanel();
         body.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -1484,7 +1498,7 @@ public class CalibrationDialogWidget {
         DialogViewport(JPanel content) {
             setLayout(null);
             // The dialog sits on one white rounded card; its plain panels let the card show through.
-            TuningStyle.styleCard(frame, 10, 10);
+            TuningStyle.styleCard(frame, 10, FRAME_PADDING);
             frame.add(content, BorderLayout.CENTER);
             TransparentPanels.install(frame);
             add(frame);
