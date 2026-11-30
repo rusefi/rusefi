@@ -1,8 +1,11 @@
 package com.rusefi.ui.startup;
 
+import com.rusefi.ui.basic.UiHelper;
+import com.rusefi.ui.widgets.FullTextWidth;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
+import java.awt.*;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -34,6 +37,38 @@ public class StartupCardTest {
             help.setExpanded(true);
             assertTrue(help.getPreferredSize().height > collapsed);
         });
+    }
+
+    @Test
+    public void helpToolsGetTheWidthTheirWholeLabelNeeds() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                UiHelper.configureLaf(false);
+                JButton deviceManager = new JButton("Open Device Manager");
+                JButton quickAssist = new JButton("Open Quick Assist");
+                ConnectionHelpSection help = new ConnectionHelpSection(
+                    Collections.singletonList("Check your cables."), Arrays.asList(deviceManager, quickAssist));
+                help.setSize(help.getPreferredSize());
+                layoutRecursively(help);
+                for (JButton tool : new JButton[]{deviceManager, quickAssist}) {
+                    assertEquals(FullTextWidth.preferredWidth(tool), tool.getWidth(), tool.getText());
+                    Rectangle inRow = tool.getBounds();
+                    assertTrue(new Rectangle(tool.getParent().getSize()).contains(inRow), tool.getText() + " is clipped");
+                }
+                assertTrue(deviceManager.getX() + deviceManager.getWidth() < quickAssist.getX(), "kept in order, with a gap");
+            } finally {
+                UiHelper.unregisterThemeForUnitTest();
+            }
+        });
+    }
+
+    private static void layoutRecursively(Container c) {
+        c.doLayout();
+        for (Component child : c.getComponents()) {
+            if (child instanceof Container) {
+                layoutRecursively((Container) child);
+            }
+        }
     }
 
     @Test

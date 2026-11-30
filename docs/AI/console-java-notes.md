@@ -43,6 +43,16 @@ preferred size constant while it is edited: give scroll panes a minimum equal to
 size, reserve fixed-size slots for changing content, and switch alternatives with `CardLayout`
 rather than `setVisible` (see `CustomIndicatorDialog`, `contentKeepsItsSizeWhileEditing`).
 
+### Button labels must never end in "..."
+
+A button laid out at exactly its preferred width can still paint a shortened label such as
+"Open Quick Ass..." on a scaled Windows display (125 %, 150 %, ...). Swing measures the text
+without the display scale but paints it in device pixels, where it can come out a few pixels wider.
+A layout that sizes buttons to their preferred width with nothing to spare (`FlowLayout`, a
+right-aligned row) sizes such buttons with `FullTextWidth.preferredWidth`, as
+`ConnectionHelpSection.ToolRowLayout` does. `FullTextWidthTest` checks labels at display scales
+from 1 to 2.5.
+
 ### Swing clicks on drag-enabled components
 
 AWT sends no `MOUSE_CLICKED` once the pointer moved between press and
