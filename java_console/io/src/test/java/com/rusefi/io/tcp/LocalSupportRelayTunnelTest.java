@@ -12,6 +12,7 @@ import java.net.Socket;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,6 +20,116 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalSupportRelayTunnelTest {
+    @Test
+    void ownerSocketReceivesTypedLeaseAndInvalidatesBeforeDetachStatus() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch attached = new CountDownLatch(1);
+        CountDownLatch leaseStatus = new CountDownLatch(1);
+        CountDownLatch leaseCommands = new CountDownLatch(2);
+        CountDownLatch invalidated = new CountDownLatch(1);
+        AtomicReference<WebSocket> relayPeer = new AtomicReference<>();
+        AtomicReference<Socket> ownerSocket = new AtomicReference<>();
+        AtomicReference<LocalSupportRelayTunnel.LeaseStatus> receivedLease = new AtomicReference<>();
+        CopyOnWriteArrayList<String> events = new CopyOnWriteArrayList<>();
+        WebSocketServer relay = new WebSocketServer(new InetSocketAddress("127.0.0.1", 0)) {
+            @Override
+            public void onStart() {
+                started.countDown();
+            }
+
+            @Override
+            public void onOpen(WebSocket connection, ClientHandshake handshake) {
+                relayPeer.set(connection);
+            }
+
+            @Override
+            public void onClose(WebSocket connection, int code, String reason, boolean remote) { }
+
+            @Override
+            public void onMessage(WebSocket connection, String text) {
+                if ("{\"type\":\"status\"}".equals(text)) {
+                    connection.send("{\"type\":\"status\",\"role\":\"owner\",\"peerConnected\":true}");
+                    connection.send("{\"type\":\"lease\",\"active\":true,\"expiresAt\":\"2026-11-30T12:00:00Z\"}");
+                } else if ((text.contains("\"type\":\"lease\"") && text.contains("\"action\":\"grant\"")
+                        && text.contains("\"requestId\":\"sample-request\"") && text.contains("\"durationMs\":300000"))
+                        || text.equals("{\"type\":\"lease\",\"action\":\"revoke\"}")) {
+                    events.add(text);
+                    leaseCommands.countDown();
+                }
+            }
+
+            @Override
+            public void onMessage(WebSocket connection, ByteBuffer bytes) { }
+
+            @Override
+            public void onError(WebSocket connection, Exception error) { }
+        };
+        relay.start();
+        try (ServerSocket localListener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            URI uri = URI.create("ws://localhost:" + relay.getPort() + "/sessions/test/owner");
+            Socket local = new Socket("127.0.0.1", localListener.getLocalPort());
+            ownerSocket.set(local);
+            String detachedStatus = "{\"type\":\"status\",\"role\":\"owner\",\"peerConnected\":false}";
+            CountDownLatch genericDetachReceived = new CountDownLatch(1);
+            try (LocalSupportRelayTunnel tunnel = LocalSupportRelayTunnel.connectOwner(
+                uri, "owner-secret", local, message -> {
+                    events.add("generic:" + message);
+                    if (detachedStatus.equals(message)) {
+                        genericDetachReceived.countDown();
+                    }
+                },
+                new LocalSupportRelayTunnel.OwnerListener() {
+                    @Override
+                    public void onPeerAttached(Socket socket) {
+                        assertSame(ownerSocket.get(), socket);
+                        events.add("attached");
+                        attached.countDown();
+                    }
+
+                    @Override
+                    public void onLeaseStatus(Socket socket, LocalSupportRelayTunnel.LeaseStatus status) {
+                        assertSame(ownerSocket.get(), socket);
+                        receivedLease.set(status);
+                        events.add("lease-status");
+                        leaseStatus.countDown();
+                    }
+
+                    @Override
+                    public void onPeerDetached(Socket socket) {
+                        assertSame(ownerSocket.get(), socket);
+                        events.add("detached");
+                    }
+
+                    @Override
+                    public void onAuthorizationInvalidated(Socket socket) {
+                        assertSame(ownerSocket.get(), socket);
+                        events.add("invalidated");
+                        invalidated.countDown();
+                    }
+                });
+                 Socket acceptedLocal = localListener.accept()) {
+                assertTrue(attached.await(5, TimeUnit.SECONDS));
+                assertTrue(leaseStatus.await(5, TimeUnit.SECONDS));
+                assertTrue(receivedLease.get().isActive());
+                assertEquals("2026-11-30T12:00:00Z", receivedLease.get().getExpiresAt());
+                assertTrue(tunnel.grantLease("sample-request"));
+                assertTrue(tunnel.revokeLease());
+                assertTrue(leaseCommands.await(5, TimeUnit.SECONDS));
+                relayPeer.get().send(detachedStatus);
+                assertTrue(invalidated.await(5, TimeUnit.SECONDS));
+                assertTrue(genericDetachReceived.await(5, TimeUnit.SECONDS));
+                int detached = events.indexOf("detached");
+                int invalidation = events.indexOf("invalidated");
+                int genericDetach = events.indexOf("generic:" + detachedStatus);
+                assertTrue(detached >= 0 && detached < invalidation);
+                assertTrue(invalidation < genericDetach);
+            }
+        } finally {
+            relay.stop(5000);
+        }
+    }
+
     @Test
     void relaysOpaqueBytesToLoopbackWithoutOpeningAnotherEcuPort() throws Exception {
         CountDownLatch started = new CountDownLatch(1);

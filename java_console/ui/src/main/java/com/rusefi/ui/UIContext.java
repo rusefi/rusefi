@@ -10,6 +10,7 @@ import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.sensor_logs.SensorLogger;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
 import com.rusefi.ui.wizard.WizardStepDescriptor;
+import com.rusefi.ui.RemoteSupportOperatorSession;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.JComponent;
@@ -18,6 +19,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 import java.util.HashSet;
 import java.util.Set;
@@ -29,6 +31,10 @@ import java.util.function.Function;
  */
 public class UIContext {
     private final LinkManager linkManager;
+    private volatile RemoteSupportOperatorSession remoteSupportSession;
+    private volatile boolean remoteOperator;
+    private volatile String remoteSupportStatus;
+    private final List<Consumer<String>> remoteSupportStatusListeners = new CopyOnWriteArrayList<>();
     private BinaryProtocol standaloneWizardProtocol;
     private final Set<WizardStepDescriptor> shownStandaloneWizards = new HashSet<>();
 
@@ -38,6 +44,9 @@ public class UIContext {
      * offer the prompts again; this never persists a dismissal.
      */
     public boolean shouldSkipStandaloneWizard(WizardStepDescriptor step) {
+        if (isRemoteOperator()) {
+            return true;
+        }
         BinaryProtocol protocol = getBinaryProtocol();
         if (protocol == null) {
             return true;
@@ -92,6 +101,64 @@ public class UIContext {
 
     public CommandQueue getCommandQueue() {
         return linkManager.getCommandQueue();
+    }
+
+    /** True only for an explicitly attached support-operator session, never inferred from TCP. */
+    public boolean isRemoteOperator() {
+        return remoteOperator;
+    }
+
+    /**
+     * Remote operators may edit only while the relay reports a current owner grant.
+     * Local/non-operator consoles are not restricted by this support-session policy.
+     */
+    public boolean isRemoteTuningAllowed() {
+        if (!remoteOperator) {
+            return true;
+        }
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        return session != null && session.isTuningAllowed();
+    }
+
+    public String getRemoteSupportStatus() {
+        return remoteSupportStatus;
+    }
+
+    public void addRemoteSupportStatusListener(Consumer<String> listener) {
+        remoteSupportStatusListeners.add(listener);
+    }
+
+    /** Called before StartupFrame hands the shared context to ConsoleUI. */
+    public void attachRemoteOperator(RemoteSupportOperatorSession session) {
+        remoteOperator = true;
+        remoteSupportSession = session;
+        linkManager.setRemoteSupportOperator(session.getLocalPort(), this::isRemoteTuningAllowed);
+        setRemoteSupportStatus("Connecting to relay; ECU writes blocked until owner grant (read-only).");
+    }
+
+    /** Intentional detach or main-window disposal. */
+    public void closeRemoteSupportSession() {
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        if (session != null) {
+            session.close();
+            remoteSupportSession = null;
+        }
+        linkManager.disconnect();
+        setRemoteSupportStatus("Detached from remote ECU.");
+    }
+
+    /** Relay callbacks may arrive from its WebSocket thread. */
+    public void setRemoteSupportStatus(String status) {
+        remoteSupportStatus = status;
+        for (Consumer<String> listener : remoteSupportStatusListeners) {
+            listener.accept(status);
+        }
+    }
+
+    /** A lost owner/relay ends the operator transport; do not let the TCP watchdog reconnect it. */
+    public void remoteSupportEnded(String reason) {
+        setRemoteSupportStatus(reason);
+        linkManager.disconnect();
     }
 
     private final List<Consumer<Boolean>> offlineModeListeners = new ArrayList<>();

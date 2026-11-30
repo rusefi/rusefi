@@ -2,16 +2,23 @@ package com.rusefi.io.tcp;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.Socket;
 import java.net.URI;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** Keeps a session's owner tunnel available after an in-flight operator detach. */
 public final class LocalSupportRelayOwner implements Closeable {
+    @FunctionalInterface
+    public interface SocketSupplier {
+        Socket open() throws IOException;
+    }
+
     private final URI uri;
     private final String secret;
-    private final int port;
+    private final SocketSupplier socketSupplier;
     private final Consumer<String> status;
+    private final LocalSupportRelayTunnel.OwnerListener ownerListener;
     private final Thread watcher;
     private LocalSupportRelayTunnel tunnel;
     private boolean closed;
@@ -19,11 +26,19 @@ public final class LocalSupportRelayOwner implements Closeable {
     private long lastRecoveryAttachment;
 
     public LocalSupportRelayOwner(URI uri, String secret, int port, Consumer<String> status) throws IOException {
+        this(uri, secret, () -> new Socket("127.0.0.1", port), status, null);
+    }
+
+    public LocalSupportRelayOwner(
+        URI uri, String secret, SocketSupplier socketSupplier, Consumer<String> status,
+        LocalSupportRelayTunnel.OwnerListener ownerListener
+    ) throws IOException {
         this.uri = uri;
         this.secret = secret;
-        this.port = port;
+        this.socketSupplier = socketSupplier;
         this.status = status;
-        tunnel = LocalSupportRelayTunnel.connectOwner(uri, secret, port, this::onStatus);
+        this.ownerListener = ownerListener == null ? new LocalSupportRelayTunnel.OwnerListener() { } : ownerListener;
+        tunnel = openTunnel();
         watcher = new Thread(this::watch, "support owner relay");
         watcher.setDaemon(true);
         watcher.start();
@@ -52,7 +67,7 @@ public final class LocalSupportRelayOwner implements Closeable {
                 }
                 previous.close();
                 // The old TCP stream may contain an in-flight response: open a fresh one.
-                LocalSupportRelayTunnel replacement = LocalSupportRelayTunnel.connectOwner(uri, secret, port, this::onStatus);
+                LocalSupportRelayTunnel replacement = openTunnel();
                 synchronized (this) {
                     if (closed) {
                         replacement.close();
@@ -70,13 +85,43 @@ public final class LocalSupportRelayOwner implements Closeable {
     }
 
     private void onStatus(String message) {
-        if ("{\"type\":\"status\",\"peerConnected\":true}".equals(message)
-            || "{\"type\":\"status\",\"role\":\"owner\",\"peerConnected\":true}".equals(message)) {
-            synchronized (this) {
-                operatorAttachments++;
-            }
-        }
         status.accept(message);
+    }
+
+    private LocalSupportRelayTunnel openTunnel() throws IOException {
+        return LocalSupportRelayTunnel.connectOwner(uri, secret, socketSupplier.open(), this::onStatus,
+            new LocalSupportRelayTunnel.OwnerListener() {
+                @Override
+                public void onPeerAttached(Socket socket) {
+                    synchronized (LocalSupportRelayOwner.this) {
+                        operatorAttachments++;
+                    }
+                    ownerListener.onPeerAttached(socket);
+                }
+
+                @Override
+                public void onPeerDetached(Socket socket) {
+                    ownerListener.onPeerDetached(socket);
+                }
+
+                @Override
+                public void onLeaseStatus(Socket socket, LocalSupportRelayTunnel.LeaseStatus leaseStatus) {
+                    ownerListener.onLeaseStatus(socket, leaseStatus);
+                }
+
+                @Override
+                public void onAuthorizationInvalidated(Socket socket) {
+                    ownerListener.onAuthorizationInvalidated(socket);
+                }
+            });
+    }
+
+    public synchronized boolean grantLease(String requestId) {
+        return !closed && tunnel.grantLease(requestId);
+    }
+
+    public synchronized boolean revokeLease() {
+        return !closed && tunnel.revokeLease();
     }
 
     public synchronized boolean revoke() {

@@ -3,6 +3,9 @@ package com.rusefi.tools;
 import com.rusefi.io.tcp.LocalSupportRelaySession;
 import com.rusefi.io.tcp.LocalSupportRelayOwner;
 import com.rusefi.io.tcp.LocalSupportRelayTunnel;
+import org.json.simple.JSONObject;
+import org.json.simple.parser.JSONParser;
+import org.json.simple.parser.ParseException;
 
 import java.io.Console;
 import java.net.ServerSocket;
@@ -46,16 +49,44 @@ public final class LocalSupportRelayConsole {
             throw new IllegalArgumentException("Session password is required");
         }
         try (ServerSocket listener = LocalSupportRelayTunnel.listenForOperator(Integer.parseInt(args[3]))) {
-            console.printf("Connect the second Console to 127.0.0.1:%d%n", listener.getLocalPort());
+            console.printf("Remote ECU support: connect the second Console to 127.0.0.1:%d%n", listener.getLocalPort());
             try (Socket localConsole = listener.accept();
                  LocalSupportRelayTunnel tunnel = LocalSupportRelayTunnel.connectOperator(
                      LocalSupportRelaySession.socketUri(backend, args[2], "operator"),
-                     new String(password), localConsole, System.out::println)) {
+                      new String(password), localConsole, message -> showOperatorStatus(console, message))) {
                 java.util.Arrays.fill(password, '\0');
                 console.readLine("Press Enter to detach: ");
             }
         } finally {
             java.util.Arrays.fill(password, '\0');
+        }
+    }
+
+    private static void showOperatorStatus(Console console, String message) {
+        if ("relay-connected".equals(message)) {
+            console.printf("Connected to the support relay. Waiting for the ECU owner.%n");
+        } else if ("relay-closed".equals(message) || "relay-error".equals(message)) {
+            console.printf("Remote ECU support disconnected.%n");
+        } else {
+            try {
+                Object parsed = new JSONParser().parse(message);
+                if (!(parsed instanceof JSONObject)) {
+                    return;
+                }
+                JSONObject status = (JSONObject) parsed;
+                if ("lease".equals(status.get("type"))) {
+                    if (Boolean.TRUE.equals(status.get("active")) && status.get("requestId") instanceof String) {
+                        console.printf("The owner allowed remote tuning. It expires at %s.%n", status.get("expiresAt"));
+                    } else {
+                        console.printf("Remote ECU access is read-only.%n");
+                    }
+                } else if ("status".equals(status.get("type")) && status.get("peerConnected") instanceof Boolean) {
+                    console.printf(Boolean.TRUE.equals(status.get("peerConnected"))
+                        ? "ECU owner connected.%n" : "ECU owner disconnected.%n");
+                }
+            } catch (ParseException ignored) {
+                // Other relay status messages are not operator notifications.
+            }
         }
     }
 

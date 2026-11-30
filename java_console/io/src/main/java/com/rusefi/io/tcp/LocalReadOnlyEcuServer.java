@@ -1,16 +1,26 @@
 package com.rusefi.io.tcp;
 
+import com.opensr5.ConfigurationImage;
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.binaryprotocol.IoHelper;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.OwnerMutationGate;
 
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -20,17 +30,246 @@ import java.util.concurrent.atomic.AtomicReference;
 import static com.rusefi.config.generated.VariableRegistryValues.TS_PROTOCOL;
 
 /**
- * Local, read-only ECU access for a second Console. The owning LinkManager's communication
- * executor remains the only reader/writer of the ECU stream. This is not a flash transport.
+ * Local ECU access. The loopback listener always stays read-only; only a socket pair
+ * created in-process for the owner relay can be granted tuning access.
  */
 public final class LocalReadOnlyEcuServer implements Closeable {
     private static final int MAX_REQUEST_BYTES = 4096;
+    private static final long MAX_GRANT_MS = 300_000;
+    private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
+    private final LinkManager owner;
     private final ServerSocketReference listener;
     private final AtomicReference<Socket> client = new AtomicReference<>();
     private final AtomicReference<IoStream> observedEcuStream = new AtomicReference<>();
+    private Socket tunnelSocket;
+    private Socket tunnelPeer;
+    private boolean operatorAttached;
+    private Integer operatorRamCrc;
+    private boolean closed;
+    private Grant grant;
+
+    public interface TuningListener {
+        void tuningStarted();
+
+        void tuneChanged(BinaryProtocol ecu, ConfigurationImage image, boolean burned);
+
+        boolean adoptTune();
+
+        void tuningEnded();
+    }
+
+    private static final class Grant {
+        final BinaryProtocol ecu;
+        final TuningListener listener;
+        final long requestedDeadline;
+        final String requestId = UUID.randomUUID().toString();
+        long deadline;
+        OwnerMutationGate.Lease lease;
+        boolean handoffFailed;
+
+        Grant(BinaryProtocol ecu, TuningListener listener, long durationMs) {
+            this.ecu = ecu;
+            this.listener = listener;
+            this.requestedDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(durationMs);
+        }
+    }
 
     public LocalReadOnlyEcuServer(LinkManager owner, int port) throws IOException {
-        listener = BinaryProtocolServer.tcpServerSocket(socket -> () -> {
+        this.owner = owner;
+        listener = BinaryProtocolServer.tcpServerSocket(socket -> () -> serve(socket, null), port,
+            "local support", ignored -> {}, p -> new ServerSocket(p, 1, InetAddress.getByName("127.0.0.1")));
+    }
+
+    /** The listening socket exists only while we connect and accept this exact pair. */
+    public synchronized Socket openOwnerTunnelSocket() throws IOException {
+        if (closed || tunnelSocket != null) {
+            throw new IOException("The owner support connection is not available.");
+        }
+        try (ServerSocket pair = new ServerSocket(0, 1, LOOPBACK)) {
+            Socket end = new Socket(LOOPBACK, pair.getLocalPort());
+            try {
+                Socket peer = pair.accept();
+                if (!end.getLocalSocketAddress().equals(peer.getRemoteSocketAddress())) {
+                    peer.close();
+                    throw new IOException("Could not open a private support connection.");
+                }
+                tunnelSocket = end;
+                tunnelPeer = peer;
+                Thread handler = new Thread(() -> serve(peer, end), "owner support connection");
+                handler.setDaemon(true);
+                handler.start();
+                return end;
+            } catch (IOException | RuntimeException e) {
+                closeSocket(end);
+                throw e;
+            }
+        }
+    }
+
+    public LocalSupportRelayTunnel.OwnerListener relayListener() {
+        return new LocalSupportRelayTunnel.OwnerListener() {
+            @Override
+            public void onPeerAttached(Socket socket) {
+                operatorAttached(socket, true);
+            }
+
+            @Override
+            public void onPeerDetached(Socket socket) {
+                operatorAttached(socket, false);
+            }
+
+            @Override
+            public void onAuthorizationInvalidated(Socket socket) {
+                ownerTunnelClosed(socket);
+            }
+
+            @Override
+            public void onLeaseStatus(Socket socket, LocalSupportRelayTunnel.LeaseStatus lease) {
+                try {
+                    Instant expiry = lease.isActive() && lease.getExpiresAt() != null
+                        ? Instant.parse(lease.getExpiresAt()) : null;
+                    updateTuningLease(socket, lease.getRequestId(), expiry);
+                } catch (DateTimeParseException invalid) {
+                    updateTuningLease(socket, null, null);
+                }
+            }
+        };
+    }
+
+    synchronized void operatorAttached(Socket socket, boolean attached) {
+        if (socket == tunnelSocket) {
+            operatorAttached = attached;
+            if (!attached) {
+                stopTuning();
+            }
+        }
+    }
+
+    private synchronized void ownerTunnelClosed(Socket socket) {
+        if (socket == tunnelSocket) {
+            operatorAttached = false;
+            operatorRamCrc = null;
+            stopTuning();
+            closeSocket(tunnelPeer);
+            tunnelPeer = null;
+            tunnelSocket = null;
+        }
+    }
+
+    /** Reserve local write access before asking the relay to announce a grant. Runs off the EDT. */
+    public String prepareTuning(BinaryProtocol ecu, long durationMs, TuningListener status)
+            throws InterruptedException {
+        Grant pending;
+        synchronized (this) {
+            if (!operatorAttached || grant != null || ecu == null || owner.getBinaryProtocol() != ecu || ecu.isClosed()
+                    || durationMs < 1 || durationMs > MAX_GRANT_MS) {
+                return null;
+            }
+            pending = new Grant(ecu, status, durationMs);
+            grant = pending;
+        }
+        boolean ready = false;
+        try {
+            OwnerMutationGate.Lease lease = owner.acquireOwnerMutationLease(
+                pending.ecu.getConnectionGeneration(), Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
+            synchronized (this) {
+                if (grant != pending) {
+                    lease.revoke();
+                    return null;
+                }
+                pending.lease = lease;
+            }
+            Future<Integer> verified = owner.COMMUNICATION_EXECUTOR.submit(() -> {
+                ConfigurationImage image = pending.ecu.getControllerConfiguration();
+                return owner.getBinaryProtocol() == pending.ecu && image != null && pending.ecu.matchesEcuRam(image)
+                    ? IoHelper.getCrc32(image.getContent()) : null;
+            });
+            Integer crc = verified.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
+            synchronized (this) {
+                ready = crc != null && crc.equals(operatorRamCrc) && grant == pending && owner.getBinaryProtocol() == ecu
+                    && !ecu.isClosed() && pending.requestedDeadline - System.nanoTime() > 0;
+                if (ready) {
+                    CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS).execute(() -> {
+                        synchronized (this) {
+                            if (grant == pending && pending.deadline == 0) {
+                                stopTuning();
+                            }
+                        }
+                    });
+                }
+                return ready ? pending.requestId : null;
+            }
+        } catch (ExecutionException | TimeoutException | IllegalStateException e) {
+            return null;
+        } finally {
+            if (!ready) {
+                synchronized (this) {
+                    if (grant == pending) {
+                        stopTuning();
+                    }
+                }
+            }
+        }
+    }
+
+    synchronized void updateTuningLease(Socket socket, String requestId, Instant expiresAt) {
+        if (socket != tunnelSocket || grant == null) {
+            return;
+        }
+        if (expiresAt == null) {
+            // An initial inactive status is normal before this owner asks to grant access.
+            if (grant.deadline != 0) {
+                stopTuning();
+            }
+            return;
+        }
+        Grant active = grant;
+        if (!operatorAttached || active.lease == null || !active.requestId.equals(requestId) || active.deadline != 0) {
+            return;
+        }
+        Duration remaining = Duration.between(Instant.now(), expiresAt);
+        if (remaining.isZero() || remaining.isNegative() || remaining.compareTo(Duration.ofMillis(MAX_GRANT_MS)) > 0) {
+            stopTuning();
+            return;
+        }
+        active.deadline = Math.min(active.requestedDeadline, System.nanoTime() + remaining.toNanos());
+        CompletableFuture.delayedExecutor(Math.max(0, active.deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
+            .execute(() -> {
+                synchronized (this) {
+                    if (grant == active) {
+                        stopTuning();
+                    }
+                }
+            });
+        active.listener.tuningStarted();
+    }
+
+    /** Revoke locally first. Already-dispatched operations can still report their outcome. */
+    public synchronized void stopTuning() {
+        Grant previous = grant;
+        grant = null;
+        if (previous != null) {
+            if (previous.lease != null) {
+                previous.lease.revokeForWorkspaceHandoff();
+            }
+            owner.execute(() -> {
+                try {
+                    if (previous.lease != null) {
+                        boolean adopted = !previous.handoffFailed && !owner.needsRemoteTuneReview()
+                            && previous.listener.adoptTune();
+                        previous.lease.finishWorkspaceHandoff(adopted);
+                    }
+                } catch (RuntimeException e) {
+                    previous.lease.finishWorkspaceHandoff(false);
+                } finally {
+                    previous.listener.tuningEnded();
+                }
+            });
+        }
+    }
+
+    private void serve(Socket socket, Socket ownerTunnel) {
+        try {
             synchronized (client) {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
                 while (client.get() != null) {
@@ -47,6 +286,9 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                         return;
                     }
                 }
+                if (socket.isClosed()) {
+                    return;
+                }
                 client.set(socket);
             }
             try (Socket accepted = socket; TcpIoStream peer = new TcpIoStream("[local support] ", accepted)) {
@@ -60,6 +302,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                 if (observedEcuStream.getAndSet(ecuStream) != ecuStream) {
                     ecuStream.addCloseListener(() -> {
                         if (observedEcuStream.get() == ecuStream) {
+                            stopTuning();
                             closeSocket(client.get());
                         }
                     });
@@ -81,17 +324,26 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                         return;
                     }
                     byte[] request = BinaryProtocolServer.getPacketContent(peer.getDataBuffer(), size);
-                    byte opcode = request[0];
-                    if (!isReadOnly(opcode)) {
-                        return; // never acknowledge a write, burn, execute, or unknown command
+                    char opcode = (char) (request[0] & 0xff);
+                    boolean readOnly = BinaryProtocol.isReadOnlyOpcode(opcode);
+                    Grant current = readOnly ? null : grantFor(ownerTunnel, ecu);
+                    if (!readOnly && (current == null
+                            || (opcode != Integration.TS_CHUNK_WRITE_COMMAND && opcode != Integration.TS_BURN_COMMAND))) {
+                        return;
                     }
-                    byte[] arguments = new byte[request.length - 1];
-                    System.arraycopy(request, 1, arguments, 0, arguments.length);
+                    byte[] arguments = Arrays.copyOfRange(request, 1, request.length);
                     Future<byte[]> response = owner.COMMUNICATION_EXECUTOR.submit(() -> {
                         if (owner.getBinaryProtocol() != ecu || ecu.isClosed()) {
                             return null;
                         }
-                        return ecu.executeCommand((char) (opcode & 0xff), arguments, "local support read");
+                        if (readOnly) {
+                            byte[] reply = ecu.executeCommand(opcode, arguments, "local support read");
+                            if (opcode == Integration.TS_CRC_CHECK_COMMAND && ownerTunnel != null) {
+                                rememberOperatorTune(ownerTunnel, ecu, arguments, reply);
+                            }
+                            return reply;
+                        }
+                        return executeTuneCommand(ownerTunnel, current, opcode, arguments);
                     });
                     byte[] reply = response.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
                     if (reply == null) {
@@ -103,26 +355,61 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                 if (e instanceof InterruptedException) {
                     Thread.currentThread().interrupt();
                 }
-            } finally {
-                synchronized (client) {
-                    client.compareAndSet(socket, null);
-                    client.notifyAll();
-                }
             }
-        }, port, "local support", ignored -> {},
-            p -> new ServerSocket(p, 1, InetAddress.getByName("127.0.0.1")));
+        } finally {
+            closeSocket(socket);
+            if (ownerTunnel != null) {
+                ownerTunnelClosed(ownerTunnel);
+            }
+            synchronized (client) {
+                client.compareAndSet(socket, null);
+                client.notifyAll();
+            }
+        }
     }
 
-    private static boolean isReadOnly(byte opcode) {
-        return opcode == Integration.TS_HELLO_COMMAND
-            || opcode == Integration.TS_GET_FIRMWARE_VERSION
-            || opcode == Integration.TS_CRC_CHECK_COMMAND
-            || opcode == Integration.TS_CRC32_CHECK_COMMAND
-            || opcode == Integration.TS_READ_COMMAND
-            || opcode == Integration.TS_READ32_COMMAND
-            || opcode == Integration.TS_OUTPUT_COMMAND
-            || opcode == Integration.TS_GET_TEXT
-            || opcode == Integration.TS_GET_CONFIG_ERROR;
+    private synchronized void rememberOperatorTune(Socket socket, BinaryProtocol ecu, byte[] arguments, byte[] reply) {
+        if (socket != tunnelSocket || reply == null || reply.length != 5 || reply[0] != Integration.TS_RESPONSE_OK) {
+            return;
+        }
+        ConfigurationImage image = ecu.getControllerConfiguration();
+        if (image != null && Arrays.equals(arguments, ecu.smartPacketPrefix(0, image.getSize()))) {
+            operatorRamCrc = ByteBuffer.wrap(reply, 1, 4).getInt();
+        }
+    }
+
+    private synchronized Grant grantFor(Socket socket, BinaryProtocol ecu) {
+        return socket != null && socket == tunnelSocket && !socket.isClosed() && operatorAttached
+            && grant != null && grant.ecu == ecu && grant.deadline != 0 && grant.deadline - System.nanoTime() > 0
+            ? grant : null;
+    }
+
+    private byte[] executeTuneCommand(Socket socket, Grant expected, char opcode, byte[] arguments) {
+        OwnerMutationGate.OperationAuthorization permission;
+        synchronized (this) {
+            if (grantFor(socket, expected.ecu) != expected) {
+                return null;
+            }
+            permission = expected.lease.authorizeOperation(expected.deadline);
+        }
+        byte[] response = expected.ecu.executeRemoteTuneCommand(opcode, arguments, expected.lease, permission);
+        boolean burned = opcode == Integration.TS_BURN_COMMAND;
+        if (response != null && response.length == 1
+                && response[0] == (burned ? Integration.TS_RESPONSE_BURN_OK : Integration.TS_RESPONSE_OK)) {
+            ConfigurationImage image = expected.ecu.getControllerConfiguration();
+            synchronized (this) {
+                if (socket == tunnelSocket) {
+                    operatorRamCrc = IoHelper.getCrc32(image.getContent());
+                }
+            }
+            try {
+                expected.listener.tuneChanged(expected.ecu, image, burned);
+            } catch (RuntimeException e) {
+                expected.handoffFailed = true;
+                throw e;
+            }
+        }
+        return response;
     }
 
     public int getLocalPort() {
@@ -130,7 +417,11 @@ public final class LocalReadOnlyEcuServer implements Closeable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        closed = true;
+        stopTuning();
+        closeSocket(tunnelSocket);
+        closeSocket(tunnelPeer);
         listener.close();
         closeSocket(client.getAndSet(null));
     }

@@ -122,6 +122,31 @@ public class ConsoleUI {
     private Component tuningTab;
     private SensorCentral.FullOutputLease unclassifiedTabLease;
     private boolean nonTabContentActive;
+    private Runnable buildTuningWorkspace = () -> { };
+
+    /** On the EDT: null means the current Tuning workspace is safe to grant to a remote editor. */
+    public String remoteTuningBlockReason() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tuning state must be checked on the EDT.");
+        }
+        BinaryProtocol protocol = uiContext.getBinaryProtocol();
+        if (tuningPane == null) {
+            buildTuningWorkspace.run();
+        }
+        return tuningPane == null ? "The tune workspace is not ready." : tuningPane.remoteTuningBlockReason(protocol);
+    }
+
+    /**
+     * On the EDT, adopts one final remote snapshot without echoing it to the ECU or creating undo
+     * history. Pass null for {@code burnedBaseline} when the remote session did not burn.
+     */
+    public boolean adoptRemoteTune(BinaryProtocol protocol, ConfigurationImage workingImage,
+                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tune adoption must run on the EDT.");
+        }
+        return tuningPane != null && tuningPane.adoptRemoteTune(protocol, workingImage, burnedBaseline, replaceLocalTune);
+    }
 
     public ConsoleUI(String port, SerialPortType serialPortType, ConnectivityContext connectivityContext) {
         this(new UIContext(connectivityContext.getConnectedEcuTarget()), port, serialPortType, false,
@@ -287,7 +312,7 @@ public class ConsoleUI {
         // retries the original port name (isPortAvailableAgain=false forever), so the live session would
         // never come back. When the scanner has classified exactly one ECU on a new port and the port we
         // were on has vanished, repoint the LinkManager there. [tag:better_ux_for_flashing]
-        if (!isOffline) {
+        if (!isOffline && !uiContext.isRemoteOperator()) {
             connectivityContext.getPortScanner().addListener(currentHardware -> {
                 final String currentPort = linkManager.getLastTriedPort();
                 final java.util.List<PortResult> ecuPorts = currentHardware.getKnownPorts(
@@ -576,6 +601,7 @@ console live data tab is broken #8402
                 }
                 updateOutputPollingForSelectedTab();
             };
+            buildTuningWorkspace = buildTuning;
 
             // second, right after Gauges; built here because it needs the Pinout and Device objects
             int tuningIndex = gaugesTab != null ? tabbedPane.tabbedPane.indexOfComponent(gaugesTab) + 1
@@ -658,18 +684,20 @@ console live data tab is broken #8402
 
             // Single-session device manager [tag:better_ux_for_flashing]: the scanner is kept alive for the whole console
             // lifetime so this one instance can hook / remove / re-connect / DFU / OpenBLT the board.
-            DevicePane devicePane = new DevicePane(
-                uiContext, connectivityContext, deviceSessionManager, tabbedPane.tabbedPane,
-                consoleJobExecutor, deviceStatusPanel,
-                showFullScreenPanel, closeFullScreenPanel);
-            tabbedPane.addTab("Device", devicePane.getContent());
-            if (devicePane.getContent() instanceof JComponent) {
-                installTextZoom((JComponent) devicePane.getContent(), "device", deviceStatusPanel.getLogTextArea());
+            if (!uiContext.isRemoteOperator()) {
+                DevicePane devicePane = new DevicePane(
+                    uiContext, connectivityContext, deviceSessionManager, tabbedPane.tabbedPane,
+                    consoleJobExecutor, deviceStatusPanel,
+                    showFullScreenPanel, closeFullScreenPanel);
+                tabbedPane.addTab("Device", devicePane.getContent());
+                if (devicePane.getContent() instanceof JComponent) {
+                    installTextZoom((JComponent) devicePane.getContent(), "device", deviceStatusPanel.getLogTextArea());
+                }
+                mainFrame.setUpdateEcuAction(() -> {
+                    tabbedPane.selectTab("Device");
+                    devicePane.triggerAutoUpdate();
+                });
             }
-            mainFrame.setUpdateEcuAction(() -> {
-                tabbedPane.selectTab("Device");
-                devicePane.triggerAutoUpdate();
-            });
 
             if (!isOffline && UiProperties.isObdCodesEnabled()) {
                 // the last built-in tab, so a tab index saved by older consoles still finds its tab (SavedTab)
