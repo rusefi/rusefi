@@ -38,15 +38,16 @@ class VeGeneratorButtonTest {
                 widget.update("veTableDialog", ini, image);
                 List<JButton> generators = buttons(widget.getContentPane(), GENERATE);
                 assertEquals(1, generators.size());
-                JButton help = buttons(widget.getContentPane(), "Help").get(0);
-                assertSame(help.getParent(), generators.get(0).getParent(), "One row for Help and the generator");
-                assertEquals(2, generators.get(0).getParent().getComponentCount());
+                JButton help = buttons(widget.getContentPane(), CalibrationFieldFactory.ABOUT_PAGE).get(0);
+                assertSame(help.getParent().getParent(), generators.get(0).getParent().getParent(),
+                    "One header row for About this page and the generator");
+                assertEquals(1, generators.get(0).getParent().getComponentCount(), "the generator at the left");
 
                 // The table on its own has no topic help in this INI: the button keeps its row.
                 widget.update("veTableTbl", ini, image);
                 generators = buttons(widget.getContentPane(), GENERATE);
                 assertEquals(1, generators.size());
-                assertTrue(buttons(widget.getContentPane(), "Help").isEmpty());
+                assertTrue(buttons(widget.getContentPane(), CalibrationFieldFactory.ABOUT_PAGE).isEmpty());
                 assertEquals(1, generators.get(0).getParent().getComponentCount(), "A row of its own");
 
                 // Other tables get no generator, and revisiting a page does not add a second one.
