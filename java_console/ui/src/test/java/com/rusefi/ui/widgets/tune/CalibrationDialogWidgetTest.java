@@ -1273,14 +1273,17 @@ public class CalibrationDialogWidgetTest {
         CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
         widget.update(dialog, iniFileModel, ConfigurationImageTestHelper.newLittleEndian(new byte[10]));
 
-        JButton helpButton = findButtonByName(widget.getContentPane(), "settingHelpButton");
-        assertNotNull(helpButton);
-        assertNotNull(helpButton.getIcon());
-        assertEquals(1, helpButton.getActionListeners().length);
-        // the row's help card replaces the icon's tooltip
-        assertNull(helpButton.getToolTipText());
-        JComponent row = SettingHelpCard.findRow(helpButton);
+        // no ? icon: the underlined name opens the help card, and so does F1 in the field
+        assertNull(findButtonByName(widget.getContentPane(), "settingHelpButton"));
+        JComponent name = findComponentByName(widget.getContentPane(), "settingHelpName");
+        assertTrue(name instanceof CalibrationFieldFactory.HelpNameLabel);
+        assertEquals(Cursor.HAND_CURSOR, name.getCursor().getType());
+        assertNull(name.getToolTipText(), "the row's help card replaces a tooltip");
+        JComponent row = SettingHelpCard.findRow(name);
         assertNotNull(row);
+        assertEquals(CalibrationFieldFactory.SETTING_HELP_ACTION,
+            row.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(KeyStroke.getKeyStroke("F1")));
+        assertNotNull(row.getActionMap().get(CalibrationFieldFactory.SETTING_HELP_ACTION));
         SettingHelpCard.Help help = (SettingHelpCard.Help) row.getClientProperty(SettingHelpCard.KEY);
         assertEquals("Helped field", help.name);
         assertEquals("First line", help.summary());
@@ -1334,7 +1337,7 @@ public class CalibrationDialogWidgetTest {
             JTextArea description = (JTextArea) findComponentByName(helpedRow, "settingDescription");
             assertNotNull(description);
             assertEquals("Turns the fan on above this. " + SettingHelpCard.MORE_HINT, description.getText(),
-                "the rest of the help is behind the ? icon");
+                "the rest of the help is behind the name");
             JComponent line = (JComponent) helpedRow.getComponent(0);
             assertTrue(description.getPreferredSize().width <= line.getPreferredSize().width,
                 "a description never makes its row wider");
@@ -1357,7 +1360,7 @@ public class CalibrationDialogWidgetTest {
     }
 
     @Test
-    public void testSettingHelpColumnIsReservedForUnhelpedFields() {
+    public void testSettingNamesLineUpWithAndWithoutHelp() {
         IniFileModel iniFileModel = mock(IniFileModel.class);
         when(iniFileModel.getCurves()).thenReturn(Collections.emptyMap());
         when(iniFileModel.getTooltips()).thenReturn(Collections.singletonMap("helped", "Help text"));
@@ -1377,13 +1380,22 @@ public class CalibrationDialogWidgetTest {
 
         JPanel helpedRow = (JPanel) widget.getContentPane().getComponent(0);
         JPanel unhelpedRow = (JPanel) widget.getContentPane().getComponent(1);
-        JComponent helpedSlot = findComponentByName(helpedRow, "settingHelpSlot");
-        JComponent unhelpedSlot = findComponentByName(unhelpedRow, "settingHelpSlot");
-        assertNotNull(helpedSlot);
-        assertNotNull(unhelpedSlot);
-        assertEquals(helpedSlot.getPreferredSize(), unhelpedSlot.getPreferredSize());
-        assertNotNull(findButtonByName(helpedSlot, "settingHelpButton"));
-        assertNull(findButtonByName(unhelpedSlot, "settingHelpButton"));
+        // names line up whether or not a setting has help: no icon column, only the underline differs
+        assertNull(findComponentByName(helpedRow, "settingHelpSlot"));
+        JComponent helpedName = findComponentByName(helpedRow, "settingHelpName");
+        assertNotNull(helpedName);
+        assertNull(findComponentByName(unhelpedRow, "settingHelpName"));
+        JLabel unhelpedName = null;
+        for (Component c : unhelpedRow.getComponents()) {
+            if (c instanceof JLabel) {
+                unhelpedName = (JLabel) c;
+                break;
+            }
+        }
+        assertNotNull(unhelpedName);
+        assertEquals(java.util.Arrays.asList(helpedRow.getComponents()).indexOf(helpedName),
+            java.util.Arrays.asList(unhelpedRow.getComponents()).indexOf(unhelpedName));
+        assertEquals(helpedName.getPreferredSize(), unhelpedName.getPreferredSize());
     }
 
     @Test

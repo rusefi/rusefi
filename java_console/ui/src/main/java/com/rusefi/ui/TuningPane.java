@@ -483,7 +483,7 @@ public class TuningPane {
         JToggleButton descriptions = helpModeSegment("Descriptions", SettingHelpCard.Mode.DESCRIPTIONS,
             "Show a short description under each setting's name", group, config, rebuildViews);
         JToggleButton off = helpModeSegment("Off", SettingHelpCard.Mode.OFF,
-            "No help unless you click a setting's ? icon", group, config, rebuildViews);
+            "No help unless you click a setting's underlined name", group, config, rebuildViews);
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.setOpaque(false);
@@ -514,7 +514,7 @@ public class TuningPane {
                                                  ButtonGroup group, Node config, Runnable rebuildViews) {
         JToggleButton segment = SegmentedControl.segment(text);
         segment.setName("helpMode" + text);
-        segment.setToolTipText(tooltip + ". The ? icon always opens a setting's help.");
+        segment.setToolTipText(tooltip + ". Clicking an underlined setting name, or F1 in its field, always opens its help.");
         segment.setSelected(SettingHelpCard.getMode() == mode);
         group.add(segment);
         segment.addActionListener(e -> {
