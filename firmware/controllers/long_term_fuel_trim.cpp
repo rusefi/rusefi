@@ -225,8 +225,8 @@ ClosedLoopFuelResult LongTermFuelTrim::getTrims(float rpm, float fuelLoad) {
 	auto y = priv::getClosestBin(rpm, config->veRpmBins);
 
 	// do not interpolate outside table...
-	if ((abs(x.Frac) > 0.5) ||
-		(abs(y.Frac) > 0.5)) {
+	if ((std::abs(x.Frac) > 0.5) ||
+		(std::abs(y.Frac) > 0.5)) {
 		// we are outside table
 		miss++;
 		return { };
