@@ -67,8 +67,13 @@ static void perfEventImpl(PE event, EPhase phase) {
 	// In addition, if we want to trace lock/unlock events, we can't
 	// be locking ourselves from the trace functionality.
 	{
+#if defined(__CORTEX_M)
 		uint32_t prim = __get_PRIMASK();
 		__disable_irq();
+#else
+		syssts_t sts = port_get_irq_status();
+		port_disable();
+#endif
 
 		idx = s_nextIdx++;
 		if (s_nextIdx >= TRACE_BUFFER_LENGTH) {
@@ -76,9 +81,15 @@ static void perfEventImpl(PE event, EPhase phase) {
 		}
 
 		// Restore previous interrupt state - don't restore if they weren't enabled
+#if defined(__CORTEX_M)
 		if (!prim) {
 			__enable_irq();
 		}
+#else
+		if (port_irq_enabled(sts)) {
+			port_enable();
+		}
+#endif
 	}
 
 	// We can safely write data out of the lock, our spot is reserved
@@ -87,7 +98,12 @@ static void perfEventImpl(PE event, EPhase phase) {
 	entry.Event = event;
 	entry.Phase = phase;
 	// Get the current active interrupt - this is the "process ID"
+#if defined(__CORTEX_M)
 	auto isr = static_cast<uint8_t>(SCB->ICSR & SCB_ICSR_VECTACTIVE_Msk);
+#else
+	// no active vector number register: report a generic interrupt id
+	uint8_t isr = port_is_isr_context() ? 16 + 1 : 0;
+#endif
 
 	// Get the current thread (if not interrupt) and use as the thread ID
 	if (isr == 0) {
