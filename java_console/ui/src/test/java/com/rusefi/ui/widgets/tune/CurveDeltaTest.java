@@ -11,7 +11,11 @@ import com.rusefi.ini.reader.IniFileReaderUtil;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
+import java.awt.Component;
+import java.awt.DefaultKeyboardFocusManager;
+import java.awt.KeyboardFocusManager;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -120,6 +124,42 @@ class CurveDeltaTest {
         });
     }
 
+    /**
+     * Real key events, through Swing's own key-binding dispatch with the curve grid as focus owner.
+     * Defect: the KEY_PRESSED of an operator key starts a cell edit (JTable autoStartsEdit) before
+     * the typed character reaches the Δ binding, so "+" lands in the cell editor as a sign and "*"
+     * opens an empty editor; no value changes.
+     */
+    @Test
+    void realOperatorKeyStartsACellEditInsteadOfApplyingDelta() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = curve();
+            JTable table = widget.getTableForTests();
+            KeyboardFocusManager.setCurrentKeyboardFocusManager(new DefaultKeyboardFocusManager() {
+                @Override
+                public Component getFocusOwner() {
+                    return table;
+                }
+            });
+            try {
+                table.changeSelection(1, 1, false, false);
+                typeKey(table, KeyEvent.VK_ADD, '+');
+                assertTrue(table.isEditing(), "+ opens the cell editor");
+                assertEquals("+", ((JTextField) table.getEditorComponent()).getText());
+                assertArrayEquals(new Double[]{1.0, 1.0, 1.0, 1.0}, stored(values));
+                table.getCellEditor().cancelCellEditing();
+
+                typeKey(table, KeyEvent.VK_MULTIPLY, '*');
+                assertTrue(table.isEditing(), "* opens an empty cell editor");
+                assertEquals("", ((JTextField) table.getEditorComponent()).getText());
+                table.getCellEditor().cancelCellEditing();
+                assertArrayEquals(new Double[]{1.0, 1.0, 1.0, 1.0}, stored(values));
+            } finally {
+                KeyboardFocusManager.setCurrentKeyboardFocusManager(null);
+            }
+        });
+    }
+
     @Test
     void deltaIsRememberedPerCurve() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
@@ -160,6 +200,17 @@ class CurveDeltaTest {
             }
         }
         return flat;
+    }
+
+    /** Pressed, typed, released, as the keyboard sends them, through the key-binding dispatch. */
+    private static void typeKey(JComponent target, int code, char character) {
+        long when = System.currentTimeMillis();
+        for (KeyEvent event : new KeyEvent[]{
+            new KeyEvent(target, KeyEvent.KEY_PRESSED, when, 0, code, character),
+            new KeyEvent(target, KeyEvent.KEY_TYPED, when, 0, KeyEvent.VK_UNDEFINED, character),
+            new KeyEvent(target, KeyEvent.KEY_RELEASED, when, 0, code, character)}) {
+            SwingUtilities.processKeyBindings(event);
+        }
     }
 
     private static void pressKey(JComponent component, String key) {
