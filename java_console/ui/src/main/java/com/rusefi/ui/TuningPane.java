@@ -191,6 +191,14 @@ public class TuningPane {
         // [tag:undo_boundary] one-shot table operations end the current undo step before and after
         workspace.setOnUndoBoundary(toolbar::flushBeforeNavigate);
         workspace.setOnConfigChange(image -> {
+            if (!uiContext.getLinkManager().canEditRemoteTune()) {
+                SwingUtilities.invokeLater(() -> {
+                    if (!destroyed) {
+                        right.update(currentKey.get(), uiContext.iniFileState.getIniFileModel(), sessionImage.get());
+                    }
+                });
+                return;
+            }
             toolbar.onEdit(sessionImage.get());
             // Clone because workingImage is mutated in-place by further edits.
             sessionImage.set(image.clone());
@@ -385,6 +393,45 @@ public class TuningPane {
         return sessionImage.get();
     }
 
+    /** On the EDT: null only when the local tune is settled and belongs to this live ECU connection. */
+    public String remoteTuningBlockReason(BinaryProtocol protocol) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tuning state must be checked on the EDT.");
+        }
+        if (protocol == null || uiContext.getBinaryProtocol() != protocol || protocol.isClosed()
+                || !ConnectionStatusLogic.INSTANCE.isConnected() || uiContext.isOfflineMode()) {
+            return "The ECU connection is not ready.";
+        }
+        ConfigurationImage ecuImage = protocol.getControllerConfiguration();
+        ConfigurationImage current = sessionImage.get();
+        if (ecuImage == null || current == null || !java.util.Arrays.equals(ecuImage.getContent(), current.getContent())) {
+            return "The displayed tune does not match the connected ECU.";
+        }
+        return toolbar.remoteTuningBlockReason(current);
+    }
+
+    /**
+     * Publishes a final, owner-verified remote snapshot locally. A null burned baseline means the
+     * remote session did not burn, so the existing baseline remains and the UI shows pending edits.
+     */
+    public boolean adoptRemoteTune(BinaryProtocol protocol, ConfigurationImage workingImage,
+                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tune adoption must run on the EDT.");
+        }
+        if (protocol == null || uiContext.getBinaryProtocol() != protocol || protocol.isClosed()
+                || !ConnectionStatusLogic.INSTANCE.isConnected() || uiContext.isOfflineMode()
+                || workingImage == null || !toolbar.isRemoteTuneAdoptionReady(replaceLocalTune)) {
+            return false;
+        }
+        toolbar.adoptRemoteTune(workingImage, burnedBaseline);
+        left.refreshExpressions(workingImage);
+        right.update(currentKey.get(), uiContext.iniFileState.getIniFileModel(), sessionImage.get());
+        workspace.rebuildViews();
+        uiContext.fireConfigImageChanged(sessionImage.get());
+        return true;
+    }
+
 
     public JPanel getContent() {
         return content;
@@ -559,7 +606,7 @@ public class TuningPane {
      * @return false when there is no tune to edit (not connected and no tune loaded)
      */
     public boolean applyEdit(Consumer<ConfigurationImage> edit) {
-        if (toolbar.isReviewInProgress()) {
+        if (toolbar.isReviewInProgress() || !uiContext.getLinkManager().canEditRemoteTune()) {
             return false;
         }
         ConfigurationImage current = sessionImage.get();

@@ -39,6 +39,7 @@ import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -129,6 +130,7 @@ public class TuningToolbarWidget {
     private Runnable onBaselineChanged = () -> { };
     private volatile long editGeneration;
     private volatile long connectionGeneration;
+    private final AtomicInteger uploadsInProgress = new AtomicInteger();
     private Consumer<String> errorHandler = message -> JOptionPane.showMessageDialog(null, message, "Error", JOptionPane.ERROR_MESSAGE);
 
     /**
@@ -407,6 +409,10 @@ public class TuningToolbarWidget {
     }
 
     public void burnToEcuAndThen(CalibrationDialogWidget right, Runnable onSuccess) {
+        if (!uiContext.getLinkManager().canEditRemoteTune()) {
+            showNote("Ask the owner to allow remote tuning before burning.");
+            return;
+        }
         if (firmwareUpdateInProgress || burnInProgress || loadInProgress || uiContext.isOfflineMode()) {
             return;
         }
@@ -597,6 +603,9 @@ public class TuningToolbarWidget {
     }
 
     private void uploadPendingChanges() {
+        if (!uiContext.getLinkManager().canEditRemoteTune()) {
+            return;
+        }
         if (firmwareUpdateInProgress || loadInProgress || uiContext.isOfflineMode()) {
             return;
         }
@@ -607,21 +616,77 @@ public class TuningToolbarWidget {
         }
         final ConfigurationImage snapshot = image.clone();
         long connection = connectionGeneration;
+        uploadsInProgress.incrementAndGet();
         try {
             submit.accept(() -> {
-                if (!sameLiveConnection(bp, connection) || loadInProgress) {
-                    return;
-                }
                 try {
+                    if (!sameLiveConnection(bp, connection) || loadInProgress) {
+                        return;
+                    }
                     bp.uploadChangesWithoutBurn(snapshot);
                 } catch (RuntimeException ex) {
                     SwingUtilities.invokeLater(() ->
                         errorHandler.accept("Failed to upload tune: " + ex.getMessage()));
+                } finally {
+                    uploadsInProgress.decrementAndGet();
                 }
             });
         } catch (RuntimeException ex) {
+            uploadsInProgress.decrementAndGet();
             SwingUtilities.invokeLater(() ->
                 errorHandler.accept("Failed to upload tune: " + ex.getMessage()));
+        }
+    }
+
+    /** On the EDT: a remote tune lease is safe only when all local editing and transfer work is settled. */
+    public String remoteTuningBlockReason(ConfigurationImage current) {
+        if (uiContext.isOfflineMode()) {
+            return "The tune workspace is offline.";
+        }
+        if (firmwareUpdateInProgress) {
+            return "A firmware update is in progress.";
+        }
+        if (loadInProgress || uiContext.isTuneReviewInProgress()) {
+            return "A tune load or review is in progress.";
+        }
+        if (burnInProgress) {
+            return "A tune burn is in progress.";
+        }
+        if (undoCommitTimer.isRunning() || uploadTimer.isRunning()) {
+            return "A tune edit is still being committed.";
+        }
+        if (uploadsInProgress.get() != 0) {
+            return "A tune upload is still in progress.";
+        }
+        if (hasUnsavedChanges(current)) {
+            return "The local tune has unburned changes.";
+        }
+        if (hasUnsavedFileChanges(current)) {
+            return "The local tune has unsaved file changes.";
+        }
+        return null;
+    }
+
+    public boolean isRemoteTuneAdoptionReady(boolean replaceLocalTune) {
+        return !firmwareUpdateInProgress && !loadInProgress && !burnInProgress && !uiContext.isTuneReviewInProgress()
+            && uploadsInProgress.get() == 0 && !undoCommitTimer.isRunning() && !uploadTimer.isRunning()
+            && (replaceLocalTune || (!hasUnsavedChanges(sessionImage.get()) && !hasUnsavedFileChanges(sessionImage.get())));
+    }
+
+    /** Adopts an owner-verified remote snapshot without recording an edit or scheduling an upload. */
+    public void adoptRemoteTune(ConfigurationImage workingImage, ConfigurationImage burnedBaseline) {
+        uploadTimer.stop();
+        undoCommitTimer.stop();
+        undoStack.clear();
+        redoStack.clear();
+        undoBaseline.set(null);
+        undoButton.setEnabled(false);
+        redoButton.setEnabled(false);
+        sessionImage.set(workingImage.clone());
+        if (burnedBaseline != null) {
+            setBaselineImage(burnedBaseline);
+        } else {
+            refreshState();
         }
     }
 
@@ -740,6 +805,10 @@ public class TuningToolbarWidget {
         loadTuneAction = new AbstractAction(LoadTuneHelper.LOAD_TUNE_TEXT) {
             @Override
             public void actionPerformed(ActionEvent e) {
+                if (!uiContext.getLinkManager().canEditRemoteTune()) {
+                    showNote("Ask the owner to allow remote tuning before loading a tune.");
+                    return;
+                }
                 if (firmwareUpdateInProgress || burnInProgress || loadInProgress || saveInProgress) {
                     return;
                 }
@@ -779,7 +848,8 @@ public class TuningToolbarWidget {
             }
         };
         startTuneLoad = (path, restoring) -> {
-                if (firmwareUpdateInProgress || burnInProgress || loadInProgress || saveInProgress) {
+                if (!uiContext.getLinkManager().canEditRemoteTune()
+                        || firmwareUpdateInProgress || burnInProgress || loadInProgress || saveInProgress) {
                     return false;
                 }
                 final String fileName = new File(path).getName();

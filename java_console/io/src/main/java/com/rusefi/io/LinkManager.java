@@ -2,9 +2,11 @@ package com.rusefi.io;
 
 import com.devexperts.logging.Logging;
 import com.fazecast.jSerialComm.SerialPort;
+import com.opensr5.ConfigurationImage;
 import com.rusefi.Callable;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.BinaryProtocolState;
+import com.rusefi.config.generated.Integration;
 import com.rusefi.core.EngineState;
 import com.rusefi.core.RusEfiSignature;
 import com.rusefi.core.io.UnsupportedEcuInfo;
@@ -25,6 +27,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static com.devexperts.logging.Logging.getLogging;
@@ -67,6 +71,8 @@ public class LinkManager implements Closeable {
     public static final String LOG_VIEWER = "log viewer";
     private final CommandQueue commandQueue;
     private final OwnerMutationGate ownerMutationGate = new OwnerMutationGate();
+    private volatile BooleanSupplier remoteTuningAllowed;
+    private String remoteSupportPort;
 
     private String lastTriedPort;
 
@@ -77,7 +83,7 @@ public class LinkManager implements Closeable {
     private boolean needPullText = true;
     private boolean needPullLiveData = true;
     public final MessagesListener messageListener = (source, message) -> log.info(source + ": " + message);
-    private boolean isDisconnectedByUser;
+    private volatile boolean isDisconnectedByUser;
     private boolean notifyGlobalStatusOnClose = true;
     private volatile EcuCompatibilityListener ecuCompatibilityListener = EcuCompatibilityListener.VOID;
     private volatile MissingIniFailure missingIniFailure;
@@ -260,12 +266,21 @@ public class LinkManager implements Closeable {
     }
 
     public OwnerMutationGate.Permit enterMutationForDispatch(OwnerMutationGate.OperationAuthorization authorization) {
+        if (isRemoteSupportOperator()) {
+            throw new OwnerMutationGate.MutationBlockedException("Remote support cannot send ECU text commands.");
+        }
         return ownerMutationGate.enter(authorization, getCurrentProtocolSessionGeneration(), false);
     }
 
     public OwnerMutationGate.Permit enterBinaryCommandForDispatch(
-            OwnerMutationGate.OperationAuthorization authorization, boolean localReadOnlyAllowed) {
-        return ownerMutationGate.enter(authorization, getCurrentProtocolSessionGeneration(), localReadOnlyAllowed);
+            OwnerMutationGate.OperationAuthorization authorization, char opcode) {
+        boolean readOnly = BinaryProtocol.isReadOnlyOpcode(opcode);
+        BooleanSupplier allowed = remoteTuningAllowed;
+        if (!readOnly && allowed != null && (!allowed.getAsBoolean()
+                || (opcode != Integration.TS_CHUNK_WRITE_COMMAND && opcode != Integration.TS_BURN_COMMAND))) {
+            throw new OwnerMutationGate.MutationBlockedException("That ECU command is not available through remote support.");
+        }
+        return ownerMutationGate.enter(authorization, getCurrentProtocolSessionGeneration(), readOnly);
     }
 
     private long getCurrentProtocolSessionGeneration() {
@@ -274,7 +289,62 @@ public class LinkManager implements Closeable {
     }
 
     String localEcuChangeBlockReason() {
+        if (isRemoteSupportOperator()) {
+            return "Remote support cannot send ECU text commands.";
+        }
         return ownerMutationGate.localChangeBlockReason();
+    }
+
+    public void setRemoteSupportOperator(int adapterPort, BooleanSupplier tuningAllowed) {
+        if (adapterPort < 1 || adapterPort > 65535) {
+            throw new IllegalArgumentException("Invalid remote support port.");
+        }
+        remoteSupportPort = "127.0.0.1:" + adapterPort;
+        remoteTuningAllowed = Objects.requireNonNull(tuningAllowed, "tuningAllowed");
+        setCompositeLogicEnabled(false);
+    }
+
+    public boolean isRemoteSupportOperator() {
+        return remoteTuningAllowed != null;
+    }
+
+    public boolean canEditRemoteTune() {
+        BooleanSupplier allowed = remoteTuningAllowed;
+        return allowed == null || allowed.getAsBoolean();
+    }
+
+    public boolean needsRemoteTuneReview() {
+        return ownerMutationGate.needsReconciliation();
+    }
+
+    /**
+     * Restores local editing after the owner explicitly chooses to keep the tune read from the ECU.
+     * Run on the communication executor so reconnects and additional commands cannot substitute the image.
+     */
+    public boolean reviewRemoteTune(BinaryProtocol protocol, Predicate<ConfigurationImage> acceptImage) {
+        assertCommunicationThread();
+        if (!needsRemoteTuneReview() || getBinaryProtocol() != protocol || protocol.isClosed()) {
+            return false;
+        }
+        ConfigurationImage current = protocol.getControllerConfiguration();
+        if (current == null) {
+            return false;
+        }
+        long connection = protocol.getConnectionGeneration();
+        OwnerMutationGate.ReconciliationAuthorization review =
+            ownerMutationGate.authorizeVerifiedOwnerReconciliation(connection);
+        byte[] ram = protocol.readFromPage(0, 0, current.getSize());
+        if (ram == null) {
+            return false;
+        }
+        ConfigurationImage verified = new ConfigurationImage(ram, protocol.getWireByteOrder());
+        if (!protocol.matchesEcuRam(verified) || getBinaryProtocol() != protocol || protocol.isClosed()
+                || !acceptImage.test(verified)) {
+            return false;
+        }
+        protocol.adoptReviewedTune(verified);
+        ownerMutationGate.reconcileFrozen(review, connection);
+        return true;
     }
 
     public LinkManager setCompositeLogicEnabled(boolean compositeLogicEnabled) {
@@ -335,11 +405,17 @@ public class LinkManager implements Closeable {
 
     /** Re-enable automatic reconnect without immediately opening a port. */
     public void allowAutomaticReconnect() {
+        if (isRemoteSupportOperator()) {
+            return;
+        }
         log.info("allowAutomaticReconnect");
         isDisconnectedByUser = false;
     }
 
     public void reconnect() {
+        if (isRemoteSupportOperator()) {
+            return;
+        }
         log.info("reconnect");
         isDisconnectedByUser = false;
         restart();
@@ -351,6 +427,9 @@ public class LinkManager implements Closeable {
      * renumbering) than the one we were originally connected to. [tag:better_ux_for_flashing]
      */
     public void reconnect(String port) {
+        if (isRemoteSupportOperator()) {
+            return;
+        }
         log.info("reconnect " + port);
         Objects.requireNonNull(port, "port");
         isDisconnectedByUser = false;
@@ -435,6 +514,9 @@ public class LinkManager implements Closeable {
 
     public void start(String port, ConnectionStatusLogic.Listener stateListener) {
         Objects.requireNonNull(port, "port");
+        if (isRemoteSupportOperator() && (!remoteSupportPort.equals(port) || isDisconnectedByUser)) {
+            throw new IllegalStateException("Start a new remote support session to connect to an ECU.");
+        }
         clearMissingIniFailure();
         missingIniListener.onConnectionAttempt(port);
         log.info("LinkManager: Starting " + port);
@@ -545,6 +627,9 @@ public class LinkManager implements Closeable {
     }
 
     public void restart() {
+        if (isRemoteSupportOperator()) {
+            return;
+        }
         if (isDisconnectedByUser) {
             log.info("restart: skipped, disconnected by user");
             return;

@@ -23,9 +23,10 @@ public final class OwnerMutationGate {
     private long generation;
     private int inFlight;
     private int inFlightMutations;
+    private boolean awaitingWorkspace;
 
     public static final class MutationBlockedException extends IllegalStateException {
-        private MutationBlockedException(String message) {
+        MutationBlockedException(String message) {
             super(message);
         }
     }
@@ -34,11 +35,14 @@ public final class OwnerMutationGate {
         private final OwnerMutationGate owner;
         private final long generation;
         private final long sessionGeneration;
+        private final long expiresAtNanos;
 
-        private OperationAuthorization(OwnerMutationGate owner, long generation, long sessionGeneration) {
+        private OperationAuthorization(OwnerMutationGate owner, long generation, long sessionGeneration,
+                                       long expiresAtNanos) {
             this.owner = owner;
             this.generation = generation;
             this.sessionGeneration = sessionGeneration;
+            this.expiresAtNanos = expiresAtNanos;
         }
     }
 
@@ -75,11 +79,50 @@ public final class OwnerMutationGate {
          * owner tunnel also binds it to its verified local socket.
          */
         public OperationAuthorization authorizeOperation() {
+            return authorizeOperation(System.nanoTime() + TimeUnit.MINUTES.toNanos(5));
+        }
+
+        public OperationAuthorization authorizeOperation(long expiresAtNanos) {
             synchronized (OwnerMutationGate.this) {
                 if (closed || state != State.LEASED || generation != leaseGeneration) {
                     throw new IllegalStateException("Remote tuning permission has ended.");
                 }
-                return new OperationAuthorization(OwnerMutationGate.this, leaseGeneration, sessionGeneration);
+                return new OperationAuthorization(OwnerMutationGate.this, leaseGeneration, sessionGeneration,
+                    expiresAtNanos);
+            }
+        }
+
+        /** Stops new writes without waiting for the ECU thread or blocking a link-close callback. */
+        public void revoke() {
+            synchronized (OwnerMutationGate.this) {
+                if (state == State.LEASED && generation == leaseGeneration) {
+                    state = State.REVOKING;
+                    finishRevocation();
+                }
+            }
+        }
+
+        /** Stop remote dispatch but keep local edits paused until the owner adopts the final image. */
+        public void revokeForWorkspaceHandoff() {
+            synchronized (OwnerMutationGate.this) {
+                if (state == State.LEASED && generation == leaseGeneration) {
+                    state = State.REVOKING;
+                    awaitingWorkspace = true;
+                }
+            }
+        }
+
+        public void finishWorkspaceHandoff(boolean adopted) {
+            synchronized (OwnerMutationGate.this) {
+                if (state == State.REVOKING && generation == leaseGeneration && awaitingWorkspace) {
+                    awaitingWorkspace = false;
+                    if (adopted) {
+                        finishRevocation();
+                    } else {
+                        state = State.FROZEN;
+                        frozenGeneration = ++generation;
+                    }
+                }
             }
         }
 
@@ -91,6 +134,7 @@ public final class OwnerMutationGate {
                     throw new IllegalStateException("There is no remote ECU change in progress to mark as unconfirmed.");
                 }
                 state = State.FROZEN;
+                awaitingWorkspace = false;
                 frozenGeneration = ++generation;
                 OwnerMutationGate.this.notifyAll();
             }
@@ -101,12 +145,12 @@ public final class OwnerMutationGate {
             synchronized (OwnerMutationGate.this) {
                 if (!closed) {
                     closed = true;
-                    if ((state == State.LEASED && generation == leaseGeneration)
+                    if (((state == State.LEASED || state == State.REVOKING) && generation == leaseGeneration)
                             || (state == State.FROZEN && generation == frozenGeneration)) {
                         if (state == State.LEASED) {
                             // Reject new dispatch while the admitted mutation can still report its outcome.
                             state = State.REVOKING;
-                        } else {
+                        } else if (state == State.FROZEN) {
                             generation++;
                         }
                         boolean interrupted = false;
@@ -117,10 +161,7 @@ public final class OwnerMutationGate {
                                 interrupted = true;
                             }
                         }
-                        if (state == State.REVOKING) {
-                            state = State.INACTIVE;
-                            generation++;
-                        }
+                        finishRevocation();
                         OwnerMutationGate.this.notifyAll();
                         if (interrupted) {
                             Thread.currentThread().interrupt();
@@ -150,9 +191,17 @@ public final class OwnerMutationGate {
                     if (mutation) {
                         owner.inFlightMutations--;
                     }
+                    owner.finishRevocation();
                     owner.notifyAll();
                 }
             }
+        }
+    }
+
+    private void finishRevocation() {
+        if (state == State.REVOKING && inFlightMutations == 0 && !awaitingWorkspace) {
+            state = State.INACTIVE;
+            generation++;
         }
     }
 
@@ -166,6 +215,7 @@ public final class OwnerMutationGate {
                 ? localChangeBlockReason() : "Remote tuning is already in progress.");
         }
         state = State.LEASED;
+        awaitingWorkspace = false;
         this.sessionGeneration = sessionGeneration;
         long leaseGeneration = ++generation;
         long deadline = System.nanoTime() + unit.toNanos(timeout);
@@ -195,7 +245,8 @@ public final class OwnerMutationGate {
             : state == State.LEASED && authorization.owner == this
                 && authorization.generation == generation
                 && authorization.sessionGeneration == currentSessionGeneration
-                && authorization.sessionGeneration == sessionGeneration;
+                && authorization.sessionGeneration == sessionGeneration
+                && authorization.expiresAtNanos - System.nanoTime() > 0;
         if (!allowed) {
             String message = authorization == null || state == State.FROZEN
                 ? localChangeBlockReason() : "Remote tuning permission has ended.";
@@ -210,6 +261,10 @@ public final class OwnerMutationGate {
 
     public synchronized boolean isMutationAdmissionBlocked() {
         return state != State.INACTIVE;
+    }
+
+    synchronized boolean needsReconciliation() {
+        return state == State.FROZEN;
     }
 
     synchronized String localChangeBlockReason() {

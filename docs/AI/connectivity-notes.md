@@ -102,7 +102,7 @@ recovery is counted. An operator should wait for the owner relay to report
 reconnected before reattaching; a rapid reattach can race that rotation.
 The local read-only endpoint briefly waits for a just-closed client handler to
 release its single-client slot before accepting the replacement. The Console
-Actions menu creates and revokes guest read-only pairing credentials when
+Actions menu creates and revokes guest support pairing credentials when
 `show_remote_connection=true` in `shared_io.properties` and
 `rusefi.supportRelayUrl` names the relay origin. The item is hidden by default;
 this visibility flag does not secure the relay. `LocalSupportTwoGuiSmoke`
@@ -119,19 +119,30 @@ For loopback HTTP, use `http://localhost:<port>` in the Console property:
 `localhost`, even if Wrangler binds to `127.0.0.1`; the latter as a URI host
 fails pairing with an HTTPS-required message.
 The owner GUI normally sends `set date` on connection; it skips that command
-when `rusefi.supportRelayUrl` is set for read-only support.
+when `rusefi.supportRelayUrl` is set for support.
 Support-mode Console also disables automatic composite logging: the get-composite
 request implicitly enables ECU logging and is deliberately rejected by the
 read-only endpoint. Ordinary output, text and configuration reads remain allowed.
-The support endpoint still rejects writes and burns even if a relay reports an
-owner-granted lease. Owner ECU binary requests use `LinkManager`'s communication
-executor, but queued text commands have a separate worker; executor identity is
-not remote-write authorization. `BinaryProtocol.writeData` and `burn` retry
-missing acknowledgments, so they cannot be reused unchanged for one-shot remote
-mutations with an ambiguous result. Main-page RAM verification can compare the
-expected image CRC with `getValidatedCrcFromController` rather than rereading
-the entire tune; `TS_CRC32_CHECK_COMMAND` also accepts a page/offset/count for
-page-specific validation. Neither RAM CRC proves flash persistence.
+The ordinary `rusefi.localSupportPort` listener stays read-only. The owner
+pairing dialog uses a separate, in-process socket pair and starts read-only.
+**Allow Remote Tuning** requires a clean local workspace and matching RAM CRCs;
+an operator that read an older tune must reconnect. A grant matches the specific
+owner tunnel, ECU connection, and grant request ID echoed by the relay. The
+session allows page-zero writes and burns only. The owner verifies writes with
+the ECU's RAM CRC, uses the normal burn acknowledgment, and sends each mutation
+once. A burn acknowledgment does not verify flash persistence.
+
+Owner binary requests use `LinkManager`'s communication executor, and queued
+text commands have a separate worker; executor identity alone does not grant
+write access. The owner retains its local editing lock until verified remote
+changes are reflected in the local workspace. An unconfirmed ECU result or a
+workspace that cannot safely accept the image keeps ECU changes paused until the
+owner explicitly reviews the tune read from RAM. Review does not burn it.
+
+The operator can use **Attach to Remote ECU** at startup. The Console shows a
+remote-session banner with status and a **Detach** button. It disables
+automatic ECU time sync and firmware operations for that connection. The
+terminal `support_operator` adapter is also available.
 
 The legacy proxy below is separate from the opt-in, loopback-only
 `LocalReadOnlyEcuServer` described in [Java Frontend App](frontend-app.md).

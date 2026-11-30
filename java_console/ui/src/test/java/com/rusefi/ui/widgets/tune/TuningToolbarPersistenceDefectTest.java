@@ -39,6 +39,25 @@ class TuningToolbarPersistenceDefectTest {
     private static final int LUA_PAGE = 0x0400;
 
     @Test
+    void remoteTuneAdoptionDoesNotUploadOrHideUnburnedChanges() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture fixture = new Fixture()) {
+                assertNull(fixture.toolbar.remoteTuningBlockReason(fixture.session.get()));
+                ConfigurationImage remote = ConfigurationImageTestHelper.newLittleEndian(fixture.b);
+                fixture.toolbar.adoptRemoteTune(remote, null);
+
+                assertArrayEquals(fixture.b, fixture.session.get().getContent());
+                assertTrue(fixture.toolbar.hasUnsavedChanges(fixture.session.get()));
+                assertFalse(fixture.toolbar.isUploadTimerRunningForUnitTest());
+                assertEquals(0, fixture.protocol.writeCount);
+                assertNotNull(fixture.toolbar.remoteTuningBlockReason(fixture.session.get()));
+                assertFalse(fixture.toolbar.isRemoteTuneAdoptionReady(false));
+                assertTrue(fixture.toolbar.isRemoteTuneAdoptionReady(true));
+            }
+        });
+    }
+
+    @Test
     void approvingConnectedRestoreChangesRamButNeverBurns(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
         throws Exception {
         checkConnectedRestore(dir, false);
