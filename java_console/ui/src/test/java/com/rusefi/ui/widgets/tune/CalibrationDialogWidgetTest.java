@@ -1514,18 +1514,14 @@ public class CalibrationDialogWidgetTest {
         JPanel content = widget.getContentPane();
         assertEquals(3, content.getComponentCount());
 
+        // '!' and '#' lines are warning and info callouts; the marker is not displayed
         JLabel redLabel = getLabelFromRow((JPanel) content.getComponent(0));
-        // the '!' style marker is consumed by the styling, not displayed
         assertEquals("Red Label", redLabel.getText());
-        assertEquals(Color.RED, redLabel.getBackground());
-        assertEquals(Color.WHITE, redLabel.getForeground());
-        assertTrue(redLabel.isOpaque());
+        assertTrue(((CalibrationFieldFactory.CalloutIcon) redLabel.getIcon()).isWarning());
 
         JLabel blueLabel = getLabelFromRow((JPanel) content.getComponent(1));
         assertEquals("Blue Label", blueLabel.getText());
-        assertEquals(Color.BLUE, blueLabel.getBackground());
-        assertEquals(Color.WHITE, blueLabel.getForeground());
-        assertTrue(blueLabel.isOpaque());
+        assertFalse(((CalibrationFieldFactory.CalloutIcon) blueLabel.getIcon()).isWarning());
 
         JLabel normalLabel = getLabelFromRow((JPanel) content.getComponent(2));
         assertEquals("Normal Label", normalLabel.getText());
@@ -1540,6 +1536,9 @@ public class CalibrationDialogWidgetTest {
     private JLabel getLabelFromRow(JPanel row) {
         for (Component c : row.getComponents()) {
             if (c instanceof JLabel) return (JLabel) c;
+            if (c instanceof JPanel && CalibrationFieldFactory.CALLOUT_NAME.equals(c.getName())) {
+                return getLabelFromRow((JPanel) c);
+            }
         }
         return null;
     }
@@ -1591,5 +1590,7 @@ public class CalibrationDialogWidgetTest {
         assertEquals("https://rusefi.com/s/vvt", linkLabel.getText());
         assertEquals(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR), linkLabel.getCursor());
         assertEquals(1, linkLabel.getMouseListeners().length);
+        assertNull(linkLabel.getIcon(), "a '!' line that is only a link is not a warning");
+        assertNotEquals(Color.RED, linkLabel.getBackground());
     }
 }

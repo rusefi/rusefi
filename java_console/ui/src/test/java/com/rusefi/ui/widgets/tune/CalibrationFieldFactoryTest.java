@@ -28,9 +28,10 @@ public class CalibrationFieldFactoryTest {
         JLabel label = findLabel(row);
         assertNotNull(label);
         assertEquals("ECU reboot needed", label.getText());
-        // the marker still drives the styling
-        assertEquals(Color.RED, label.getBackground());
-        assertEquals(Color.WHITE, label.getForeground());
+        // the marker makes it a warning callout
+        assertTrue(((CalibrationFieldFactory.CalloutIcon) label.getIcon()).isWarning());
+        assertEquals(CalibrationFieldFactory.CALLOUT_NAME, label.getParent().getName());
+        assertNotEquals(Color.RED, label.getParent().getBackground(), "no longer a red block");
     }
 
     @Test
@@ -41,7 +42,10 @@ public class CalibrationFieldFactoryTest {
         JLabel label = findLabel(row);
         assertNotNull(label);
         assertEquals("Batch injection", label.getText());
-        assertEquals(Color.BLUE, label.getBackground());
+        // the marker makes it an info callout
+        assertFalse(((CalibrationFieldFactory.CalloutIcon) label.getIcon()).isWarning());
+        assertEquals(CalibrationFieldFactory.CALLOUT_NAME, label.getParent().getName());
+        assertNotEquals(Color.BLUE, label.getParent().getBackground(), "no longer a blue block");
     }
 
     @Test
