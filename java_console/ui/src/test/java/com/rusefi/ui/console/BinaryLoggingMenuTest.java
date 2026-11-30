@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
+import java.awt.Component;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.File;
@@ -19,7 +20,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -196,6 +199,108 @@ class BinaryLoggingMenuTest {
             }
             assertEquals(Collections.singletonList(expectedNotice), notices);
             assertFalse(expectedNotice.contains("Exception"));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> ConnectionStatusLogic.INSTANCE.setValue(previous));
+        }
+    }
+
+    /** A slow link: the tune read is still pending when the user clicks the record button again. */
+    @Test
+    void clickWhileReadingTheTune(@TempDir Path folder) throws Exception {
+        UIContext context = mock(UIContext.class);
+        context.sensorLogger = mock(SensorLogger.class);
+        when(context.getBinaryProtocol()).thenReturn(mock(BinaryProtocol.class));
+        when(context.sensorLogger.start(any(File.class), any(), any())).thenAnswer(invocation -> {
+            when(context.sensorLogger.isLogging()).thenReturn(true);
+            return true;
+        });
+        CountDownLatch tuneArrives = new CountDownLatch(1);
+        CountDownLatch readFinished = new CountDownLatch(1);
+        BinaryLoggingMenu[] logging = new BinaryLoggingMenu[1];
+        RecordButton[] button = new RecordButton[1];
+        ConnectionStatusValue previous = ConnectionStatusLogic.INSTANCE.getValue();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.CONNECTED);
+                logging[0] = new BinaryLoggingMenu(context, null, null, null, null, new Node(), null);
+                logging[0].setLogsFolderForTests(folder.toFile());
+                logging[0].setTuneSaverForTests((protocol, logFile, cancelled) -> {
+                    try {
+                        tuneArrives.await(10, TimeUnit.SECONDS);
+                        return new byte[]{1};
+                    } finally {
+                        readFinished.countDown();
+                    }
+                });
+                button[0] = new RecordButton(logging[0]);
+                logging[0].startNow();
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(RecordButton.READING_TUNE, button[0].getText());
+                assertTrue(button[0].getToolTipText().contains("click to record without it"));
+                assertEquals(BinaryLoggingMenu.SKIP_TUNE, logging[0].startItem().getText());
+                button[0].doClick();
+                // the click records at once, without the tune
+                verify(context.sensorLogger).start(any(File.class), isNull(), any());
+                assertFalse(logging[0].isStarting());
+            });
+            // the abandoned read is interrupted rather than waited for
+            assertTrue(readFinished.await(10, TimeUnit.SECONDS));
+            assertEquals(1, tuneArrives.getCount(), "the read was interrupted before the tune arrived");
+            SwingUtilities.invokeAndWait(() -> {
+            });
+
+            // its late result is ignored: still exactly one recording, without the tune
+            verify(context.sensorLogger, times(1)).start(any(File.class), any(), any());
+        } finally {
+            SwingUtilities.invokeAndWait(() -> ConnectionStatusLogic.INSTANCE.setValue(previous));
+        }
+    }
+
+    /** A slow tune read arms a hint above the button whose Start without tune records at once. */
+    @Test
+    void skipHintStartsWithoutTheTune(@TempDir Path folder) throws Exception {
+        UIContext context = mock(UIContext.class);
+        context.sensorLogger = mock(SensorLogger.class);
+        when(context.getBinaryProtocol()).thenReturn(mock(BinaryProtocol.class));
+        when(context.sensorLogger.start(any(File.class), any(), any())).thenAnswer(invocation -> {
+            when(context.sensorLogger.isLogging()).thenReturn(true);
+            return true;
+        });
+        CountDownLatch readFinished = new CountDownLatch(1);
+        BinaryLoggingMenu[] logging = new BinaryLoggingMenu[1];
+        RecordButton[] button = new RecordButton[1];
+        ConnectionStatusValue previous = ConnectionStatusLogic.INSTANCE.getValue();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.CONNECTED);
+                logging[0] = new BinaryLoggingMenu(context, null, null, null, null, new Node(), null);
+                logging[0].setLogsFolderForTests(folder.toFile());
+                logging[0].setTuneSaverForTests((protocol, logFile, cancelled) -> {
+                    try {
+                        Thread.sleep(10_000);
+                        return new byte[]{1};
+                    } finally {
+                        readFinished.countDown();
+                    }
+                });
+                button[0] = new RecordButton(logging[0]);
+                assertFalse(button[0].isSkipHintPending(), "nothing to skip yet");
+                logging[0].startNow();
+                assertTrue(button[0].isSkipHintPending(), "armed while the tune is read");
+
+                JPanel hint = button[0].skipHintPanel();
+                for (Component component : hint.getComponents()) {
+                    if (component instanceof JButton
+                            && RecordButton.START_WITHOUT_TUNE.equals(((JButton) component).getText())) {
+                        ((JButton) component).doClick();
+                    }
+                }
+                verify(context.sensorLogger).start(any(File.class), isNull(), any());
+                assertFalse(logging[0].isStarting());
+                assertFalse(button[0].isSkipHintPending(), "disarmed once recording");
+            });
+            assertTrue(readFinished.await(10, TimeUnit.SECONDS), "the abandoned read is interrupted");
         } finally {
             SwingUtilities.invokeAndWait(() -> ConnectionStatusLogic.INSTANCE.setValue(previous));
         }

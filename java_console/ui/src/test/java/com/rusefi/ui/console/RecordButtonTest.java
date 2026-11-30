@@ -189,7 +189,7 @@ class RecordButtonTest {
             assertTrue(button.getPreferredSize().width > textWidth + button.getIcon().getIconWidth());
             assertEquals(button.getPreferredSize(), button.getMinimumSize(), "a squeezed layout cannot shrink it");
 
-            button.setText("Starting…");
+            button.setText(RecordButton.READING_TUNE);
             assertTrue(button.getPreferredSize().width > textWidth, "a shorter label keeps the width");
         });
     }
