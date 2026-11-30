@@ -342,11 +342,19 @@ public class CalibrationFieldFactory {
      */
     public static JPanel createLabelRow(DialogModel.Field field) {
         String uiName = field.getUiName();
+        boolean marked = uiName != null && (uiName.startsWith(RED_PREFIX) || uiName.startsWith(BLUE_PREFIX));
+        boolean linkOnly = isLinkOnly(stripStylePrefix(uiName));
+        if (marked && !linkOnly) {
+            return createCalloutRow(uiName);
+        }
         JLabel label = new JLabel(stripStylePrefix(uiName));
         applyStyle(label);
         label.setOpaque(true);
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
-        applyBackgroundColor(label, uiName);
+        if (!linkOnly) {
+            // a link line is just a link: its colour markup is not a warning or a note
+            applyBackgroundColor(label, uiName);
+        }
         applyLinkLogic(label, uiName);
 
         JPanel row = createRowPanel();
@@ -783,6 +791,108 @@ public class CalibrationFieldFactory {
         Font font = component.getFont();
         if (font != null) {
             component.setFont(font.deriveFont(font.getSize() * 1.2f));
+        }
+    }
+
+    /**
+     * True for an INI text line that is only a link: an {@code <a href=...>} line or a bare URL, such
+     * as {@code !https://rusefi.com/s/fuel}.
+     */
+    static boolean isLinkOnly(String text) {
+        if (text == null) {
+            return false;
+        }
+        String plain = text.trim();
+        if (plain.startsWith("<html>") && plain.endsWith("</html>")) {
+            plain = plain.substring("<html>".length(), plain.length() - "</html>".length()).trim();
+        }
+        return plain.matches("<a href=[^> ]+>[^<]+</a>") || URL_PATTERN.matcher(plain).matches();
+    }
+
+    /** Name of the callout box drawn for a '!' or '#' INI text line, for tests. */
+    static final String CALLOUT_NAME = "iniCallout";
+
+    /**
+     * An INI text line marked '!' or '#' as a soft callout across the dialog: '!' lines are warnings
+     * (amber box, warning icon), '#' lines notes (blue box, info icon). The INI asks for red or blue
+     * text backgrounds; the callout keeps that meaning in the console theme's banner colours.
+     */
+    static JPanel createCalloutRow(String uiName) {
+        boolean warning = uiName.startsWith(RED_PREFIX);
+        Color background = warning ? TuningStyle.color("Console.Banner.warning.background", Color.ORANGE)
+            : TuningStyle.color("Console.Banner.info.background", Color.CYAN);
+        Color border = warning ? TuningStyle.color("Console.Banner.warning.borderColor", Color.ORANGE)
+            : TuningStyle.color("Console.Banner.info.borderColor", Color.BLUE);
+        Color accent = warning ? TuningStyle.color("Console.Banner.warning.accent", Color.ORANGE)
+            : TuningStyle.color("Console.Banner.info.accent", Color.BLUE);
+        JLabel label = new JLabel(stripStylePrefix(uiName), new CalloutIcon(warning, accent), SwingConstants.LEADING);
+        label.setIconTextGap(8);
+        applyLinkLogic(label, uiName);
+
+        JPanel box = new JPanel(new BorderLayout());
+        box.setName(CALLOUT_NAME);
+        box.setBackground(background);
+        box.setBorder(new com.formdev.flatlaf.ui.FlatLineBorder(new Insets(6, 10, 6, 10), border, 1, 8));
+        box.add(label, BorderLayout.CENTER);
+        box.setMaximumSize(new Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
+        box.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel row = createRowPanel();
+        row.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+        row.add(box);
+        fixRowHeight(row);
+        return row;
+    }
+
+    /** A 16 px info circle or warning triangle in the callout's accent colour. */
+    static final class CalloutIcon implements Icon {
+        private final boolean warning;
+        private final Color color;
+
+        CalloutIcon(boolean warning, Color color) {
+            this.warning = warning;
+            this.color = color;
+        }
+
+        boolean isWarning() {
+            return warning;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(color);
+                g2.translate(x, y);
+                if (warning) {
+                    java.awt.geom.Path2D.Float triangle = new java.awt.geom.Path2D.Float();
+                    triangle.moveTo(8, 2);
+                    triangle.lineTo(14.5f, 13.5f);
+                    triangle.lineTo(1.5f, 13.5f);
+                    triangle.closePath();
+                    g2.draw(triangle);
+                    g2.drawLine(8, 6, 8, 9);
+                    g2.fillOval(7, 11, 2, 2);
+                } else {
+                    g2.drawOval(1, 1, 14, 14);
+                    g2.drawLine(8, 7, 8, 11);
+                    g2.fillOval(7, 4, 2, 2);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
         }
     }
 
