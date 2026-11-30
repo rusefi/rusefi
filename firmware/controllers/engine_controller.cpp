@@ -855,6 +855,10 @@ void commonEarlyInit() {
 	initEngineEmulator();
 #endif
 
+#if EFI_EMULATE_POSITION_SENSORS
+	initTriggerEmulator();
+#endif
+
 #if EFI_LUA
 	luaHeapInit();
 	startLua();

@@ -12,7 +12,6 @@
 #include "engine_emulator.h"
 
 #include "poten.h"
-#include "trigger_emulator_algo.h"
 
 void initEngineEmulator() {
 	if (hasFirmwareError())
@@ -21,8 +20,4 @@ void initEngineEmulator() {
 #if EFI_POTENTIOMETER && HAL_USE_SPI
 	initPotentiometers();
 #endif /* EFI_POTENTIOMETER && HAL_USE_SPI*/
-
-#if EFI_EMULATE_POSITION_SENSORS
-	initTriggerEmulator();
-#endif // EFI_EMULATE_POSITION_SENSORS
 }
