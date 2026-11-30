@@ -1,5 +1,6 @@
 package com.rusefi.ui.console;
 
+import com.rusefi.ui.widgets.QuickAssist;
 import com.rusefi.ui.widgets.TuningIcons;
 import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
@@ -50,6 +51,8 @@ import java.awt.event.KeyEvent;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
@@ -290,6 +293,8 @@ public class MainFrame {
     private JMenuItem updateEcuItem;
     private BinaryLoggingMenu binaryLoggingMenu;
     private JMenu toolsMenu;
+    private final List<JMenuItem> toolTabItems = new ArrayList<>();
+    private boolean toolTabsAllowed = true;
     private ShortcutsDialog shortcutsDialog;
     private TitleBarPanel titleBarPanel;
     private Runnable updateEcuAction;
@@ -493,11 +498,11 @@ public class MainFrame {
         // choice, driven by this menu
         consoleUI.uiContext.recordButtonFactory = () -> ProfileButton.withRecordButton(binaryLoggingMenu);
 
-        // filled by setToolTabs(); hidden while there is nothing to open
+        // tool tabs from setToolTabs(), plus Quick Assist on Windows; hidden while there is nothing to open
         toolsMenu = new JMenu("Tools");
         toolsMenu.setMnemonic(KeyEvent.VK_T);
-        toolsMenu.setVisible(false);
         menuBar.add(toolsMenu);
+        rebuildToolsMenu();
 
         menuBar.add(new MenuBarDivider());
 
@@ -584,16 +589,38 @@ public class MainFrame {
 
     /** One Tools menu item per tab kept out of the main tab row; choosing it opens that tab. */
     public void setToolTabs(ToolTabs toolTabs) {
-        toolsMenu.removeAll();
+        toolTabItems.clear();
         for (String title : toolTabs.getTitles()) {
             JMenuItem item = new JMenuItem(title);
             item.setIcon(TabbedPanel.loadTabIcon(title));
             item.setMnemonic(title.charAt(0));
             item.setToolTipText("Open the " + title + " tab");
             item.addActionListener(e -> toolTabs.open(title));
+            toolTabItems.add(item);
+        }
+        rebuildToolsMenu();
+    }
+
+    /** Tool tab items, then on Windows the Quick Assist item, which stays usable while flashing. */
+    private void rebuildToolsMenu() {
+        toolsMenu.removeAll();
+        for (JMenuItem item : toolTabItems) {
             toolsMenu.add(item);
         }
+        if (OsUtil.isWindows()) {
+            if (!toolTabItems.isEmpty()) {
+                toolsMenu.addSeparator();
+            }
+            toolsMenu.add(QuickAssist.createMenuItem(frame.getFrame()));
+        }
         toolsMenu.setVisible(toolsMenu.getItemCount() > 0);
+        updateToolTabItemsEnabled();
+    }
+
+    private void updateToolTabItemsEnabled() {
+        for (JMenuItem item : toolTabItems) {
+            item.setEnabled(toolTabsAllowed);
+        }
     }
 
     public void setExitRequestHandler(Consumer<Runnable> exitRequestHandler) {
@@ -1393,7 +1420,8 @@ public class MainFrame {
             && restorePointsAction.isEnabled());
         updateSoftwareItem.setEnabled(applicationActionsAllowed && updateSoftwareAvailable);
         // DevicePane disables these tabs while flashing; a tab opened now would miss that
-        toolsMenu.setEnabled(applicationActionsAllowed);
+        toolTabsAllowed = applicationActionsAllowed;
+        updateToolTabItemsEnabled();
         BinaryProtocol bp = consoleUI.uiContext.getBinaryProtocol();
         boolean firmwareConnectionReady = isFirmwareUpdateConnectionReady(ConnectionStatusLogic.INSTANCE.getValue());
         checkEcuUpdateItem.setEnabled(applicationActionsAllowed
