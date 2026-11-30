@@ -71,6 +71,10 @@ public class BinaryProtocol {
         return NEXT_CONNECTION_GENERATION.incrementAndGet();
     }
 
+    public long getConnectionGeneration() {
+        return connectionGeneration;
+    }
+
     private final LinkManager linkManager;
     private final long connectionGeneration = nextConnectionGeneration();
     private final IoStream stream;
@@ -226,6 +230,9 @@ public class BinaryProtocol {
         try {
             f.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof OwnerMutationGate.MutationBlockedException) {
+                throw (OwnerMutationGate.MutationBlockedException) e.getCause();
+            }
             throw new IllegalStateException(e);
         } catch (TimeoutException e) {
             log.error("timeout sending [" + command + "] giving up: " + e);
@@ -805,15 +812,43 @@ public class BinaryProtocol {
      *                  whose firmware handler blocks for a while before replying.
      */
     public byte[] executeCommand(char opcode, byte[] packet, String msg, int timeoutMs) {
+        return executeCommand(opcode, packet, msg, timeoutMs, null);
+    }
+
+    /**
+     * Explicitly authorized binary dispatch for a future owner executor.
+     * Normal console callers must use the overload without authorization.
+     */
+    public byte[] executeCommand(char opcode, byte[] packet, String msg, int timeoutMs,
+                                 OwnerMutationGate.OperationAuthorization authorization) {
         linkManager.assertCommunicationThread();
-        byte[] response = doExecute(opcode, packet, msg, stream, timeoutMs);
-        if (response != null) {
-            // any completed binary round trip proves the link is alive; without this a long
-            // operation monopolizing the communication thread (e.g. SD card file transfer)
-            // starves the output-channel poll and ConnectionWatchdog restarts a healthy link
-            HeartBeatListeners.onDataArrived();
+        try (OwnerMutationGate.Permit ignored = linkManager.enterBinaryCommandForDispatch(
+                authorization, isReadOnlyOpcode(opcode))) {
+            byte[] response = doExecute(opcode, packet, msg, stream, timeoutMs);
+            if (response != null) {
+                // any completed binary round trip proves the link is alive; without this a long
+                // operation monopolizing the communication thread (e.g. SD card file transfer)
+                // starves the output-channel poll and ConnectionWatchdog restarts a healthy link
+                HeartBeatListeners.onDataArrived();
+            }
+            return response;
         }
-        return response;
+    }
+
+    /**
+     * Conservative local read-only admission policy. Unknown and side-effecting
+     * opcodes require an explicit owner authorization while a lease is active.
+     */
+    public static boolean isReadOnlyOpcode(char opcode) {
+        return opcode == Integration.TS_HELLO_COMMAND
+            || opcode == Integration.TS_GET_FIRMWARE_VERSION
+            || opcode == Integration.TS_CRC_CHECK_COMMAND
+            || opcode == Integration.TS_CRC32_CHECK_COMMAND
+            || opcode == Integration.TS_READ_COMMAND
+            || opcode == Integration.TS_READ32_COMMAND
+            || opcode == Integration.TS_OUTPUT_COMMAND
+            || opcode == Integration.TS_GET_TEXT
+            || opcode == Integration.TS_GET_CONFIG_ERROR;
     }
 
     private static byte @Nullable [] doExecute(char opcode, byte[] packet, String msg, IoStream stream, int timeoutMs) {

@@ -83,6 +83,9 @@ logic runs, that is what the C++ simulator is for. Use it wherever a test needs 
   `TS_READ32_COMMAND` / `TS_CRC32_CHECK_COMMAND`, unknown `TS_SET_LOGGER_SWITCH` mode) get an error code,
   and a framing error does not desynchronize the session. Legacy offset+count forms of read, write and
   CRC are accepted besides page+offset+count.
+- In `TcpServerSandbox`, writes update simulated RAM and burns snapshot the requested page in memory.
+  Reads and CRCs still describe RAM; `EcuSimulator.getBurnedPage` observes the separate snapshot.
+  The snapshots do not survive a server restart.
 - `setMaxResponseSize` emulates the firmware transmit buffer (oversized read is `TS_RESPONSE_OUT_OF_RANGE`),
   `setFsImage` the read-only filesystem image pages, `setPage` the pages besides settings. Tooth logger,
   trigger scope and performance trace buffers are synthetic.
@@ -120,6 +123,15 @@ when `rusefi.supportRelayUrl` is set for read-only support.
 Support-mode Console also disables automatic composite logging: the get-composite
 request implicitly enables ECU logging and is deliberately rejected by the
 read-only endpoint. Ordinary output, text and configuration reads remain allowed.
+The support endpoint still rejects writes and burns even if a relay reports an
+owner-granted lease. Owner ECU binary requests use `LinkManager`'s communication
+executor, but queued text commands have a separate worker; executor identity is
+not remote-write authorization. `BinaryProtocol.writeData` and `burn` retry
+missing acknowledgments, so they cannot be reused unchanged for one-shot remote
+mutations with an ambiguous result. Main-page RAM verification can compare the
+expected image CRC with `getValidatedCrcFromController` rather than rereading
+the entire tune; `TS_CRC32_CHECK_COMMAND` also accepts a page/offset/count for
+page-specific validation. Neither RAM CRC proves flash persistence.
 
 The legacy proxy below is separate from the opt-in, loopback-only
 `LocalReadOnlyEcuServer` described in [Java Frontend App](frontend-app.md).

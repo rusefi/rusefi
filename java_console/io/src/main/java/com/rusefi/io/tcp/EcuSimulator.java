@@ -63,6 +63,7 @@ public class EcuSimulator {
 
     private final BinaryProtocolState state;
     private final Map<Integer, byte[]> extraPages = new HashMap<>();
+    private final Map<Integer, byte[]> burnedPages = new HashMap<>();
     private final long startTime = System.currentTimeMillis();
     private final StringBuilder pendingText = new StringBuilder();
     private final List<String> executedCommands = new ArrayList<>();
@@ -242,6 +243,13 @@ public class EcuSimulator {
             return image == null ? null : image.getContent();
         }
         return extraPages.get(page);
+    }
+
+    /** Returns a copy of the last successfully burned page, or null before its first burn. */
+    @Nullable
+    public synchronized byte[] getBurnedPage(int page) {
+        byte[] content = burnedPages.get(page);
+        return content == null ? null : content.clone();
     }
 
     /**
@@ -605,6 +613,10 @@ public class EcuSimulator {
         if (page != PAGE_SETTINGS && page != PAGE_SCATTER_OFFSETS
             && !((page == PAGE_SECOND_TABLES || page == PAGE_LUA) && extraPages.containsKey(page))) {
             return error(Integration.TS_RESPONSE_OUT_OF_RANGE);
+        }
+        byte[] content = getPage(page);
+        if (content != null) {
+            burnedPages.put(page, content.clone());
         }
         burnCount++;
         return new Response(new byte[]{Integration.TS_RESPONSE_BURN_OK}, true);

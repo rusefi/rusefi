@@ -36,6 +36,7 @@ class LocalReadOnlyEcuServerTest {
         image[0] = 42;
         AtomicInteger ecuReads = new AtomicInteger();
         AtomicInteger ecuBurns = new AtomicInteger();
+        AtomicInteger ecuWrites = new AtomicInteger();
         AtomicInteger ecuOutputs = new AtomicInteger();
         try (ServerSocket simulatedEcu = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
              Socket ownerSocket = new Socket("127.0.0.1", simulatedEcu.getLocalPort())) {
@@ -61,6 +62,9 @@ class LocalReadOnlyEcuServerTest {
                         } else if (command == Integration.TS_BURN_COMMAND) {
                             ecuBurns.incrementAndGet();
                             stream.sendPacket(new byte[]{(byte) Integration.TS_RESPONSE_BURN_OK});
+                        } else if (command == Integration.TS_CHUNK_WRITE_COMMAND) {
+                            ecuWrites.incrementAndGet();
+                            stream.sendPacket(new byte[]{0});
                         } else {
                             throw new IllegalStateException("Unexpected ECU command: " + (char) command);
                         }
@@ -133,6 +137,13 @@ class LocalReadOnlyEcuServerTest {
                     assertClosed(rejected, "unsupported burn must close without success");
                 }
                 assertEquals(0, ecuBurns.get());
+                try (Socket rejected = new Socket("127.0.0.1", support.getLocalPort())) {
+                    rejected.setSoTimeout(2000);
+                    rejected.getOutputStream().write(IoHelper.makeCrc32Packet(
+                        new byte[]{(byte) Integration.TS_CHUNK_WRITE_COMMAND}));
+                    assertClosed(rejected, "unsupported write must close without success");
+                }
+                assertEquals(0, ecuWrites.get(), "remote writes must not reach the owner's ECU");
                 try (TcpIoStream again = new TcpIoStream("reattach",
                         new Socket("127.0.0.1", support.getLocalPort()))) {
                     again.sendPacket(new byte[]{(byte) Integration.TS_HELLO_COMMAND});
