@@ -39,6 +39,7 @@ final class RecordButton extends JButton {
     private static final int TEXT_SLACK = 4;
     private static final int TICK_MILLIS = 500;
     private static final int NOTICE_MILLIS = 8000;
+    private static final int WARNING_MILLIS = 20000;
 
     private final BinaryLoggingMenu logging;
     private final RecordIcon icon = new RecordIcon();
@@ -59,6 +60,7 @@ final class RecordButton extends JButton {
         addActionListener(e -> logging.toggle());
         logging.addStateListener(() -> refresh(false));
         logging.addRecordingStoppedListener(this::recordingStopped);
+        logging.addNoticeListener(this::warn);
         refresh(false);
     }
 
@@ -156,20 +158,57 @@ final class RecordButton extends JButton {
             }
         });
         panel.add(folder);
+        panel.add(closeButton());
+        return panel;
+    }
+
+    private void warn(String message) {
+        lastNotice = message;
+        // a warning carries a hint to act on: leave more time to read it
+        showNotice(warningPanel(message), WARNING_MILLIS);
+    }
+
+    /**
+     * A small warning above the button, e.g. that the recording started without the tune, and close.
+     * The message's first line is the headline; the rest is a hint on what to do about it.
+     */
+    JPanel warningPanel(String message) {
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
+        panel.setBackground(themed("Console.Banner.warning.background", new Color(0xfff8e6)));
+        panel.setBorder(BorderFactory.createLineBorder(themed("Console.Banner.warning.borderColor", new Color(0xf3dca7))));
+        int newline = message.indexOf('\n');
+        String headline = newline < 0 ? message : message.substring(0, newline);
+        String hint = newline < 0 ? "" : message.substring(newline + 1);
+        JLabel text = new JLabel("<html><b>⚠ " + escape(headline) + "</b>"
+                + (hint.isEmpty() ? "" : "<br>" + escape(hint)) + "</html>");
+        text.setForeground(themed("Console.Banner.warning.accent", new Color(0xb7791f)));
+        panel.add(text);
+        panel.add(closeButton());
+        return panel;
+    }
+
+    private static String escape(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private JButton closeButton() {
         JButton close = new JButton("×");
         close.setBorderPainted(false);
         close.setContentAreaFilled(false);
         close.addActionListener(e -> hideNotice());
-        panel.add(close);
-        return panel;
+        return close;
     }
 
     private void showNotice(File file) {
+        showNotice(noticePanel(file), NOTICE_MILLIS);
+    }
+
+    private void showNotice(JPanel panel, int millis) {
         hideNotice();
+        noticeTimer.setInitialDelay(millis);
         if (!isShowing()) {
             return;
         }
-        JPanel panel = noticePanel(file);
         Point button = getLocationOnScreen();
         Dimension size = panel.getPreferredSize();
         // above the button, which sits in the status strip at the bottom of the window

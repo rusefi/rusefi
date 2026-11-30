@@ -145,6 +145,25 @@ class RecordButtonTest {
     }
 
     @Test
+    void warningNoticeIsPlainTextWithAClose() throws Exception {
+        withConnection(ConnectionStatusValue.CONNECTED, () -> {
+            RecordButton button = new RecordButton(menu(context()));
+            JPanel warning = button.warningPanel(BinaryLoggingMenu.TUNE_NOT_READ_NOTICE);
+            List<String> texts = new ArrayList<>();
+            for (Component component : warning.getComponents()) {
+                if (component instanceof javax.swing.JLabel) {
+                    texts.add(((javax.swing.JLabel) component).getText());
+                } else if (component instanceof JButton) {
+                    texts.add(((JButton) component).getText());
+                }
+            }
+            assertEquals(List.of("<html><b>⚠ Logging without the tune — the ECU didn't send it.</b><br>"
+                    + "Check the USB cable and connection, then stop and start logging again to include it.</html>",
+                    "×"), texts);
+        });
+    }
+
+    @Test
     void loggingMenuShowsAndHidesTheButtonAndRemembersIt() throws Exception {
         withConnection(ConnectionStatusValue.CONNECTED, () -> {
             Node settings = new Node();
