@@ -66,6 +66,7 @@ public class LinkManager implements Closeable {
 
     public static final String LOG_VIEWER = "log viewer";
     private final CommandQueue commandQueue;
+    private final OwnerMutationGate ownerMutationGate = new OwnerMutationGate();
 
     private String lastTriedPort;
 
@@ -245,6 +246,35 @@ public class LinkManager implements Closeable {
 
     public CommandQueue getCommandQueue() {
         return commandQueue;
+    }
+
+    /**
+     * Blocks local mutation dispatch, discards unsent text commands, and waits
+     * for already-dispatched binary/text mutations to finish before returning.
+     */
+    public OwnerMutationGate.Lease acquireOwnerMutationLease(long sessionGeneration, long timeout, TimeUnit unit)
+            throws InterruptedException {
+        OwnerMutationGate.Lease lease = ownerMutationGate.acquire(sessionGeneration, timeout, unit);
+        commandQueue.clearPendingCommands();
+        return lease;
+    }
+
+    public OwnerMutationGate.Permit enterMutationForDispatch(OwnerMutationGate.OperationAuthorization authorization) {
+        return ownerMutationGate.enter(authorization, getCurrentProtocolSessionGeneration(), false);
+    }
+
+    public OwnerMutationGate.Permit enterBinaryCommandForDispatch(
+            OwnerMutationGate.OperationAuthorization authorization, boolean localReadOnlyAllowed) {
+        return ownerMutationGate.enter(authorization, getCurrentProtocolSessionGeneration(), localReadOnlyAllowed);
+    }
+
+    private long getCurrentProtocolSessionGeneration() {
+        BinaryProtocol binaryProtocol = connector == null ? null : connector.getBinaryProtocol();
+        return binaryProtocol == null ? -1 : binaryProtocol.getConnectionGeneration();
+    }
+
+    String localEcuChangeBlockReason() {
+        return ownerMutationGate.localChangeBlockReason();
     }
 
     public LinkManager setCompositeLogicEnabled(boolean compositeLogicEnabled) {

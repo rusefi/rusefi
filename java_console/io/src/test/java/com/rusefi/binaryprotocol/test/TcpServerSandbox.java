@@ -15,7 +15,8 @@ import java.io.IOException;
 /**
  * Fully self-contained fake TCP-IP 'ECU' side of TS protocol: Java ECU simulator with the pages and
  * the output channels of the generated .ini, on the port where console looks for a simulator.
- * Point TunerStudio or rusEFI console at localhost.
+ * Point TunerStudio or rusEFI console at localhost. Writes update simulated RAM; burns
+ * snapshot the page in simulated flash for the lifetime of this server process.
  *
  * @see TcpClientSandbox
  * @see BinaryProtocolServerSandbox same ECU on the port of the console proxy

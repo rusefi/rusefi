@@ -11,6 +11,7 @@ import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.OwnerMutationGate;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.tcp.TcpIoStream;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyChar;
@@ -119,6 +123,47 @@ public class BinaryProtocolTest {
                 0x02, 0, // size 2
                 0x11, 0x22 // content
         }, fullRequest);
+    }
+
+    @Test
+    public void leasedBinaryDispatchAllowsOnlyExplicitReadOnlyOpcodeSet() throws Exception {
+        LinkManager linkManager = new LinkManager();
+        TestStream stream = new TestStream();
+        BinaryProtocol protocol = new BinaryProtocol(linkManager, stream);
+        linkManager.setBinaryProtocolForTests(protocol);
+        try (OwnerMutationGate.Lease ignored =
+                 linkManager.acquireOwnerMutationLease(protocol.getConnectionGeneration(), 1, TimeUnit.SECONDS)) {
+            assertTrue(BinaryProtocol.isReadOnlyOpcode(Integration.TS_READ_COMMAND));
+            assertFalse(BinaryProtocol.isReadOnlyOpcode(Integration.TS_IO_TEST_COMMAND));
+            try {
+                linkManager.submit(() -> protocol.executeCommand(
+                    Integration.TS_IO_TEST_COMMAND, new byte[0], "io test")).get(1, TimeUnit.SECONDS);
+                throw new AssertionError("side-effecting opcode unexpectedly passed the lease gate");
+            } catch (ExecutionException e) {
+                assertTrue(e.getCause() instanceof OwnerMutationGate.MutationBlockedException);
+            }
+            assertEquals(0, stream.getBytesOut());
+        } finally {
+            linkManager.COMMUNICATION_EXECUTOR.shutdownNow();
+            stream.close();
+        }
+    }
+
+    @Test
+    public void blockedTextDispatchPreservesLeaseRejection() throws Exception {
+        LinkManager linkManager = new LinkManager();
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = new BinaryProtocol(linkManager, stream);
+            linkManager.setBinaryProtocolForTests(protocol);
+            try (OwnerMutationGate.Lease ignored =
+                     linkManager.acquireOwnerMutationLease(protocol.getConnectionGeneration(), 1, TimeUnit.SECONDS)) {
+                assertThrows(OwnerMutationGate.MutationBlockedException.class,
+                    () -> protocol.doSend("set example 1", false));
+                assertEquals(0, stream.getBytesOut());
+            }
+        } finally {
+            linkManager.COMMUNICATION_EXECUTOR.shutdownNow();
+        }
     }
 
     @Test
