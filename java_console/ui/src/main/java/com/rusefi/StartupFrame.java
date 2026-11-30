@@ -51,6 +51,7 @@ import com.rusefi.ui.widgets.StatusPanel;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.ToolbarStrip;
 import com.rusefi.ui.widgets.ToolButtons;
+import com.rusefi.ui.widgets.QuickAssist;
 import com.rusefi.ui.widgets.CommandIcon;
 import net.miginfocom.swing.MigLayout;
 import org.jetbrains.annotations.NotNull;
@@ -397,6 +398,10 @@ public class StartupFrame {
             helpTools.add(deviceManager);
             if (DriverInstall.isFolderExist())
                 helpTools.add(DriverInstall.createButton());
+            // reachable before an ECU connects, when users most often need remote help
+            JButton quickAssist = QuickAssist.createButton(frame);
+            quickAssist.setMargin(new Insets(2, 14, 2, 14));
+            helpTools.add(quickAssist);
         }
         noPortsMessage.setToolTipText("Check you cables. Check your drivers. Do you want to start simulator maybe?");
 
