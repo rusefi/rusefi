@@ -10,6 +10,7 @@ import com.rusefi.core.OutputChannelDemand;
 import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.io.IoStream;
+import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.OwnerMutationGate;
 import com.rusefi.io.serial.AbstractIoStream;
@@ -163,6 +164,58 @@ public class BinaryProtocolTest {
             }
         } finally {
             linkManager.COMMUNICATION_EXECUTOR.shutdownNow();
+        }
+    }
+
+    @Test
+    public void operatorLinkDeniesTuneWritesBeforeGrantAndAlwaysDeniesTextCommands() throws Exception {
+        LinkManager linkManager = new LinkManager();
+        java.util.concurrent.atomic.AtomicBoolean allowed = new java.util.concurrent.atomic.AtomicBoolean();
+        linkManager.setRemoteSupportOperator(23456, allowed::get);
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = new BinaryProtocol(linkManager, stream);
+            linkManager.setBinaryProtocolForTests(protocol);
+            ExecutionException writeFailure = assertThrows(ExecutionException.class,
+                () -> linkManager.submit(() -> protocol.executeCommand(
+                    Integration.TS_CHUNK_WRITE_COMMAND, new byte[0], "remote write")).get(1, TimeUnit.SECONDS));
+            assertTrue(writeFailure.getCause() instanceof OwnerMutationGate.MutationBlockedException);
+            allowed.set(true);
+            assertFalse(linkManager.getCommandQueue().write("reboot"));
+            assertThrows(OwnerMutationGate.MutationBlockedException.class, () -> protocol.doSend("reboot", false));
+            assertEquals(0, stream.getBytesOut());
+        } finally {
+            linkManager.COMMUNICATION_EXECUTOR.shutdownNow();
+        }
+    }
+
+    @Test
+    public void remoteOperatorCannotFollowLocalPortsOrReconnectAfterDetach() throws Exception {
+        LinkManager link = new LinkManager().setNotifyGlobalStatusOnClose(false);
+        link.setRemoteSupportOperator(23456, () -> true);
+        try {
+            assertThrows(IllegalStateException.class,
+                () -> link.start("/dev/local-ecu", ConnectionStatusLogic.Listener.VOID));
+            link.reconnect("/dev/local-ecu");
+            assertNull(link.getLastTriedPort());
+
+            java.util.concurrent.CountDownLatch detached = new java.util.concurrent.CountDownLatch(1);
+            link.submit(() -> {
+                try {
+                    detached.await(1, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            java.util.concurrent.Future<?> reconnect = link.submit(() -> link.reconnect("/dev/local-ecu"));
+            link.disconnect();
+            detached.countDown();
+            reconnect.get(1, TimeUnit.SECONDS);
+            assertNull(link.getLastTriedPort());
+            assertTrue(link.isDisconnectedByUser());
+            assertThrows(IllegalStateException.class,
+                () -> link.start("127.0.0.1:23456", ConnectionStatusLogic.Listener.VOID));
+        } finally {
+            link.COMMUNICATION_EXECUTOR.shutdownNow();
         }
     }
 

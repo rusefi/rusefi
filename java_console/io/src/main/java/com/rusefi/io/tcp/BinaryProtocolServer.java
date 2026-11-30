@@ -15,6 +15,7 @@ import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.util.HexBinary;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.OwnerMutationGate;
 import com.rusefi.io.commands.ByteRange;
 import com.rusefi.io.commands.HelloCommand;
 import com.rusefi.server.rusEFISSLContext;
@@ -208,7 +209,8 @@ public class BinaryProtocolServer {
 
         IncomingDataBuffer in = stream.getDataBuffer();
 
-        try (SensorCentral.FullOutputLease fullOutputLease = SensorCentral.getInstance().acquireFullOutput()) {
+        try (TcpIoStream ignored = stream;
+             SensorCentral.FullOutputLease fullOutputLease = SensorCentral.getInstance().acquireFullOutput()) {
             while (true) {
                 Integer length = getPendingPacketLengthOrHandleProtocolCommand(clientSocket, context, in);
                 if (length == null)
@@ -231,10 +233,17 @@ public class BinaryProtocolServer {
                 } else if (command == Integration.TS_READ_COMMAND) {
                     ByteRange byteRange = ByteRange.valueOf2(payload);
                     handleRead(linkManager, byteRange, stream);
-                } else if (command == Integration.TS_CHUNK_WRITE_COMMAND) {
-                    handleWrite(linkManager, payload, stream);
-                } else if (command == Integration.TS_BURN_COMMAND) {
-                    stream.sendPacket(new byte[]{TS_RESPONSE_BURN_OK});
+                } else if (command == Integration.TS_CHUNK_WRITE_COMMAND || command == Integration.TS_BURN_COMMAND) {
+                    // Even a cache-only write would change the owner image used for CRC verification.
+                    try (OwnerMutationGate.Permit permit = linkManager.enterMutationForDispatch(null)) {
+                        if (command == Integration.TS_CHUNK_WRITE_COMMAND) {
+                            handleWrite(linkManager, payload, stream);
+                        } else {
+                            stream.sendPacket(new byte[]{TS_RESPONSE_BURN_OK});
+                        }
+                    } catch (OwnerMutationGate.MutationBlockedException blocked) {
+                        return;
+                    }
                 } else if (command == Integration.TS_GET_COMPOSITE_BUFFER_DONE_DIFFERENTLY) {
                     System.err.println("NOT IMPLEMENTED TS_GET_COMPOSITE_BUFFER_DONE_DIFFERENTLY relay");
                     // todo: relay command

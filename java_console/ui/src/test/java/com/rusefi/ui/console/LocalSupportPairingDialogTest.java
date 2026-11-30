@@ -30,6 +30,7 @@ class LocalSupportPairingDialogTest {
         URI backend = URI.create(url);
         LocalSupportRelaySession pairing = LocalSupportRelaySession.create(backend);
         CountDownLatch attached = new CountDownLatch(1);
+        CountDownLatch ownerSeen = new CountDownLatch(1);
         CountDownLatch allowed = new CountDownLatch(1);
         CountDownLatch readOnlyAgain = new CountDownLatch(1);
         CountDownLatch disconnected = new CountDownLatch(1);
@@ -45,6 +46,9 @@ class LocalSupportPairingDialogTest {
              Socket ownerPeer = localOwner.accept();
              RemoteSupportOperatorSession operator = new RemoteSupportOperatorSession(
                  backend, pairing.getCode(), pairing.getPassword().toCharArray(), status -> {
+                     if (status.startsWith("ECU owner connected;")) {
+                         ownerSeen.countDown();
+                     }
                      if (status.contains("tuning active")) {
                          granted.set(true);
                          allowed.countDown();
@@ -54,6 +58,7 @@ class LocalSupportPairingDialogTest {
                  }, reason -> disconnected.countDown());
              Socket local = new Socket("127.0.0.1", operator.getLocalPort())) {
             assertTrue(attached.await(5, TimeUnit.SECONDS));
+            assertTrue(ownerSeen.await(5, TimeUnit.SECONDS), "operator did not see the owner connect");
             assertFalse(operator.isTuningAllowed());
             assertTrue(owner.grantLease(UUID.randomUUID().toString()));
             assertTrue(allowed.await(5, TimeUnit.SECONDS));
