@@ -342,19 +342,18 @@ public class CalibrationFieldFactory {
      */
     public static JPanel createLabelRow(DialogModel.Field field) {
         String uiName = field.getUiName();
-        boolean marked = uiName != null && (uiName.startsWith(RED_PREFIX) || uiName.startsWith(BLUE_PREFIX));
-        boolean linkOnly = isLinkOnly(stripStylePrefix(uiName));
-        if (marked && !linkOnly) {
+        if (isLinkOnly(uiName)) {
+            // a link line is just a link: its colour markup is not a warning or a note
+            return createLinkRow(uiName);
+        }
+        if (uiName != null && (uiName.startsWith(RED_PREFIX) || uiName.startsWith(BLUE_PREFIX))) {
             return createCalloutRow(uiName);
         }
         JLabel label = new JLabel(stripStylePrefix(uiName));
         applyStyle(label);
         label.setOpaque(true);
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
-        if (!linkOnly) {
-            // a link line is just a link: its colour markup is not a warning or a note
-            applyBackgroundColor(label, uiName);
-        }
+        applyBackgroundColor(label, uiName);
         applyLinkLogic(label, uiName);
 
         JPanel row = createRowPanel();
@@ -799,14 +798,67 @@ public class CalibrationFieldFactory {
      * as {@code !https://rusefi.com/s/fuel}.
      */
     static boolean isLinkOnly(String text) {
-        if (text == null) {
-            return false;
-        }
-        String plain = text.trim();
+        return linkUrl(text) != null;
+    }
+
+    private static final Pattern ANCHOR = Pattern.compile("<a href=([^> ]+)>([^<]+)</a>");
+
+    private static String unwrapHtml(String text) {
+        String plain = stripStylePrefix(text).trim();
         if (plain.startsWith("<html>") && plain.endsWith("</html>")) {
             plain = plain.substring("<html>".length(), plain.length() - "</html>".length()).trim();
         }
-        return plain.matches("<a href=[^> ]+>[^<]+</a>") || URL_PATTERN.matcher(plain).matches();
+        return plain;
+    }
+
+    /** The link target of a link-only text line, else null. */
+    static String linkUrl(String text) {
+        if (text == null) {
+            return null;
+        }
+        String plain = unwrapHtml(text);
+        Matcher anchor = ANCHOR.matcher(plain);
+        if (anchor.matches()) {
+            return anchor.group(1);
+        }
+        return URL_PATTERN.matcher(plain).matches() ? plain : null;
+    }
+
+    /**
+     * What a link-only text line says: its own anchor text when the INI gives one, else a name
+     * instead of the bare URL, "Fuel guide" in the Fuel group, "Guide" outside a titled group.
+     */
+    static String linkName(String text, String groupTitle) {
+        Matcher anchor = ANCHOR.matcher(unwrapHtml(text));
+        String name;
+        if (anchor.matches() && !URL_PATTERN.matcher(anchor.group(2).trim()).matches()) {
+            name = anchor.group(2).trim();
+        } else if (groupTitle != null && !groupTitle.trim().isEmpty()) {
+            name = groupTitle.trim() + " guide";
+        } else {
+            name = "Guide";
+        }
+        return name + " ↗";
+    }
+
+    /** A link-only text line outside a titled group: the link by name, opening the URL on click. */
+    static JPanel createLinkRow(String uiName) {
+        String url = linkUrl(uiName);
+        JLabel label = new JLabel(linkName(uiName, null));
+        label.setForeground(TuningStyle.color("Console.Link.foreground", Color.BLUE));
+        label.setToolTipText(url);
+        label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        label.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                openUrl(url);
+            }
+        });
+        JPanel row = createRowPanel();
+        row.add(Box.createHorizontalStrut(10));
+        row.add(label);
+        fixRowHeight(row);
+        return row;
     }
 
     /** Name of the callout box drawn for a '!' or '#' INI text line, for tests. */

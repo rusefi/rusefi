@@ -49,6 +49,22 @@ public class CalibrationFieldFactoryTest {
     }
 
     @Test
+    public void linkOnlyLinesAreNamed() {
+        assertEquals("https://rusefi.com/s/fuel", CalibrationFieldFactory.linkUrl("!https://rusefi.com/s/fuel"));
+        assertEquals("https://rusefi.com/s/vvt",
+            CalibrationFieldFactory.linkUrl("!<html><a href=https://rusefi.com/s/vvt>https://rusefi.com/s/vvt</a></html>"));
+        assertNull(CalibrationFieldFactory.linkUrl("!See https://rusefi.com/s/fuel for details"));
+        assertNull(CalibrationFieldFactory.linkUrl("plain text"));
+        assertNull(CalibrationFieldFactory.linkUrl(null));
+
+        assertEquals("Fuel guide ↗", CalibrationFieldFactory.linkName("!https://rusefi.com/s/fuel", "Fuel"));
+        assertEquals("Guide ↗", CalibrationFieldFactory.linkName("https://rusefi.com/s/fuel", null));
+        assertEquals("VVT wiki ↗",
+            CalibrationFieldFactory.linkName("<a href=https://rusefi.com/s/vvt>VVT wiki</a>", "Cams"),
+            "the INI's own link text is kept");
+    }
+
+    @Test
     public void plainLabelRowIsUnchanged() {
         DialogModel.Field field = new DialogModel.Field("Just a label", "Just a label");
         JPanel row = CalibrationFieldFactory.createLabelRow(field);
