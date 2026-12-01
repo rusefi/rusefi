@@ -182,7 +182,14 @@ public final class TuneLoadPreparation {
         String destinationUnits = field.getUnits();
         boolean sourceUnitsMissing = sourceUnits == null || sourceUnits.isEmpty();
         boolean destinationUnitsMissing = destinationUnits == null || destinationUnits.isEmpty();
-        if (sourceUnitsMissing != destinationUnitsMissing
+        // A TS `{...}` units expression (e.g. lambdaTable's {useLambdaOnInterface ? "lambda" : "afr"})
+        // reaches us unevaluated, so a tune saved before a field's ini units became such an expression
+        // carries a plain or empty units string that tells us nothing about the physical unit. Treat
+        // the present-vs-absent asymmetry as a mismatch only when neither side is an expression,
+        // matching checkIfUnitsCanBeMigrated, which never blocks on an expression. [tag:lambdaTable]
+        boolean expressionUnits = IniFieldMigrationUtils.isUnitsExpression(sourceUnits)
+            || IniFieldMigrationUtils.isUnitsExpression(destinationUnits);
+        if ((!expressionUnits && sourceUnitsMissing != destinationUnitsMissing)
                 || !IniFieldMigrationUtils.checkIfUnitsCanBeMigrated(sourceUnits, destinationUnits)) {
             throw new IllegalArgumentException("units do not match");
         }
@@ -291,12 +298,19 @@ public final class TuneLoadPreparation {
         if (field.isPinEnum() && "INVALID".equalsIgnoreCase(label)) {
             throw new IllegalArgumentException("unknown pin");
         }
-        long matches = field.getEnums().values().stream().filter(label::equals).count();
         int ordinal = field.getEnums().indexOf(value);
-        if (matches != 1 || ordinal < 0) {
-            throw new IllegalArgumentException(matches > 1
-                ? "pin label is ambiguous"
-                : "pin is not available");
+        if (ordinal < 0) {
+            throw new IllegalArgumentException("pin is not available");
+        }
+        // A duplicated label is a real collision only when it names a meaningful value that could
+        // resolve to the wrong ordinal. rusEFI pads positional enums to their full bit width with
+        // repeated "INVALID" placeholders for unused slots (e.g. $can_wbo_re_hwidx_list fills a 4-bit
+        // field with eight identical "INVALID" entries); every such ordinal means the same "unused",
+        // so a saved placeholder selection resolves unambiguously to the first one. Any other
+        // duplicated label stays a hard error so we never silently pick the wrong pin or option.
+        boolean ambiguous = field.getEnums().values().stream().filter(label::equals).count() != 1;
+        if (ambiguous && !"INVALID".equalsIgnoreCase(label)) {
+            throw new IllegalArgumentException("pin label is ambiguous");
         }
         image.setBitValue(field, ordinal);
     }

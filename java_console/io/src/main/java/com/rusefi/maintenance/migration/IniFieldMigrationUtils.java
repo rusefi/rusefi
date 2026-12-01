@@ -62,8 +62,8 @@ public class IniFieldMigrationUtils {
         return false;
     }
 
-    private static boolean isUnitsExpression(final String units) {
-        return units.trim().startsWith("{");
+    public static boolean isUnitsExpression(@Nullable final String units) {
+        return units != null && units.trim().startsWith("{");
     }
 
     //TODO: reuse on BattLagCorrExtensionMigrator.java

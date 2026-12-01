@@ -138,10 +138,10 @@ class TuneLoadPreparationTest {
         assertTrue(wrongSource.warnings.stream().anyMatch(warning -> warning.contains("does not match")));
     }
 
-    // Reproduces https://github.com/rusefi/rusefi/issues/10741: a working tune fails to open offline.
-    // These assert the CURRENT (buggy) hard-failure behavior; the fix flips the expectations.
+    // https://github.com/rusefi/rusefi/issues/10741: a working tune failed to open offline because
+    // these benign values were hard-rejected. They must now open cleanly.
     @Test
-    void offlineOpenRejectsEnumValueWithRepeatedPlaceholderLabel() {
+    void offlineOpenAcceptsEnumValueWithRepeatedPlaceholderLabel() {
         // $can_wbo_re_hwidx_list fills a 4-bit field with 8 real "Idx N" entries padded by eight
         // identical "INVALID" placeholders; a saved tune of an unused remap reads back as "INVALID".
         Map<Integer, String> values = new LinkedHashMap<>();
@@ -160,14 +160,13 @@ class TuneLoadPreparationTest {
         page.constant.add(new Constant("canWbo1_reHwidx", null, "\"INVALID\"", null));
         tune.page.add(page);
 
-        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
-            () -> TuneLoadPreparation.openOffline(tune, ini));
-        assertEquals("Invalid offline tune value for canWbo1_reHwidx: pin label is ambiguous",
-            thrown.getMessage());
+        Map<Integer, ConfigurationImage> opened = TuneLoadPreparation.openOffline(tune, ini);
+        // the first "INVALID" ordinal (8) is selected, matching ConfigurationImageGetterSetter.findEnumOrdinal
+        assertEquals(8, opened.get(0).getContent()[0] & 0xff);
     }
 
     @Test
-    void offlineOpenRejectsEmptyUnitsAgainstExpressionUnits() {
+    void offlineOpenAcceptsEmptyUnitsAgainstExpressionUnits() {
         // lambdaTable's ini units are the expression {useLambdaOnInterface ? "lambda" : "afr"}; a tune
         // saved without units for that table must still open - the stored raw value is unambiguous.
         ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 1, 1,
@@ -179,10 +178,8 @@ class TuneLoadPreparationTest {
         page.constant.add(new Constant("lambdaTable", "", "0.9", "1", "1", "1"));
         tune.page.add(page);
 
-        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
-            () -> TuneLoadPreparation.openOffline(tune, ini));
-        assertEquals("Invalid offline tune value for lambdaTable: units do not match",
-            thrown.getMessage());
+        Map<Integer, ConfigurationImage> opened = TuneLoadPreparation.openOffline(tune, ini);
+        assertEquals(1, opened.get(0).getContent()[0] & 0xff);
     }
 
     private static Msq signedTune() {
