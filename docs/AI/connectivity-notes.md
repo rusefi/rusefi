@@ -18,6 +18,24 @@ threads without shutting down the reusable communication executor. A daemon
 thread still consumes native resources and can exhaust macOS's thread limit.
 See `LinkManagerThreadLifecycleTest` for repeated-probe and worker-restart coverage.
 
+After a cable unplug, the console reconnects only through `ConnectionWatchdog`,
+which restarts the link after `CONNECTION_RESTART_DELAY` (10 s) without a
+`HeartBeatListeners` beat. `HeartBeatListeners` is global, and
+`SerialPortScanner` caches a detected ECU for only 3 s, so while the console is
+disconnected it re-probes the ECU every few seconds through its own
+`LinkManager`. Probe links (`setNotifyGlobalStatusOnClose(false)`) must
+therefore never beat the heartbeat or call `ConnectionStatusLogic.markConnected()`.
+If they do, the watchdog never fires and the console stays at "Connecting…".
+The rule is marked `[tag:probe_heartbeat_isolation]`.
+
+The watchdog is the fallback. When the scanner sees the lost port disappear and
+then identifies an ECU on it again, `ConsoleUI.shouldReconnectReturnedPort`
+reconnects at once. While `LinkManager.isAutoReconnectPending()` (the user did
+not disconnect and the watchdog is running), the status badge shows an amber
+"Connecting…" instead of "Disconnected". Reconnects normally skip the "Loading"
+state: the tune comes from the local configuration cache when its CRC matches,
+so the status goes straight from NOT_CONNECTED to CONNECTED.
+
 Console output channels are polled selectively: only names subscribed through
 `SensorCentral.addListener` (active tokens) are requested. Subscribe with the
 output channel name (`GaugeModel.getChannel()`), never the gauge name; a

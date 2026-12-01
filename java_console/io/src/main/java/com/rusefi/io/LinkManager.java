@@ -156,7 +156,10 @@ public class LinkManager implements Closeable {
             @Override
             public void beforeLine(String fullLine) {
                 //log.info(fullLine);
-                HeartBeatListeners.onDataArrived();
+                // Scanner probes must not postpone the console reconnect. [tag:probe_heartbeat_isolation]
+                if (notifyGlobalStatusOnClose) {
+                    HeartBeatListeners.onDataArrived();
+                }
             }
         });
         commandQueue = new CommandQueue(this);
@@ -444,6 +447,18 @@ public class LinkManager implements Closeable {
     /** Port name of the most recent connect attempt, or null before the first one. */
     public String getLastTriedPort() {
         return lastTriedPort;
+    }
+
+    /**
+     * True when a lost link will come back without the user doing anything: the user did not
+     * disconnect, and the {@link ConnectionWatchdog} keeps retrying the last port.
+     */
+    public boolean isAutoReconnectPending() {
+        return !isDisconnectedByUser
+            && !isRemoteSupportOperator()
+            && lastTriedPort != null
+            && !isLogViewerMode(lastTriedPort)
+            && ConnectionWatchdog.isRunning();
     }
 
     /** True once {@link #disconnect()} was called and no reconnect has happened since. */
