@@ -1,5 +1,6 @@
 package com.rusefi.io.tcp;
 
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.drafts.Draft_6455;
 import org.java_websocket.extensions.DefaultExtension;
@@ -32,6 +33,10 @@ import java.util.function.Consumer;
  * Never opens an ECU port; the owner connects to LocalReadOnlyEcuServer instead.
  */
 public final class LocalSupportRelayTunnel implements Closeable {
+    public static final String FIRMWARE_REVIEW_REQUEST = "{\"type\":\"maintenance\",\"action\":\"request-firmware-review\"}";
+    public static final String FIRMWARE_REVIEW_APPROVED = "{\"type\":\"maintenance\",\"action\":\"review-approved\"}";
+    public static final String FIRMWARE_REVIEW_DECLINED = "{\"type\":\"maintenance\",\"action\":\"review-declined\"}";
+
     public interface OwnerListener {
         default void onPeerAttached(Socket socket) { }
         default void onPeerDetached(Socket socket) { }
@@ -77,6 +82,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
     private volatile boolean peerConnected;
     private volatile boolean closed;
     private volatile boolean rotateForDetach;
+    private volatile boolean maintenance;
     private final ExecutorService localWriter = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "support relay TCP writer");
         thread.setDaemon(true);
@@ -176,6 +182,9 @@ public final class LocalSupportRelayTunnel implements Closeable {
                     credits.release();
                     return;
                 }
+                if (!owner && FIRMWARE_REVIEW_APPROVED.equals(message)) {
+                    enterMaintenance();
+                }
                 dispatchRelayControl(message);
                 // The relay sends status/control as text, never ECU bytes.
                 status.accept(message);
@@ -186,6 +195,9 @@ public final class LocalSupportRelayTunnel implements Closeable {
 
             @Override
             public void onMessage(ByteBuffer bytes) {
+                if (maintenance) {
+                    return;
+                }
                 if (bytes.remaining() > MAX_FRAME_BYTES) {
                     LocalSupportRelayTunnel.this.close();
                     return;
@@ -207,7 +219,9 @@ public final class LocalSupportRelayTunnel implements Closeable {
                     if (e instanceof InterruptedException) {
                         Thread.currentThread().interrupt();
                     }
-                    LocalSupportRelayTunnel.this.close();
+                    if (!maintenance) {
+                        LocalSupportRelayTunnel.this.close();
+                    }
                 }
             }
 
@@ -248,7 +262,9 @@ public final class LocalSupportRelayTunnel implements Closeable {
                         rotateForDetach = true;
                         ownerListener.onPeerDetached(local);
                     }
-                    close();
+                    if (!maintenance) {
+                        close();
+                    }
                 }
             } else if (owner && "lease".equals(control.get("type")) && control.get("active") instanceof Boolean) {
                 Object expiresAt = control.get("expiresAt");
@@ -267,6 +283,9 @@ public final class LocalSupportRelayTunnel implements Closeable {
         try {
             int count;
             while ((count = local.getInputStream().read(buffer)) != -1 && relay.isOpen()) {
+                if (maintenance) {
+                    break;
+                }
                 if (!credits.tryAcquire(10, TimeUnit.SECONDS)) {
                     break;
                 }
@@ -278,14 +297,18 @@ public final class LocalSupportRelayTunnel implements Closeable {
                 if (relay.hasBufferedData()) {
                     break;
                 }
-                relay.send(ByteBuffer.wrap(buffer, 0, count));
+                if (!maintenance) {
+                    relay.send(ByteBuffer.wrap(buffer, 0, count));
+                }
             }
         } catch (IOException | InterruptedException | IllegalStateException ignored) {
             if (Thread.currentThread().isInterrupted()) {
                 Thread.currentThread().interrupt();
             }
         } finally {
-            close();
+            if (!maintenance) {
+                close();
+            }
         }
     }
 
@@ -299,16 +322,19 @@ public final class LocalSupportRelayTunnel implements Closeable {
     }
 
     public boolean grantLease(String requestId) {
-        return grantLease(requestId, 300_000);
+        return grantLease(requestId, 300_000, false);
     }
 
-    boolean grantLease(String requestId, long durationMs) {
+    boolean grantLease(String requestId, long durationMs, boolean firmwareReview) {
         JSONObject grant = new JSONObject();
         grant.put("type", "lease");
         grant.put("action", "grant");
         grant.put("durationMs", durationMs);
         if (requestId != null) {
             grant.put("requestId", requestId);
+        }
+        if (firmwareReview) {
+            grant.put("firmwareReview", true);
         }
         return sendOwnerControl(grant.toJSONString());
     }
@@ -318,7 +344,48 @@ public final class LocalSupportRelayTunnel implements Closeable {
     }
 
     private boolean sendOwnerControl(String message) {
-        if (!owner || !relay.isOpen()) {
+        return owner && sendControl(message);
+    }
+
+    public boolean requestFirmwareReview() {
+        return !owner && peerConnected && sendControl(FIRMWARE_REVIEW_REQUEST);
+    }
+
+    boolean answerFirmwareReview(boolean approved) {
+        if (!sendOwnerControl(approved ? FIRMWARE_REVIEW_APPROVED : FIRMWARE_REVIEW_DECLINED)) {
+            return false;
+        }
+        if (approved) {
+            enterMaintenance();
+        }
+        return true;
+    }
+
+    private void enterMaintenance() {
+        maintenance = true;
+        if (owner) {
+            ownerListener.onAuthorizationInvalidated(local);
+        }
+        try {
+            local.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    boolean sendFirmwareProgress(FirmwareProgress progress) {
+        if (!maintenance) {
+            return false;
+        }
+        JSONObject message = new JSONObject();
+        message.put("type", "maintenance");
+        message.put("action", "progress");
+        message.put("stage", progress.stage());
+        message.put("percent", progress.percent());
+        return sendOwnerControl(message.toJSONString());
+    }
+
+    private boolean sendControl(String message) {
+        if (closed || !relay.isOpen()) {
             return false;
         }
         try {
@@ -335,7 +402,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
 
     /** Only this relay close permits reopening the owner's local TCP stream in the same session. */
     public boolean needsOwnerReconnect() {
-        return relayClosed.getCount() == 0
+        return !maintenance && relayClosed.getCount() == 0
             && (rotateForDetach || peerDisconnectedBeforeAck
                 || (peerConnected && (closeCode == 1000 || closeCode == 1006)));
     }

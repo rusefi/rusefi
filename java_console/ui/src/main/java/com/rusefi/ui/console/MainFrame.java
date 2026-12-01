@@ -37,6 +37,7 @@ import com.rusefi.ui.basic.ApplicationUpdatePrompt;
 import com.rusefi.ui.basic.SoftwareUpdateCoordinator;
 import com.rusefi.ui.logview.LogViewerHost;
 import com.rusefi.ui.startup.StartupCard;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import com.rusefi.ui.util.URLLabel;
 import com.rusefi.util.ExitUtil;
 import javax.swing.Action;
@@ -57,6 +58,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -299,6 +301,7 @@ public class MainFrame {
     private ShortcutsDialog shortcutsDialog;
     private TitleBarPanel titleBarPanel;
     private Runnable updateEcuAction;
+    private BiPredicate<BinaryProtocol, Consumer<FirmwareProgress>> remoteFirmwareUpdateAction;
     private Consumer<Runnable> exitRequestHandler;
     private LogViewerHost logViewerHost;
     private boolean firmwareUpdateInProgress;
@@ -570,6 +573,11 @@ public class MainFrame {
 
     public void setUpdateEcuAction(Runnable action) {
         this.updateEcuAction = action;
+    }
+
+    public void setRemoteFirmwareUpdateAction(
+            BiPredicate<BinaryProtocol, Consumer<FirmwareProgress>> action) {
+        this.remoteFirmwareUpdateAction = action;
     }
 
     /**
@@ -1016,19 +1024,40 @@ public class MainFrame {
         JLabel origin = new JLabel("Remote ECU");
         origin.setFont(origin.getFont().deriveFont(Font.BOLD));
         JLabel status = new JLabel(consoleUI.uiContext.getRemoteSupportStatus());
+        JButton firmware = new JButton("Request Firmware Update");
+        firmware.setEnabled(consoleUI.uiContext.canRequestFirmwareReview());
+        firmware.addActionListener(e -> consoleUI.uiContext.requestFirmwareReview());
         JButton detach = new JButton("Disconnect");
         detach.addActionListener(e -> consoleUI.uiContext.closeRemoteSupportSession());
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        actions.setOpaque(false);
+        actions.add(firmware);
+        actions.add(detach);
+        JProgressBar progressBar = new JProgressBar(0, 100);
+        progressBar.setStringPainted(true);
+        progressBar.setVisible(false);
+        JPanel message = new JPanel(new BorderLayout(8, 0));
+        message.setOpaque(false);
+        message.add(status, BorderLayout.CENTER);
+        message.add(progressBar, BorderLayout.EAST);
         JPanel contents = new JPanel(new BorderLayout(12, 0));
         contents.setOpaque(false);
         contents.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
         contents.add(origin, BorderLayout.WEST);
-        contents.add(status, BorderLayout.CENTER);
-        contents.add(detach, BorderLayout.EAST);
+        contents.add(message, BorderLayout.CENTER);
+        contents.add(actions, BorderLayout.EAST);
         remoteSupportBannerHost.add(contents, BorderLayout.CENTER);
         remoteSupportBannerHost.setVisible(true);
-        consoleUI.uiContext.addRemoteSupportStatusListener(message -> SwingUtilities.invokeLater(() -> {
-            status.setText(message);
+        consoleUI.uiContext.addRemoteSupportStatusListener(text -> SwingUtilities.invokeLater(() -> {
+            status.setText(text);
             detach.setEnabled(consoleUI.uiContext.hasRemoteSupportSession());
+            firmware.setEnabled(consoleUI.uiContext.canRequestFirmwareReview());
+            FirmwareProgress progress = consoleUI.uiContext.getRemoteFirmwareProgress();
+            progressBar.setVisible(progress != null);
+            if (progress != null) {
+                progressBar.setValue(progress.percent());
+                firmware.setVisible(false);
+            }
             consoleUI.refreshRemoteTuneControls();
         }));
         refreshFirmwareUpdateExclusion();
@@ -1377,7 +1406,7 @@ public class MainFrame {
             }
             URI backend = URI.create(origin);
             supportDialog = new LocalSupportPairingDialog(frame.getFrame(), backend, localSupport, linkManager, consoleUI,
-                this::showOwnerSupportBanner, () -> supportDialog = null);
+                this::showOwnerSupportBanner, () -> supportDialog = null, remoteFirmwareUpdateAction);
             supportDialog.setVisible(true);
         } catch (IOException | IllegalArgumentException e) {
             JOptionPane.showMessageDialog(frame.getFrame(), "Could not start ECU support: " + e.getMessage());

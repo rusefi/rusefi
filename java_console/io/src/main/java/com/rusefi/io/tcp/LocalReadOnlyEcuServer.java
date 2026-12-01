@@ -411,6 +411,10 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             ? grant : null;
     }
 
+    public boolean isTuningActive(Socket socket, BinaryProtocol ecu) {
+        return ecu != null && !ecu.isClosed() && grantFor(socket, ecu) != null;
+    }
+
     private byte[] executeTuneCommand(Socket socket, Grant expected, char opcode, byte[] arguments) {
         OwnerMutationGate.OperationAuthorization permission;
         synchronized (this) {

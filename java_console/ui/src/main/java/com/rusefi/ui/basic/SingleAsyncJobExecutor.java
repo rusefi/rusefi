@@ -190,6 +190,11 @@ public class SingleAsyncJobExecutor implements com.rusefi.DeviceSessionManager.J
             parent, message, "Error", JOptionPane.ERROR_MESSAGE), onAccepted, false);
     }
 
+    public boolean startFirmwareJob(AsyncJob job, Component parent, Runnable onAccepted, boolean clearCallbacks,
+                                    Consumer<UpdateOperationCallbacks.FirmwareProgress> progress) {
+        return startJob(job, parent, message -> {}, onAccepted, clearCallbacks, progress);
+    }
+
     private boolean startJob(final AsyncJob job, final Component parent, Consumer<String> errorHandler,
                              final Runnable onAccepted) {
         return startJob(job, parent, errorHandler, onAccepted, true);
@@ -197,6 +202,12 @@ public class SingleAsyncJobExecutor implements com.rusefi.DeviceSessionManager.J
 
     private boolean startJob(final AsyncJob job, final Component parent, Consumer<String> errorHandler,
                              final Runnable onAccepted, boolean clearCallbacks) {
+        return startJob(job, parent, errorHandler, onAccepted, clearCallbacks, null);
+    }
+
+    private boolean startJob(final AsyncJob job, final Component parent, Consumer<String> errorHandler,
+                             final Runnable onAccepted, boolean clearCallbacks,
+                             Consumer<UpdateOperationCallbacks.FirmwareProgress> progress) {
         final Optional<AsyncJob> prevJobInProgress = setJobInProgressIfEmpty(job);
         if (!prevJobInProgress.isPresent()) {
             onAccepted.run();
@@ -204,7 +215,9 @@ public class SingleAsyncJobExecutor implements com.rusefi.DeviceSessionManager.J
                 listener.run();
             }
             UpdateOperationCallbacks delegate = callbacksProvider.apply(job);
-            UpdateOperationCallbacks callbacks = recordResult.test(job) ? recordingCallbacks(delegate) : delegate;
+            FirmwareProgressCallbacks observer = progress == null ? null : new FirmwareProgressCallbacks(delegate, progress);
+            UpdateOperationCallbacks display = observer == null ? delegate : observer;
+            UpdateOperationCallbacks callbacks = recordResult.test(job) ? recordingCallbacks(display) : display;
             if (clearCallbacks) {
                 callbacks.clear(); // clears the selected status panel; recorded jobs also reset lastResult
             } else {
@@ -216,7 +229,15 @@ public class SingleAsyncJobExecutor implements com.rusefi.DeviceSessionManager.J
                 for (Runnable listener : onJobWorkerAboutToStart) {
                     listener.run();
                 }
-            }, this::handleJobInProgressFinished);
+            }, () -> {
+                try {
+                    if (observer != null) {
+                        observer.finished();
+                    }
+                } finally {
+                    handleJobInProgressFinished();
+                }
+            });
             return true;
         } else {
             errorHandler.accept(String.format("Job `%s` is already in progress!", prevJobInProgress.get().getName()));

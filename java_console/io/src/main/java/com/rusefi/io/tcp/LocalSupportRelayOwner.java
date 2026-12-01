@@ -1,5 +1,6 @@
 package com.rusefi.io.tcp;
 
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.Socket;
@@ -24,6 +25,7 @@ public final class LocalSupportRelayOwner implements Closeable {
     private boolean closed;
     private long operatorAttachments;
     private long lastRecoveryAttachment;
+    private FirmwareProgress lastFirmwareProgress;
 
     public LocalSupportRelayOwner(URI uri, String secret, int port, Consumer<String> status) throws IOException {
         this(uri, secret, () -> new Socket("127.0.0.1", port), status, null);
@@ -121,12 +123,32 @@ public final class LocalSupportRelayOwner implements Closeable {
     }
 
     public synchronized boolean grantSessionTuning(Socket socket, String requestId) {
+        return grantSessionTuning(socket, requestId, false);
+    }
+
+    public synchronized boolean grantSessionTuning(Socket socket, String requestId, boolean firmwareReview) {
         return !closed && tunnel.usesLocalSocket(socket)
-            && tunnel.grantLease(requestId, LocalSupportRelaySession.MAX_SESSION_MILLIS);
+            && tunnel.grantLease(requestId, LocalSupportRelaySession.MAX_SESSION_MILLIS, firmwareReview);
     }
 
     public synchronized boolean revokeLease() {
         return !closed && tunnel.revokeLease();
+    }
+
+    public synchronized boolean answerFirmwareReview(Socket socket, boolean approved) {
+        return !closed && tunnel.usesLocalSocket(socket) && tunnel.answerFirmwareReview(approved);
+    }
+
+    public synchronized void sendFirmwareProgress(FirmwareProgress progress) {
+        if (closed || lastFirmwareProgress != null && lastFirmwareProgress.isTerminal()) {
+            return;
+        }
+        if (lastFirmwareProgress != null && progress.percent() < lastFirmwareProgress.percent()) {
+            progress = new FirmwareProgress(progress.stage(), lastFirmwareProgress.percent());
+        }
+        if (!progress.equals(lastFirmwareProgress) && tunnel.sendFirmwareProgress(progress)) {
+            lastFirmwareProgress = progress;
+        }
     }
 
     public synchronized boolean revoke() {

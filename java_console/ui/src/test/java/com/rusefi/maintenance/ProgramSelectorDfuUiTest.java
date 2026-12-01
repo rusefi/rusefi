@@ -642,6 +642,34 @@ class ProgramSelectorDfuUiTest {
     }
 
     @Test
+    void remoteUpdateStartsTheNormalOpenBltJobWithoutASecondConfirmation() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Harness h = new Harness(new PortResult("ECU", SerialPortType.EcuWithOpenblt));
+            BinaryProtocol ecu = h.linkManager.getBinaryProtocol();
+            h.selector.setNormalUpdateConfirmationForTests(message -> fail("the operator already requested the update"));
+            when(h.executor.startFirmwareJob(any(OpenBltAutoJob.class), any(), any(), eq(true), any())).thenReturn(true);
+
+            assertTrue(h.selector.startRemoteFirmwareUpdate(ecu, progress -> {}));
+            verify(h.executor).startFirmwareJob(any(OpenBltAutoJob.class), any(), any(), eq(true), any());
+        });
+    }
+
+    @Test
+    void remoteUpdateRejectsReplacementConnectionAndDfu() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Harness serial = new Harness(new PortResult("ECU", SerialPortType.EcuWithOpenblt));
+            BinaryProtocol original = serial.linkManager.getBinaryProtocol();
+            when(serial.linkManager.getBinaryProtocol()).thenReturn(mock(BinaryProtocol.class));
+            assertFalse(serial.selector.startRemoteFirmwareUpdate(original, progress -> {}));
+            verify(serial.executor, never()).startFirmwareJob(any(), any(), any(), anyBoolean(), any());
+
+            Harness dfu = new Harness(new PortResult("ECU", SerialPortType.Ecu));
+            assertFalse(dfu.selector.startRemoteFirmwareUpdate(dfu.linkManager.getBinaryProtocol(), progress -> {}));
+            verify(dfu.executor, never()).startFirmwareJob(any(), any(), any(), anyBoolean(), any());
+        });
+    }
+
+    @Test
     void recoveryUsesFreshCapabilitiesBeforeAndAfterConfirmation() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             for (ProgramSelector.ProgrammingCapabilities changed : invalidatedDfuCapabilities()) {

@@ -2,6 +2,8 @@ package com.rusefi.ui;
 
 import com.rusefi.io.tcp.LocalSupportRelaySession;
 import com.rusefi.io.tcp.LocalSupportRelayTunnel;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareUpdateStage;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 import org.json.simple.parser.ParseException;
@@ -28,10 +30,14 @@ public final class RemoteSupportOperatorSession implements Closeable {
     private static final String READ_ONLY = "Connected to the ECU. View only.";
 
     private static final class TuneGrant {
+        final Instant expiry;
         final long deadlineNanos;
+        final boolean firmwareReview;
 
-        TuneGrant(long deadlineNanos) {
+        TuneGrant(Instant expiry, long deadlineNanos, boolean firmwareReview) {
+            this.expiry = expiry;
             this.deadlineNanos = deadlineNanos;
+            this.firmwareReview = firmwareReview;
         }
     }
 
@@ -41,10 +47,14 @@ public final class RemoteSupportOperatorSession implements Closeable {
     private final Consumer<String> status;
     private final Consumer<String> onLost;
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean firmwareReviewRequested = new AtomicBoolean();
     private volatile LocalSupportRelayTunnel tunnel;
     private volatile Socket localConsole;
     private volatile boolean ownerConnected;
     private volatile TuneGrant tuneGrant;
+    private volatile boolean firmwareReviewApproved;
+    private volatile FirmwareProgress firmwareProgress;
+    private volatile Consumer<FirmwareProgress> firmwareProgressListener = progress -> {};
 
     public RemoteSupportOperatorSession(URI backend, String code, char[] password,
                                         Consumer<String> status, Consumer<String> onLost) throws IOException {
@@ -65,11 +75,34 @@ public final class RemoteSupportOperatorSession implements Closeable {
         return listener.getLocalPort();
     }
 
+    public void setFirmwareProgressListener(Consumer<FirmwareProgress> listener) {
+        firmwareProgressListener = listener;
+    }
+
     /** True only while a valid, unexpired owner grant has been reported by the relay. */
     public boolean isTuningAllowed() {
         TuneGrant grant = tuneGrant;
         return !closed.get() && ownerConnected && grant != null
             && grant.deadlineNanos - System.nanoTime() > 0;
+    }
+
+    public boolean canRequestFirmwareReview() {
+        TuneGrant grant = tuneGrant;
+        return grant != null && grant.firmwareReview && tunnel != null && isTuningAllowed() && !firmwareReviewRequested.get();
+    }
+
+    public void requestFirmwareReview() {
+        LocalSupportRelayTunnel connection = tunnel;
+        if (connection == null || !canRequestFirmwareReview() || !firmwareReviewRequested.compareAndSet(false, true)) {
+            return;
+        }
+        status.accept("Firmware update requested. Waiting for the owner’s Console.");
+        if (!connection.requestFirmwareReview()) {
+            firmwareReviewRequested.set(false);
+            if (!closed.get()) {
+                status.accept("Couldn’t send the firmware request.");
+            }
+        }
     }
 
     private void acceptConsole() {
@@ -83,6 +116,9 @@ public final class RemoteSupportOperatorSession implements Closeable {
             String credential = new String(password);
             Arrays.fill(password, '\0');
             tunnel = LocalSupportRelayTunnel.connectOperator(relayUri, credential, socket, this::onRelayStatus);
+            if (isTuningAllowed()) {
+                publishTuneStatus();
+            }
         } catch (IOException | RuntimeException e) {
             if (!closed.get()) {
                 end("Couldn’t connect. Check the support code, password, and relay connection.");
@@ -100,7 +136,9 @@ public final class RemoteSupportOperatorSession implements Closeable {
         if ("relay-closed".equals(message) || "relay-error".equals(message)) {
             LocalSupportRelayTunnel connection = tunnel;
             int code = connection == null ? -1 : connection.getCloseCode();
-            if (code == 4001) {
+            if (firmwareReviewApproved) {
+                end(firmwareDisconnectStatus());
+            } else if (code == 4001) {
                 end("Remote support session expired.");
             } else if (code == 4000) {
                 end("The ECU owner ended the session.");
@@ -111,13 +149,30 @@ public final class RemoteSupportOperatorSession implements Closeable {
             }
             return;
         }
+        if (firmwareReviewRequested.get() && LocalSupportRelayTunnel.FIRMWARE_REVIEW_APPROVED.equals(message)) {
+            firmwareReviewApproved = true;
+            tuneGrant = null;
+            publishFirmwareProgress(new FirmwareProgress("PREPARING", 0));
+            return;
+        }
+        if (firmwareReviewRequested.get() && LocalSupportRelayTunnel.FIRMWARE_REVIEW_DECLINED.equals(message)) {
+            status.accept("The owner’s Console couldn’t start the firmware update.");
+            return;
+        }
         try {
             Object parsed = new JSONParser().parse(message);
             if (!(parsed instanceof JSONObject)) {
                 return;
             }
             JSONObject event = (JSONObject) parsed;
-            if ("status".equals(event.get("type")) && event.get("peerConnected") instanceof Boolean) {
+            if (firmwareReviewApproved && "maintenance".equals(event.get("type")) && "progress".equals(event.get("action"))
+                    && event.get("stage") instanceof String && event.get("percent") instanceof Long) {
+                long percent = (Long) event.get("percent");
+                FirmwareProgress progress = new FirmwareProgress((String) event.get("stage"), (int) percent);
+                if (percent >= 0 && percent <= 100 && (firmwareProgress == null || !firmwareProgress.isTerminal())) {
+                    publishFirmwareProgress(progress);
+                }
+            } else if ("status".equals(event.get("type")) && event.get("peerConnected") instanceof Boolean) {
                 boolean connected = Boolean.TRUE.equals(event.get("peerConnected"));
                 if (connected) {
                     if (!ownerConnected) {
@@ -127,7 +182,7 @@ public final class RemoteSupportOperatorSession implements Closeable {
                 } else if (ownerConnected) {
                     ownerConnected = false;
                     tuneGrant = null;
-                    end("The ECU owner disconnected.");
+                    end(firmwareReviewApproved ? firmwareDisconnectStatus() : "The ECU owner disconnected.");
                 } else {
                     status.accept(WAITING_FOR_OWNER);
                 }
@@ -162,10 +217,10 @@ public final class RemoteSupportOperatorSession implements Closeable {
                     tuneGrant = null;
                     status.accept(READ_ONLY);
                 } else {
-                    TuneGrant grant = new TuneGrant(
-                        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMs));
+                    TuneGrant grant = new TuneGrant(expiry, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMs),
+                        Boolean.TRUE.equals(event.get("firmwareReview")));
                     tuneGrant = grant;
-                    status.accept("Connected. Tuning available until " + LocalSupportRelaySession.formatEndTime(expiry) + ".");
+                    publishTuneStatus();
                     CompletableFuture.delayedExecutor(remainingMs, TimeUnit.MILLISECONDS).execute(() -> {
                         if (tuneGrant == grant && !isTuningAllowed()) {
                             tuneGrant = null;
@@ -176,6 +231,50 @@ public final class RemoteSupportOperatorSession implements Closeable {
             }
         } catch (ParseException ignored) {
             // Non-control messages are not operator status.
+        }
+    }
+
+    private void publishFirmwareProgress(FirmwareProgress progress) {
+        if (firmwareProgress != null) {
+            progress = new FirmwareProgress(progress.stage(), Math.max(progress.percent(), firmwareProgress.percent()));
+        }
+        String message = firmwareStatus(progress);
+        if (message != null) {
+            firmwareProgress = progress;
+            firmwareProgressListener.accept(progress);
+            status.accept(message);
+        }
+    }
+
+    private static String firmwareStatus(FirmwareProgress progress) {
+        switch (progress.stage()) {
+            case "PREPARING":
+                return "Preparing firmware update on the owner’s Console.";
+            case "FINISHED":
+                return "Update steps finished. Check the ECU version on the owner’s Console.";
+            case "WARNING":
+                return "Update finished with warnings. Check the owner’s Console.";
+            case "FAILED":
+                return "Firmware update did not complete. Check the owner’s Console.";
+            default:
+                try {
+                    return "Firmware update: " + FirmwareUpdateStage.valueOf(progress.stage()).getDescription();
+                } catch (IllegalArgumentException ignored) {
+                    return null;
+                }
+        }
+    }
+
+    private String firmwareDisconnectStatus() {
+        FirmwareProgress progress = firmwareProgress;
+        return progress != null && progress.isTerminal() ? firmwareStatus(progress)
+            : "Firmware progress connection lost. Check the update on the owner’s Console.";
+    }
+
+    private void publishTuneStatus() {
+        TuneGrant grant = tuneGrant;
+        if (grant != null && !firmwareReviewRequested.get()) {
+            status.accept("Connected. Tuning available until " + LocalSupportRelaySession.formatEndTime(grant.expiry) + ".");
         }
     }
 
