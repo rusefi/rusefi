@@ -16,10 +16,12 @@ import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.AffineTransform;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
@@ -193,6 +195,7 @@ public class CurveWidget {
             }
             delta.bindOperatorKeys(table, () -> !this.readOnly, this::applyDeltaOperation);
             delta.bindFocusKey(table, () -> !this.readOnly);
+            toolbar.add(createInterpolateSmoothButtons());
         }
         toolbar.add(fitToLimitsGroup);
         gbc.gridx = 0;
@@ -204,6 +207,44 @@ public class CurveWidget {
         content.add(toolbar, gbc);
 
         update(curveModel, iniFileModel, valuesImage, configImage);
+    }
+
+    /** Interpolate and Smooth, as on tables, with the same I and S keys while the curve grid has focus. */
+    private JoinedButtons createInterpolateSmoothButtons() {
+        Action interpolate = new AbstractAction("Interpolate") {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                interpolateSelection();
+            }
+        };
+        Action smooth = new AbstractAction("Smooth") {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                smoothSelection();
+            }
+        };
+        JButton interpolateButton = new JButton(interpolate);
+        interpolateButton.setToolTipText("Straight line between the first and last selected values - Key: I");
+        JButton smoothButton = new JButton(smooth);
+        smoothButton.setToolTipText("Smooth selected values - Key: S");
+        // Only while the grid has focus, so typing in Δ never interpolates; never during a cell edit.
+        InputMap inputMap = table.getInputMap(JComponent.WHEN_FOCUSED);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_I, 0), "interpolateSelection");
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, 0), "smoothSelection");
+        table.getActionMap().put("interpolateSelection", gridShortcut(interpolate));
+        table.getActionMap().put("smoothSelection", gridShortcut(smooth));
+        return new JoinedButtons(interpolateButton, smoothButton);
+    }
+
+    private Action gridShortcut(Action action) {
+        return new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (!table.isEditing()) {
+                    action.actionPerformed(e);
+                }
+            }
+        };
     }
 
     JToggleButton getFitToLimitsButtonForTests() {
@@ -379,10 +420,7 @@ public class CurveWidget {
             return;
         }
         boolean changed = false;
-        for (int row : table.getSelectedRows()) {
-            if (row >= yValues.length || !table.isCellSelected(row, 1) || yValues[row] == null) {
-                continue;
-            }
+        for (int row : selectedYRows()) {
             double old = yValues[row];
             double result = operation.apply(old, value);
             if (Double.isFinite(result)) {
@@ -390,9 +428,104 @@ public class CurveWidget {
                 changed |= Double.compare(old, yValues[row]) != 0;
             }
         }
-        if (!changed) {
+        if (changed) {
+            commitYEdit();
+        }
+    }
+
+    /**
+     * Sets the selected Y values on the straight line between the first and the last selected one.
+     * The line is straight on the plot: each point is placed by its X value, so unevenly spaced
+     * breakpoints get no kink. Where the X values between the two ends do not rise strictly
+     * (an axis being edited, repeated breakpoints), points are placed evenly by index instead.
+     */
+    void interpolateSelection() {
+        if (!canEditYValues()) {
             return;
         }
+        int[] rows = selectedYRows();
+        if (rows.length < 3) {
+            return;
+        }
+        int first = rows[0];
+        int last = rows[rows.length - 1];
+        double firstValue = yValues[first];
+        double lastValue = yValues[last];
+        boolean byX = xRisesStrictly(first, last);
+        boolean changed = false;
+        for (int row : rows) {
+            double position = byX
+                ? (xValues[row] - xValues[first]) / (xValues[last] - xValues[first])
+                : (double) (row - first) / (last - first);
+            double old = yValues[row];
+            setYValue(row, firstValue + position * (lastValue - firstValue));
+            changed |= Double.compare(old, yValues[row]) != 0;
+        }
+        if (changed) {
+            commitYEdit();
+        }
+    }
+
+    /**
+     * Pulls each selected Y value toward the average of the points just before and after it, as
+     * a table's Smooth does with its neighbouring cells; neighbours outside the selection count too.
+     * Each point uses the values from before the click, and one click is one gentle pass.
+     */
+    void smoothSelection() {
+        if (!canEditYValues()) {
+            return;
+        }
+        Double[] source = yValues.clone();
+        boolean changed = false;
+        for (int row : selectedYRows()) {
+            double sum = 0;
+            int count = 0;
+            for (int neighbour : new int[]{row - 1, row + 1}) {
+                if (neighbour >= 0 && neighbour < source.length && source[neighbour] != null) {
+                    sum += source[neighbour];
+                    count++;
+                }
+            }
+            if (count == 0) {
+                continue;
+            }
+            double old = yValues[row];
+            setYValue(row, (1 - TuningTableView.SMOOTHING_FACTOR) * source[row]
+                + TuningTableView.SMOOTHING_FACTOR * sum / count);
+            changed |= Double.compare(old, yValues[row]) != 0;
+        }
+        if (changed) {
+            commitYEdit();
+        }
+    }
+
+    private boolean canEditYValues() {
+        return !readOnly && yValues != null
+            && !(table.isEditing() && !table.getCellEditor().stopCellEditing());
+    }
+
+    /** The rows whose Y cell is selected and has a value, in order; a selected X cell alone counts for nothing. */
+    private int[] selectedYRows() {
+        return Arrays.stream(table.getSelectedRows())
+            .filter(row -> row < yValues.length && table.isCellSelected(row, 1) && yValues[row] != null)
+            .toArray();
+    }
+
+    private boolean xRisesStrictly(int first, int last) {
+        if (xValues == null || last >= xValues.length) {
+            return false;
+        }
+        for (int row = first; row <= last; row++) {
+            if (xValues[row] == null || !Double.isFinite(xValues[row])
+                || row > first && !(xValues[row] > xValues[row - 1])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** One edit with one {@code onEdit}, its own undo step; the selection stays. */
+    private void commitYEdit() {
         onUndoBoundary.run();
         updatePlotAxes();
         // rows updated, not the whole table: that would clear the selection
