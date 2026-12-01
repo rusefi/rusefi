@@ -46,8 +46,8 @@ The IDs are fixed in firmware; they are not tune settings.
   ECUs individually.
 - Other devices on the bus must not use these two IDs.
 - With "Board state broadcast" (`enableExtendedCanBroadcast`) enabled, the ECU also
-  announces its two tuning IDs every 250 ms. This is optional and not needed by the
-  tuner.
+  announces its two tuning IDs every 250 ms on extended ID `0x770017`. This is optional
+  and not needed by the tuner; see Troubleshooting for how to use it.
 
 ## How the tuner decides which port to use
 
@@ -127,6 +127,17 @@ and start the tuner; the port is listed as `SLCAN:COM5` or similar.
     ECU-to-tuner frames,
   - `isotp_flow_control_timeout_ms` is how long the tuner waits for the ECU's
     go-ahead on a multi-frame request (default 200 ms).
+- **Not sure the ECU is alive on the bus, or which tuning IDs it uses**: turn on
+  "Board state broadcast" (`enableExtendedCanBroadcast`) over USB and watch the bus
+  with a CAN sniffer. The ECU then sends extended (29-bit) ID `0x770017` every 250 ms
+  on the bus it replies to tuning on. The 8-byte payload is two little-endian 32-bit
+  values: first the ECU-to-tuner ID, then the tuner-to-ECU ID. With standard firmware
+  that is `20 07 00 00 10 07 00 00` (`0x720`, `0x710`).
+  - Frame seen with the expected IDs: ECU CAN transmit, bitrate and wiring are good;
+    look at the adapter or the tuner side.
+  - No frame: check "CAN write enabled", bitrate, wiring, termination, and that the
+    sniffer is on the right ECU bus.
+  - The payload does not say whether the tuning IDs are standard or extended.
 - **Slow gauges with "Enable rusEFI CAN broadcast" on**: the ECU deliberately slows its
   broadcast while a CAN tuning session is active to leave room for tuning traffic.
 - **Developer diagnostics**: "TS over CAN debug" (`verboseIsoTp`) prints ISO-TP frame
