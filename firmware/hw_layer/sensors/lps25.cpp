@@ -14,6 +14,9 @@
 
 static constexpr uint8_t addr = 0x5C;
 static constexpr uint8_t expectedWhoAmILps22 = 0xB1;
+// LPS22HH (LCSC C2827824 LPS22HHTR): same register map as LPS22HB for everything this driver uses:
+// CTRL_REG1 at 0x10, STATUS at 0x27, PRESS_OUT at 0x28..0x2A, 4096 LSB/hPa
+static constexpr uint8_t expectedWhoAmILps22hh = 0xB3;
 static constexpr uint8_t expectedWhoAmILps25 = 0xBD;
 
 // Control register 1
@@ -47,17 +50,20 @@ bool Lps25::init(brain_pin_e scl, brain_pin_e sda) {
 
 	// Read ident register
 	auto whoAmI = readRegister(REG_WhoAmI);
+	m_whoAmI = whoAmI;
 
 	switch (whoAmI)
 	{
 	case expectedWhoAmILps22:
+	case expectedWhoAmILps22hh:
 		m_type = Type::Lps22;
 		break;
 	case expectedWhoAmILps25:
 		m_type = Type::Lps25;
 		break;
 	default:
-		// chip not detected
+		// chip not detected, or a variant we do not know: say which, 'baroinfo' (WITH_BARO_INFO) repeats this later
+		efiPrintf("LPS2x baro: unexpected WHO_AM_I 0x%02x at 0x%02x", whoAmI, addr);
 		return false;
 	}
 
@@ -140,6 +146,24 @@ expected<float> Lps25::readPressureKpa() {
 	return kilopascal;
 }
 
+#if WITH_BARO_INFO
+void Lps25::showDiagnostics() {
+	if (m_i2c == nullptr) {
+		efiPrintf("LPS2x baro: no I2C bus on configured pins");
+		return;
+	}
+	efiPrintf("LPS2x baro: init=%d WHO_AM_I at init=0x%02x (LPS22HB=0x%02x LPS22HH=0x%02x LPS25HB=0x%02x)",
+		m_hasInit, m_whoAmI, expectedWhoAmILps22, expectedWhoAmILps22hh, expectedWhoAmILps25);
+	// fresh look at the registers this driver touches
+	static const uint8_t regs[] = { REG_WhoAmI, REG_Cr1_Lps22, 0x11, REG_Cr1_Lps25, REG_Status,
+		REG_PressureOutXl, REG_PressureOutL, REG_PressureOutH, 0x2B, 0x2C };
+	for (size_t i = 0; i < efi::size(regs); i++) {
+		uint8_t value = readRegister(regs[i]);
+		efiPrintf("LPS2x baro: reg 0x%02x = 0x%02x status=%d", regs[i], value, (int)m_lastStatus);
+	}
+}
+#endif // WITH_BARO_INFO
+
 uint8_t Lps25::regCr1() const {
 	switch (m_type)
 	{
@@ -153,9 +177,15 @@ uint8_t Lps25::regCr1() const {
 
 
 uint8_t Lps25::readRegister(uint8_t reg) {
-	uint8_t retval;
+	// zero is not a valid WHO_AM_I: a failed transfer must not look like a known chip
+	uint8_t retval = 0;
 
-	m_i2c->writeRead(addr, &reg, 1, &retval, 1);
+	msg_t status = m_i2c->writeRead(addr, &reg, 1, &retval, 1);
+#if WITH_BARO_INFO
+	m_lastStatus = status;
+#else
+	UNUSED(status);
+#endif // WITH_BARO_INFO
 
 	return retval;
 }
