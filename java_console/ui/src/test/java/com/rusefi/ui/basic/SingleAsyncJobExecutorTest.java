@@ -1,6 +1,8 @@
 package com.rusefi.ui.basic;
 
 import com.rusefi.io.UpdateOperationCallbacks;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareUpdateStage;
 import com.rusefi.maintenance.jobs.AsyncJob;
 import com.rusefi.AvailableHardware;
 import com.rusefi.ConnectivityContext;
@@ -14,6 +16,9 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.Collections;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +27,28 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.*;
 
 class SingleAsyncJobExecutorTest {
+    @Test
+    void firmwareJobPublishesProgressAndFinalResultWithoutForwardingLogs() throws Exception {
+        SingleAsyncJobExecutor executor = new SingleAsyncJobExecutor(UpdateOperationCallbacks.DUMMY);
+        CountDownLatch released = new CountDownLatch(1);
+        executor.addOnJobReleasedListener(released::countDown);
+        List<FirmwareProgress> updates = new ArrayList<>();
+        assertTrue(executor.startFirmwareJob(new AsyncJob("firmware") {
+            @Override
+            public void doJob(UpdateOperationCallbacks callbacks, Runnable finished) {
+                callbacks.updateFirmwareProgress(FirmwareUpdateStage.DOWNLOAD, 100);
+                callbacks.logLine("owner-only details");
+                callbacks.updateFirmwareProgress(FirmwareUpdateStage.RECONNECT, 0);
+                callbacks.warning();
+                finished.run();
+            }
+        }, null, () -> {}, true, updates::add));
+        assertTrue(released.await(5, TimeUnit.SECONDS));
+        assertEquals(Arrays.asList(new FirmwareProgress("DOWNLOAD", 0), new FirmwareProgress("DOWNLOAD", 15),
+            new FirmwareProgress("RECONNECT", 15), new FirmwareProgress("RECONNECT", 99),
+            new FirmwareProgress("WARNING", 99)), updates);
+    }
+
     /** Preserve the specialized event so the UI can prominently display the rejection. */
     @Test
     void blockedUpdateReasonReachesUiCallback() throws Exception {

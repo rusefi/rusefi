@@ -7,6 +7,7 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ini.IniFileState;
 import com.rusefi.io.CommandQueue;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.sensor_logs.SensorLogger;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
@@ -35,6 +36,7 @@ public class UIContext {
     private volatile RemoteSupportOperatorSession remoteSupportSession;
     private volatile boolean remoteOperator;
     private volatile String remoteSupportStatus;
+    private volatile FirmwareProgress remoteFirmwareProgress;
     private final List<Consumer<String>> remoteSupportStatusListeners = new CopyOnWriteArrayList<>();
     private BinaryProtocol standaloneWizardProtocol;
     private final Set<WizardStepDescriptor> shownStandaloneWizards = new HashSet<>();
@@ -125,8 +127,24 @@ public class UIContext {
         return remoteSupportStatus;
     }
 
+    public FirmwareProgress getRemoteFirmwareProgress() {
+        return remoteFirmwareProgress;
+    }
+
     public boolean hasRemoteSupportSession() {
         return remoteSupportSession != null;
+    }
+
+    public boolean canRequestFirmwareReview() {
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        return session != null && session.canRequestFirmwareReview();
+    }
+
+    public void requestFirmwareReview() {
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        if (session != null) {
+            session.requestFirmwareReview();
+        }
     }
 
     public void addRemoteSupportStatusListener(Consumer<String> listener) {
@@ -137,6 +155,12 @@ public class UIContext {
     public void attachRemoteOperator(RemoteSupportOperatorSession session) {
         remoteOperator = true;
         remoteSupportSession = session;
+        session.setFirmwareProgressListener(progress -> {
+            if (remoteFirmwareProgress == null) {
+                linkManager.disconnect();
+            }
+            remoteFirmwareProgress = progress;
+        });
         linkManager.setRemoteSupportOperator(session.getLocalPort(), this::isRemoteTuningAllowed);
         setRemoteSupportStatus("Connecting to the remote ECU…");
     }

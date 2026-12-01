@@ -166,6 +166,18 @@ remote-session banner with the local end time and a **Disconnect** button. It di
 automatic ECU time sync and firmware operations for that connection. The
 terminal `support_operator` adapter is also available.
 
+An active tuner can request the normal serial OpenBLT application update
+over a separate relay control message. Sharing the session authorizes that
+request. The owner Console ends remote tuning, adopts the tune, and starts
+the local Device job on the same live ECU. The owner downloads and validates
+the firmware; relay traffic carries neither a firmware file nor a file path.
+The local job does not depend on the support connection.
+After the handoff, both WebSockets stay open for status only. The relay
+blocks ECU data and new attachments until the session ends. The operator
+banner shows the update phase, percentage, and result from the owner; if
+the status connection drops, the local job continues. A completed report
+does not verify the firmware version after reconnect.
+
 The legacy proxy below is separate from the opt-in, loopback-only
 `LocalReadOnlyEcuServer` described in [Java Frontend App](frontend-app.md).
 Its live `BinaryProtocolServer` path can acknowledge a burn without burning

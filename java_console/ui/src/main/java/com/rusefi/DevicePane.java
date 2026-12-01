@@ -20,6 +20,7 @@ import com.formdev.flatlaf.util.UIScale;
 import com.rusefi.ui.widgets.ToolbarStrip;
 import com.rusefi.io.LinkManager;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 
 import javax.swing.*;
 import java.awt.*;
@@ -100,6 +101,7 @@ public class DevicePane {
             showFullScreenPanel, closeFullScreenPanel);
         branchSwitchController.setLinkManager(linkManager);
         selector.setTargetedFirmwareUpdateInterceptor(rollbackController::startLatestUpdate);
+        selector.setRemoteFirmwareUpdateInterceptor(rollbackController::startLatestUpdate);
         selector.setExternalBusySupplier(rollbackController::isDownloadInProgress);
         selector.setExternalPrimaryActionBusySupplier(rollbackController::isPrimaryUpdateBlockedByCatalogDiscovery);
         selector.addFirmwareControl(rollbackController.getRollbackButton());
@@ -346,6 +348,10 @@ public class DevicePane {
             return;
         }
         selector.triggerUpdateFirmware();
+    }
+
+    public boolean startRemoteFirmwareUpdate(BinaryProtocol ecu, Consumer<FirmwareProgress> progress) {
+        return sessionManager.getState() == SessionState.CONNECTED && selector.startRemoteFirmwareUpdate(ecu, progress);
     }
 
     // Tabs usable without a live ECU: the Device tab (hosts the update controls), offline tune editing

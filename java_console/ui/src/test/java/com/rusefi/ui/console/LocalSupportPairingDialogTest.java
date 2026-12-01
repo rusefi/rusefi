@@ -7,6 +7,7 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.IniNotFoundException;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import com.rusefi.io.tcp.BinaryProtocolServer;
 import com.rusefi.io.tcp.EcuSimulator;
 import com.rusefi.io.tcp.LocalReadOnlyEcuServer;
@@ -39,6 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,6 +54,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class LocalSupportPairingDialogTest {
+    private enum SessionEnd { OWNER, TUNER, FIRMWARE_UPDATE, FIRMWARE_HANDOFF_FAILED, FIRMWARE_STATUS_LOST }
     @Test
     void operatorAdapterReportsGrantRevokeAndOwnerLoss() throws Exception {
         String url = System.getenv("RUSEFI_LOCAL_RELAY_URL");
@@ -102,15 +105,30 @@ class LocalSupportPairingDialogTest {
 
     @Test
     void fullScreenPairingAutomaticallyEnablesTuningThenHandsBackToOwner() throws Exception, IniNotFoundException {
-        verifyTuneHandoff(false);
+        verifyTuneHandoff(SessionEnd.OWNER);
     }
 
     @Test
     void tunerDisconnectHandsBackEditingWithoutAnError() throws Exception, IniNotFoundException {
-        verifyTuneHandoff(true);
+        verifyTuneHandoff(SessionEnd.TUNER);
     }
 
-    private void verifyTuneHandoff(boolean tunerDisconnects)
+    @Test
+    void firmwareRequestStartsLocallyAfterTuneHandoffWithoutOwnerInteraction() throws Exception, IniNotFoundException {
+        verifyTuneHandoff(SessionEnd.FIRMWARE_UPDATE);
+    }
+
+    @Test
+    void failedTuneHandoffDoesNotStartFirmwareUpdate() throws Exception, IniNotFoundException {
+        verifyTuneHandoff(SessionEnd.FIRMWARE_HANDOFF_FAILED);
+    }
+
+    @Test
+    void losingFirmwareStatusDoesNotReportAnUpdateResult() throws Exception, IniNotFoundException {
+        verifyTuneHandoff(SessionEnd.FIRMWARE_STATUS_LOST);
+    }
+
+    private void verifyTuneHandoff(SessionEnd sessionEnd)
             throws Exception, IniNotFoundException {
         String url = System.getenv("RUSEFI_LOCAL_RELAY_URL");
         assumeTrue(url != null && url.startsWith("http://localhost:") && !GraphicsEnvironment.isHeadless());
@@ -128,11 +146,13 @@ class LocalSupportPairingDialogTest {
             link.setBinaryProtocolForTests(protocol);
             ConsoleUI console = mock(ConsoleUI.class);
             when(console.adoptRemoteTune(eq(protocol), any(ConfigurationImage.class), isNull(), eq(false)))
-                .thenReturn(true);
+                .thenReturn(sessionEnd != SessionEnd.FIRMWARE_HANDOFF_FAILED);
             CountDownLatch ready = new CountDownLatch(1);
             CountDownLatch connected = new CountDownLatch(1);
             CountDownLatch ended = new CountDownLatch(1);
             CountDownLatch closed = new CountDownLatch(1);
+            CountDownLatch firmwareUpdateStarted = new CountDownLatch(1);
+            AtomicReference<java.util.function.Consumer<FirmwareProgress>> localProgress = new AtomicReference<>();
             AtomicReference<LocalSupportPairingDialog> dialog = new AtomicReference<>();
             AtomicReference<JComponent> banner = new AtomicReference<>();
             AtomicReference<String> code = new AtomicReference<>();
@@ -143,10 +163,17 @@ class LocalSupportPairingDialogTest {
                         banner.set(current);
                         if (current != null && labelContains(current, "Ends on")) {
                             connected.countDown();
-                         } else if (current != null && button(current, "Dismiss").isEnabled()) {
+                        } else if (current != null && (button(current, "Dismiss").isEnabled()
+                                || button(current, "Review ECU Tune").isVisible())) {
                             ended.countDown();
                         }
-                    }, closed::countDown);
+                    }, closed::countDown, (expected, progress) -> {
+                        assertEquals(protocol, expected, "update must keep the same live ECU connection");
+                        assertTrue(link.canEditRemoteTune(), "hand back the tune before starting the firmware job");
+                        localProgress.set(progress);
+                        firmwareUpdateStarted.countDown();
+                        return true;
+                    });
                 dialog.set(pairing);
                 List<JTextField> credentials = components(pairing, JTextField.class);
                 credentials.get(1).addComponentListener(new ComponentAdapter() {
@@ -169,38 +196,90 @@ class LocalSupportPairingDialogTest {
                         assertEquals("Noto Sans Mono", field.getFont().getFamily());
                     }
                 });
-                try (ServerSocket adapter = LocalSupportRelayTunnel.listenForOperator(0);
-                     Socket peer = new Socket("127.0.0.1", adapter.getLocalPort());
-                     LocalSupportRelayTunnel operator = LocalSupportRelayTunnel.connectOperator(
-                         LocalSupportRelaySession.socketUri(URI.create(url), code.get(), "operator"),
-                         password.get(), adapter.accept(), ignored -> {});
-                     TcpIoStream stream = new TcpIoStream("remote tuner", peer)) {
+                CountDownLatch operatorTuning = new CountDownLatch(1);
+                CountDownLatch operatorDisconnected = new CountDownLatch(1);
+                AtomicReference<String> disconnectReason = new AtomicReference<>();
+                LinkedBlockingQueue<FirmwareProgress> remoteProgress = new LinkedBlockingQueue<>();
+                try (RemoteSupportOperatorSession operator = new RemoteSupportOperatorSession(
+                         URI.create(url), code.get(), password.get().toCharArray(), message -> {
+                             if (message.startsWith("Connected. Tuning available")) {
+                                 operatorTuning.countDown();
+                             }
+                         }, reason -> {
+                             disconnectReason.set(reason);
+                             operatorDisconnected.countDown();
+                         });
+                     TcpIoStream stream = new TcpIoStream("remote tuner",
+                         new Socket("127.0.0.1", operator.getLocalPort()))) {
+                    operator.setFirmwareProgressListener(remoteProgress::add);
                     byte[] crcRequest = BinaryProtocol.getFullRequest((byte) Integration.TS_CRC_CHECK_COMMAND,
                         protocol.smartPacketPrefix(0, pageSize));
                     stream.sendPacket(crcRequest);
                     assertEquals(5, stream.readPacket().getPacket().length);
                     assertTrue(connected.await(5, TimeUnit.SECONDS), "pairing did not become a dated banner");
+                    assertTrue(operatorTuning.await(5, TimeUnit.SECONDS));
                     assertFalse(link.canEditRemoteTune());
                     stream.sendPacket(new byte[]{Integration.TS_CHUNK_WRITE_COMMAND, 0, 0, 4, 0, 1, 0, 42});
                     assertArrayEquals(new byte[]{Integration.TS_RESPONSE_OK}, stream.readPacket().getPacket());
                     SwingUtilities.invokeAndWait(() -> assertFalse(dialog.get().isVisible()));
-                    if (tunerDisconnects) {
+                    if (sessionEnd != SessionEnd.OWNER && sessionEnd != SessionEnd.TUNER) {
+                        assertTrue(operator.canRequestFirmwareReview());
+                        operator.requestFirmwareReview();
+                        assertEquals(new FirmwareProgress("PREPARING", 0), remoteProgress.poll(5, TimeUnit.SECONDS));
+                        if (sessionEnd != SessionEnd.FIRMWARE_HANDOFF_FAILED) {
+                            assertTrue(firmwareUpdateStarted.await(5, TimeUnit.SECONDS));
+                            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                            while (!stream.isClosed() && System.nanoTime() < deadline) {
+                                Thread.sleep(5);
+                            }
+                            assertTrue(stream.isClosed(), "the ECU data socket closes before the status stream");
+                            assertFalse(operator.isTuningAllowed());
+                            FirmwareProgress programming = new FirmwareProgress("PROGRAM", 70);
+                            localProgress.get().accept(programming);
+                            FirmwareProgress received;
+                            do {
+                                received = remoteProgress.poll(5, TimeUnit.SECONDS);
+                            } while (received != null && "PREPARING".equals(received.stage()));
+                            assertEquals(programming, received);
+                            if (sessionEnd == SessionEnd.FIRMWARE_STATUS_LOST) {
+                                SwingUtilities.invokeAndWait(() -> dialog.get().close());
+                                assertTrue(operatorDisconnected.await(5, TimeUnit.SECONDS));
+                                assertTrue(disconnectReason.get().startsWith("Firmware progress connection lost."));
+                                localProgress.get().accept(new FirmwareProgress("FINISHED", 100));
+                                assertTrue(remoteProgress.isEmpty());
+                                return;
+                            }
+                            localProgress.get().accept(new FirmwareProgress("FINISHED", 100));
+                            assertEquals(new FirmwareProgress("FINISHED", 100), remoteProgress.poll(5, TimeUnit.SECONDS));
+                        }
+                        assertTrue(operatorDisconnected.await(5, TimeUnit.SECONDS));
+                        assertTrue(disconnectReason.get().startsWith(sessionEnd == SessionEnd.FIRMWARE_UPDATE
+                            ? "Update steps finished." : "Firmware update did not complete."));
+                    } else if (sessionEnd == SessionEnd.TUNER) {
                         operator.close();
                     } else {
                         SwingUtilities.invokeAndWait(() -> button(banner.get(), "End Session").doClick());
                     }
-                    assertTrue(operator.awaitRelayClose(5, TimeUnit.SECONDS));
                     assertTrue(ended.await(5, TimeUnit.SECONDS));
-                    if (tunerDisconnects) {
+                    if (sessionEnd == SessionEnd.TUNER) {
                         SwingUtilities.invokeAndWait(() -> assertTrue(labelContains(banner.get(),
                             "The remote tuner disconnected. You can edit again.")));
-                    } else {
-                        assertEquals(4000, operator.getCloseCode());
+                    } else if (sessionEnd == SessionEnd.OWNER) {
+                        assertTrue(operatorDisconnected.await(5, TimeUnit.SECONDS));
+                        assertEquals("The ECU owner ended the session.", disconnectReason.get());
                         SwingUtilities.invokeAndWait(() -> assertTrue(labelContains(banner.get(), "session ended")));
                     }
-                    assertTrue(link.canEditRemoteTune());
                     verify(console).adoptRemoteTune(eq(protocol),
                         argThat(image -> image.getContent()[4] == 42), isNull(), eq(false));
+                    if (sessionEnd == SessionEnd.FIRMWARE_HANDOFF_FAILED) {
+                        SwingUtilities.invokeAndWait(() -> assertTrue(link.needsRemoteTuneReview()));
+                        assertEquals(1, firmwareUpdateStarted.getCount());
+                        return;
+                    }
+                    if (sessionEnd == SessionEnd.FIRMWARE_UPDATE) {
+                        assertTrue(firmwareUpdateStarted.await(5, TimeUnit.SECONDS));
+                    }
+                    assertTrue(link.canEditRemoteTune());
                     SwingUtilities.invokeAndWait(() -> button(banner.get(), "Dismiss").doClick());
                 }
                 assertTrue(closed.await(5, TimeUnit.SECONDS));
