@@ -63,6 +63,7 @@ import com.rusefi.ui.startup.ConnectionHelpSection;
 import com.rusefi.ui.startup.ConnectionIllustration;
 import com.rusefi.ui.startup.StartupCard;
 import com.rusefi.ui.startup.StatusDotIcon;
+import com.rusefi.ui.startup.SupportCredentialFont;
 
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
@@ -88,6 +89,7 @@ import java.net.URI;
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.SerialPortType.EcuWithOpenblt;
 import static com.rusefi.SerialPortType.OpenBlt;
+import static com.rusefi.UiProperties.getRemoteRelayUrl;
 import static com.rusefi.core.preferences.storage.PersistentConfiguration.getConfig;
 import static com.rusefi.ui.util.UiUtils.*;
 import static javax.swing.JOptionPane.YES_NO_OPTION;
@@ -111,6 +113,7 @@ public class StartupFrame {
     private static final String STARTUP_TAB_INDEX = "startup_tab_index";
     private static final String NO_PORTS_FOUND = "<html>No ports found!<br>Confirm blue LED is blinking</html>";
     private static final String SOCKET_CAN_WITHOUT_ECU = "CAN connected, but no ECU replied";
+    private static final String ATTACH_TO_REMOTE_ECU = "Attach to Remote ECU";
     public static final String SCANNING_PORTS = "Scanning ports";
     private static final String CARD_SCANNING = "scanning";
     private static final String CARD_STARTUP = "startup";
@@ -175,7 +178,7 @@ public class StartupFrame {
     private boolean iniSearchPending;
     private final StatusAnimation status;
     private final JButton connectButton = new JButton("Connect");
-    private final JButton attachRemoteButton = new JButton("Attach to Remote ECU…");
+    private final JButton attachRemoteButton = new JButton(ATTACH_TO_REMOTE_ECU);
     private final JButton openLogButton = new JButton("Open data log…");
     private ProgramSelector selector;
     private boolean firstTimeAutoConnect = true;
@@ -257,7 +260,7 @@ public class StartupFrame {
         JMenuBar startupMenuBar = createStartupMenuBar(frame);
         if (UiProperties.isRemoteConnectionEnabled()) {
             JMenu remoteMenu = new JMenu("Remote");
-            JMenuItem attachRemote = new JMenuItem("Attach to Remote ECU…");
+            JMenuItem attachRemote = new JMenuItem(ATTACH_TO_REMOTE_ECU);
             attachRemote.addActionListener(e -> attachToRemoteEcu());
             remoteMenu.add(attachRemote);
             startupMenuBar.add(remoteMenu);
@@ -1165,11 +1168,10 @@ public class StartupFrame {
     }
 
     private void attachToRemoteEcu() {
-        String backendOrigin = System.getProperty("rusefi.supportRelayUrl");
-        if (backendOrigin == null || backendOrigin.trim().isEmpty()) {
+        String backendOrigin = getRemoteRelayUrl();
+        if (backendOrigin == null) {
             JOptionPane.showMessageDialog(frame,
-                "Configure -Drusefi.supportRelayUrl=https://<relay-origin> and "
-                    + "show_remote_connection=true in shared_io.properties before attaching.",
+                "No support relay is configured. Set support_relay_url in shared_io.properties.",
                 "Remote ECU Support", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -1178,33 +1180,75 @@ public class StartupFrame {
         }
 
         JTextField code = new JTextField(12);
-        JPasswordField password = new JPasswordField(12);
-        JPanel fields = new JPanel(new GridLayout(0, 1, 4, 4));
-        fields.add(new JLabel("Support code"));
-        fields.add(code);
-        fields.add(new JLabel("Session password"));
-        fields.add(password);
-        if (JOptionPane.showConfirmDialog(frame, fields, "Attach to Remote ECU",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+        JTextField password = new JTextField(12);
+        JDialog dialog = createRemoteAttachDialog(frame, code, password, () ->
+            connectToRemoteEcu(backendOrigin, code, password));
+        try {
+            dialog.setVisible(true);
+        } finally {
             password.setText("");
-            return;
         }
-        if (!asyncJobExecutor.isNotInProgress() || unsupportedEcuHost.isBlocking()) {
+    }
+
+    static JDialog createRemoteAttachDialog(JFrame frame, JTextField code, JTextField password, Runnable onConnect) {
+        JDialog dialog = new JDialog(frame, ATTACH_TO_REMOTE_ECU, Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        SupportCredentialFont.applyTo(code);
+        SupportCredentialFont.applyTo(password);
+        JPanel fields = new JPanel(new GridLayout(0, 1, 8, 8));
+        fields.setOpaque(false);
+        JLabel title = new JLabel(ATTACH_TO_REMOTE_ECU);
+        title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() * 1.6f));
+        fields.add(title);
+        fields.add(new JLabel("Enter the support details shared by the ECU owner."));
+        JLabel codeLabel = new JLabel("Support code");
+        codeLabel.setLabelFor(code);
+        fields.add(codeLabel);
+        fields.add(code);
+        JLabel passwordLabel = new JLabel("Password");
+        passwordLabel.setLabelFor(password);
+        fields.add(passwordLabel);
+        fields.add(password);
+
+        JButton cancel = new JButton("Cancel");
+        cancel.addActionListener(e -> dialog.dispose());
+        JButton connect = new JButton("Connect");
+        connect.addActionListener(e -> {
+            dialog.dispose();
+            onConnect.run();
+        });
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        actions.setOpaque(false);
+        actions.add(cancel);
+        actions.add(connect);
+        fields.add(actions);
+
+        StartupCard card = new StartupCard();
+        card.addRow(fields, 0);
+        card.installInFullScreen(dialog);
+        dialog.getRootPane().setDefaultButton(connect);
+        dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        return dialog;
+    }
+
+    private void connectToRemoteEcu(String backendOrigin, JTextField code, JTextField password) {
+        if (isProceeding || !asyncJobExecutor.isNotInProgress() || unsupportedEcuHost.isBlocking()) {
             return;
         }
 
-        char[] credential = password.getPassword();
+        char[] credential = password.getText().trim().toCharArray();
+        password.setText("");
         try {
             RemoteSupportOperatorSession session = new RemoteSupportOperatorSession(
                 URI.create(backendOrigin), code.getText().trim(), credential,
                 uiContext::setRemoteSupportStatus, uiContext::remoteSupportEnded);
             connect(new PortResult("127.0.0.1:" + session.getLocalPort(), SerialPortType.Unknown), session);
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(frame, "Could not attach to remote ECU: " + e.getMessage(),
+            JOptionPane.showMessageDialog(frame, "Couldn’t connect. Check the support code and relay address.",
                 "Remote ECU Support", JOptionPane.ERROR_MESSAGE);
         } finally {
             Arrays.fill(credential, '\0');
-            password.setText("");
         }
     }
 

@@ -130,10 +130,20 @@ public class ConsoleUI {
             throw new IllegalStateException("Remote tuning state must be checked on the EDT.");
         }
         BinaryProtocol protocol = uiContext.getBinaryProtocol();
+        if (uiContext.getLinkManager().needsRemoteTuneReview()) {
+            return "Review the current ECU tune before sharing it again.";
+        }
         if (tuningPane == null) {
             buildTuningWorkspace.run();
         }
-        return tuningPane == null ? "The tune workspace is not ready." : tuningPane.remoteTuningBlockReason(protocol);
+        return tuningPane == null ? "Wait for the tune to finish loading, then try again."
+            : tuningPane.remoteTuningBlockReason(protocol);
+    }
+
+    public void refreshRemoteTuneControls() {
+        if (tuningPane != null) {
+            tuningPane.refreshRemoteTuneControls();
+        }
     }
 
     /**

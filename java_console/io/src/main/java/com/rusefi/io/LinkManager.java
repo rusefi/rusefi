@@ -310,7 +310,11 @@ public class LinkManager implements Closeable {
 
     public boolean canEditRemoteTune() {
         BooleanSupplier allowed = remoteTuningAllowed;
-        return allowed == null || allowed.getAsBoolean();
+        return allowed == null ? !isLocalTuneEditingPaused() : allowed.getAsBoolean();
+    }
+
+    public boolean isLocalTuneEditingPaused() {
+        return ownerMutationGate.isMutationAdmissionBlocked();
     }
 
     public boolean needsRemoteTuneReview() {

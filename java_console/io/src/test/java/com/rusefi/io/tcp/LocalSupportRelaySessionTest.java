@@ -41,7 +41,7 @@ class LocalSupportRelaySessionTest {
             LocalSupportRelaySession session = LocalSupportRelaySession.create(origin);
             assertEquals("123-456-789", session.getCode());
             assertEquals(credential('O'), session.getOwnerSecret());
-            assertTrue(session.getPassword().matches("[A-Z0-9]{3}-[A-Z0-9]{3}"));
+            assertTrue(session.getPassword().matches("[ACDEFHJKMNPRTUVWXY0-9]{3}-[ACDEFHJKMNPRTUVWXY0-9]{3}"));
             assertTrue(requestBody.get().contains(session.getPassword()));
             assertFalse(session.getPassword().equals(session.getOwnerSecret()));
             URI owner = LocalSupportRelaySession.socketUri(origin, session.getCode(), "owner");

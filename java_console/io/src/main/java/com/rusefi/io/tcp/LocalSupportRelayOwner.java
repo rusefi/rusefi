@@ -120,6 +120,11 @@ public final class LocalSupportRelayOwner implements Closeable {
         return !closed && tunnel.grantLease(requestId);
     }
 
+    public synchronized boolean grantSessionTuning(Socket socket, String requestId) {
+        return !closed && tunnel.usesLocalSocket(socket)
+            && tunnel.grantLease(requestId, LocalSupportRelaySession.MAX_SESSION_MILLIS);
+    }
+
     public synchronized boolean revokeLease() {
         return !closed && tunnel.revokeLease();
     }

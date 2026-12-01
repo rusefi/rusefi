@@ -11,11 +11,17 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.concurrent.TimeUnit;
 
-/** Guest pairing credentials for one short-lived read-only support session. */
+/** Pairing credentials and deadline for one remote ECU support session. */
 public final class LocalSupportRelaySession {
+    public static final long MAX_SESSION_MILLIS = TimeUnit.HOURS.toMillis(5);
     private static final int MAX_RESPONSE_BYTES = 4096;
-    private static final char[] PASSWORD_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toCharArray();
+    // Keep every digit and omit letters that look like digits in a shared password.
+    private static final char[] PASSWORD_CHARS = "ACDEFHJKMNPRTUVWXY0123456789".toCharArray();
     private final String code;
     private final String password;
     private final String ownerSecret;
@@ -126,5 +132,10 @@ public final class LocalSupportRelaySession {
 
     public Instant getExpiresAt() {
         return expiresAt;
+    }
+
+    public static String formatEndTime(Instant expiry) {
+        return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withZone(ZoneId.systemDefault()).format(expiry);
     }
 }

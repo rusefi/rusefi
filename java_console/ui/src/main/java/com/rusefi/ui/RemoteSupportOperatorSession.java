@@ -23,16 +23,14 @@ import java.util.UUID;
 
 /** Owns the loopback adapter and relay tunnel for one GUI operator session. */
 public final class RemoteSupportOperatorSession implements Closeable {
-    private static final long MAX_GRANT_MILLIS = 300_000;
+    private static final String WAITING_FOR_OWNER = "Waiting for the ECU owner to connect…";
+    private static final String CHECKING_TUNE = "Connected. Checking tuning access…";
+    private static final String READ_ONLY = "Connected to the ECU. View only.";
 
     private static final class TuneGrant {
-        final String requestId;
-        final Instant expiresAt;
         final long deadlineNanos;
 
-        TuneGrant(String requestId, Instant expiresAt, long deadlineNanos) {
-            this.requestId = requestId;
-            this.expiresAt = expiresAt;
+        TuneGrant(long deadlineNanos) {
             this.deadlineNanos = deadlineNanos;
         }
     }
@@ -87,7 +85,7 @@ public final class RemoteSupportOperatorSession implements Closeable {
             tunnel = LocalSupportRelayTunnel.connectOperator(relayUri, credential, socket, this::onRelayStatus);
         } catch (IOException | RuntimeException e) {
             if (!closed.get()) {
-                end("Relay connection failed; detached.");
+                end("Couldn’t connect. Check the support code, password, and relay connection.");
             }
         } finally {
             Arrays.fill(password, '\0');
@@ -96,11 +94,21 @@ public final class RemoteSupportOperatorSession implements Closeable {
 
     private void onRelayStatus(String message) {
         if ("relay-connected".equals(message)) {
-            status.accept("Relay connected; waiting for ECU owner (ECU writes blocked; read-only).");
+            status.accept(WAITING_FOR_OWNER);
             return;
         }
         if ("relay-closed".equals(message) || "relay-error".equals(message)) {
-            end("Relay disconnected; detached.");
+            LocalSupportRelayTunnel connection = tunnel;
+            int code = connection == null ? -1 : connection.getCloseCode();
+            if (code == 4001) {
+                end("Remote support session expired.");
+            } else if (code == 4000) {
+                end("The ECU owner ended the session.");
+            } else if (ownerConnected) {
+                end("Lost the connection to the remote ECU.");
+            } else {
+                end("Couldn’t connect. Check the support code, password, and relay connection.");
+            }
             return;
         }
         try {
@@ -112,30 +120,31 @@ public final class RemoteSupportOperatorSession implements Closeable {
             if ("status".equals(event.get("type")) && event.get("peerConnected") instanceof Boolean) {
                 boolean connected = Boolean.TRUE.equals(event.get("peerConnected"));
                 if (connected) {
-                    ownerConnected = true;
-                    status.accept(isTuningAllowed()
-                        ? "ECU owner connected; tuning grant active until " + tuneGrant.expiresAt + "."
-                        : "ECU owner connected; ECU writes blocked until tuning is granted (read-only).");
+                    if (!ownerConnected) {
+                        ownerConnected = true;
+                        status.accept(CHECKING_TUNE);
+                    }
                 } else if (ownerConnected) {
                     ownerConnected = false;
                     tuneGrant = null;
-                    end("ECU owner disconnected; detached.");
+                    end("The ECU owner disconnected.");
                 } else {
-                    status.accept("Relay connected; waiting for ECU owner (ECU writes blocked; read-only).");
+                    status.accept(WAITING_FOR_OWNER);
                 }
             } else if ("lease".equals(event.get("type")) && event.get("active") instanceof Boolean) {
                 if (!Boolean.TRUE.equals(event.get("active"))) {
+                    TuneGrant previous = tuneGrant;
                     tuneGrant = null;
-                    status.accept(ownerConnected
-                        ? "ECU owner connected; ECU writes blocked until tuning is granted (read-only)."
-                        : "Waiting for ECU owner (ECU writes blocked; read-only).");
+                    if (previous != null && ownerConnected) {
+                        status.accept(READ_ONLY);
+                    }
                     return;
                 }
                 Object requestIdValue = event.get("requestId");
                 String requestId = requestIdValue instanceof String ? (String) requestIdValue : null;
                 if (!isCanonicalUuid(requestId)) {
                     tuneGrant = null;
-                    status.accept("Owner grant is invalid; ECU writes remain blocked.");
+                    status.accept(READ_ONLY);
                     return;
                 }
                 Object expiresAt = event.get("expiresAt");
@@ -148,18 +157,19 @@ public final class RemoteSupportOperatorSession implements Closeable {
                     expiry = null;
                     remainingMs = -1;
                 }
-                if (!ownerConnected || expiry == null || remainingMs < 1 || remainingMs > MAX_GRANT_MILLIS) {
+                if (!ownerConnected || expiry == null || remainingMs < 1
+                        || remainingMs > LocalSupportRelaySession.MAX_SESSION_MILLIS) {
                     tuneGrant = null;
-                    status.accept("Owner grant is unavailable, invalid, or expired; ECU writes remain blocked.");
+                    status.accept(READ_ONLY);
                 } else {
-                    TuneGrant grant = new TuneGrant(requestId, expiry,
+                    TuneGrant grant = new TuneGrant(
                         System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMs));
                     tuneGrant = grant;
-                    status.accept("Owner-granted tuning active until " + grant.expiresAt + ".");
+                    status.accept("Connected. Tuning available until " + LocalSupportRelaySession.formatEndTime(expiry) + ".");
                     CompletableFuture.delayedExecutor(remainingMs, TimeUnit.MILLISECONDS).execute(() -> {
                         if (tuneGrant == grant && !isTuningAllowed()) {
                             tuneGrant = null;
-                            status.accept("Owner grant expired; ECU writes blocked (read-only).");
+                            status.accept(READ_ONLY);
                         }
                     });
                 }
