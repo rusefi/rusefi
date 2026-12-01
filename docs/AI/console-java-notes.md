@@ -34,6 +34,15 @@ displayed (key events are retargeted to the absent focus owner), so a test can s
 nothing. Invoke the component's own listeners or bound actions directly (see
 `SettingsSearchPopupTest.theTabBarBoxOpensTheSearchWithWhatWasTyped`).
 
+### Native Robot tests on a desktop
+
+Tests that drive real windows with `java.awt.Robot` only run on a non-headless desktop and are
+flaky unless they handle two things. `Robot` returns, even with `setAutoWaitForIdle(true)`,
+before the OS has delivered the native mouse event to Java, so check the result on the EDT
+repeatedly until it holds rather than once. Windows may also open the test window behind the
+IDE, where the robot's mouse lands on the IDE instead; keep the test window always on top for
+the test. `CalibrationPanelWorkspaceTest` has `bringToFront` and `awaitOnEdt` for both.
+
 ### Option-pane dialogs keep their first size
 
 `JOptionPane.showConfirmDialog` sizes its dialog once and does not grow it. If the content's

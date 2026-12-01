@@ -32,6 +32,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -322,7 +324,7 @@ class CalibrationPanelWorkspaceTest {
             Robot robot = new Robot();
             robot.setAutoDelay(60);
             robot.setAutoWaitForIdle(true);
-            robot.waitForIdle();
+            bringToFront(robot, original[0]);
             Point[] point = new Point[1];
             SwingUtilities.invokeAndWait(() -> {
                 JButton split = namedButton(original[0], "Split panel");
@@ -340,6 +342,8 @@ class CalibrationPanelWorkspaceTest {
             robot.mouseMove(point[0].x, point[0].y);
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+            awaitOnEdt("Split replaces the window with three compact ones", () -> !original[0].isDisplayable()
+                && Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing).count() == 3);
             SwingUtilities.invokeAndWait(() -> {
                 assertFalse(original[0].isDisplayable());
                 Window[] children = Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing)
@@ -360,10 +364,11 @@ class CalibrationPanelWorkspaceTest {
                 point[0] = close.getLocationOnScreen();
                 point[0].translate(close.getWidth() / 2, close.getHeight() / 2);
             });
+            robot.waitForIdle();
             robot.mouseMove(point[0].x, point[0].y);
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-            SwingUtilities.invokeAndWait(() -> assertEquals(2, config.getIntProperty("count", 0)));
+            awaitOnEdt("Close removes the window from the layout", () -> config.getIntProperty("count", 0) == 2);
         } finally {
             SwingUtilities.invokeAndWait(() -> {
                 if (workspace[0] != null) {
@@ -378,6 +383,38 @@ class CalibrationPanelWorkspaceTest {
                     throw new AssertionError(e);
                 }
             });
+        }
+    }
+
+    /**
+     * Robot input goes to whatever is on screen at that point, and Windows may open a test window
+     * behind the IDE: keep the window on top for the test (its windows are disposed afterwards).
+     */
+    private static void bringToFront(Robot robot, Window window) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            window.setAlwaysOnTop(true);
+            window.toFront();
+        });
+        robot.waitForIdle();
+        awaitOnEdt("The test window is on screen", window::isShowing);
+    }
+
+    /**
+     * Robot returns before the OS has delivered its native input to Java, so a check made straight
+     * away can run first on a busy machine: check on the EDT until it holds, for up to 3 s.
+     */
+    private static void awaitOnEdt(String message, BooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        boolean[] holds = new boolean[1];
+        while (true) {
+            SwingUtilities.invokeAndWait(() -> holds[0] = condition.getAsBoolean());
+            if (holds[0]) {
+                return;
+            }
+            if (System.nanoTime() > deadline) {
+                fail(message);
+            }
+            Thread.sleep(20);
         }
     }
 
@@ -421,12 +458,15 @@ class CalibrationPanelWorkspaceTest {
             Robot robot = new Robot();
             robot.setAutoDelay(60);
             robot.setAutoWaitForIdle(true);
+            bringToFront(robot, owner[0]);
             Point[] point = new Point[1];
             SwingUtilities.invokeAndWait(() -> {
                 JTextField field = find(workspace[0].getPrimary().getContentPane(), JTextField.class);
                 point[0] = field.getLocationOnScreen();
             });
             robot.mouseMove(point[0].x + 5, point[0].y + 5);
+            awaitOnEdt("Native hover reveals the button over nested editors", () ->
+                find(((JLayer<?>) workspace[0].getContent()).getGlassPane(), JButton.class).isShowing());
             SwingUtilities.invokeAndWait(() -> {
                 JLayer<?> layer = (JLayer<?>) workspace[0].getContent();
                 JButton detach = find(layer.getGlassPane(), JButton.class);
@@ -440,6 +480,8 @@ class CalibrationPanelWorkspaceTest {
             robot.mouseMove(point[0].x + 14, point[0].y + 14);
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+            awaitOnEdt("The click detaches the panel into its own window", () ->
+                Arrays.stream(owner[0].getOwnedWindows()).anyMatch(Window::isShowing));
             SwingUtilities.invokeAndWait(() -> {
                 Window detached = Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing).findFirst().get();
                 assertTrue(detached.getWidth() < owner[0].getWidth());
@@ -468,6 +510,8 @@ class CalibrationPanelWorkspaceTest {
                 owner[0].setVisible(true);
             });
             robot.waitForIdle();
+            awaitOnEdt("The detached window is restored", () ->
+                Arrays.stream(owner[0].getOwnedWindows()).anyMatch(Window::isShowing));
             SwingUtilities.invokeAndWait(() -> {
                 Window detached = Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing).findFirst().get();
                 // [tag:table_window_fit] The saved size was taller than the form: the restored window
