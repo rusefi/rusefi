@@ -2135,8 +2135,10 @@ public class TuningTableView {
             return;
         }
 
-        int firstCol = selectedCols[0] - 1;
-        int lastCol = selectedCols[selectedCols.length - 1] - 1;
+        int[] cols = dataColumns(selectedCols);
+        int firstCol = cols[0];
+        int lastCol = cols[cols.length - 1];
+        double[] positions = axisPositions(model.xBins, cols);
         Double[][] source = copyData(model.data);
         boolean changed = false;
 
@@ -2144,10 +2146,9 @@ public class TuningTableView {
             int row = model.data.length - 1 - selectedRow;
             double firstValue = source[row][firstCol];
             double lastValue = source[row][lastCol];
-            for (int selectedCol : selectedCols) {
-                int col = selectedCol - 1;
-                double position = (double) (col - firstCol) / (lastCol - firstCol);
-                double value = firstValue + position * (lastValue - firstValue);
+            for (int i = 0; i < cols.length; i++) {
+                int col = cols[i];
+                double value = firstValue + positions[i] * (lastValue - firstValue);
                 if (Double.compare(model.data[row][col], value) != 0) {
                     model.data[row][col] = value;
                     changed = true;
@@ -2183,19 +2184,20 @@ public class TuningTableView {
             return;
         }
 
-        int firstRow = selectedRows[0];
-        int lastRow = selectedRows[selectedRows.length - 1];
+        int[] rows = dataRows(model, selectedRows);
+        int firstRow = rows[0];
+        int lastRow = rows[rows.length - 1];
+        double[] positions = axisPositions(model.yBins, rows);
         Double[][] source = copyData(model.data);
         boolean changed = false;
 
         for (int selectedCol : selectedCols) {
             int col = selectedCol - 1;
-            double firstValue = source[model.data.length - 1 - firstRow][col];
-            double lastValue = source[model.data.length - 1 - lastRow][col];
-            for (int selectedRow : selectedRows) {
-                int row = model.data.length - 1 - selectedRow;
-                double position = (double) (selectedRow - firstRow) / (lastRow - firstRow);
-                double value = firstValue + position * (lastValue - firstValue);
+            double firstValue = source[firstRow][col];
+            double lastValue = source[lastRow][col];
+            for (int i = 0; i < rows.length; i++) {
+                int row = rows[i];
+                double value = firstValue + positions[i] * (lastValue - firstValue);
                 if (Double.compare(model.data[row][col], value) != 0) {
                     model.data[row][col] = value;
                     changed = true;
@@ -2219,23 +2221,27 @@ public class TuningTableView {
             return;
         }
 
-        int firstRow = selectedRows[0];
-        int lastRow = selectedRows[selectedRows.length - 1];
-        int firstCol = selectedCols[0] - 1;
-        int lastCol = selectedCols[selectedCols.length - 1] - 1;
+        int[] rows = dataRows(model, selectedRows);
+        int[] cols = dataColumns(selectedCols);
+        int firstRow = rows[0];
+        int lastRow = rows[rows.length - 1];
+        int firstCol = cols[0];
+        int lastCol = cols[cols.length - 1];
+        double[] verticalPositions = axisPositions(model.yBins, rows);
+        double[] horizontalPositions = axisPositions(model.xBins, cols);
         Double[][] source = copyData(model.data);
-        double topLeft = source[model.data.length - 1 - firstRow][firstCol];
-        double topRight = source[model.data.length - 1 - firstRow][lastCol];
-        double bottomLeft = source[model.data.length - 1 - lastRow][firstCol];
-        double bottomRight = source[model.data.length - 1 - lastRow][lastCol];
+        double topLeft = source[firstRow][firstCol];
+        double topRight = source[firstRow][lastCol];
+        double bottomLeft = source[lastRow][firstCol];
+        double bottomRight = source[lastRow][lastCol];
         boolean changed = false;
 
-        for (int selectedRow : selectedRows) {
-            int row = model.data.length - 1 - selectedRow;
-            double verticalPosition = (double) (selectedRow - firstRow) / (lastRow - firstRow);
-            for (int selectedCol : selectedCols) {
-                int col = selectedCol - 1;
-                double horizontalPosition = (double) (col - firstCol) / (lastCol - firstCol);
+        for (int r = 0; r < rows.length; r++) {
+            int row = rows[r];
+            double verticalPosition = verticalPositions[r];
+            for (int c = 0; c < cols.length; c++) {
+                int col = cols[c];
+                double horizontalPosition = horizontalPositions[c];
                 double value = (1 - horizontalPosition) * (1 - verticalPosition) * topLeft
                     + horizontalPosition * (1 - verticalPosition) * topRight
                     + (1 - horizontalPosition) * verticalPosition * bottomLeft
@@ -2250,6 +2256,64 @@ public class TuningTableView {
         if (changed) {
             commitDiscreteEdit(model, selectedRows, table.getSelectedColumns());
         }
+    }
+
+    /** Data rows of the selected view rows, in selection order: the top row shows the last data row. */
+    private static int[] dataRows(TuningTableModel model, int[] selectedRows) {
+        int[] rows = new int[selectedRows.length];
+        for (int i = 0; i < selectedRows.length; i++) {
+            rows[i] = model.data.length - 1 - selectedRows[i];
+        }
+        return rows;
+    }
+
+    /** Data columns of the selected value columns; column 0 is the load axis. */
+    private static int[] dataColumns(int[] selectedValueColumns) {
+        int[] cols = new int[selectedValueColumns.length];
+        for (int i = 0; i < selectedValueColumns.length; i++) {
+            cols[i] = selectedValueColumns[i] - 1;
+        }
+        return cols;
+    }
+
+    /**
+     * Where each of {@code indices} sits between the first and the last of them, from 0 to 1, by
+     * its axis value: the firmware interpolates between breakpoints by axis value, so a ramp
+     * placed this way is straight for the engine even on unevenly spaced bins. Where the
+     * breakpoints between the two ends are missing or do not rise (or fall) strictly, such as an
+     * axis being edited or a repeated breakpoint, the indices are placed evenly instead.
+     */
+    static double[] axisPositions(Double[] bins, int[] indices) {
+        int first = indices[0];
+        int last = indices[indices.length - 1];
+        boolean byAxis = strictlyMonotonic(bins, Math.min(first, last), Math.max(first, last));
+        double[] positions = new double[indices.length];
+        for (int i = 0; i < indices.length; i++) {
+            positions[i] = byAxis
+                ? (bins[indices[i]] - bins[first]) / (bins[last] - bins[first])
+                : (double) (indices[i] - first) / (last - first);
+        }
+        return positions;
+    }
+
+    private static boolean strictlyMonotonic(Double[] bins, int from, int to) {
+        if (bins == null || from < 0 || to >= bins.length || from == to) {
+            return false;
+        }
+        int direction = 0;
+        for (int i = from; i <= to; i++) {
+            if (bins[i] == null || !Double.isFinite(bins[i])) {
+                return false;
+            }
+            if (i > from) {
+                int step = Double.compare(bins[i], bins[i - 1]);
+                if (step == 0 || direction != 0 && step != direction) {
+                    return false;
+                }
+                direction = step;
+            }
+        }
+        return true;
     }
 
     private void smoothSelection() {

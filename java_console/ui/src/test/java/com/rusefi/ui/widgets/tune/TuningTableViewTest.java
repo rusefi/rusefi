@@ -1476,6 +1476,99 @@ public class TuningTableViewTest {
         assertArrayEquals(new Double[]{40.0, 50.0, 60.0}, data[2]);
     }
 
+    /** The firmware interpolates by axis value, so a ramp across uneven RPM bins is spaced by RPM. */
+    @Test
+    public void testHorizontalInterpolationFollowsUnevenAxisValues() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        Double[][] data = {{10.0, 0.0, 0.0, 45.0}};
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{500.0, 1000.0, 2000.0, 4000.0}, new Double[]{1.0}, 1));
+        table.setRowSelectionInterval(0, 0);
+        table.setColumnSelectionInterval(1, 4);
+
+        pressKey(table, "H");
+
+        assertValues(new double[]{10, 15, 25, 45}, data[0]);
+    }
+
+    @Test
+    public void testVerticalInterpolationFollowsUnevenAxisValues() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        // low loads at the bottom: view row 0 shows data row 3 (load 100)
+        Double[][] data = {{0.0}, {99.0}, {99.0}, {80.0}};
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{1.0}, new Double[]{20.0, 30.0, 60.0, 100.0}, 1));
+        table.setRowSelectionInterval(0, 3);
+        table.setColumnSelectionInterval(1, 1);
+
+        findButton(view.getContent(), "V").doClick();
+
+        assertValues(new double[]{0, 10, 40, 80}, new double[]{data[0][0], data[1][0], data[2][0], data[3][0]});
+    }
+
+    @Test
+    public void testBilinearInterpolationFollowsUnevenAxisValues() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        // corners of 10 * x + 100 * y: the fill must reproduce it at every breakpoint
+        Double[][] data = {
+            {0.0, 99.0, 40.0},
+            {99.0, 99.0, 99.0},
+            {400.0, 99.0, 440.0}
+        };
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{0.0, 1.0, 4.0}, new Double[]{0.0, 3.0, 4.0}, 1));
+        table.setRowSelectionInterval(0, 2);
+        table.setColumnSelectionInterval(1, 3);
+
+        findButton(view.getContent(), "Interpolate").doClick();
+
+        assertValues(new double[]{0, 10, 40}, data[0]);
+        assertValues(new double[]{300, 310, 340}, data[1]);
+        assertValues(new double[]{400, 410, 440}, data[2]);
+    }
+
+    @Test
+    public void testInterpolationSpacesCellsEvenlyWhenTheAxisDoesNotRise() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        Double[][] data = {{10.0, 0.0, 0.0, 40.0}};
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{500.0, 1000.0, 1000.0, 4000.0}, new Double[]{1.0}, 1));
+        table.setRowSelectionInterval(0, 0);
+        table.setColumnSelectionInterval(1, 4);
+
+        findButton(view.getContent(), "Interpolate").doClick();
+
+        assertValues(new double[]{10, 20, 30, 40}, data[0]);
+    }
+
+    @Test
+    public void testAxisPositionsFollowEitherDirection() {
+        assertArrayEquals(new double[]{0, 0.4, 0.5, 1},
+            TuningTableView.axisPositions(new Double[]{100.0, 60.0, 50.0, 0.0}, new int[]{0, 1, 2, 3}), 1e-9,
+            "a falling axis");
+        assertArrayEquals(new double[]{0, 0.4, 0.5, 1},
+            TuningTableView.axisPositions(new Double[]{0.0, 50.0, 60.0, 100.0}, new int[]{3, 2, 1, 0}), 1e-9,
+            "a rising axis selected from its end, as table rows are");
+        assertArrayEquals(new double[]{0, 0.5, 1},
+            TuningTableView.axisPositions(null, new int[]{0, 1, 2}), 1e-9, "no axis: evenly");
+    }
+
+    private static void assertValues(double[] expected, Double[] actual) {
+        double[] values = new double[actual.length];
+        for (int i = 0; i < actual.length; i++) {
+            values[i] = actual[i];
+        }
+        assertValues(expected, values);
+    }
+
+    private static void assertValues(double[] expected, double[] actual) {
+        assertArrayEquals(expected, actual, 1e-9);
+    }
+
     @Test
     public void testSmoothUsesSnapshotAndTwentyFivePercentBlend() {
         TuningTableView view = new TuningTableView("Test");
