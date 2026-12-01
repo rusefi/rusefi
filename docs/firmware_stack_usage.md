@@ -12,8 +12,8 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | 184 | normal SPI sensor read | 24 | 24 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | bench test | 1600 | 148 | idle production worker | 1932 | 1932 | PROXY +0; partial proxy: 33 unknown, 6 indirect, recursion |
-| firmware | CAN RX | 768 | 440 | CAN serial receive | 1244 | 1364 | REVIEW PROXY +120; partial proxy: 59 unknown, 29 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1364 | NOT REVIEWED: 37 unknown, 9 indirect, recursion |
+| firmware | CAN RX | 768 | 440 | CAN serial receive | 1244 | 1364 | REVIEW PROXY +120; partial proxy: 59 unknown, 30 indirect, recursion |
+| firmware | CAN TX | 1536 | - | - | - | 1364 | NOT REVIEWED: 37 unknown, 10 indirect, recursion |
 | firmware | electronic throttle | 512 | 304 | normal ETB update | 556 | 652 | REVIEW PROXY +96; partial proxy: 19 unknown, 3 indirect, recursion |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -70,8 +70,8 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | bench test | 1600 | - | - | - | 716 | NOT REVIEWED: 20 unknown, 3 indirect, recursion |
-| firmware | CAN RX | 768 | 296 | normal IOBox receive | 1212 | 1252 | REVIEW PROXY +40; partial proxy: 51 unknown, 29 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1260 | NOT REVIEWED: 27 unknown, 9 indirect, recursion |
+| firmware | CAN RX | 768 | 296 | normal IOBox receive | 1212 | 1252 | REVIEW PROXY +40; partial proxy: 51 unknown, 30 indirect, recursion |
+| firmware | CAN TX | 1536 | - | - | - | 1260 | NOT REVIEWED: 27 unknown, 10 indirect, recursion |
 | firmware | electronic throttle | 512 | 256 | normal ETB update | 8 | 8 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -127,8 +127,8 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
 | firmware | bench test | 1600 | - | - | - | 1940 | NOT REVIEWED: 33 unknown, 6 indirect, recursion |
-| firmware | CAN RX | 768 | - | - | - | 1356 | NOT REVIEWED: 63 unknown, 32 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1372 | NOT REVIEWED: 38 unknown, 10 indirect, recursion |
+| firmware | CAN RX | 768 | - | - | - | 1356 | NOT REVIEWED: 63 unknown, 33 indirect, recursion |
+| firmware | CAN TX | 1536 | - | - | - | 1372 | NOT REVIEWED: 38 unknown, 11 indirect, recursion |
 | firmware | electronic throttle | 512 | - | - | - | 660 | NOT REVIEWED: 19 unknown, 3 indirect, recursion |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -186,8 +186,8 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
 | firmware | bench test | 1600 | - | - | - | 1908 | NOT REVIEWED: 26 unknown, 6 indirect, recursion |
-| firmware | CAN RX | 768 | - | - | - | 1388 | NOT REVIEWED: 54 unknown, 33 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1372 | NOT REVIEWED: 30 unknown, 11 indirect, recursion |
+| firmware | CAN RX | 768 | - | - | - | 1388 | NOT REVIEWED: 54 unknown, 34 indirect, recursion |
+| firmware | CAN TX | 1536 | - | - | - | 1372 | NOT REVIEWED: 30 unknown, 12 indirect, recursion |
 | firmware | electronic throttle | 512 | - | - | - | 652 | NOT REVIEWED: 12 unknown, 3 indirect, recursion |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
