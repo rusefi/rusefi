@@ -98,9 +98,12 @@ use the direct-call proxy as the measurement: indirect calls, unknown frames,
 recursion, interrupts, and context switches can make it too small.
 
 3. Update the profile row's Retained bytes, Proxy snapshot, and Scenario. The
-scenario must say what was exercised, for example `SD exFAT log creation`.
-The next report compares Current proxy to that snapshot and flags growth for
-review.
+   scenario must say what was exercised, for example `SD exFAT log creation`.
+   The next report compares Current proxy to that snapshot and flags growth for
+   review. If the proxy calculation changes, keep Retained and Scenario but set
+   Proxy to `-` until a report from the new calculation provides a fresh snapshot.
+   Such rows say `PROXY NEEDS REBASELINE` and do not flag proxy growth until
+   their snapshots are updated; the reviewed-budget check still applies.
 
 ## Run Locally
 
@@ -138,6 +141,16 @@ java -cp java_tools/gcc_map_reader/build/libs/gcc_map_reader-all.jar \
 - **Current proxy** is the estimate from the current build.
 - `REVIEW PROXY +N` means the estimate grew and the scenario should be reviewed.
 - `NOT REVIEWED` means no retained scenario exists for that root.
+
+Calls into the fatal error functions (`chSysHalt`, `chDbgPanic3`,
+`__assert_func`, `firmwareError`, `firmwareErrorV`) are not followed from
+ordinary code. Nearly every function reaches one of them through an RTOS debug
+check, and the error reporting below them calls back into the RTOS, so following
+them made one recursive component out of error reporting, formatting and the
+scheduler and charged it to every stack. The **Fatal Error Path** section lists
+their own depth once: whichever stack hits a fatal error needs that much on top
+of its depth at that moment. `--fatal-function <name>` (repeatable) replaces the
+list, `--follow-fatal-calls` restores the old behaviour.
 
 Indirect calls, unknown frames, recursion, interrupts, and context switching can
 make the proxy incomplete. The report lists these limitations rather than
