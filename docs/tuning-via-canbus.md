@@ -127,6 +127,11 @@ and start the tuner; the port is listed as `SLCAN:COM5` or similar.
     ECU-to-tuner frames,
   - `isotp_flow_control_timeout_ms` is how long the tuner waits for the ECU's
     go-ahead on a multi-frame request (default 200 ms).
+- **Check what the tuner opened**: every time a CAN adapter is opened, the tuner log
+  has a line naming the transport and the IDs in use, for example
+  `CAN tuning stream opened on PCAN PCAN_USBBUS1 at 500 kbit/s: tuner TX (to ECU) SID 0x710, tuner RX (from ECU) SID 0x720`.
+  SLCAN and SocketCAN report their serial port or interface name the same way. If the
+  adapter cannot be opened the log has `Error initializing <transport>: <reason>`.
 - **Not sure the ECU is alive on the bus, or which tuning IDs it uses**: turn on
   "Board state broadcast" (`enableExtendedCanBroadcast`) over USB and watch the bus
   with a CAN sniffer. The ECU then sends extended (29-bit) ID `0x770017` every 250 ms

@@ -22,10 +22,14 @@ public class SocketCANHelper {
     private static final long ENOBUFS_RETRY_DELAY_MS = 1;
     private static Logging log = getLogging(SocketCANIoStream.class);
 
+    static String deviceName() {
+        return System.getProperty("CAN_DEVICE_NAME", "can0");
+    }
+
     @NotNull
     public static RawCanChannel createSocket() {
         try {
-            NetworkDevice canInterface = NetworkDevice.lookup(System.getProperty("CAN_DEVICE_NAME", "can0"));
+            NetworkDevice canInterface = NetworkDevice.lookup(deviceName());
             return createSocket(canInterface, CanChannels::newRawChannel);
         } catch (IOException e) {
             throw new IllegalStateException("Error looking up", e);

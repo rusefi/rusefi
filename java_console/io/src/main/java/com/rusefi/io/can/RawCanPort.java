@@ -13,4 +13,9 @@ public interface RawCanPort extends AutoCloseable {
 
     @Override
     void close() throws IOException;
+
+    /** Transport and endpoint for log messages, for example the adapter channel or serial port. */
+    default String describe() {
+        return getClass().getSimpleName();
+    }
 }

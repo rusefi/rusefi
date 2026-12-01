@@ -62,6 +62,11 @@ public class PCanRawPort implements RawCanPort {
     }
 
     @Override
+    public String describe() {
+        return "PCAN " + channel + " at 500 kbit/s";
+    }
+
+    @Override
     public void open(CanAddress receiveAddress) throws IOException {
         Objects.requireNonNull(receiveAddress, "receiveAddress");
         synchronized (lifecycleLock) {

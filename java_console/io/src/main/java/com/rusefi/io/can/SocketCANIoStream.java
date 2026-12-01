@@ -71,7 +71,9 @@ public class SocketCANIoStream extends AbstractIoStream {
 
     @Nullable
     public static SocketCANIoStream create() {
-        return new SocketCANIoStream();
+        SocketCANIoStream stream = new SocketCANIoStream();
+        log.info(CanTuningIds.openedMessage("SocketCAN " + SocketCANHelper.deviceName()));
+        return stream;
     }
 
     @Override

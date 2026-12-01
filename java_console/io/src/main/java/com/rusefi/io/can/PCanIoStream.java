@@ -80,10 +80,10 @@ public class PCanIoStream extends AbstractIoStream {
         try {
             can.open(new CanAddress(CAN_ECU_SERIAL_TX_ID, false));
         } catch (IOException e) {
-            statusListener.logLine("Error initializing PCAN: " + e.getMessage());
+            statusListener.logLine("Error initializing " + can.describe() + ": " + e.getMessage());
             return null;
         }
-        statusListener.logLine("Creating PCAN stream...");
+        statusListener.logLine(CanTuningIds.openedMessage(can.describe()));
         return new PCanIoStream(can, statusListener);
     }
 
@@ -144,7 +144,7 @@ public class PCanIoStream extends AbstractIoStream {
                         } catch (IOException e) {
                             if (!isClosed()) {
                                 statusListener.logLine("Unable to read the CAN message: " + e.getMessage());
-                                log.error("PCAN read failed", e);
+                                log.error(can.describe() + " read failed", e);
                                 close();
                             }
                         }
@@ -200,8 +200,8 @@ public class PCanIoStream extends AbstractIoStream {
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             } catch (RuntimeException e) {
-                statusListener.logLine("PCAN decode failed: " + e.getMessage());
-                log.error("PCAN ISO-TP decode failed", e);
+                statusListener.logLine(can.describe() + " decode failed: " + e.getMessage());
+                log.error(can.describe() + " ISO-TP decode failed", e);
                 close();
                 throw e;
             }
@@ -240,8 +240,8 @@ public class PCanIoStream extends AbstractIoStream {
             // before super.close(), since close listeners may immediately reconnect.
             can.close();
         } catch (IOException e) {
-            statusListener.logLine("Unable to close PCAN: " + e.getMessage());
-            log.error("PCAN close failed", e);
+            statusListener.logLine("Unable to close " + can.describe() + ": " + e.getMessage());
+            log.error(can.describe() + " close failed", e);
         } finally {
             // This also makes close idempotent if a close listener throws.
             super.close();

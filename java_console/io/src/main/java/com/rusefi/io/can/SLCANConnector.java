@@ -45,6 +45,11 @@ public final class SLCANConnector implements RawCanPort {
     }
 
     @Override
+    public String describe() {
+        return "SLCAN " + port + " (bitrate S" + bitrate + ")";
+    }
+
+    @Override
     public void open(CanAddress receiveAddress) throws IOException {
         this.receiveAddress = receiveAddress;
         serial = opener.get();
