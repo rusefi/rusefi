@@ -147,6 +147,16 @@ public class ConsoleUI {
         }
     }
 
+    public boolean hasPendingRemoteTune() {
+        return tuningPane != null && tuningPane.hasPendingRemoteTune();
+    }
+
+    public void reviewPendingRemoteTune() {
+        if (tuningPane != null) {
+            tuningPane.reviewPendingRemoteTune();
+        }
+    }
+
     /**
      * On the EDT, adopts one final remote snapshot without echoing it to the ECU or creating undo
      * history. Pass null for {@code burnedBaseline} when the remote session did not burn.

@@ -4,13 +4,16 @@ import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.field.IniField;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.maintenance.OfflineTuneLoader;
+import com.rusefi.maintenance.OfflineEditMigration;
 import com.rusefi.maintenance.jobs.AsyncJob;
 import com.rusefi.maintenance.jobs.AsyncJobExecutor;
 import com.rusefi.maintenance.jobs.JobHelper;
 import com.rusefi.tune.xml.Msq;
+import com.rusefi.tune.xml.Constant;
 import com.rusefi.tune.xml.MsqFactory;
 import com.rusefi.util.RestorePointStore;
 import com.rusefi.ui.UIContext;
@@ -83,6 +86,22 @@ public class TuningToolbarWidget {
     // or the starting ECU image, so an untouched ECU tune does not prompt to be saved.
     private Map<Integer, ConfigurationImage> savedPages = Map.of();
     private String savedLayoutSignature;
+    private final List<PendingRemoteTune> pendingRemoteTunes = new ArrayList<>();
+    private CompletableFuture<TuneReviewDialog.Decision> pendingRemoteReview;
+    private Consumer<Boolean> pendingResendEnabled;
+    private boolean remoteResendInProgress;
+
+    static final class PendingRemoteTune {
+        final IniFileModel ini;
+        final ConfigurationImage baseline;
+        final ConfigurationImage edited;
+
+        PendingRemoteTune(IniFileModel ini, ConfigurationImage baseline, ConfigurationImage edited) {
+            this.ini = ini;
+            this.baseline = baseline.clone();
+            this.edited = edited.clone();
+        }
+    }
 
     private static final class TuneSnapshot {
         final ConfigurationImage main;
@@ -278,6 +297,9 @@ public class TuningToolbarWidget {
         undoButton.setEnabled(editable && !undoStack.isEmpty());
         redoButton.setEnabled(editable && !redoStack.isEmpty());
         updateLoadControls();
+        if (pendingResendEnabled != null) {
+            pendingResendEnabled.accept(editable);
+        }
     }
 
     /**
@@ -1143,7 +1165,7 @@ public class TuningToolbarWidget {
     }
 
     public boolean isReviewInProgress() {
-        return loadInProgress;
+        return loadInProgress || remoteResendInProgress;
     }
 
     void adoptReviewedTune(CalibrationDialogWidget right, AtomicReference<String> currentKey, IniFileModel ini,
@@ -1655,6 +1677,136 @@ public class TuningToolbarWidget {
         this.reviewHost = reviewHost;
     }
 
+    public void capturePendingRemoteTune(IniFileModel previousIni) {
+        ConfigurationImage edited = sessionImage.get();
+        if (previousIni != null && baselineImage != null && edited != null && !sameImage(baselineImage, edited)) {
+            pendingRemoteTunes.add(new PendingRemoteTune(previousIni, baselineImage, edited));
+        }
+    }
+
+    public boolean hasPendingRemoteTune() {
+        return !pendingRemoteTunes.isEmpty();
+    }
+
+    static TuneLoadPlan pendingRemotePlan(List<PendingRemoteTune> pending, IniFileModel ini, ConfigurationImage ecuRam) {
+        Map<Integer, ConfigurationImage> base = Map.of(0, ecuRam);
+        Map<Integer, ConfigurationImage> desired = base;
+        List<String> warnings = new ArrayList<>();
+        for (PendingRemoteTune tune : pending) {
+            if (ini == tune.ini || ini.getSignature() != null && ini.getSignature().equals(tune.ini.getSignature())) {
+                TuneLoadPlan edits = TuneLoadPlan.create(tune.ini, Map.of(0, tune.baseline), Map.of(0, tune.edited), List.of());
+                desired = edits.select(Set.copyOf(edits.changes()), desired);
+                warnings.addAll(edits.warnings());
+            } else {
+                OfflineEditMigration.Plan migration = OfflineEditMigration.computePlan(tune.baseline, tune.edited, tune.ini, ini);
+                for (String name : migration.incompatible) {
+                    warnings.add("Cannot re-send " + name + ": it is not in the connected ECU’s firmware.");
+                }
+                Map<String, Constant> oldValues = MsqFactory.valueOf(tune.baseline, tune.ini).getConstantsAsMap();
+                ConfigurationImage before = ecuRam;
+                ConfigurationImage after = ecuRam;
+                for (Constant change : migration.migratable) {
+                    String name = change.getName();
+                    IniField field = ini.findIniField(name).orElseThrow();
+                    if (field.getPageIndex() != 0 || !oldValues.containsKey(name)) {
+                        warnings.add("Cannot re-send " + name + " to the connected ECU.");
+                        continue;
+                    }
+                    ConfigurationImage previousValue = before.clone();
+                    ConfigurationImage newValue = after.clone();
+                    try {
+                        TuneLoadPreparation.applyTuneConstant(oldValues.get(name), field, previousValue);
+                        TuneLoadPreparation.applyTuneConstant(change, field, newValue);
+                        before = previousValue;
+                        after = newValue;
+                    } catch (RuntimeException e) {
+                        warnings.add("Cannot re-send " + name + ": " + e.getMessage());
+                    }
+                }
+                // Compare the old and new values in the new layout before overlaying them;
+                // untouched cells in a migrated table must retain the ECU's current values.
+                TuneLoadPlan edits = TuneLoadPlan.create(ini, Map.of(0, before), Map.of(0, after), List.of());
+                desired = edits.select(Set.copyOf(edits.changes()), desired);
+                warnings.addAll(edits.warnings());
+            }
+        }
+        return TuneLoadPlan.create(ini, base, desired, warnings);
+    }
+
+    public void reviewPendingRemoteTune(CalibrationDialogWidget right, AtomicReference<String> currentKey) {
+        BinaryProtocol bp = uiContext.getBinaryProtocol();
+        IniFileModel ini = uiContext.iniFileState.getIniFileModel();
+        if (!hasPendingRemoteTune() || pendingRemoteReview != null || remoteResendInProgress || bp == null || bp.isClosed()
+                || bp.getControllerConfiguration() == null || ini == null) {
+            return;
+        }
+        ConfigurationImage ram = bp.getControllerConfiguration().clone();
+        if (burnInProgress || loadInProgress || !sameImage(ram, sessionImage.get())) {
+            errorHandler.accept("Finish your current tune edits before reviewing changes from the previous connection.");
+            return;
+        }
+        TuneLoadPlan plan;
+        try {
+            plan = pendingRemotePlan(pendingRemoteTunes, ini, ram);
+        } catch (RuntimeException e) {
+            errorHandler.accept("Couldn’t compare the pending tune with the connected ECU: " + e.getMessage());
+            return;
+        }
+        if (plan.changes().isEmpty() && plan.warnings().isEmpty()) {
+            clearPendingRemoteTune();
+            return;
+        }
+        long connection = connectionGeneration;
+        long edit = editGeneration;
+        CompletableFuture<TuneReviewDialog.Decision> review = new CompletableFuture<>();
+        pendingRemoteReview = review;
+        review.thenAccept(decision -> SwingUtilities.invokeLater(() -> {
+            pendingRemoteReview = null;
+            pendingResendEnabled = null;
+            if (decision == null) {
+                return;
+            }
+            if (!uiContext.isRemoteTuningAllowed()) {
+                errorHandler.accept("Tuning access is required to re-send changes. You can review them again once access is restored.");
+                return;
+            }
+            remoteResendInProgress = true;
+            uiContext.setTuneReviewInProgress(true);
+            submit.accept(() -> {
+                try {
+                    requireCurrentReview(bp, ini, connection, edit);
+                    Map<Integer, ConfigurationImage> applied = applyReviewedTuneToRam(bp, plan, decision.selected,
+                        Map.of(0, ram), () -> requireCurrentReview(bp, ini, connection, edit));
+                    SwingUtilities.invokeLater(() -> {
+                        remoteResendInProgress = false;
+                        uiContext.setTuneReviewInProgress(false);
+                        if (sameLiveConnection(bp, connection) && editGeneration == edit) {
+                            publishLoadedPages(right, currentKey, ini, applied);
+                            if (decision.selected.size() == plan.changes().size() && plan.warnings().isEmpty()) {
+                                clearPendingRemoteTune();
+                            }
+                        }
+                    });
+                } catch (RuntimeException ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        remoteResendInProgress = false;
+                        uiContext.setTuneReviewInProgress(false);
+                        errorHandler.accept("Couldn’t re-send tune changes: " + ex.getMessage());
+                    });
+                }
+            });
+        }));
+        TuneReviewDialog.showPendingRemoteTune(plan, reviewHost, review, setEnabled -> {
+            pendingResendEnabled = setEnabled;
+            setEnabled.accept(uiContext.isRemoteTuningAllowed());
+        });
+    }
+
+    private void clearPendingRemoteTune() {
+        pendingRemoteTunes.clear();
+        uiContext.setRemoteSupportStatus(uiContext.getRemoteSupportStatus());
+    }
+
     /** File menu actions can run before the lazy Tuning tab is attached to the console. */
     public void setDialogOwner(Window owner) {
         dialogOwner = owner;
@@ -1711,6 +1863,9 @@ public class TuningToolbarWidget {
      */
     public void onDisconnect() {
         connectionGeneration++;
+        if (pendingRemoteReview != null) {
+            pendingRemoteReview.complete(null);
+        }
         undoCommitTimer.stop();
         uploadTimer.stop();
         undoStack.clear();

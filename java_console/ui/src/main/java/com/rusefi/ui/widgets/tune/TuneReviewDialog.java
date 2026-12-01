@@ -65,11 +65,25 @@ final class TuneReviewDialog {
 
     static void show(String fileName, TuneLoadPlan plan, boolean connected, boolean restoring, Function<JComponent, Runnable> host,
                      CompletableFuture<Decision> decision) {
+        show(fileName, plan, connected, restoring, host, decision, null);
+    }
+
+    static void showPendingRemoteTune(TuneLoadPlan plan, Function<JComponent, Runnable> host,
+                                      CompletableFuture<Decision> decision, Consumer<Consumer<Boolean>> onApplyEnabled) {
+        show("Pending remote tune changes", plan, true, false, host, decision, onApplyEnabled);
+    }
+
+    private static void show(String fileName, TuneLoadPlan plan, boolean connected, boolean restoring,
+                             Function<JComponent, Runnable> host, CompletableFuture<Decision> decision,
+                             Consumer<Consumer<Boolean>> onApplyEnabled) {
         if (decision.isDone()) {
             return;
         }
-        Review review = new Review(plan.changes(), plan.warnings(), connected, restoring);
+        Review review = new Review(plan.changes(), plan.warnings(), connected, restoring, onApplyEnabled != null);
         review.onDecision = decision::complete;
+        if (onApplyEnabled != null) {
+            onApplyEnabled.accept(review::setApplyAllowed);
+        }
         JPanel card = new JPanel(new BorderLayout(0, 4));
         TuningStyle.styleCard(card, 0, 0);
         JLabel title = new JLabel((restoring ? "Review restore point: " : "Review tune: ") + fileName);
@@ -140,12 +154,18 @@ final class TuneReviewDialog {
         private final JLabel partialSelection = new JLabel("<html><b>New</b> shows the full incoming tune. "
             + "If you skip unit or axis settings, the selected values may be interpreted differently.</html>");
         private Consumer<Decision> onDecision = result -> { };
+        private boolean applyAllowed = true;
 
         Review(List<TuneLoadPlan.Change> changes, List<String> warnings, boolean connected) {
             this(changes, warnings, connected, false);
         }
 
         Review(List<TuneLoadPlan.Change> changes, List<String> warnings, boolean connected, boolean restoring) {
+            this(changes, warnings, connected, restoring, false);
+        }
+
+        Review(List<TuneLoadPlan.Change> changes, List<String> warnings, boolean connected, boolean restoring,
+               boolean resending) {
             this.changes = changes;
             selected = new boolean[changes.size()];
             for (int i = 0; i < selected.length; i++) {
@@ -214,7 +234,8 @@ final class TuneReviewDialog {
             content.add(split, BorderLayout.CENTER);
 
             JPanel actions = new JPanel(new BorderLayout(8, 0));
-            String caution = restoring ? "Restoring is one undoable edit. No changes are burned or saved to disk."
+            String caution = resending ? "Re-sending requires tuning access and writes to ECU RAM only."
+                    : restoring ? "Restoring is one undoable edit. No changes are burned or saved to disk."
                     : connected
                     ? "Apply to RAM is temporary. Apply and Burn saves the affected pages, including any edits already in ECU RAM on those pages."
                     : "Changes are made to the offline tune only.";
@@ -223,7 +244,8 @@ final class TuneReviewDialog {
                     BorderLayout.CENTER);
             JPanel buttons = new JPanel();
             cancel.setText(changes.isEmpty() ? "Close" : "Cancel");
-            apply.setText(restoring ? "Restore selected as changes" : connected ? "Apply selected to ECU RAM" : "Apply selected offline");
+            apply.setText(resending ? "Re-send selected to ECU RAM"
+                : restoring ? "Restore selected as changes" : connected ? "Apply selected to ECU RAM" : "Apply selected offline");
             apply.setToolTipText(restoring ? "Restore only the selected settings without burning or saving."
                 : connected
                     ? "Apply selected tune changes to ECU RAM. Burn/save is a separate action."
@@ -234,7 +256,7 @@ final class TuneReviewDialog {
             cancel.addActionListener(e -> onDecision.accept(null));
             buttons.add(cancel);
             buttons.add(apply);
-            if (connected && !restoring) {
+            if (connected && !restoring && !resending) {
                 buttons.add(applyAndBurn);
             }
             actions.add(buttons, BorderLayout.EAST);
@@ -243,6 +265,9 @@ final class TuneReviewDialog {
         }
 
         private void accept(boolean burn) {
+            if (!applyAllowed) {
+                return;
+            }
             if (changeTable.isEditing() && !changeTable.getCellEditor().stopCellEditing()) {
                 return;
             }
@@ -485,6 +510,11 @@ final class TuneReviewDialog {
             return panel;
         }
 
+        private void setApplyAllowed(boolean allowed) {
+            applyAllowed = allowed;
+            updateApply();
+        }
+
         private void updateApply() {
             boolean allSelected = true;
             for (boolean include : selected) {
@@ -498,7 +528,7 @@ final class TuneReviewDialog {
                 anySelected |= include;
             }
             partialSelection.setVisible(anySelected && !allSelected);
-            apply.setEnabled(anySelected);
+            apply.setEnabled(anySelected && applyAllowed);
             applyAndBurn.setEnabled(anySelected);
         }
 

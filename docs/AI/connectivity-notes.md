@@ -172,11 +172,19 @@ request. The owner Console ends remote tuning, adopts the tune, and starts
 the local Device job on the same live ECU. The owner downloads and validates
 the firmware; relay traffic carries neither a firmware file nor a file path.
 The local job does not depend on the support connection.
-After the handoff, both WebSockets stay open for status only. The relay
-blocks ECU data and new attachments until the session ends. The operator
-banner shows the update phase, percentage, and result from the owner; if
-the status connection drops, the local job continues. A completed report
-does not verify the firmware version after reconnect.
+During firmware updates and temporary ECU disconnects, the existing WebSockets
+stay open while ECU forwarding and new attachments are blocked. The operator
+banner shows local firmware progress; losing that connection does not cancel
+the job. An update result does not verify the installed firmware version.
+
+With reconnect-capable Consoles and relay, the owner waits for the ECU to
+return and load its tune before both Consoles open fresh ECU streams. The
+relay clears queued frame acknowledgements and the old lease; an operator who
+previously had write access gets a new lease only after CRC verification and
+the owner's local-edit and tune-review checks. The tuner’s diff compares
+pending edits from the previous connection with the freshly read RAM. It can
+re-send selected changes to RAM after the fresh grant. Closing the diff keeps
+it available from **Review Pending Changes**; reconnect never replays edits.
 
 The legacy proxy below is separate from the opt-in, loopback-only
 `LocalReadOnlyEcuServer` described in [Java Frontend App](frontend-app.md).

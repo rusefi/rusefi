@@ -3,9 +3,13 @@ package com.rusefi.ui.console;
 import com.opensr5.ConfigurationImage;
 import com.rusefi.ConsoleUI;
 import com.rusefi.Listener;
+import com.rusefi.TestHelper;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.binaryprotocol.IniFileProvider;
 import com.rusefi.binaryprotocol.IniNotFoundException;
 import com.rusefi.config.generated.Integration;
+import com.rusefi.io.ConnectionStatusLogic;
+import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import com.rusefi.io.tcp.BinaryProtocolServer;
@@ -18,6 +22,7 @@ import com.rusefi.io.tcp.ServerSocketReference;
 import com.rusefi.io.tcp.TcpIoStream;
 import com.rusefi.proxy.MockIniFileProvider;
 import com.rusefi.ui.RemoteSupportOperatorSession;
+import com.rusefi.ui.UIContext;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
@@ -54,7 +59,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class LocalSupportPairingDialogTest {
-    private enum SessionEnd { OWNER, TUNER, FIRMWARE_UPDATE, FIRMWARE_HANDOFF_FAILED, FIRMWARE_STATUS_LOST }
+    private enum SessionEnd { OWNER, TUNER, USB_LOST, USB_LOST_WITH_PENDING_EDITS, FIRMWARE_UPDATE,
+        FIRMWARE_HANDOFF_FAILED, FIRMWARE_STATUS_LOST }
     @Test
     void operatorAdapterReportsGrantRevokeAndOwnerLoss() throws Exception {
         String url = System.getenv("RUSEFI_LOCAL_RELAY_URL");
@@ -114,6 +120,84 @@ class LocalSupportPairingDialogTest {
     }
 
     @Test
+    void usbDisconnectDuringSupport() throws Exception, IniNotFoundException {
+        verifyTuneHandoff(SessionEnd.USB_LOST);
+    }
+
+    @Test
+    void operatorLinkManagerReloadsTuneThroughTheExistingSession() throws Exception, IniNotFoundException {
+        String url = System.getenv("RUSEFI_LOCAL_RELAY_URL");
+        assumeTrue(url != null && url.startsWith("http://localhost:"));
+        URI backend = URI.create(url);
+        LocalSupportRelaySession pairing = LocalSupportRelaySession.create(backend);
+        IniFileProvider previousProvider = BinaryProtocol.iniFileProvider;
+        MockIniFileProvider.install();
+        ConfigurationImage tune = new ConfigurationImage(new byte[15000], ByteOrder.LITTLE_ENDIAN);
+        tune.getContent()[13] = 42;
+        UIContext tuner = new UIContext();
+        AtomicReference<Socket> ownerSocket = new AtomicReference<>();
+        CountDownLatch ownerReadTune = new CountDownLatch(2);
+        CountDownLatch tunerReloaded = new CountDownLatch(2);
+        ConnectionStatusLogic.Listener connectionListener = connected -> {
+            if (ConnectionStatusLogic.INSTANCE.getValue() == ConnectionStatusValue.CONNECTED) {
+                tunerReloaded.countDown();
+            }
+        };
+        ConnectionStatusLogic.INSTANCE.addListener(connectionListener);
+        try (LinkManager host = new LinkManager().setNeedPullData(false);
+             LinkManager operatorLink = tuner.getLinkManager().setNeedPullData(false);
+             TestHelper.VirtualController simulator = TestHelper.createVirtualController(0, tune, new BinaryProtocolServer.Context());
+             TcpIoStream firstEcu = new TcpIoStream("first ECU stream", new Socket("127.0.0.1", simulator.getPort()));
+             TcpIoStream nextEcu = new TcpIoStream("next ECU stream", new Socket("127.0.0.1", simulator.getPort()));
+             LocalReadOnlyEcuServer server = new LocalReadOnlyEcuServer(host, 0)) {
+            BinaryProtocol original = new BinaryProtocol(host, firstEcu);
+            original.setIniFileForUnitTest(MockIniFileProvider.create().provide("test"));
+            original.setConfigurationImage(tune);
+            host.setBinaryProtocolForTests(original);
+            LocalSupportRelayOwner.SocketSupplier openSocket = () -> {
+                Socket socket = server.openOwnerTunnelSocket(ignored -> ownerReadTune.countDown());
+                ownerSocket.set(socket);
+                return socket;
+            };
+            CountDownLatch reconnectNegotiated = new CountDownLatch(1);
+            try (LocalSupportRelayOwner owner = new LocalSupportRelayOwner(
+                     LocalSupportRelaySession.socketUri(backend, pairing.getCode(), "owner"), pairing.getOwnerSecret(),
+                     openSocket, message -> {
+                         if (message.contains("\"action\":\"supports-reconnect\"")) {
+                             reconnectNegotiated.countDown();
+                         }
+                     }, server.relayListener());
+                 RemoteSupportOperatorSession operator = new RemoteSupportOperatorSession(backend, pairing.getCode(),
+                     pairing.getPassword().toCharArray(), tuner::setRemoteSupportStatus, tuner::remoteSupportEnded)) {
+                tuner.attachRemoteOperator(operator);
+                String port = "127.0.0.1:" + operator.getLocalPort();
+                assertTrue(operatorLink.connect(port, true).await(10, TimeUnit.SECONDS));
+                BinaryProtocol first = operatorLink.getBinaryProtocol();
+                assertTrue(reconnectNegotiated.await(5, TimeUnit.SECONDS));
+                assertTrue(owner.pauseEcu(ownerSocket.get()));
+                BinaryProtocol replacement = new BinaryProtocol(host, nextEcu);
+                replacement.setIniFileForUnitTest(MockIniFileProvider.create().provide("test"));
+                replacement.setConfigurationImage(tune);
+                host.setBinaryProtocolForTests(replacement);
+                assertTrue(owner.resumeEcu(openSocket));
+                assertTrue(tunerReloaded.await(10, TimeUnit.SECONDS), tuner.getRemoteSupportStatus());
+                assertTrue(ownerReadTune.await(5, TimeUnit.SECONDS));
+                assertTrue(tuner.hasRemoteSupportSession());
+                assertFalse(operatorLink.getBinaryProtocol() == first);
+                assertArrayEquals(tune.getContent(), operatorLink.getBinaryProtocol().getControllerConfiguration().getContent());
+            }
+        } finally {
+            ConnectionStatusLogic.INSTANCE.removeListener(connectionListener);
+            BinaryProtocol.iniFileProvider = previousProvider;
+        }
+    }
+
+    @Test
+    void restoresReadsButWaitsForOwnerToResolveEditsBeforeGrantingWrites() throws Exception, IniNotFoundException {
+        verifyTuneHandoff(SessionEnd.USB_LOST_WITH_PENDING_EDITS);
+    }
+
+    @Test
     void firmwareRequestStartsLocallyAfterTuneHandoffWithoutOwnerInteraction() throws Exception, IniNotFoundException {
         verifyTuneHandoff(SessionEnd.FIRMWARE_UPDATE);
     }
@@ -145,6 +229,8 @@ class LocalSupportPairingDialogTest {
             protocol.setConfigurationImage(new ConfigurationImage(new byte[pageSize], ByteOrder.LITTLE_ENDIAN));
             link.setBinaryProtocolForTests(protocol);
             ConsoleUI console = mock(ConsoleUI.class);
+            AtomicReference<String> blockTuning = new AtomicReference<>();
+            when(console.remoteTuningBlockReason()).thenAnswer(invocation -> blockTuning.get());
             when(console.adoptRemoteTune(eq(protocol), any(ConfigurationImage.class), isNull(), eq(false)))
                 .thenReturn(sessionEnd != SessionEnd.FIRMWARE_HANDOFF_FAILED);
             CountDownLatch ready = new CountDownLatch(1);
@@ -197,6 +283,8 @@ class LocalSupportPairingDialogTest {
                     }
                 });
                 CountDownLatch operatorTuning = new CountDownLatch(1);
+                CountDownLatch restoredTuning = new CountDownLatch(1);
+                CountDownLatch ecuResumed = new CountDownLatch(1);
                 CountDownLatch operatorDisconnected = new CountDownLatch(1);
                 AtomicReference<String> disconnectReason = new AtomicReference<>();
                 LinkedBlockingQueue<FirmwareProgress> remoteProgress = new LinkedBlockingQueue<>();
@@ -204,6 +292,11 @@ class LocalSupportPairingDialogTest {
                          URI.create(url), code.get(), password.get().toCharArray(), message -> {
                              if (message.startsWith("Connected. Tuning available")) {
                                  operatorTuning.countDown();
+                                 if (ecuResumed.getCount() == 0) {
+                                     restoredTuning.countDown();
+                                 }
+                             } else if (message.startsWith("Reconnecting to the ECU.")) {
+                                 ecuResumed.countDown();
                              }
                          }, reason -> {
                              disconnectReason.set(reason);
@@ -211,7 +304,11 @@ class LocalSupportPairingDialogTest {
                          });
                      TcpIoStream stream = new TcpIoStream("remote tuner",
                          new Socket("127.0.0.1", operator.getLocalPort()))) {
-                    operator.setFirmwareProgressListener(remoteProgress::add);
+                    operator.setFirmwareProgressListener(progress -> {
+                        if (progress != null) {
+                            remoteProgress.add(progress);
+                        }
+                    });
                     byte[] crcRequest = BinaryProtocol.getFullRequest((byte) Integration.TS_CRC_CHECK_COMMAND,
                         protocol.smartPacketPrefix(0, pageSize));
                     stream.sendPacket(crcRequest);
@@ -222,17 +319,22 @@ class LocalSupportPairingDialogTest {
                     stream.sendPacket(new byte[]{Integration.TS_CHUNK_WRITE_COMMAND, 0, 0, 4, 0, 1, 0, 42});
                     assertArrayEquals(new byte[]{Integration.TS_RESPONSE_OK}, stream.readPacket().getPacket());
                     SwingUtilities.invokeAndWait(() -> assertFalse(dialog.get().isVisible()));
-                    if (sessionEnd != SessionEnd.OWNER && sessionEnd != SessionEnd.TUNER) {
+                    if (sessionEnd == SessionEnd.USB_LOST || sessionEnd == SessionEnd.USB_LOST_WITH_PENDING_EDITS) {
+                        if (sessionEnd == SessionEnd.USB_LOST_WITH_PENDING_EDITS) {
+                            blockTuning.set("Resolve pending local edits.");
+                        }
+                        simulatedEcu.close();
+                        awaitClosed(stream);
+                        verifyReconnect(link, simulator, operator, ecuResumed, restoredTuning, crcRequest, blockTuning);
+                        assertEquals(1, operatorDisconnected.getCount());
+                        return;
+                    } else if (sessionEnd != SessionEnd.OWNER && sessionEnd != SessionEnd.TUNER) {
                         assertTrue(operator.canRequestFirmwareReview());
                         operator.requestFirmwareReview();
                         assertEquals(new FirmwareProgress("PREPARING", 0), remoteProgress.poll(5, TimeUnit.SECONDS));
                         if (sessionEnd != SessionEnd.FIRMWARE_HANDOFF_FAILED) {
                             assertTrue(firmwareUpdateStarted.await(5, TimeUnit.SECONDS));
-                            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-                            while (!stream.isClosed() && System.nanoTime() < deadline) {
-                                Thread.sleep(5);
-                            }
-                            assertTrue(stream.isClosed(), "the ECU data socket closes before the status stream");
+                            awaitClosed(stream);
                             assertFalse(operator.isTuningAllowed());
                             FirmwareProgress programming = new FirmwareProgress("PROGRAM", 70);
                             localProgress.get().accept(programming);
@@ -249,12 +351,17 @@ class LocalSupportPairingDialogTest {
                                 assertTrue(remoteProgress.isEmpty());
                                 return;
                             }
+                            simulatedEcu.close();
                             localProgress.get().accept(new FirmwareProgress("FINISHED", 100));
                             assertEquals(new FirmwareProgress("FINISHED", 100), remoteProgress.poll(5, TimeUnit.SECONDS));
+                            verifyReconnect(link, simulator, operator, ecuResumed, restoredTuning, crcRequest, blockTuning);
+                            assertEquals(1, operatorDisconnected.getCount());
+                            verify(console).adoptRemoteTune(eq(protocol),
+                                argThat(image -> image.getContent()[4] == 42), isNull(), eq(false));
+                            return;
                         }
                         assertTrue(operatorDisconnected.await(5, TimeUnit.SECONDS));
-                        assertTrue(disconnectReason.get().startsWith(sessionEnd == SessionEnd.FIRMWARE_UPDATE
-                            ? "Update steps finished." : "Firmware update did not complete."));
+                        assertTrue(disconnectReason.get().startsWith("Firmware update did not complete."));
                     } else if (sessionEnd == SessionEnd.TUNER) {
                         operator.close();
                     } else {
@@ -276,15 +383,50 @@ class LocalSupportPairingDialogTest {
                         assertEquals(1, firmwareUpdateStarted.getCount());
                         return;
                     }
-                    if (sessionEnd == SessionEnd.FIRMWARE_UPDATE) {
-                        assertTrue(firmwareUpdateStarted.await(5, TimeUnit.SECONDS));
-                    }
                     assertTrue(link.canEditRemoteTune());
                     SwingUtilities.invokeAndWait(() -> button(banner.get(), "Dismiss").doClick());
                 }
                 assertTrue(closed.await(5, TimeUnit.SECONDS));
             } finally {
                 SwingUtilities.invokeAndWait(() -> dialog.get().close());
+            }
+        }
+    }
+
+    private static void awaitClosed(TcpIoStream stream) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!stream.isClosed() && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertTrue(stream.isClosed(), "the old ECU data socket closes before the status stream");
+    }
+
+    private static void verifyReconnect(LinkManager link, ServerSocketReference simulator, RemoteSupportOperatorSession operator,
+                                        CountDownLatch ecuResumed, CountDownLatch restoredTuning, byte[] crcRequest,
+                                        AtomicReference<String> blockTuning)
+            throws Exception, IniNotFoundException {
+        try (TcpIoStream replacement = new TcpIoStream("reconnected ECU", new Socket("127.0.0.1", simulator.getLocalPort()))) {
+            BinaryProtocol current = new BinaryProtocol(link, replacement);
+            current.setIniFileForUnitTest(MockIniFileProvider.create().provide("test"));
+            byte[] image = new byte[100];
+            image[4] = 42;
+            current.setConfigurationImage(new ConfigurationImage(image, ByteOrder.LITTLE_ENDIAN));
+            link.setBinaryProtocolForTests(current);
+            assertTrue(ecuResumed.await(5, TimeUnit.SECONDS), "support session should resume ECU forwarding");
+            assertFalse(operator.isTuningAllowed(), "the old grant cannot carry over");
+            try (TcpIoStream stream = new TcpIoStream("reconnected tuner",
+                    new Socket("127.0.0.1", operator.getLocalPort()))) {
+                stream.sendPacket(crcRequest);
+                assertEquals(5, stream.readPacket().getPacket().length);
+                if (blockTuning.get() != null) {
+                    assertFalse(restoredTuning.await(750, TimeUnit.MILLISECONDS), "owner edits must keep the session view only");
+                    assertFalse(operator.isTuningAllowed());
+                    blockTuning.set(null);
+                }
+                assertTrue(restoredTuning.await(5, TimeUnit.SECONDS), "fresh CRC verification should restore the grant");
+                assertTrue(operator.isTuningAllowed());
+                stream.sendPacket(new byte[]{Integration.TS_CHUNK_WRITE_COMMAND, 0, 0, 5, 0, 1, 0, 44});
+                assertArrayEquals(new byte[]{Integration.TS_RESPONSE_OK}, stream.readPacket().getPacket());
             }
         }
     }

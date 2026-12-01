@@ -4,6 +4,7 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.CurveModel;
 import com.opensr5.ini.DialogModel;
 import com.opensr5.ini.IniFileMetaInfoImpl;
+import com.opensr5.ini.IniFileMetaInfo;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.PanelModel;
 import com.opensr5.ini.RawIniFile;
@@ -34,11 +35,61 @@ import java.awt.Rectangle;
 import java.nio.ByteOrder;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TuneLoadPlanTest {
+    @Test
+    void pendingReviewShowsOnlyEditsStillMissingFromReconnectedRam() throws Exception {
+        ArrayIniField table = array("table", 0, 1, 3);
+        IniFileModel ini = ini(fields(table), Map.of(), Map.of());
+        TuningToolbarWidget.PendingRemoteTune pending = new TuningToolbarWidget.PendingRemoteTune(ini,
+            image(new byte[6]), image(new byte[]{1, 0, 2, 0, 0, 0}));
+        ConfigurationImage ram = image(new byte[]{1, 0, 0, 0, 3, 0});
+        TuneLoadPlan plan = TuningToolbarWidget.pendingRemotePlan(List.of(pending), ini, ram);
+        assertEquals(1, plan.changes().size());
+        assertArrayEquals(new byte[]{1, 0, 2, 0, 3, 0}, plan.select(Set.copyOf(plan.changes())).get(0).getContent());
+        assertTrue(TuningToolbarWidget.pendingRemotePlan(List.of(pending), ini,
+            image(new byte[]{1, 0, 2, 0, 3, 0})).changes().isEmpty());
+
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel host = new JPanel();
+            CompletableFuture<TuneReviewDialog.Decision> decision = new CompletableFuture<>();
+            AtomicReference<Consumer<Boolean>> setApplyEnabled = new AtomicReference<>();
+            TuneReviewDialog.showPendingRemoteTune(plan, modal -> {
+                host.add(modal);
+                return () -> host.remove(modal);
+            }, decision, setApplyEnabled::set);
+            assertNull(findButton(host, "Apply and Burn"));
+            JButton resend = findButton(host, "Re-send selected to ECU RAM");
+            setApplyEnabled.get().accept(false);
+            assertFalse(resend.isEnabled());
+            setApplyEnabled.get().accept(true);
+            resend.doClick();
+            assertFalse(decision.join().burn);
+        });
+    }
+
+    @Test
+    void pendingReviewUsesNewFirmwareLayoutAndPreservesOtherCells() {
+        IniFileModel oldIni = ini(fields(array("table", 0, 1, 2)), Map.of(), Map.of());
+        IniFileModel newIni = ini(fields(array("table", 2, 1, 2)), Map.of(), Map.of());
+        IniFileMetaInfo oldMeta = mock(IniFileMetaInfo.class);
+        when(oldMeta.getPageSize(0)).thenReturn(4);
+        when(oldIni.getMetaInfo()).thenReturn(oldMeta);
+        when(oldIni.getSignature()).thenReturn("old firmware");
+        when(newIni.getSignature()).thenReturn("new firmware");
+        TuningToolbarWidget.PendingRemoteTune pending = new TuningToolbarWidget.PendingRemoteTune(oldIni,
+            image(new byte[4]), image(new byte[]{1, 0, 0, 0}));
+        TuneLoadPlan plan = TuningToolbarWidget.pendingRemotePlan(List.of(pending), newIni, image(new byte[]{7, 0, 0, 0, 3, 0}));
+        assertTrue(plan.warnings().isEmpty(), plan.warnings().toString());
+        assertEquals(1, plan.changes().size());
+        assertArrayEquals(new byte[]{7, 0, 1, 0, 3, 0}, plan.select(Set.copyOf(plan.changes())).get(0).getContent());
+    }
+
     @Test
     void reviewsSecondaryPageAndKeepsIndependentEnumBitsSelectable() {
         EnumIniField first = enumField("first", 0, 0);

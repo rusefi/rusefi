@@ -139,6 +139,36 @@ public final class LocalSupportRelayOwner implements Closeable {
         return !closed && tunnel.usesLocalSocket(socket) && tunnel.answerFirmwareReview(approved);
     }
 
+    public synchronized boolean pauseEcu(Socket socket) {
+        return !closed && tunnel.pauseEcu(socket);
+    }
+
+    public synchronized boolean canResumeEcu() {
+        return !closed && tunnel.canResumeEcu();
+    }
+
+    public synchronized boolean isEcuPaused() {
+        return !closed && tunnel.isEcuPaused();
+    }
+
+    public synchronized boolean ownsEcuSocket(Socket socket) {
+        return !closed && socket != null && tunnel.usesLocalSocket(socket);
+    }
+
+    public synchronized boolean resumeEcu(SocketSupplier replacement) throws IOException {
+        if (!canResumeEcu()) {
+            return false;
+        }
+        Socket socket = replacement.open();
+        if (tunnel.resumeOwnerEcu(socket)) {
+            lastFirmwareProgress = null;
+            return true;
+        }
+        ownerListener.onAuthorizationInvalidated(socket);
+        socket.close();
+        return false;
+    }
+
     public synchronized void sendFirmwareProgress(FirmwareProgress progress) {
         if (closed || lastFirmwareProgress != null && lastFirmwareProgress.isTerminal()) {
             return;

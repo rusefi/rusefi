@@ -311,6 +311,14 @@ public class LinkManager implements Closeable {
         return remoteTuningAllowed != null;
     }
 
+    /** Resumes only the existing support adapter, after the relay has reopened ECU forwarding. */
+    public void reconnectRemoteSupport() {
+        if (isRemoteSupportOperator() && isDisconnectedByUser) {
+            isDisconnectedByUser = false;
+            startAndConnect(remoteSupportPort, ConnectionStatusLogic.Listener.VOID);
+        }
+    }
+
     public boolean canEditRemoteTune() {
         BooleanSupplier allowed = remoteTuningAllowed;
         return allowed == null ? !isLocalTuneEditingPaused() : allowed.getAsBoolean();
