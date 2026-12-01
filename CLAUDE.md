@@ -138,6 +138,7 @@ For detailed technical documentation intended for AI assistants, see:
 - [Configuration and Code Generation](docs/AI/configuration-codegen.md) - Key concepts, generated configuration layout, generated files never committed.
 - [Documentation Cross-Reference Tags](docs/AI/code-tags.md) - Full `[tag:...]` rules.
 - [Connectivity Notes](docs/AI/connectivity-notes.md) - MCP servers, serial, SLCAN, USB MSD/CDC, WeAct, Java ECU simulator, remote tuning proxy.
+- [Tuning via CAN bus](docs/tuning-via-canbus.md) - User HOWTO: required ECU CAN settings, fixed ISO-TP tuning IDs and reply bus, PCAN/SocketCAN/SLCAN discovery, how the tuner picks a port, troubleshooting.
 
 ### Key Concepts
 

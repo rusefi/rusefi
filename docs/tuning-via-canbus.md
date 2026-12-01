@@ -1,0 +1,134 @@
+# Tuning via CAN bus
+
+The rusEFI tuner (console) can connect, monitor, read and burn calibrations over CAN
+instead of USB. The ECU carries the same binary tuning protocol it uses on USB, wrapped
+in ISO-TP (ISO 15765-2) frames. This page explains how to set up the ECU, which PC
+adapters work, and how the tuner picks the port.
+
+## What you need
+
+- An ECU running firmware with CAN support. Tuning over CAN is built into every such
+  firmware; there is no separate option to turn it on.
+- A CAN adapter on the PC: PEAK PCAN-USB, a Linux SocketCAN interface, or a serial
+  SLCAN (Lawicel) adapter such as CANable or WeAct.
+- Correct bus wiring: CAN-H to CAN-H, CAN-L to CAN-L, common ground, and 120 Ohm
+  termination at both ends of the bus.
+
+## ECU configuration
+
+A fresh rusEFI tune is ready for CAN tuning. If the tune was modified, check these
+settings (TunerStudio/tuner dialog names in quotes):
+
+| Setting | Required value | Notes |
+|---|---|---|
+| "CAN read enabled" (`canReadEnabled`) | enable | Default. Change needs a power cycle. |
+| "CAN write enabled" (`canWriteEnabled`) | enable | Default. Change needs a power cycle. |
+| Primary CAN "Bitrate" (`canBaudRate`) | 500kbps | Default. The tuner always uses 500 kbit/s on PCAN and SLCAN. |
+| CAN "RX pin" / "TX pin" | board default | Only shown on boards with configurable CAN pins. |
+| Listen mode (`can1ListenMode`) | no | A listen-only ECU cannot answer. |
+
+The initial configuration has to be done over USB: if the ECU bitrate or the CAN
+enable bits are wrong, the tuner cannot reach the ECU over CAN to fix them.
+
+### Bus and CAN IDs
+
+The IDs are fixed in firmware; they are not tune settings.
+
+| Direction | Standard firmware | `small-can-board` |
+|---|---|---|
+| Tuner to ECU | `0x710` | `0x300100` |
+| ECU to tuner | `0x720` | `0x300102` |
+
+- The ECU accepts tuning requests from any of its CAN buses, but always replies on one
+  bus. That is the first CAN bus unless the board firmware is built with
+  `EFI_SERIAL_CAN_BUS` set to another bus number. Connect the adapter to that bus.
+- Only one ECU with the same tuning IDs may be on the bus: the tuner cannot address
+  ECUs individually.
+- Other devices on the bus must not use these two IDs.
+- With "Board state broadcast" (`enableExtendedCanBroadcast`) enabled, the ECU also
+  announces its two tuning IDs every 250 ms. This is optional and not needed by the
+  tuner.
+
+## How the tuner decides which port to use
+
+The tuner scans for hardware continuously in the background. Each candidate is opened
+and sent a "hello" request; a port is listed as an ECU only when a rusEFI ECU answers
+with its signature. A CAN adapter with nothing answering is not offered as an ECU.
+
+Which CAN transports are scanned:
+
+| Transport | Scanned when | Port name in the Device list | Bitrate |
+|---|---|---|---|
+| PCAN | Windows with the PEAK driver installed, or macOS with the PCBUSB library. First USB channel (`PCAN_USBBUS1`) only. | `PCAN` | 500 kbit/s, fixed |
+| SocketCAN | Linux. Interface `can0`, or the one named by `-DCAN_DEVICE_NAME=can1`. | `SocketCAN` | Whatever the interface is configured for |
+| SLCAN | Only when the bundle sets `use_canbus_connector=true` in `shared_io.properties`. | `SLCAN:<serial port>` | 500 kbit/s, fixed |
+
+Notes on SLCAN mode: every serial port is probed as an SLCAN adapter *instead of* as a
+direct USB ECU, so a tuner in this mode does not discover ECUs plugged in over USB.
+It is meant for bundles whose ECUs are tuned only through a CAN adapter.
+
+Choosing among the detected ports:
+
+1. **Exactly one ECU found**: the tuner connects to it automatically, whether it is on
+   USB or CAN.
+2. **Several ECUs found**: nothing is connected automatically. This is the normal case
+   when the same ECU is plugged in over USB and is also visible through a CAN adapter:
+   it shows up twice. Pick the port in the Device list and press Connect.
+3. **Remembered port**: with "Remember last used port" ticked, the Device list pre-selects the
+   port used last time (for example `PCAN`). It only pre-selects; it does not change
+   rule 1 or 2.
+
+If the connection is lost, the tuner keeps retrying the same port, so a CAN session
+resumes on CAN after the ECU is power cycled.
+
+## Step by step
+
+### Windows with PCAN-USB
+
+1. Install the PEAK driver and plug in the adapter.
+2. Close other software using the adapter (PCAN-View and similar).
+3. Power the ECU and start the tuner. `PCAN` appears in the Device list once the ECU
+   answers; with USB unplugged it connects by itself.
+
+### Linux with SocketCAN
+
+Bring the interface up at the ECU bitrate before starting the tuner:
+
+```bash
+sudo ip link set can0 down
+sudo ip link set can0 type can bitrate 500000 restart-ms 100
+sudo ip link set can0 up
+```
+
+To use another interface: `java -DCAN_DEVICE_NAME=can1 -jar rusefi_console.jar`.
+
+A serial SLCAN adapter can also be used this way by attaching it with `slcand` first,
+without the SLCAN mode above.
+
+### SLCAN adapter (CANable, WeAct)
+
+Requires a bundle with `use_canbus_connector=true`. Plug in the adapter, power the ECU
+and start the tuner; the port is listed as `SLCAN:COM5` or similar.
+
+## Troubleshooting
+
+- **"CAN connected, but no ECU replied"** (Linux): the interface is up but nothing
+  answered. Check ECU power, matching bitrate, swapped CAN-H/CAN-L, termination, and
+  that the adapter is on the bus the ECU replies on.
+- **`Cannot find device "can0"` / `Network is down`**: the SocketCAN interface does not
+  exist or is not `UP`; see the commands above.
+- **PCAN never appears**: check the PEAK driver, that the adapter is the first PCAN USB
+  channel, and that no other program holds it.
+- **Connects, then times out while reading or burning the tune**: frames are being lost
+  on long multi-frame transfers. Bundles can pace the transfer in
+  `shared_io.properties`:
+  - `isotp_consecutive_frame_delay_ms` slows tuner-to-ECU frames,
+  - `isotp_flow_control_separation_time_ms` and `isotp_flow_control_block_size` slow
+    ECU-to-tuner frames,
+  - `isotp_flow_control_timeout_ms` is how long the tuner waits for the ECU's
+    go-ahead on a multi-frame request (default 200 ms).
+- **Slow gauges with "Enable rusEFI CAN broadcast" on**: the ECU deliberately slows its
+  broadcast while a CAN tuning session is active to leave room for tuning traffic.
+- **Developer diagnostics**: "TS over CAN debug" (`verboseIsoTp`) prints ISO-TP frame
+  handling in the ECU log. Capture `0x710` and `0x720` together when analysing a
+  timeout. More detail: [Connectivity Notes](AI/connectivity-notes.md).
