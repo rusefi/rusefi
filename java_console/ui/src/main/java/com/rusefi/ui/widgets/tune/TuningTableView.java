@@ -50,7 +50,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class TuningTableView {
-    private static final double SMOOTHING_FACTOR = 0.25;
+    /** How far one Smooth click pulls a value toward its neighbours' average; curves share it. */
+    static final double SMOOTHING_FACTOR = 0.25;
     private static final int MIN_PREVIEW_HEIGHT = 240;
     private final boolean viewMode;
     private final Node orientationConfig;
