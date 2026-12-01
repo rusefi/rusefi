@@ -400,14 +400,18 @@ public class TuningPane {
         }
         if (protocol == null || uiContext.getBinaryProtocol() != protocol || protocol.isClosed()
                 || !ConnectionStatusLogic.INSTANCE.isConnected() || uiContext.isOfflineMode()) {
-            return "The ECU connection is not ready.";
+            return "Connect to the ECU and wait for the tune to load before sharing.";
         }
         ConfigurationImage ecuImage = protocol.getControllerConfiguration();
         ConfigurationImage current = sessionImage.get();
         if (ecuImage == null || current == null || !java.util.Arrays.equals(ecuImage.getContent(), current.getContent())) {
-            return "The displayed tune does not match the connected ECU.";
+            return "The tune in this Console doesn’t match the ECU. Resolve any local edits before sharing.";
         }
         return toolbar.remoteTuningBlockReason(current);
+    }
+
+    public void refreshRemoteTuneControls() {
+        toolbar.refreshRemoteTuneControls();
     }
 
     /**

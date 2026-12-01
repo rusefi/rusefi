@@ -11,9 +11,11 @@ import java.io.Console;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.concurrent.TimeUnit;
 
-/** Manual two-Console relay entry point until the support pairing UI exists. */
+/** Terminal entry points for connecting to the ECU support relay. */
 public final class LocalSupportRelayConsole {
     private LocalSupportRelayConsole() {
     }
@@ -75,8 +77,10 @@ public final class LocalSupportRelayConsole {
                 }
                 JSONObject status = (JSONObject) parsed;
                 if ("lease".equals(status.get("type"))) {
-                    if (Boolean.TRUE.equals(status.get("active")) && status.get("requestId") instanceof String) {
-                        console.printf("The owner allowed remote tuning. It expires at %s.%n", status.get("expiresAt"));
+                    if (Boolean.TRUE.equals(status.get("active")) && status.get("requestId") instanceof String
+                            && status.get("expiresAt") instanceof String) {
+                        Instant expiry = Instant.parse((String) status.get("expiresAt"));
+                        console.printf("Tuning available until %s.%n", LocalSupportRelaySession.formatEndTime(expiry));
                     } else {
                         console.printf("Remote ECU access is read-only.%n");
                     }
@@ -84,7 +88,7 @@ public final class LocalSupportRelayConsole {
                     console.printf(Boolean.TRUE.equals(status.get("peerConnected"))
                         ? "ECU owner connected.%n" : "ECU owner disconnected.%n");
                 }
-            } catch (ParseException ignored) {
+            } catch (ParseException | DateTimeParseException ignored) {
                 // Other relay status messages are not operator notifications.
             }
         }

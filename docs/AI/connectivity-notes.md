@@ -102,10 +102,11 @@ recovery is counted. An operator should wait for the owner relay to report
 reconnected before reattaching; a rapid reattach can race that rotation.
 The local read-only endpoint briefly waits for a just-closed client handler to
 release its single-client slot before accepting the replacement. The Console
-Actions menu creates and revokes guest support pairing credentials when
-`show_remote_connection=true` in `shared_io.properties` and
-`rusefi.supportRelayUrl` names the relay origin. The item is hidden by default;
-this visibility flag does not secure the relay. `LocalSupportTwoGuiSmoke`
+Actions menu creates and revokes support pairing credentials when
+`show_remote_connection=true` in `shared_io.properties`. Both Consoles use
+`support_relay_url` from that file. `-Drusefi.supportRelayUrl=…` can override it
+at launch; a blank override leaves the relay unconfigured. The visibility flag
+does not secure the relay. `LocalSupportTwoGuiSmoke`
 exercises detach/reattach with separate GUI JVMs, a simulated ECU, local
 Wrangler, and a device-masked virtual display. Ordinary Console startup also
 scans serial devices and checks for firmware updates, so local smoke runs must
@@ -114,21 +115,24 @@ The owner tunnel opens its local TCP stream before the operator attaches. Its
 read-only endpoint waits through idle packet timeouts without disconnecting;
 otherwise an idle owner relay can end before a second machine joins, while the
 operator WebSocket still reports its own connection as successful.
-For loopback HTTP, use `http://localhost:<port>` in the Console property:
+For loopback HTTP, use `http://localhost:<port>` for the relay URL:
 `LocalSupportRelaySession` accepts HTTP only when the URI host is exactly
 `localhost`, even if Wrangler binds to `127.0.0.1`; the latter as a URI host
 fails pairing with an HTTPS-required message.
 The owner GUI normally sends `set date` on connection; it skips that command
-when `rusefi.supportRelayUrl` is set for support.
+when a support relay URL is configured.
 Support-mode Console also disables automatic composite logging: the get-composite
 request implicitly enables ECU logging and is deliberately rejected by the
 read-only endpoint. Ordinary output, text and configuration reads remain allowed.
-The ordinary `rusefi.localSupportPort` listener stays read-only. The owner
-pairing dialog uses a separate, in-process socket pair and starts read-only.
-**Allow Remote Tuning** requires a clean local workspace and matching RAM CRCs;
-an operator that read an older tune must reconnect. A grant matches the specific
-owner tunnel, ECU connection, and grant request ID echoed by the relay. The
-session allows page-zero writes and burns only. The owner verifies writes with
+The ordinary `rusefi.localSupportPort` listener stays read-only. **Actions →
+Share ECU for Remote Tuning** is the owner's approval to share read and tuning
+access. The pairing dialog is modal until the operator's main-page CRC check
+triggers automatic verification of the owner workspace and ECU RAM; only then
+does the owner request a grant. The grant matches the specific owner tunnel,
+ECU connection, and request ID echoed by the relay. The owner banner replaces
+the modal and offers **End Session**. The relay caps the session at five hours
+from creation. Closing the paired connection also ends its tuning access.
+The session allows page-zero writes and burns only. The owner verifies writes with
 the ECU's RAM CRC, uses the normal burn acknowledgment, and sends each mutation
 once. A burn acknowledgment does not verify flash persistence.
 
@@ -140,7 +144,7 @@ workspace that cannot safely accept the image keeps ECU changes paused until the
 owner explicitly reviews the tune read from RAM. Review does not burn it.
 
 The operator can use **Attach to Remote ECU** at startup. The Console shows a
-remote-session banner with status and a **Detach** button. It disables
+remote-session banner with the local end time and a **Disconnect** button. It disables
 automatic ECU time sync and firmware operations for that connection. The
 terminal `support_operator` adapter is also available.
 

@@ -191,8 +191,9 @@ public class TuningToolbarWidget {
         redoButton.setToolTipText("Redo the last undone tune change");
 
         Runnable updateButtons = () -> {
-            undoButton.setEnabled(!undoStack.isEmpty());
-            redoButton.setEnabled(!redoStack.isEmpty());
+            boolean editable = uiContext.getLinkManager().canEditRemoteTune();
+            undoButton.setEnabled(editable && !undoStack.isEmpty());
+            redoButton.setEnabled(editable && !redoStack.isEmpty());
         };
 
         Runnable flushUndoBaseline = () -> {
@@ -224,7 +225,7 @@ public class TuningToolbarWidget {
         buildSaveTuneAction(uiContext, right, sessionImage);
 
         undoButton.addActionListener(e -> {
-            if (loadInProgress || undoStack.isEmpty()) {
+            if (loadInProgress || undoStack.isEmpty() || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
             undoCommitTimer.stop();
@@ -245,7 +246,7 @@ public class TuningToolbarWidget {
         });
 
         redoButton.addActionListener(e -> {
-            if (loadInProgress || redoStack.isEmpty()) {
+            if (loadInProgress || redoStack.isEmpty() || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
             undoCommitTimer.stop();
@@ -270,6 +271,13 @@ public class TuningToolbarWidget {
         // while disconnected). Edit/discard/burn/connect/disconnect paths call refreshState() directly.
         uiContext.addOfflineModeListener(offline -> SwingUtilities.invokeLater(this::refreshState));
         refreshState();
+    }
+
+    public void refreshRemoteTuneControls() {
+        boolean editable = uiContext.getLinkManager().canEditRemoteTune();
+        undoButton.setEnabled(editable && !undoStack.isEmpty());
+        redoButton.setEnabled(editable && !redoStack.isEmpty());
+        updateLoadControls();
     }
 
     /**
@@ -410,7 +418,7 @@ public class TuningToolbarWidget {
 
     public void burnToEcuAndThen(CalibrationDialogWidget right, Runnable onSuccess) {
         if (!uiContext.getLinkManager().canEditRemoteTune()) {
-            showNote("Ask the owner to allow remote tuning before burning.");
+            showNote(tuneEditingPausedMessage());
             return;
         }
         if (firmwareUpdateInProgress || burnInProgress || loadInProgress || uiContext.isOfflineMode()) {
@@ -539,7 +547,8 @@ public class TuningToolbarWidget {
         discardButton.setToolTipText("Restore the tune from the last load or burn");
 
         discardButton.addActionListener(e -> {
-            if (burnInProgress || loadInProgress || baselineImage == null) {
+            if (burnInProgress || loadInProgress || baselineImage == null
+                    || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
             uploadTimer.stop();
@@ -641,28 +650,28 @@ public class TuningToolbarWidget {
     /** On the EDT: a remote tune lease is safe only when all local editing and transfer work is settled. */
     public String remoteTuningBlockReason(ConfigurationImage current) {
         if (uiContext.isOfflineMode()) {
-            return "The tune workspace is offline.";
+            return "Connect to the ECU before sharing its tune.";
         }
         if (firmwareUpdateInProgress) {
-            return "A firmware update is in progress.";
+            return "Wait for the firmware update to finish before sharing.";
         }
         if (loadInProgress || uiContext.isTuneReviewInProgress()) {
-            return "A tune load or review is in progress.";
+            return "Finish loading or reviewing the tune before sharing.";
         }
         if (burnInProgress) {
-            return "A tune burn is in progress.";
+            return "Wait for the ECU to finish saving the tune before sharing.";
         }
         if (undoCommitTimer.isRunning() || uploadTimer.isRunning()) {
-            return "A tune edit is still being committed.";
+            return "Wait for the current tune edit to finish before sharing.";
         }
         if (uploadsInProgress.get() != 0) {
-            return "A tune upload is still in progress.";
+            return "Wait for the tune upload to finish before sharing.";
         }
         if (hasUnsavedChanges(current)) {
-            return "The local tune has unburned changes.";
+            return "Burn or discard your pending ECU changes before sharing.";
         }
         if (hasUnsavedFileChanges(current)) {
-            return "The local tune has unsaved file changes.";
+            return "Save your local tune before sharing.";
         }
         return null;
     }
@@ -806,7 +815,7 @@ public class TuningToolbarWidget {
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (!uiContext.getLinkManager().canEditRemoteTune()) {
-                    showNote("Ask the owner to allow remote tuning before loading a tune.");
+                    showNote(tuneEditingPausedMessage());
                     return;
                 }
                 if (firmwareUpdateInProgress || burnInProgress || loadInProgress || saveInProgress) {
@@ -1174,10 +1183,20 @@ public class TuningToolbarWidget {
     }
 
     private void updateLoadControls() {
-        boolean available = !burnInProgress && !loadInProgress && !firmwareUpdateInProgress;
+        boolean available = !burnInProgress && !loadInProgress && !firmwareUpdateInProgress
+            && uiContext.getLinkManager().canEditRemoteTune();
         loadTuneAction.setEnabled(available && !saveInProgress);
         discardButton.setEnabled(available && baselineImage != null);
         burnButton.setEnabled(available && uiContext.getBinaryProtocol() != null && !uiContext.isOfflineMode());
+    }
+
+    private String tuneEditingPausedMessage() {
+        if (uiContext.isRemoteOperator()) {
+            return "Tuning isn’t available for this remote connection.";
+        }
+        return uiContext.getLinkManager().needsRemoteTuneReview()
+            ? "Review the current ECU tune before making changes."
+            : "Local editing is paused during the remote support session.";
     }
 
     private void requireCurrentReview(BinaryProtocol bp, IniFileModel ini, long connection, long edit) {

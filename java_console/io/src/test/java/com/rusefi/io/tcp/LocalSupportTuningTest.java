@@ -8,6 +8,8 @@ import com.rusefi.config.generated.Integration;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.OwnerMutationGate;
 import com.rusefi.proxy.MockIniFileProvider;
+import org.json.simple.JSONObject;
+import org.json.simple.parser.JSONParser;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -17,6 +19,7 @@ import java.net.URI;
 import java.nio.ByteOrder;
 import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -234,17 +237,19 @@ class LocalSupportTuningTest {
     }
 
     @Test
-    void localWorkerCarriesOwnerGrantWriteBurnAndRevoke() throws Exception {
+    void localWorkerEnablesReadAndWriteFromTheTuneCheckThroughSessionEnd() throws Exception {
         String origin = System.getenv("RUSEFI_LOCAL_RELAY_URL");
         assumeTrue(origin != null && origin.startsWith("http://localhost:"));
         URI backend = URI.create(origin);
         LocalSupportRelaySession session = LocalSupportRelaySession.create(backend);
         CountDownLatch attached = new CountDownLatch(1);
         CountDownLatch granted = new CountDownLatch(1);
+        CompletableFuture<Socket> tuneRead = new CompletableFuture<>();
+        CompletableFuture<String> operatorGrant = new CompletableFuture<>();
         try (Fixture fixture = new Fixture();
              LocalSupportRelayOwner owner = new LocalSupportRelayOwner(
                  LocalSupportRelaySession.socketUri(backend, session.getCode(), "owner"),
-                 session.getOwnerSecret(), fixture.server::openOwnerTunnelSocket,
+                  session.getOwnerSecret(), () -> fixture.server.openOwnerTunnelSocket(tuneRead::complete),
                  status -> {
                      if (status.contains("\"peerConnected\":true")) {
                          attached.countDown();
@@ -254,19 +259,32 @@ class LocalSupportTuningTest {
              Socket socket = new Socket("127.0.0.1", local.getLocalPort());
              LocalSupportRelayTunnel operator = LocalSupportRelayTunnel.connectOperator(
                  LocalSupportRelaySession.socketUri(backend, session.getCode(), "operator"),
-                 session.getPassword(), local.accept(), ignored -> { });
+                  session.getPassword(), local.accept(), message -> {
+                      if (message.contains("\"active\":true")) {
+                          operatorGrant.complete(message);
+                      }
+                  });
              TcpIoStream peer = new TcpIoStream("relay tuning operator", socket)) {
             assertTrue(attached.await(5, TimeUnit.SECONDS));
-            String requestId = fixture.prepare(peer, granted);
-            assertTrue(owner.grantLease(requestId));
+            assertFalse(tuneRead.isDone(), "an attachment alone cannot enable tuning");
+            fixture.readTuneCrc(peer);
+            Socket verifiedTunnel = tuneRead.get(5, TimeUnit.SECONDS);
+            String requestId = fixture.server.prepareTuning(verifiedTunnel, fixture.protocol,
+                LocalSupportRelaySession.MAX_SESSION_MILLIS, listener(granted));
+            assertNotNull(requestId);
+            assertFalse(owner.grantSessionTuning(socket, requestId), "another socket cannot use the grant");
+            assertTrue(owner.grantSessionTuning(verifiedTunnel, requestId));
             assertTrue(granted.await(5, TimeUnit.SECONDS));
+            JSONObject lease = (JSONObject) new JSONParser().parse(operatorGrant.get(5, TimeUnit.SECONDS));
+            assertEquals(session.getExpiresAt(), Instant.parse((String) lease.get("expiresAt")));
+            assertFalse(fixture.owner.canEditRemoteTune(), "the owner also has to pause local workspace edits");
             assertArrayEquals(new byte[]{Integration.TS_RESPONSE_OK}, exchange(peer, WRITE));
+            fixture.readTuneCrc(peer);
             assertArrayEquals(new byte[]{Integration.TS_RESPONSE_BURN_OK}, exchange(peer, BURN));
             assertEquals(42, fixture.ecu.getBurnedPage(EcuSimulator.PAGE_SETTINGS)[4]);
 
             fixture.server.stopTuning();
-            assertTrue(owner.revokeLease());
-            peer.sendPacket(BURN);
+            assertTrue(owner.revokeAndAwait(5, TimeUnit.SECONDS));
             assertClosed(socket);
             assertEquals(1, fixture.ecu.getBurnCount());
         }
@@ -335,12 +353,8 @@ class LocalSupportTuningTest {
         }
 
         String prepare(TcpIoStream peer) throws IOException, InterruptedException {
-            return prepare(peer, new CountDownLatch(0));
-        }
-
-        String prepare(TcpIoStream peer, CountDownLatch granted) throws IOException, InterruptedException {
             readTuneCrc(peer);
-            String requestId = server.prepareTuning(protocol, 60_000, listener(granted));
+            String requestId = server.prepareTuning(protocol, 60_000, listener(new CountDownLatch(0)));
             assertNotNull(requestId);
             return requestId;
         }

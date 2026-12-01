@@ -59,6 +59,13 @@ public class UiProperties {
         return ConnectionAndMeta.getBoolean("show_remote_connection", PropertiesHolder.INSTANCE.getProperties());
     }
 
+    public static String getRemoteRelayUrl() {
+        String override = System.getProperty("rusefi.supportRelayUrl");
+        String url = override != null ? override.trim()
+            : ConnectionAndMeta.getString("support_relay_url", PropertiesHolder.INSTANCE.getProperties());
+        return url.isEmpty() ? null : url;
+    }
+
     public static boolean isSlcanSnifferEnabled() {
         return ConnectionAndMeta.getBoolean("show_slcan_sniffer", PropertiesHolder.INSTANCE.getProperties());
     }

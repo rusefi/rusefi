@@ -26,6 +26,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static com.rusefi.config.generated.VariableRegistryValues.TS_PROTOCOL;
 
@@ -35,7 +36,7 @@ import static com.rusefi.config.generated.VariableRegistryValues.TS_PROTOCOL;
  */
 public final class LocalReadOnlyEcuServer implements Closeable {
     private static final int MAX_REQUEST_BYTES = 4096;
-    private static final long MAX_GRANT_MS = 300_000;
+    private static final long MAX_GRANT_MS = LocalSupportRelaySession.MAX_SESSION_MILLIS;
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
     private final LinkManager owner;
     private final ServerSocketReference listener;
@@ -82,6 +83,10 @@ public final class LocalReadOnlyEcuServer implements Closeable {
 
     /** The listening socket exists only while we connect and accept this exact pair. */
     public synchronized Socket openOwnerTunnelSocket() throws IOException {
+        return openOwnerTunnelSocket(socket -> {});
+    }
+
+    public synchronized Socket openOwnerTunnelSocket(Consumer<Socket> onTuneRead) throws IOException {
         if (closed || tunnelSocket != null) {
             throw new IOException("The owner support connection is not available.");
         }
@@ -95,7 +100,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                 }
                 tunnelSocket = end;
                 tunnelPeer = peer;
-                Thread handler = new Thread(() -> serve(peer, end), "owner support connection");
+                Thread handler = new Thread(() -> serve(peer, end, onTuneRead), "owner support connection");
                 handler.setDaemon(true);
                 handler.start();
                 return end;
@@ -140,6 +145,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
         if (socket == tunnelSocket) {
             operatorAttached = attached;
             if (!attached) {
+                operatorRamCrc = null;
                 stopTuning();
             }
         }
@@ -159,9 +165,19 @@ public final class LocalReadOnlyEcuServer implements Closeable {
     /** Reserve local write access before asking the relay to announce a grant. Runs off the EDT. */
     public String prepareTuning(BinaryProtocol ecu, long durationMs, TuningListener status)
             throws InterruptedException {
+        Socket socket;
+        synchronized (this) {
+            socket = tunnelSocket;
+        }
+        return prepareTuning(socket, ecu, durationMs, status);
+    }
+
+    public String prepareTuning(Socket socket, BinaryProtocol ecu, long durationMs, TuningListener status)
+            throws InterruptedException {
         Grant pending;
         synchronized (this) {
-            if (!operatorAttached || grant != null || ecu == null || owner.getBinaryProtocol() != ecu || ecu.isClosed()
+            if (socket == null || socket != tunnelSocket || !operatorAttached || operatorRamCrc == null
+                    || grant != null || ecu == null || owner.getBinaryProtocol() != ecu || ecu.isClosed()
                     || durationMs < 1 || durationMs > MAX_GRANT_MS) {
                 return null;
             }
@@ -269,6 +285,10 @@ public final class LocalReadOnlyEcuServer implements Closeable {
     }
 
     private void serve(Socket socket, Socket ownerTunnel) {
+        serve(socket, ownerTunnel, ignored -> {});
+    }
+
+    private void serve(Socket socket, Socket ownerTunnel, Consumer<Socket> onTuneRead) {
         try {
             synchronized (client) {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
@@ -350,6 +370,10 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                         return;
                     }
                     peer.sendPacket(reply);
+                    if (opcode == Integration.TS_CRC_CHECK_COMMAND && ownerTunnel != null
+                            && isOperatorTuneCrc(ownerTunnel, ecu, arguments, reply)) {
+                        onTuneRead.accept(ownerTunnel);
+                    }
                 }
             } catch (IOException | InterruptedException | ExecutionException | TimeoutException e) {
                 if (e instanceof InterruptedException) {
@@ -369,13 +393,16 @@ public final class LocalReadOnlyEcuServer implements Closeable {
     }
 
     private synchronized void rememberOperatorTune(Socket socket, BinaryProtocol ecu, byte[] arguments, byte[] reply) {
-        if (socket != tunnelSocket || reply == null || reply.length != 5 || reply[0] != Integration.TS_RESPONSE_OK) {
-            return;
-        }
-        ConfigurationImage image = ecu.getControllerConfiguration();
-        if (image != null && Arrays.equals(arguments, ecu.smartPacketPrefix(0, image.getSize()))) {
+        if (isOperatorTuneCrc(socket, ecu, arguments, reply)) {
             operatorRamCrc = ByteBuffer.wrap(reply, 1, 4).getInt();
         }
+    }
+
+    private synchronized boolean isOperatorTuneCrc(Socket socket, BinaryProtocol ecu, byte[] arguments, byte[] reply) {
+        ConfigurationImage image = ecu.getControllerConfiguration();
+        return socket == tunnelSocket && operatorAttached && image != null
+            && reply != null && reply.length == 5 && reply[0] == Integration.TS_RESPONSE_OK
+            && Arrays.equals(arguments, ecu.smartPacketPrefix(0, image.getSize()));
     }
 
     private synchronized Grant grantFor(Socket socket, BinaryProtocol ecu) {

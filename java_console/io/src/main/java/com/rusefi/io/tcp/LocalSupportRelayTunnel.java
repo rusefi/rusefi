@@ -299,14 +299,22 @@ public final class LocalSupportRelayTunnel implements Closeable {
     }
 
     public boolean grantLease(String requestId) {
+        return grantLease(requestId, 300_000);
+    }
+
+    boolean grantLease(String requestId, long durationMs) {
         JSONObject grant = new JSONObject();
         grant.put("type", "lease");
         grant.put("action", "grant");
-        grant.put("durationMs", 300_000);
+        grant.put("durationMs", durationMs);
         if (requestId != null) {
             grant.put("requestId", requestId);
         }
         return sendOwnerControl(grant.toJSONString());
+    }
+
+    boolean usesLocalSocket(Socket socket) {
+        return local == socket;
     }
 
     private boolean sendOwnerControl(String message) {

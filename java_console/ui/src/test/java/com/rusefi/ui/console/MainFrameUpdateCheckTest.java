@@ -1,6 +1,7 @@
 package com.rusefi.ui.console;
 
 import com.rusefi.core.RusEfiSignature;
+import com.rusefi.core.net.PropertiesHolder;
 import com.rusefi.io.ConnectionStatusValue;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +12,7 @@ import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -77,17 +79,25 @@ public class MainFrameUpdateCheckTest {
 
     @Test
     public void supportOwnerDoesNotSendAutomaticDateCommand() {
-        String previous = System.getProperty("rusefi.supportRelayUrl");
+        Properties shared = PropertiesHolder.INSTANCE.getProperties();
+        String previousUrl = shared.getProperty("support_relay_url");
+        String previousOverride = System.getProperty("rusefi.supportRelayUrl");
         try {
             System.clearProperty("rusefi.supportRelayUrl");
+            shared.setProperty("support_relay_url", "");
             assertTrue(MainFrame.shouldSyncEcuTime());
-            System.setProperty("rusefi.supportRelayUrl", "http://localhost:8798");
+            shared.setProperty("support_relay_url", "http://localhost:8798");
             assertFalse(MainFrame.shouldSyncEcuTime());
         } finally {
-            if (previous == null) {
+            if (previousUrl == null) {
+                shared.remove("support_relay_url");
+            } else {
+                shared.setProperty("support_relay_url", previousUrl);
+            }
+            if (previousOverride == null) {
                 System.clearProperty("rusefi.supportRelayUrl");
             } else {
-                System.setProperty("rusefi.supportRelayUrl", previous);
+                System.setProperty("rusefi.supportRelayUrl", previousOverride);
             }
         }
     }
