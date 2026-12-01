@@ -1,6 +1,6 @@
 /**
  * @file        lps25.h
- * @brief       Driver for the ST LPS22HB and LPS25HB pressure sensor
+ * @brief       Driver for the ST LPS22HB, LPS22HH and LPS25HB pressure sensor
  *
  * @date February 6, 2020
  * @author Matthew Kennedy, (c) 2020
@@ -26,6 +26,9 @@ public:
 		return m_hasInit;
 	}
 
+	// 'baroinfo' console command: identity and raw registers, also for an unrecognized chip
+	void showDiagnostics();
+
 private:
 	i2cBus *m_i2c;
 
@@ -40,6 +43,9 @@ private:
 	Type m_type;
 
 	bool m_hasInit = false;
+	// identity register as read by init(), zero if never read or the transfer failed
+	uint8_t m_whoAmI = 0;
+	msg_t m_lastStatus = MSG_OK;
 
 	float temperature;
 

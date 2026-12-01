@@ -14,6 +14,8 @@ void initBaro() {
 		return;
 	}
 
+	addConsoleAction("baroinfo", [](){ device.showDiagnostics(); });
+
 	if (device.init(engineConfiguration->lps25BaroSensorScl, engineConfiguration->lps25BaroSensorSda)) {
 #if EFI_PROD_CODE
 		driver.init();
