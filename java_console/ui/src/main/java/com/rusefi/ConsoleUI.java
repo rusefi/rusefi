@@ -76,6 +76,7 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -256,6 +257,27 @@ public class ConsoleUI {
      * <p>
      * Package-private static so ConsoleUiEcuPortToFollowTest can drive it directly.
      */
+    /**
+     * The ECU is back on the port the console lost, for example after the USB cable was replugged.
+     * Reconnect at once instead of waiting up to {@code CONNECTION_RESTART_DELAY} for the
+     * {@link com.rusefi.io.ConnectionWatchdog}. Fires once per disappearance: the port must have gone
+     * missing first, and the scanner must have identified an ECU on it again (its probe has finished).
+     */
+    static boolean shouldReconnectReturnedPort(final @Nullable String currentPort,
+                                               final boolean currentPortWentMissing,
+                                               final Collection<String> commPorts,
+                                               final java.util.List<PortResult> ecuPorts,
+                                               final boolean autoReconnectPending,
+                                               final boolean connected) {
+        if (currentPort == null || !currentPortWentMissing || !autoReconnectPending || connected) {
+            return false;
+        }
+        if (LinkManager.isSpecialNotSerial(currentPort) || !commPorts.contains(currentPort)) {
+            return false;
+        }
+        return ecuPorts.stream().anyMatch(p -> currentPort.equals(p.port));
+    }
+
     static Optional<String> ecuPortToFollow(final @Nullable String currentPort,
                                             final Collection<String> commPorts,
                                             final java.util.List<PortResult> ecuPorts,
@@ -323,15 +345,36 @@ public class ConsoleUI {
         // never come back. When the scanner has classified exactly one ECU on a new port and the port we
         // were on has vanished, repoint the LinkManager there. [tag:better_ux_for_flashing]
         if (!isOffline && !uiContext.isRemoteOperator()) {
+            final AtomicBoolean currentPortWentMissing = new AtomicBoolean();
             connectivityContext.getPortScanner().addListener(currentHardware -> {
                 final String currentPort = linkManager.getLastTriedPort();
                 final java.util.List<PortResult> ecuPorts = currentHardware.getKnownPorts(
                     CompatibilitySet.of(SerialPortType.Ecu, SerialPortType.EcuWithOpenblt));
-                ecuPortToFollow(currentPort, LinkManager.getCommPorts(), ecuPorts, linkManager.isDisconnectedByUser())
-                    .ifPresent(newPort -> {
-                        log.info("ECU reappeared on " + newPort + " (was " + currentPort + ") — following renumbered port");
-                        linkManager.execute(() -> linkManager.reconnect(newPort));
+                final Set<String> commPorts = LinkManager.getCommPorts();
+                if (currentPort != null && !commPorts.contains(currentPort)) {
+                    currentPortWentMissing.set(true);
+                } else if (ConnectionStatusLogic.INSTANCE.isConnected()) {
+                    // the watchdog got there first
+                    currentPortWentMissing.set(false);
+                }
+                final Optional<String> followPort =
+                    ecuPortToFollow(currentPort, commPorts, ecuPorts, linkManager.isDisconnectedByUser());
+                if (followPort.isPresent()) {
+                    final String newPort = followPort.get();
+                    log.info("ECU reappeared on " + newPort + " (was " + currentPort + ") — following renumbered port");
+                    currentPortWentMissing.set(false);
+                    linkManager.execute(() -> linkManager.reconnect(newPort));
+                } else if (shouldReconnectReturnedPort(currentPort, currentPortWentMissing.get(), commPorts, ecuPorts,
+                        linkManager.isAutoReconnectPending(), ConnectionStatusLogic.INSTANCE.isConnected())) {
+                    log.info("ECU is back on " + currentPort + " — reconnecting now instead of waiting for the watchdog");
+                    currentPortWentMissing.set(false);
+                    linkManager.execute(() -> {
+                        // the watchdog may have reconnected while this task waited in the queue
+                        if (!ConnectionStatusLogic.INSTANCE.isConnected() && linkManager.isAutoReconnectPending()) {
+                            linkManager.restart();
+                        }
                     });
+                }
             });
         }
 

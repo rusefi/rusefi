@@ -397,8 +397,9 @@ public class BinaryProtocol {
                             public void run() {
                                 isGoodOutputChannels = requestOutputChannels();
                                 log.debug("requestOutputChannels " + isGoodOutputChannels);
-                                if (isGoodOutputChannels)
-                                    HeartBeatListeners.onDataArrived();
+                                if (isGoodOutputChannels) {
+                                    onConsoleLinkDataArrived();
+                                }
                                 binaryProtocolLogger.compositeLogic(BinaryProtocol.this);
                                 long now = System.nanoTime();
                                 if (linkManager.isNeedPullText() && now >= nextTextPullNanos) {
@@ -609,9 +610,12 @@ public class BinaryProtocol {
                 if (stream.isClosed()) {
                     return ConfigurationImageWithMeta.VOID;
                 }
-                HeartBeatListeners.onDataArrived();
-                // Stay LOADING until the complete image passes CRC validation.
-                ConnectionStatusLogic.INSTANCE.markConnected();
+                // Scanner probes must not touch the console's watchdog or status. [tag:probe_heartbeat_isolation]
+                if (linkManager.getNotifyGlobalStatusOnClose()) {
+                    HeartBeatListeners.onDataArrived();
+                    // Stay LOADING until the complete image passes CRC validation.
+                    ConnectionStatusLogic.INSTANCE.markConnected();
+                }
             }
             System.arraycopy(response, 1, image.getContent(), offset, requestSize);
 
@@ -820,9 +824,20 @@ public class BinaryProtocol {
         if (response != null) {
             // A completed round trip keeps the watchdog from restarting a healthy link
             // during long operations that delay output polling.
-            HeartBeatListeners.onDataArrived();
+            onConsoleLinkDataArrived();
         }
         return response;
+    }
+
+    /**
+     * Feeds the console reconnect watchdog. Only the console's own link may do this: scanner probes
+     * re-read the ECU every few seconds while the console waits to reconnect, and their traffic would
+     * keep postponing the reconnect forever. [tag:probe_heartbeat_isolation]
+     */
+    private void onConsoleLinkDataArrived() {
+        if (linkManager.getNotifyGlobalStatusOnClose()) {
+            HeartBeatListeners.onDataArrived();
+        }
     }
 
     /**

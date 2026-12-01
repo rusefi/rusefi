@@ -16,6 +16,7 @@ import com.rusefi.core.SensorCentral;
 import com.rusefi.core.WellKnownGauges;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
+import com.rusefi.io.HeartBeatListeners;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.can.PCanIoStream;
 import com.rusefi.io.serial.AbstractIoStream;
@@ -495,6 +496,33 @@ class BinaryProtocolConnectionStatusTest {
 
         assertEquals(ConnectionStatusValue.NOT_CONNECTED, status.getValue());
         assertTrue(transitions.isEmpty());
+    }
+
+    /**
+     * While the console waits to reconnect, the port scanner re-probes the ECU every few seconds.
+     * A probe reads the image over its own link; if it fed the global heartbeat it would keep
+     * restarting the console's reconnect watchdog, which would then never fire, and it would
+     * leave the console at "Connecting...". [tag:probe_heartbeat_isolation]
+     */
+    @Test
+    void scannerProbeImageReadDoesNotFeedConsoleWatchdogOrMarkLoading() {
+        link.setNotifyGlobalStatusOnClose(false);
+        doReturn(new byte[]{Integration.TS_RESPONSE_OK, 1, 2}, new byte[]{Integration.TS_RESPONSE_OK, 3, 4})
+            .when(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+        doReturn(crcResponse(IoHelper.getCrc32(new byte[]{1, 2, 3, 4})))
+            .when(protocol).executeCommand(eq(Integration.TS_CRC_CHECK_COMMAND), any(byte[].class), anyString());
+        AtomicInteger heartbeats = new AtomicInteger();
+        HeartBeatListeners.Listener watchdog = heartbeats::incrementAndGet;
+        HeartBeatListeners.INSTANCE.addListener(watchdog);
+        try {
+            assertTrue(readImage());
+
+            assertEquals(0, heartbeats.get());
+            assertTrue(transitions.isEmpty());
+            assertEquals(ConnectionStatusValue.NOT_CONNECTED, status.getValue());
+        } finally {
+            HeartBeatListeners.INSTANCE.removeListener(watchdog);
+        }
     }
 
     private boolean readImage() {
