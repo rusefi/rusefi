@@ -4,6 +4,7 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
 import com.opensr5.ini.IniFileMetaInfo;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.StringIniField;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -134,6 +136,72 @@ class TuneLoadPreparationTest {
             Map.of(0, main, 0x0400, secondary), UpdateOperationCallbacks.DUMMY);
         assertArrayEquals(secondary.getContent(), wrongSource.incoming.get(0x0400).getContent());
         assertTrue(wrongSource.warnings.stream().anyMatch(warning -> warning.contains("does not match")));
+    }
+
+    // Reproduces https://github.com/rusefi/rusefi/issues/10741: a working tune fails to open offline.
+    // These assert the CURRENT (buggy) hard-failure behavior; the fix flips the expectations.
+    @Test
+    void offlineOpenRejectsEnumValueWithRepeatedPlaceholderLabel() {
+        // $can_wbo_re_hwidx_list fills a 4-bit field with 8 real "Idx N" entries padded by eight
+        // identical "INVALID" placeholders; a saved tune of an unused remap reads back as "INVALID".
+        Map<Integer, String> values = new LinkedHashMap<>();
+        for (int ordinal = 0; ordinal < 8; ordinal++) {
+            values.put(ordinal, "Idx " + ordinal);
+        }
+        for (int ordinal = 8; ordinal < 16; ordinal++) {
+            values.put(ordinal, "INVALID");
+        }
+        EnumIniField hwIndex = new EnumIniField("canWbo1_reHwidx", 0, FieldType.UINT8,
+            new EnumIniField.EnumKeyValueMap(values), 0, 3);
+        IniFileModel ini = singleFieldIni(hwIndex);
+
+        Msq tune = signedTune();
+        Page page = new Page(0, 1);
+        page.constant.add(new Constant("canWbo1_reHwidx", null, "\"INVALID\"", null));
+        tune.page.add(page);
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> TuneLoadPreparation.openOffline(tune, ini));
+        assertEquals("Invalid offline tune value for canWbo1_reHwidx: pin label is ambiguous",
+            thrown.getMessage());
+    }
+
+    @Test
+    void offlineOpenRejectsEmptyUnitsAgainstExpressionUnits() {
+        // lambdaTable's ini units are the expression {useLambdaOnInterface ? "lambda" : "afr"}; a tune
+        // saved without units for that table must still open - the stored raw value is unambiguous.
+        ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 1, 1,
+            "{useLambdaOnInterface ? \"lambda\" : \"afr\"}", 1.0, "0", "255", "1");
+        IniFileModel ini = singleFieldIni(lambdaTable);
+
+        Msq tune = signedTune();
+        Page page = new Page(0, 1);
+        page.constant.add(new Constant("lambdaTable", "", "0.9", "1", "1", "1"));
+        tune.page.add(page);
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> TuneLoadPreparation.openOffline(tune, ini));
+        assertEquals("Invalid offline tune value for lambdaTable: units do not match",
+            thrown.getMessage());
+    }
+
+    private static Msq signedTune() {
+        Msq tune = new Msq();
+        tune.getVersionInfo().setSignature("same");
+        return tune;
+    }
+
+    private static IniFileModel singleFieldIni(IniField field) {
+        IniFileMetaInfo meta = metaForMainPage(1);
+        IniFileModel ini = mock(IniFileModel.class);
+        when(ini.getSignature()).thenReturn("same");
+        when(ini.getPcVariableNames()).thenReturn(Collections.emptySet());
+        when(ini.getAllIniFields()).thenReturn(Collections.singletonMap(field.getName(), field));
+        when(ini.findIniField(anyString())).thenAnswer(invocation ->
+            field.getName().equals(invocation.getArgument(0)) ? Optional.of(field) : Optional.empty());
+        when(ini.getMetaInfo()).thenReturn(meta);
+        when(ini.getByteOrder()).thenReturn(ByteOrder.LITTLE_ENDIAN);
+        return ini;
     }
 
     private static IniFileMetaInfo metaForMainPage(int pageSize) {
