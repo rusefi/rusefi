@@ -16,6 +16,7 @@ import com.rusefi.ui.RemoteSupportOperatorSession;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -155,12 +156,17 @@ public class UIContext {
     public void attachRemoteOperator(RemoteSupportOperatorSession session) {
         remoteOperator = true;
         remoteSupportSession = session;
-        session.setFirmwareProgressListener(progress -> {
-            if (remoteFirmwareProgress == null) {
+        session.setFirmwareProgressListener(progress -> remoteFirmwareProgress = progress);
+        session.setEcuTransportListener(connected -> SwingUtilities.invokeLater(() -> {
+            if (remoteSupportSession != session) {
+                return;
+            }
+            if (connected) {
+                linkManager.reconnectRemoteSupport();
+            } else {
                 linkManager.disconnect();
             }
-            remoteFirmwareProgress = progress;
-        });
+        }));
         linkManager.setRemoteSupportOperator(session.getLocalPort(), this::isRemoteTuningAllowed);
         setRemoteSupportStatus("Connecting to the remote ECU…");
     }
@@ -188,7 +194,7 @@ public class UIContext {
     public void remoteSupportEnded(String reason) {
         remoteSupportSession = null;
         setRemoteSupportStatus(reason);
-        linkManager.disconnect();
+        SwingUtilities.invokeLater(linkManager::disconnect);
     }
 
     private final List<Consumer<Boolean>> offlineModeListeners = new ArrayList<>();

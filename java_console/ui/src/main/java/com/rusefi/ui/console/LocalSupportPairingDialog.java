@@ -4,8 +4,11 @@ import com.opensr5.ConfigurationImage;
 import com.rusefi.ConsoleUI;
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.RusEfiSignature;
+import com.rusefi.core.SignatureHelper;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
+import com.rusefi.io.serial.SerialIoStream;
 import com.rusefi.io.tcp.LocalReadOnlyEcuServer;
 import com.rusefi.io.tcp.LocalSupportRelayOwner;
 import com.rusefi.io.tcp.LocalSupportRelaySession;
@@ -14,6 +17,7 @@ import com.rusefi.ui.startup.StartupCard;
 import com.rusefi.ui.startup.SupportCredentialFont;
 
 import javax.swing.*;
+import java.io.IOException;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -22,6 +26,7 @@ import java.net.Socket;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -42,6 +47,7 @@ final class LocalSupportPairingDialog extends JDialog {
     private final Timer deadline = new Timer(0, e -> endSession("Remote support session expired."));
     private final Timer tuneCheck = new Timer(Timeouts.READ_IMAGE_TIMEOUT + 15_000,
         e -> endSession("The remote tuner couldn’t finish loading the ECU tune. Start a new session to try again."));
+    private final Timer reconnectCheck = new Timer(500, e -> checkReconnect());
     private final Frame parent;
     private final LocalReadOnlyEcuServer server;
     private final LinkManager link;
@@ -50,11 +56,17 @@ final class LocalSupportPairingDialog extends JDialog {
     private final Runnable onClose;
     private final BiPredicate<BinaryProtocol, Consumer<FirmwareProgress>> startFirmwareUpdate;
     private LocalSupportRelaySession session;
-    private LocalSupportRelayOwner owner;
+    private volatile LocalSupportRelayOwner owner;
     private Socket tuneReadSocket;
     private boolean operatorAttached;
     private boolean tuningRequested;
     private boolean tuningActive;
+    private boolean tuningWasGranted;
+    private boolean recovering;
+    private boolean recovered;
+    private String recoveryBlockReason;
+    private BinaryProtocol sharedEcu;
+    private String sharedPort;
     private boolean tunerDisconnected;
     private BinaryProtocol firmwareUpdateEcu;
     private boolean firmwareMaintenance;
@@ -70,6 +82,9 @@ final class LocalSupportPairingDialog extends JDialog {
         this.parent = parent;
         this.server = server;
         this.link = link;
+        BinaryProtocol initialEcu = link.getBinaryProtocol();
+        sharedEcu = initialEcu;
+        sharedPort = link.getLastTriedPort();
         this.console = console;
         this.onBanner = onBanner;
         this.onClose = onClose;
@@ -137,7 +152,8 @@ final class LocalSupportPairingDialog extends JDialog {
                 LocalSupportRelaySession created = LocalSupportRelaySession.create(backend);
                 URI relay = LocalSupportRelaySession.socketUri(backend, created.getCode(), "owner");
                 LocalSupportRelayOwner connected = new LocalSupportRelayOwner(relay, created.getOwnerSecret(),
-                    () -> server.openOwnerTunnelSocket(this::onTuneRead), this::onStatus, server.relayListener());
+                    () -> server.openOwnerTunnelSocket(initialEcu, this::onTuneRead, this::onEcuLost),
+                    this::onStatus, server.relayListener());
                 SwingUtilities.invokeLater(() -> pairingReady(created, connected));
             } catch (Exception e) {
                 SwingUtilities.invokeLater(() -> {
@@ -198,7 +214,9 @@ final class LocalSupportPairingDialog extends JDialog {
                 if (owner.answerFirmwareReview(tuneReadSocket, accepted) && accepted) {
                     firmwareUpdateEcu = ecu;
                     firmwareMaintenance = true;
-                    finish("Remote tuning ended for the firmware update.");
+                    firmwareProgressFinished = false;
+                    pauseForReconnect("Firmware update in progress. See the Device tab.");
+                    startFirmwareUpdateAfterHandoff();
                 }
             } else if (message.contains("\"peerConnected\":true") && !operatorAttached) {
                 operatorAttached = true;
@@ -223,51 +241,180 @@ final class LocalSupportPairingDialog extends JDialog {
 
     private void onTuneRead(Socket socket) {
         SwingUtilities.invokeLater(() -> {
+            if (owner == null || !owner.ownsEcuSocket(socket)) {
+                return;
+            }
             tuneReadSocket = socket;
             requestTuning();
         });
     }
 
+    private void onEcuLost(Socket socket) {
+        LocalSupportRelayOwner relay = owner;
+        if (relay != null && relay.pauseEcu(socket)) {
+            SwingUtilities.invokeLater(() -> {
+                if (!ending) {
+                    pauseForReconnect("ECU disconnected. Waiting for it to reconnect…");
+                }
+            });
+        }
+    }
+
+    private void pauseForReconnect(String message) {
+        recovering = true;
+        tuneReadSocket = null;
+        tuningRequested = false;
+        tuningActive = false;
+        recoveryBlockReason = null;
+        showConnectedBanner(message);
+        reconnectCheck.start();
+    }
+
+    private void checkReconnect() {
+        if (ending) {
+            reconnectCheck.stop();
+            return;
+        }
+        if (!recovering) {
+            requestTuning();
+            return;
+        }
+        if ((firmwareMaintenance && !firmwareProgressFinished) || !owner.canResumeEcu()) {
+            return;
+        }
+        BinaryProtocol ecu = link.getBinaryProtocol();
+        if (link.isDisconnectedByUser() || ecu == null || ecu.isClosed() || ecu.getControllerConfiguration() == null
+                || link.isLocalTuneEditingPaused() && !link.needsRemoteTuneReview()) {
+            return;
+        }
+        if (!matchesSharedEcu(ecu)) {
+            endSession("The connected ECU changed. Start a new support session to share it.");
+            return;
+        }
+        try {
+            if (owner.resumeEcu(() -> server.openOwnerTunnelSocket(ecu, this::onTuneRead, this::onEcuLost))) {
+                recovering = false;
+                recovered = true;
+                firmwareMaintenance = false;
+                sharedEcu = ecu;
+                sharedPort = link.getLastTriedPort();
+                showConnectedBanner("ECU reconnected. Checking the tuner’s connection…");
+                tuneCheck.restart();
+            }
+        } catch (IOException ignored) {
+            // The retiring support socket can still be closing. Try again on the next check.
+        }
+    }
+
+    private boolean matchesSharedEcu(BinaryProtocol ecu) {
+        boolean samePort = Objects.equals(sharedPort, link.getLastTriedPort());
+        if (sharedEcu.getStream() instanceof SerialIoStream && ecu.getStream() instanceof SerialIoStream) {
+            SerialIoStream previous = (SerialIoStream) sharedEcu.getStream();
+            SerialIoStream current = (SerialIoStream) ecu.getStream();
+            String serial = previous.getUsbSerialNumber();
+            String newSerial = current.getUsbSerialNumber();
+            if (serial != null && newSerial != null && !serial.equals(newSerial)) {
+                return false;
+            }
+            String location = previous.getUsbPortLocation();
+            String newLocation = current.getUsbPortLocation();
+            if (location != null && newLocation != null) {
+                samePort = location.equals(newLocation);
+            } else if (serial != null && newSerial != null) {
+                samePort = true;
+            }
+        }
+        if (!samePort) {
+            return false;
+        }
+        if (!firmwareMaintenance || ecu == sharedEcu) {
+            return Objects.equals(sharedEcu.signature, ecu.signature);
+        }
+        RusEfiSignature before = SignatureHelper.parse(sharedEcu.signature);
+        RusEfiSignature after = SignatureHelper.parse(ecu.signature);
+        return before != null && after != null
+            ? before.getBundleTarget().equalsIgnoreCase(after.getBundleTarget())
+            : Objects.equals(sharedEcu.signature, ecu.signature);
+    }
+
     private void requestTuning() {
-        if (ending || tuningRequested || !operatorAttached || owner == null || tuneReadSocket == null) {
+        if (ending || recovering || tuningRequested || !operatorAttached || owner == null || tuneReadSocket == null) {
+            return;
+        }
+        if (recovered && !tuningWasGranted) {
+            reconnectCheck.stop();
+            showConnectedBanner("Tuner reconnected · View only");
+            return;
+        }
+        String reason = console.remoteTuningBlockReason();
+        if (reason != null) {
+            if (recovered) {
+                if (!reason.equals(recoveryBlockReason)) {
+                    recoveryBlockReason = reason;
+                    showConnectedBanner("Tuner reconnected · View only. " + reason);
+                }
+            } else {
+                endSession("Session ended. " + reason);
+            }
             return;
         }
         tuningRequested = true;
-        String reason = console.remoteTuningBlockReason();
-        if (reason != null) {
-            endSession("Session ended. " + reason);
-            return;
-        }
         BinaryProtocol expected = link.getBinaryProtocol();
         Socket socket = tuneReadSocket;
         LocalSupportRelayOwner relay = owner;
         startWorker("verify support tune", () -> {
             try {
                 String requestId = ending ? null : server.prepareTuning(socket, expected,
-                    LocalSupportRelaySession.MAX_SESSION_MILLIS, new TuneHandoff());
-                if (requestId != null && !ending
-                        && relay.grantSessionTuning(socket, requestId, startFirmwareUpdate != null)) {
-                    return;
-                }
+                    LocalSupportRelaySession.MAX_SESSION_MILLIS, new TuneHandoff(socket));
+                SwingUtilities.invokeLater(() -> finishTuneVerification(relay, socket, requestId));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            SwingUtilities.invokeLater(() -> endSession(
-                "Couldn’t verify that both Consoles have the current ECU tune. Start a new session to try again."));
         });
     }
 
+    private void finishTuneVerification(LocalSupportRelayOwner relay, Socket socket, String requestId) {
+        if (ending || !relay.ownsEcuSocket(socket)) {
+            server.cancelPendingTuning(socket, requestId);
+            return;
+        }
+        // The local gate is held now. Check for workspace edits made while it was being acquired.
+        String reason = console.remoteTuningBlockReason();
+        if (requestId != null && reason == null && relay.grantSessionTuning(socket, requestId, startFirmwareUpdate != null)) {
+            return;
+        }
+        server.cancelPendingTuning(socket, requestId);
+        if (!recovered) {
+            endSession("Couldn’t verify that both Consoles have the current ECU tune. Start a new session to try again.");
+        } else if (reason != null) {
+            tuningRequested = false;
+            requestTuning();
+        } else {
+            reconnectCheck.stop();
+            showConnectedBanner("Tuner reconnected · View only. Couldn’t verify the current ECU tune.");
+        }
+    }
+
     private final class TuneHandoff implements LocalReadOnlyEcuServer.TuningListener {
+        private final Socket socket;
         private BinaryProtocol protocol;
         private ConfigurationImage image;
         private ConfigurationImage burnedBaseline;
+
+        private TuneHandoff(Socket socket) {
+            this.socket = socket;
+        }
 
         @Override
         public void tuningStarted() {
             SwingUtilities.invokeLater(() -> {
                 if (!ending) {
-                    tuningActive = true;
-                    showConnectedBanner("Tuner connected · Local editing paused");
+                    tuningWasGranted = true;
+                    if (!recovering && owner.ownsEcuSocket(socket)) {
+                        tuningActive = true;
+                        reconnectCheck.stop();
+                        showConnectedBanner("Tuner connected · Local editing paused");
+                    }
                 }
             });
         }
@@ -283,20 +430,28 @@ final class LocalSupportPairingDialog extends JDialog {
 
         @Override
         public boolean adoptTune() {
-            return image == null || adoptOnEdt(protocol, image, burnedBaseline, false);
+            // USB recovery reads a fresh tune before granting again. An acknowledged write needs
+            // no adoption into the dead connection; uncertain writes still require owner review.
+            return image == null || protocol.isClosed() && owner.isEcuPaused()
+                || adoptOnEdt(protocol, image, burnedBaseline, false);
         }
 
         @Override
         public void tuningEnded() {
             SwingUtilities.invokeLater(() -> {
-                if (!ending) {
+                if (!ending && (recovering || owner.isEcuPaused() || recovered && !owner.ownsEcuSocket(socket))) {
+                    startFirmwareUpdateAfterHandoff();
+                } else if (!ending) {
                     if (!Instant.now().isBefore(session.getExpiresAt())) {
                         finish("Remote support session expired.");
                     } else if (tuningActive) {
                         // The relay can withdraw the grant before reporting the peer disconnect.
                         endAfterTunerDisconnect();
-                    } else {
+                    } else if (!recovered) {
                         endSession("Couldn’t enable remote tuning. Start a new session to try again.");
+                    } else if (tuningRequested && reconnectCheck.isRunning()) {
+                        reconnectCheck.stop();
+                        showConnectedBanner("Tuner reconnected · View only. Couldn’t enable tuning access.");
                     }
                 }
                 refreshBannerActions();
@@ -317,7 +472,7 @@ final class LocalSupportPairingDialog extends JDialog {
     }
 
     private void refreshBannerActions() {
-        boolean needsReview = finished && link.needsRemoteTuneReview();
+        boolean needsReview = (finished || recovered || recovering) && link.needsRemoteTuneReview();
         boolean editingPaused = link.isLocalTuneEditingPaused();
         review.setVisible(needsReview);
         if (needsReview) {
@@ -327,7 +482,7 @@ final class LocalSupportPairingDialog extends JDialog {
                 : " You can edit again."));
         }
         end.setText(finished ? "Dismiss" : "End Session");
-        end.setEnabled(finished ? !editingPaused && (!firmwareMaintenance || firmwareProgressFinished) : !ending);
+        end.setEnabled(finished ? !editingPaused : !ending);
     }
 
     private void stopSupport() {
@@ -354,6 +509,7 @@ final class LocalSupportPairingDialog extends JDialog {
         this.tunerDisconnected = tunerDisconnected;
         deadline.stop();
         tuneCheck.stop();
+        reconnectCheck.stop();
         server.stopTuning();
         status.setText("Ending the support session…");
         bannerStatus.setText(status.getText());
@@ -388,8 +544,9 @@ final class LocalSupportPairingDialog extends JDialog {
         finished = true;
         deadline.stop();
         tuneCheck.stop();
+        reconnectCheck.stop();
         server.stopTuning();
-        if (owner != null && !firmwareMaintenance) {
+        if (owner != null) {
             owner.close();
         }
         bannerStatus.setText(message);
@@ -407,6 +564,7 @@ final class LocalSupportPairingDialog extends JDialog {
         firmwareUpdateEcu = null;
         if (link.needsRemoteTuneReview()) {
             publishFirmwareProgress(new FirmwareProgress("FAILED", 0));
+            endSession("The firmware update didn’t start. Review the ECU tune before editing.");
             return;
         }
         publishFirmwareProgress(new FirmwareProgress("PREPARING", 0));
@@ -424,19 +582,15 @@ final class LocalSupportPairingDialog extends JDialog {
         relay.sendFirmwareProgress(progress);
         if (progress.isTerminal()) {
             SwingUtilities.invokeLater(() -> {
-                firmwareProgressFinished = true;
-                refreshBannerActions();
-                if (!dismissed) {
-                    onBanner.accept(banner);
+                if (ending || firmwareProgressFinished) {
+                    return;
                 }
-            });
-            startWorker("close firmware status", () -> {
-                try {
-                    relay.revokeAndAwait(5, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    relay.close();
+                firmwareProgressFinished = true;
+                if (relay.canResumeEcu()) {
+                    showConnectedBanner("Firmware update ended. Waiting for the ECU connection…");
+                    checkReconnect();
+                } else {
+                    endSession("Firmware update ended. See the Device tab for the result.");
                 }
             });
         }
@@ -506,6 +660,7 @@ final class LocalSupportPairingDialog extends JDialog {
         ending = true;
         deadline.stop();
         tuneCheck.stop();
+        reconnectCheck.stop();
         server.stopTuning();
         if (owner != null) {
             owner.close();

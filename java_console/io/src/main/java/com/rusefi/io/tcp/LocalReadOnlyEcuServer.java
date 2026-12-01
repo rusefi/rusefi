@@ -41,13 +41,28 @@ public final class LocalReadOnlyEcuServer implements Closeable {
     private final LinkManager owner;
     private final ServerSocketReference listener;
     private final AtomicReference<Socket> client = new AtomicReference<>();
-    private final AtomicReference<IoStream> observedEcuStream = new AtomicReference<>();
+    private EcuDisconnectWatch ecuDisconnectWatch;
     private Socket tunnelSocket;
     private Socket tunnelPeer;
     private boolean operatorAttached;
     private Integer operatorRamCrc;
     private boolean closed;
     private Grant grant;
+
+    private static final class EcuDisconnectWatch {
+        final IoStream stream;
+        volatile Runnable onDisconnect;
+
+        EcuDisconnectWatch(IoStream stream) {
+            this.stream = stream;
+            stream.addCloseListener(() -> {
+                Runnable callback = onDisconnect;
+                if (callback != null) {
+                    callback.run();
+                }
+            });
+        }
+    }
 
     public interface TuningListener {
         void tuningStarted();
@@ -87,6 +102,11 @@ public final class LocalReadOnlyEcuServer implements Closeable {
     }
 
     public synchronized Socket openOwnerTunnelSocket(Consumer<Socket> onTuneRead) throws IOException {
+        return openOwnerTunnelSocket(owner.getBinaryProtocol(), onTuneRead, socket -> {});
+    }
+
+    public synchronized Socket openOwnerTunnelSocket(BinaryProtocol expectedEcu, Consumer<Socket> onTuneRead,
+                                                      Consumer<Socket> onEcuLost) throws IOException {
         if (closed || tunnelSocket != null) {
             throw new IOException("The owner support connection is not available.");
         }
@@ -100,7 +120,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                 }
                 tunnelSocket = end;
                 tunnelPeer = peer;
-                Thread handler = new Thread(() -> serve(peer, end, onTuneRead), "owner support connection");
+                Thread handler = new Thread(() -> serve(peer, end, expectedEcu, onTuneRead, onEcuLost), "owner support connection");
                 handler.setDaemon(true);
                 handler.start();
                 return end;
@@ -284,11 +304,18 @@ public final class LocalReadOnlyEcuServer implements Closeable {
         }
     }
 
-    private void serve(Socket socket, Socket ownerTunnel) {
-        serve(socket, ownerTunnel, ignored -> {});
+    public synchronized void cancelPendingTuning(Socket socket, String requestId) {
+        if (socket == tunnelSocket && grant != null && grant.deadline == 0 && grant.requestId.equals(requestId)) {
+            stopTuning();
+        }
     }
 
-    private void serve(Socket socket, Socket ownerTunnel, Consumer<Socket> onTuneRead) {
+    private void serve(Socket socket, Socket ownerTunnel) {
+        serve(socket, ownerTunnel, null, ignored -> {}, ignored -> {});
+    }
+
+    private void serve(Socket socket, Socket ownerTunnel, BinaryProtocol expectedEcu, Consumer<Socket> onTuneRead,
+                       Consumer<Socket> onEcuLost) {
         try {
             synchronized (client) {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
@@ -315,64 +342,33 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                 Thread handler = Thread.currentThread();
                 peer.addCloseListener(handler::interrupt);
                 BinaryProtocol ecu = owner.getBinaryProtocol();
-                if (ecu == null || ecu.isClosed() || ecu.getControllerConfiguration() == null) {
+                if (ecu == null || ecu.isClosed() || ecu.getControllerConfiguration() == null
+                        || expectedEcu != null && ecu != expectedEcu) {
+                    if (ownerTunnel != null) {
+                        onEcuLost.accept(ownerTunnel);
+                    }
                     return;
                 }
-                IoStream ecuStream = ecu.getStream();
-                if (observedEcuStream.getAndSet(ecuStream) != ecuStream) {
-                    ecuStream.addCloseListener(() -> {
-                        if (observedEcuStream.get() == ecuStream) {
-                            stopTuning();
-                            closeSocket(client.get());
+                EcuDisconnectWatch watch = watchEcuDisconnect(ecu.getStream(), () -> {
+                    if (client.get() == socket) {
+                        if (ownerTunnel != null) {
+                            onEcuLost.accept(ownerTunnel);
                         }
-                    });
-                }
-                while (!accepted.isClosed() && owner.getBinaryProtocol() == ecu && !ecu.isClosed()) {
-                    // No operator request yet: an idle owner tunnel must not expire after the normal packet timeout.
-                    if (peer.getDataBuffer().waitForBytes(Timeouts.BINARY_IO_TIMEOUT,
-                        "local support idle", System.currentTimeMillis(), 1)) {
-                        continue;
-                    }
-                    int size = BinaryProtocolServer.getPacketLength(peer.getDataBuffer(), () -> {
-                        peer.write(TS_PROTOCOL.getBytes());
-                        peer.flush();
-                    });
-                    if (size == 0) {
-                        continue; // the unframed protocol-version query was answered locally
-                    }
-                    if (size < 0 || size > MAX_REQUEST_BYTES) {
-                        return;
-                    }
-                    byte[] request = BinaryProtocolServer.getPacketContent(peer.getDataBuffer(), size);
-                    char opcode = (char) (request[0] & 0xff);
-                    boolean readOnly = BinaryProtocol.isReadOnlyOpcode(opcode);
-                    Grant current = readOnly ? null : grantFor(ownerTunnel, ecu);
-                    if (!readOnly && (current == null
-                            || (opcode != Integration.TS_CHUNK_WRITE_COMMAND && opcode != Integration.TS_BURN_COMMAND))) {
-                        return;
-                    }
-                    byte[] arguments = Arrays.copyOfRange(request, 1, request.length);
-                    Future<byte[]> response = owner.COMMUNICATION_EXECUTOR.submit(() -> {
-                        if (owner.getBinaryProtocol() != ecu || ecu.isClosed()) {
-                            return null;
-                        }
-                        if (readOnly) {
-                            byte[] reply = ecu.executeCommand(opcode, arguments, "local support read");
-                            if (opcode == Integration.TS_CRC_CHECK_COMMAND && ownerTunnel != null) {
-                                rememberOperatorTune(ownerTunnel, ecu, arguments, reply);
+                        // A late close from the old ECU must not touch the replacement's lease or socket.
+                        synchronized (LocalReadOnlyEcuServer.this) {
+                            if (client.get() == socket) {
+                                stopTuning();
+                                closeSocket(socket);
                             }
-                            return reply;
                         }
-                        return executeTuneCommand(ownerTunnel, current, opcode, arguments);
-                    });
-                    byte[] reply = response.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
-                    if (reply == null) {
-                        return;
                     }
-                    peer.sendPacket(reply);
-                    if (opcode == Integration.TS_CRC_CHECK_COMMAND && ownerTunnel != null
-                            && isOperatorTuneCrc(ownerTunnel, ecu, arguments, reply)) {
-                        onTuneRead.accept(ownerTunnel);
+                });
+                try {
+                    serveConnected(accepted, peer, ecu, ownerTunnel, onTuneRead);
+                } finally {
+                    watch.onDisconnect = null;
+                    if (ownerTunnel != null && (ecu.isClosed() || owner.getBinaryProtocol() != ecu)) {
+                        onEcuLost.accept(ownerTunnel);
                     }
                 }
             } catch (IOException | InterruptedException | ExecutionException | TimeoutException e) {
@@ -388,6 +384,67 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             synchronized (client) {
                 client.compareAndSet(socket, null);
                 client.notifyAll();
+            }
+        }
+    }
+
+    private synchronized EcuDisconnectWatch watchEcuDisconnect(IoStream stream, Runnable callback) {
+        if (ecuDisconnectWatch == null || ecuDisconnectWatch.stream != stream) {
+            ecuDisconnectWatch = new EcuDisconnectWatch(stream);
+        }
+        ecuDisconnectWatch.onDisconnect = callback;
+        return ecuDisconnectWatch;
+    }
+
+    private void serveConnected(Socket accepted, TcpIoStream peer, BinaryProtocol ecu, Socket ownerTunnel,
+                                Consumer<Socket> onTuneRead)
+            throws IOException, InterruptedException, ExecutionException, TimeoutException {
+        while (!accepted.isClosed() && owner.getBinaryProtocol() == ecu && !ecu.isClosed()) {
+            // No operator request yet: an idle owner tunnel must not expire after the normal packet timeout.
+            if (peer.getDataBuffer().waitForBytes(Timeouts.BINARY_IO_TIMEOUT,
+                "local support idle", System.currentTimeMillis(), 1)) {
+                continue;
+            }
+            int size = BinaryProtocolServer.getPacketLength(peer.getDataBuffer(), () -> {
+                peer.write(TS_PROTOCOL.getBytes());
+                peer.flush();
+            });
+            if (size == 0) {
+                continue; // the unframed protocol-version query was answered locally
+            }
+            if (size < 0 || size > MAX_REQUEST_BYTES) {
+                return;
+            }
+            byte[] request = BinaryProtocolServer.getPacketContent(peer.getDataBuffer(), size);
+            char opcode = (char) (request[0] & 0xff);
+            boolean readOnly = BinaryProtocol.isReadOnlyOpcode(opcode);
+            Grant current = readOnly ? null : grantFor(ownerTunnel, ecu);
+            if (!readOnly && (current == null
+                    || (opcode != Integration.TS_CHUNK_WRITE_COMMAND && opcode != Integration.TS_BURN_COMMAND))) {
+                return;
+            }
+            byte[] arguments = Arrays.copyOfRange(request, 1, request.length);
+            Future<byte[]> response = owner.COMMUNICATION_EXECUTOR.submit(() -> {
+                if (owner.getBinaryProtocol() != ecu || ecu.isClosed()) {
+                    return null;
+                }
+                if (readOnly) {
+                    byte[] reply = ecu.executeCommand(opcode, arguments, "local support read");
+                    if (opcode == Integration.TS_CRC_CHECK_COMMAND && ownerTunnel != null) {
+                        rememberOperatorTune(ownerTunnel, ecu, arguments, reply);
+                    }
+                    return reply;
+                }
+                return executeTuneCommand(ownerTunnel, current, opcode, arguments);
+            });
+            byte[] reply = response.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
+            if (reply == null) {
+                return;
+            }
+            peer.sendPacket(reply);
+            if (opcode == Integration.TS_CRC_CHECK_COMMAND && ownerTunnel != null
+                    && isOperatorTuneCrc(ownerTunnel, ecu, arguments, reply)) {
+                onTuneRead.accept(ownerTunnel);
             }
         }
     }

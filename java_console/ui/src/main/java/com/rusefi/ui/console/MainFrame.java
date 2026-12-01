@@ -1029,9 +1029,13 @@ public class MainFrame {
         firmware.addActionListener(e -> consoleUI.uiContext.requestFirmwareReview());
         JButton detach = new JButton("Disconnect");
         detach.addActionListener(e -> consoleUI.uiContext.closeRemoteSupportSession());
+        JButton review = new JButton("Review Pending Changes");
+        review.setVisible(false);
+        review.addActionListener(e -> consoleUI.reviewPendingRemoteTune());
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         actions.setOpaque(false);
         actions.add(firmware);
+        actions.add(review);
         actions.add(detach);
         JProgressBar progressBar = new JProgressBar(0, 100);
         progressBar.setStringPainted(true);
@@ -1054,9 +1058,12 @@ public class MainFrame {
             firmware.setEnabled(consoleUI.uiContext.canRequestFirmwareReview());
             FirmwareProgress progress = consoleUI.uiContext.getRemoteFirmwareProgress();
             progressBar.setVisible(progress != null);
+            firmware.setVisible(progress == null);
+            review.setVisible(consoleUI.hasPendingRemoteTune());
+            BinaryProtocol ecu = consoleUI.uiContext.getBinaryProtocol();
+            review.setEnabled(ecu != null && !ecu.isClosed());
             if (progress != null) {
                 progressBar.setValue(progress.percent());
-                firmware.setVisible(false);
             }
             consoleUI.refreshRemoteTuneControls();
         }));
