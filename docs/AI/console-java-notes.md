@@ -89,6 +89,15 @@ a live image report such values as changed. Restore points compare and restore
 only values that differ as shown (`RestorePointDiff.asShown`,
 `[tag:restore_point_rounding]`).
 
+For fields with dynamic units, TunerStudio saves the displayed number and a
+resolved unit label; the Console saves the base-scaled number and the literal
+INI units expression. When opening or migrating a TunerStudio tune, evaluate
+the source scale and translation with the selectors saved in that tune, before
+comparing against destination values or applying field migrations. A unit label
+alone is unreliable: some older INIs label temperature fields `psi` but use
+the Fahrenheit formula. MSQ `<pcVariable>` values can supply selectors but
+have no ECU storage.
+
 ## Console keyboard shortcuts
 
 Console calibration dialogs use ScrollablePanel, which tracks viewport width

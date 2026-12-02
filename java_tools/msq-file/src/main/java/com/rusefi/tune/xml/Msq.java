@@ -27,10 +27,15 @@ public class Msq {
 
     public final VersionInfo versionInfo;
 
-    public Bibliography bibliography = new Bibliography();
+    public Bibliography bibliography;
 
     public Msq() {
-        versionInfo = new VersionInfo(Integer.toString(UiVersion.CONSOLE_VERSION));
+        this(new VersionInfo(Integer.toString(UiVersion.CONSOLE_VERSION)), new Bibliography());
+    }
+
+    Msq(VersionInfo versionInfo, Bibliography bibliography) {
+        this.versionInfo = versionInfo;
+        this.bibliography = bibliography;
     }
 
     static {
