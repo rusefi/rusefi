@@ -144,11 +144,13 @@ request implicitly enables ECU logging and is deliberately rejected by the
 read-only endpoint. Ordinary output, text and configuration reads remain allowed.
 The ordinary `rusefi.localSupportPort` listener stays read-only. **Actions →
 Share ECU for Remote Tuning** is the owner's approval to share read and tuning
-access. The pairing dialog is modal until the operator's main-page CRC check
-triggers automatic verification of the owner workspace and ECU RAM; only then
-does the owner request a grant. The grant matches the specific owner tunnel,
-ECU connection, and request ID echoed by the relay. The owner banner replaces
-the modal and offers **End Session**. The relay caps the session at five hours
+access. Pending local ECU edits must be burned or discarded before sharing.
+The owner does not need to save a separate `.msq` file. The pairing card stays
+open while the operator's main-page CRC check triggers automatic verification of
+the owner workspace and ECU RAM; only then does the owner request a grant. The
+grant matches the owner tunnel, ECU connection, and request ID echoed by the
+relay. The owner banner replaces the card and offers **End Session**. The
+relay caps the session at five hours
 from creation. Closing the paired connection also ends its tuning access.
 The session allows page-zero writes and burns only. The owner verifies writes with
 the ECU's RAM CRC, uses the normal burn acknowledgment, and sends each mutation
@@ -156,15 +158,27 @@ once. A burn acknowledgment does not verify flash persistence.
 
 Owner binary requests use `LinkManager`'s communication executor, and queued
 text commands have a separate worker; executor identity alone does not grant
-write access. The owner retains its local editing lock until verified remote
-changes are reflected in the local workspace. An unconfirmed ECU result or a
-workspace that cannot safely accept the image keeps ECU changes paused until the
-owner explicitly reviews the tune read from RAM. Review does not burn it.
+write access. The owner's **Tuning** tab mirrors verified remote edits as they
+happen, and an acknowledged burn updates the pending-change markers. The owner
+retains its local editing lock through the final tune handoff. An unconfirmed
+ECU result or a workspace that cannot safely accept the image keeps ECU changes
+paused until the owner explicitly reviews the tune read from RAM. Review does
+not burn it.
 
 The operator can use **Attach to Remote ECU** at startup. The Console shows a
 remote-session banner with the local end time and a **Disconnect** button. It disables
 automatic ECU time sync and firmware operations for that connection. The
 terminal `support_operator` adapter is also available.
+
+When both Consoles support output batching, the operator sends the active
+output ranges in one request. The owner reads those ranges using ordinary ECU
+commands, then returns the packed bytes in one relay reply. The capability
+uses the relay's existing owner control message and stays negotiated through
+ECU pause/resume on the same WebSocket. A mixed-version pair falls back to
+ordinary polling, using a full block if it takes fewer relay round trips.
+An incomplete batch falls back to ordinary polling for that ECU connection.
+A transport close wakes any incomplete packet read so the old poll releases
+the communication executor for reconnect.
 
 An active tuner can request the normal serial OpenBLT application update
 over a separate relay control message. Sharing the session authorizes that

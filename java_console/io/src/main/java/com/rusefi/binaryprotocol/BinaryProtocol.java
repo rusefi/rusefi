@@ -39,9 +39,11 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.BitSet;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 import static com.devexperts.logging.Logging.getLogging;
@@ -84,9 +86,11 @@ public class BinaryProtocol {
     private final Integer blockingFactorOverride;
     private final LongSupplier currentTimeMillis;
     private boolean mainPageBurnPending;
+    private boolean remoteOutputBatchTimedOut;
     private long lastOutputFallbackGeneration = Long.MIN_VALUE;
     private volatile boolean lastOutputPollWasFull = true;
-    private long nextTextPullNanos;
+    private long lastTextPullNanos = System.nanoTime()
+        - TimeUnit.MILLISECONDS.toNanos(Timeouts.REMOTE_BACKGROUND_TEXT_PULL_PERIOD);
     private long nextConfigErrorReadNanos;
     private boolean configErrorReadScheduled;
     private volatile String configErrorMessage;
@@ -401,15 +405,7 @@ public class BinaryProtocol {
                                     onConsoleLinkDataArrived();
                                 }
                                 binaryProtocolLogger.compositeLogic(BinaryProtocol.this);
-                                long now = System.nanoTime();
-                                if (linkManager.isNeedPullText() && now >= nextTextPullNanos) {
-                                    nextTextPullNanos = now + TimeUnit.MILLISECONDS.toNanos(Timeouts.TEXT_PULL_PERIOD);
-                                    String text = requestPendingTextMessages();
-                                    if (text != null) {
-                                        textListener.onDataArrived((text + "\r\n").getBytes());
-                                        log.debug("textListener");
-                                    }
-                                }
+                                pollPendingText(textListener, System.nanoTime());
 
                                 if (linkManager.isNeedPullLiveData()) {
                                     LiveDocsRegistry.LiveDataProvider liveDataProvider = LiveDocsRegistry.getLiveDataProvider();
@@ -427,6 +423,20 @@ public class BinaryProtocol {
         };
         Thread tr = THREAD_FACTORY.newThread(textPull);
         tr.start();
+    }
+
+    void pollPendingText(DataListener textListener, long now) {
+        // Compare with the last request so opening Messages doesn't inherit the background delay.
+        if (!linkManager.isNeedPullText()
+                || now - lastTextPullNanos < TimeUnit.MILLISECONDS.toNanos(linkManager.getTextPullPeriodMillis())) {
+            return;
+        }
+        lastTextPullNanos = now;
+        String text = requestPendingTextMessages();
+        if (text != null) {
+            textListener.onDataArrived((text + "\r\n").getBytes());
+            log.debug("textListener");
+        }
     }
 
     private static void dropPending(IoStream stream) {
@@ -1177,44 +1187,47 @@ public class BinaryProtocol {
             return false;
 
         OutputChannelPollPlan plan = OutputChannelPollPlan.create(iniFile, demand);
-        lastOutputPollWasFull = plan.isFull();
         if (plan.isFull() && !demand.isFull() && !demand.getChannels().isEmpty()
                 && demand.getGeneration() != lastOutputFallbackGeneration) {
             lastOutputFallbackGeneration = demand.getGeneration();
             log.warn("Falling back to full output polling for unresolved demand " + demand.getChannels());
         }
+        int ochBlockSize = iniFile.getMetaInfo().getOchBlockSize();
+        byte[] batch = linkManager.canBatchRemoteOutputs() && !remoteOutputBatchTimedOut
+            ? RemoteSupportOutputBatch.encode(plan.getRanges()) : null;
+        if (batch == null && linkManager.isRemoteSupportOperator() && !plan.isFull()) {
+            // Each range requires a relay round trip per chunk. A full poll can be cheaper on that link.
+            plan = plan.withFewerRequests(ochBlockSize, getBlockingFactor());
+        }
+        lastOutputPollWasFull = plan.isFull();
         // TODO: Get rid of the +1.  This adds a byte at the front to tack a fake TS response code on the front
         //  of the reassembled packet.
-        int ochBlockSize = iniFile.getMetaInfo().getOchBlockSize();
         byte[] reassemblyBuffer = new byte[ochBlockSize + 1];
         reassemblyBuffer[0] = Integration.TS_RESPONSE_OK;
         BitSet validBytes = new BitSet(ochBlockSize);
 
-        for (OutputChannelPollPlan.Range range : plan.getRanges()) {
-            int reassemblyIdx = range.getOffset();
-            int remaining = range.getSize();
-
-            while (remaining > 0) {
-                // If less than one full chunk left, do a smaller read
-                int chunkSize = Math.min(remaining, getBlockingFactor());
-
-                byte[] response = executeCommand(
-                    Integration.TS_OUTPUT_COMMAND,
-                    GetOutputsCommand.createRequest(reassemblyIdx, chunkSize, getWireByteOrder()),
-                    "output channels"
-                );
-
-                if (stream.isClosed() || response == null || response.length != (chunkSize + 1)
-                        || response[0] != Integration.TS_RESPONSE_OK) {
-                    return false;
-                }
-
-                // Copy this chunk in to the reassembly buffer
-                System.arraycopy(response, 1, reassemblyBuffer, reassemblyIdx + 1, chunkSize);
-                validBytes.set(reassemblyIdx, reassemblyIdx + chunkSize);
-                reassemblyIdx += chunkSize;
-                remaining -= chunkSize;
+        byte[] packed = null;
+        if (batch != null) {
+            // Leave room for the owner's reply and the relay round trip.
+            packed = executeCommand(RemoteSupportOutputBatch.COMMAND, batch, "batched output channels",
+                RemoteSupportOutputBatch.OWNER_REPLY_TIMEOUT_MS + Timeouts.BINARY_IO_TIMEOUT);
+            if (packed != null && packed.length == 1
+                    && packed[0] == (byte) Integration.TS_RESPONSE_UNDERRUN) {
+                remoteOutputBatchTimedOut = true;
             }
+            if (!isOutputReply(packed, RemoteSupportOutputBatch.dataSize(plan.getRanges()))) {
+                return false;
+            }
+        }
+        int packedOffset = 1;
+        for (OutputChannelPollPlan.Range range : plan.getRanges()) {
+            if (packed != null) {
+                System.arraycopy(packed, packedOffset, reassemblyBuffer, range.getOffset() + 1, range.getSize());
+                packedOffset += range.getSize();
+            } else if (!readOutputRange(range, reassemblyBuffer, range.getOffset() + 1, () -> true)) {
+                return false;
+            }
+            validBytes.set(range.getOffset(), range.getOffset() + range.getSize());
         }
 
         OutputChannelSnapshot snapshot = new OutputChannelSnapshot(
@@ -1229,6 +1242,49 @@ public class BinaryProtocol {
             SensorCentral.getInstance().grabSensorValues(snapshot, getIniFile(), getControllerConfiguration());
             return true;
         }
+    }
+
+    /** Invoked on the owner's executor by the private support socket. The ECU only receives ordinary output reads. */
+    public byte[] readRemoteOutputBatch(byte[] arguments, BooleanSupplier batchActive) {
+        List<OutputChannelPollPlan.Range> ranges = RemoteSupportOutputBatch.decode(
+            arguments, iniFile.getMetaInfo().getOchBlockSize());
+        if (ranges == null) {
+            return new byte[]{(byte) Integration.TS_RESPONSE_OUT_OF_RANGE};
+        }
+        byte[] packed = new byte[1 + RemoteSupportOutputBatch.dataSize(ranges)];
+        packed[0] = Integration.TS_RESPONSE_OK;
+        int offset = 1;
+        for (OutputChannelPollPlan.Range range : ranges) {
+            if (!readOutputRange(range, packed, offset, batchActive)) {
+                return new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN};
+            }
+            offset += range.getSize();
+        }
+        return batchActive.getAsBoolean() ? packed : new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN};
+    }
+
+    private boolean readOutputRange(OutputChannelPollPlan.Range range, byte[] destination, int offset,
+                                    BooleanSupplier peerIsOpen) {
+        int blockingFactor = getBlockingFactor();
+        for (int copied = 0; copied < range.getSize();) {
+            if (!peerIsOpen.getAsBoolean()) {
+                return false;
+            }
+            int chunkSize = Math.min(range.getSize() - copied, blockingFactor);
+            byte[] request = GetOutputsCommand.createRequest(range.getOffset() + copied, chunkSize, getWireByteOrder());
+            byte[] response = executeCommand(Integration.TS_OUTPUT_COMMAND, request, "output channels");
+            if (!isOutputReply(response, chunkSize)) {
+                return false;
+            }
+            System.arraycopy(response, 1, destination, offset + copied, chunkSize);
+            copied += chunkSize;
+        }
+        return true;
+    }
+
+    private boolean isOutputReply(byte[] response, int size) {
+        return !stream.isClosed() && response != null && response.length == size + 1
+            && response[0] == Integration.TS_RESPONSE_OK;
     }
 
     /** Read on the communication thread, before publishing the output snapshot to UI listeners. */

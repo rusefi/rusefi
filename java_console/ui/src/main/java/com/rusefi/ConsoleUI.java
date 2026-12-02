@@ -79,6 +79,7 @@ import java.net.URL;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.StartupFrame.setFrameIcon;
@@ -121,6 +122,8 @@ public class ConsoleUI {
     private final JTextField settingsSearchBox = SettingsSearchPopup.createSearchBox();
     private Component gaugesTab;
     private Component tuningTab;
+    private JComponent messagesTab;
+    private JComponent luaTab;
     private SensorCentral.FullOutputLease unclassifiedTabLease;
     private boolean nonTabContentActive;
     private Runnable buildTuningWorkspace = () -> { };
@@ -158,15 +161,17 @@ public class ConsoleUI {
     }
 
     /**
-     * On the EDT, adopts one final remote snapshot without echoing it to the ECU or creating undo
+     * On the EDT, adopts a verified remote snapshot without echoing it to the ECU or creating undo
      * history. Pass null for {@code burnedBaseline} when the remote session did not burn.
      */
     public boolean adoptRemoteTune(BinaryProtocol protocol, ConfigurationImage workingImage,
-                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune) {
+                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune,
+                                   ConfigurationImage lastMirroredImage) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Remote tune adoption must run on the EDT.");
         }
-        return tuningPane != null && tuningPane.adoptRemoteTune(protocol, workingImage, burnedBaseline, replaceLocalTune);
+        return tuningPane != null && tuningPane.adoptRemoteTune(protocol, workingImage, burnedBaseline, replaceLocalTune,
+            lastMirroredImage);
     }
 
     public ConsoleUI(String port, SerialPortType serialPortType, ConnectivityContext connectivityContext) {
@@ -523,24 +528,27 @@ public class ConsoleUI {
             setForwardedLogOpener(openLog);
 
             MessagesPane messagesPane = new MessagesPane(uiContext, getConfig().getRoot().getChild("messages"));
-            installTextZoom(messagesPane.getContent(), "messages", messagesPane.getZoomableText());
-            toolTabAdd(toolTabs, "Messages", messagesPane.getContent(), messagesPane.getTabSelectedListener());
+            messagesTab = messagesPane.getContent();
+            installTextZoom(messagesTab, "messages", messagesPane.getZoomableText());
+            toolTabAdd(toolTabs, "Messages", messagesTab, messagesPane.getTabSelectedListener());
 
             int luaIndex = tabbedPane.tabbedPane.getTabCount();
             if (savedTab.is("Lua Scripting", luaIndex)) {
                 LuaScriptPanel luaScriptPanel = new LuaScriptPanel(uiContext, getConfig().getRoot().getChild("lua"));
-                installTextZoom(luaScriptPanel.getPanel(), "lua", luaScriptPanel.getZoomableText());
-                tabbedPaneAdd("Lua Scripting", luaScriptPanel.getPanel(), luaScriptPanel.getTabSelectedListener());
+                luaTab = luaScriptPanel.getPanel();
+                installTextZoom(luaTab, "lua", luaScriptPanel.getZoomableText());
+                tabbedPaneAdd("Lua Scripting", luaTab, luaScriptPanel.getTabSelectedListener());
             } else {
                 // Build the (heavy) Lua editor only when its tab is first shown (#9715).
-                tabbedPane.addTab("Lua Scripting", new InitOnFirstPaintPanel() {
+                luaTab = new InitOnFirstPaintPanel() {
                     @Override
                     protected JPanel createContent() {
                         LuaScriptPanel lua = new LuaScriptPanel(uiContext, getConfig().getRoot().getChild("lua"));
                         installTextZoom(lua.getPanel(), "lua", lua.getZoomableText());
                         return lua.getPanel();
                     }
-                }.getContent());
+                }.getContent();
+                tabbedPane.addTab("Lua Scripting", luaTab);
             }
         }
 
@@ -595,6 +603,20 @@ console live data tab is broken #8402
                 rootCardLayout.show(rootPanel, "console");
                 setNonTabContentActive(false);
             };
+            Function<JComponent, Runnable> openFullScreenModal = panel -> {
+                if (nonTabContentActive) {
+                    return null;
+                }
+                showFullScreenPanel.accept(panel);
+                return () -> {
+                    // A newer firmware panel or wizard may have displaced this card.
+                    if (rollbackPicker.isVisible() && panel.getParent() == rollbackPicker) {
+                        closeFullScreenPanel.run();
+                    }
+                    rollbackPicker.remove(panel);
+                };
+            };
+            mainFrame.setSupportPairingHost(openFullScreenModal);
             StatusPanelWithProgressBar deviceStatusPanel = new StatusPanelWithProgressBar(
                 reason -> showFullScreenPanel.accept(new com.rusefi.ui.wizard.FirmwareUpdateBlockedPanel(
                     reason, closeFullScreenPanel)));
@@ -619,19 +641,7 @@ console live data tab is broken #8402
                 }
                 TuningPane tp = new TuningPane(uiContext, offlineImage, getConfig().getRoot().getChild("tuning"));
                 tp.setDialogOwner(mainFrame.getFrame().getFrame());
-                tp.setTuneReviewHost(panel -> {
-                    if (nonTabContentActive) {
-                        return null;
-                    }
-                    showFullScreenPanel.accept(panel);
-                    return () -> {
-                        // A newer firmware panel or wizard owns the host if it displaced the review.
-                        if (rollbackPicker.isVisible() && panel.getParent() == rollbackPicker) {
-                            closeFullScreenPanel.run();
-                        }
-                        rollbackPicker.remove(panel);
-                    };
-                });
+                tp.setTuneReviewHost(openFullScreenModal);
                 tuningHolder[0] = tp;
                 tuningPane = tp;
                 tp.setErrorHandler(mainFrame::showMessageOverlay);
@@ -1077,6 +1087,8 @@ console live data tab is broken #8402
         Component selected = tabbedPane.tabbedPane.getSelectedComponent();
         boolean gaugesActive = !nonTabContentActive && selected != null && selected == gaugesTab;
         boolean tuningActive = !nonTabContentActive && selected != null && selected == tuningTab;
+        uiContext.getLinkManager().setRemoteTextViewActive(
+            !nonTabContentActive && selected != null && (selected == messagesTab || selected == luaTab));
 
         if (gaugesPanel != null) {
             gaugesPanel.setActive(gaugesActive);

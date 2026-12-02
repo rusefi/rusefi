@@ -167,7 +167,8 @@ public class UIContext {
                 linkManager.disconnect();
             }
         }));
-        linkManager.setRemoteSupportOperator(session.getLocalPort(), this::isRemoteTuningAllowed);
+        linkManager.setRemoteSupportOperator(session.getLocalPort(), this::isRemoteTuningAllowed,
+            session::supportsOutputBatch);
         setRemoteSupportStatus("Connecting to the remote ECU…");
     }
 

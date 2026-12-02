@@ -692,16 +692,15 @@ public class TuningToolbarWidget {
         if (hasUnsavedChanges(current)) {
             return "Burn or discard your pending ECU changes before sharing.";
         }
-        if (hasUnsavedFileChanges(current)) {
-            return "Save your local tune before sharing.";
-        }
         return null;
     }
 
-    public boolean isRemoteTuneAdoptionReady(boolean replaceLocalTune) {
+    public boolean isRemoteTuneAdoptionReady(boolean replaceLocalTune, ConfigurationImage lastMirroredImage) {
         return !firmwareUpdateInProgress && !loadInProgress && !burnInProgress && !uiContext.isTuneReviewInProgress()
             && uploadsInProgress.get() == 0 && !undoCommitTimer.isRunning() && !uploadTimer.isRunning()
-            && (replaceLocalTune || (!hasUnsavedChanges(sessionImage.get()) && !hasUnsavedFileChanges(sessionImage.get())));
+            && (replaceLocalTune || (lastMirroredImage == null
+                ? !hasUnsavedChanges(sessionImage.get())
+                : sameImage(sessionImage.get(), lastMirroredImage) && !hasSecondaryEdits()));
     }
 
     /** Adopts an owner-verified remote snapshot without recording an edit or scheduling an upload. */

@@ -444,23 +444,23 @@ public class TuningPane {
     }
 
     /**
-     * Publishes a final, owner-verified remote snapshot locally. A null burned baseline means the
+     * Publishes an owner-verified remote snapshot locally. A null burned baseline means the
      * remote session did not burn, so the existing baseline remains and the UI shows pending edits.
      */
     public boolean adoptRemoteTune(BinaryProtocol protocol, ConfigurationImage workingImage,
-                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune) {
+                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune,
+                                   ConfigurationImage lastMirroredImage) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Remote tune adoption must run on the EDT.");
         }
         if (protocol == null || uiContext.getBinaryProtocol() != protocol || protocol.isClosed()
                 || !ConnectionStatusLogic.INSTANCE.isConnected() || uiContext.isOfflineMode()
-                || workingImage == null || !toolbar.isRemoteTuneAdoptionReady(replaceLocalTune)) {
+                || workingImage == null || !toolbar.isRemoteTuneAdoptionReady(replaceLocalTune, lastMirroredImage)) {
             return false;
         }
         toolbar.adoptRemoteTune(workingImage, burnedBaseline);
         left.refreshExpressions(workingImage);
         right.update(currentKey.get(), uiContext.iniFileState.getIniFileModel(), sessionImage.get());
-        workspace.rebuildViews();
         uiContext.fireConfigImageChanged(sessionImage.get());
         return true;
     }

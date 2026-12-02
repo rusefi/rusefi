@@ -4,6 +4,7 @@ import com.rusefi.ui.startup.StartupCard;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
+import javax.swing.text.DefaultEditorKit;
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.ActionEvent;
@@ -14,6 +15,46 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class StartupRemoteAttachDialogTest {
+    @Test
+    void formatsSupportCredentialsWhileTyping() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JTextField code = new JTextField();
+            JTextField password = new JTextField();
+            JDialog dialog = StartupFrame.createRemoteAttachDialog(null, code, password, () -> {});
+            try {
+                for (char digit : "123456789".toCharArray()) {
+                    code.replaceSelection(String.valueOf(digit));
+                }
+                for (char character : "a0C789".toCharArray()) {
+                    password.replaceSelection(String.valueOf(character));
+                }
+                assertEquals("123-456-789", code.getText());
+                assertEquals("a0C-789", password.getText());
+
+                code.selectAll();
+                code.replaceSelection(" 987-654-321 ");
+                assertEquals("987-654-321", code.getText());
+                code.setCaretPosition(4);
+                code.getActionMap().get(DefaultEditorKit.deletePrevCharAction)
+                    .actionPerformed(new ActionEvent(code, ActionEvent.ACTION_PERFORMED, ""));
+                assertEquals("986-543-21", code.getText());
+                code.replaceSelection("7");
+                assertEquals("987-654-321", code.getText());
+
+                password.setText("");
+                password.replaceSelection("XYZ");
+                assertEquals("XYZ-", password.getText());
+                password.replaceSelection("-");
+                assertEquals("XYZ-", password.getText());
+                password.replaceSelection("123");
+                assertEquals("XYZ-123", password.getText());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
     @Test
     void attachesOnlyOnConnectFromTheFullScreenCard() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());

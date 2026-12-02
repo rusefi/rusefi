@@ -60,6 +60,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.ZoneOffset;
@@ -279,6 +280,7 @@ public class MainFrame {
     private final FrameHelper frame;
     private LocalReadOnlyEcuServer localSupport;
     private LocalSupportPairingDialog supportDialog;
+    private Function<JComponent, Runnable> supportPairingHost = panel -> null;
 
     public final ConnectionStatusLogic.Listener listener;
 
@@ -578,6 +580,10 @@ public class MainFrame {
     public void setRemoteFirmwareUpdateAction(
             BiPredicate<BinaryProtocol, Consumer<FirmwareProgress>> action) {
         this.remoteFirmwareUpdateAction = action;
+    }
+
+    public void setSupportPairingHost(Function<JComponent, Runnable> host) {
+        supportPairingHost = host;
     }
 
     /**
@@ -1384,7 +1390,6 @@ public class MainFrame {
 
     private void showSupport() {
         if (supportDialog != null) {
-            supportDialog.toFront();
             return;
         }
         LinkManager linkManager = consoleUI.uiContext.getLinkManager();
@@ -1412,9 +1417,11 @@ public class MainFrame {
                 localSupport = new LocalReadOnlyEcuServer(linkManager, 0);
             }
             URI backend = URI.create(origin);
-            supportDialog = new LocalSupportPairingDialog(frame.getFrame(), backend, localSupport, linkManager, consoleUI,
+            supportDialog = new LocalSupportPairingDialog(frame.getFrame(), localSupport, linkManager, consoleUI,
                 this::showOwnerSupportBanner, () -> supportDialog = null, remoteFirmwareUpdateAction);
-            supportDialog.setVisible(true);
+            if (!supportDialog.show(backend, supportPairingHost)) {
+                supportDialog = null;
+            }
         } catch (IOException | IllegalArgumentException e) {
             JOptionPane.showMessageDialog(frame.getFrame(), "Could not start ECU support: " + e.getMessage());
         }

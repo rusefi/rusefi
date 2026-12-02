@@ -21,6 +21,7 @@ public abstract class AbstractIoStream implements IoStream {
 
     public IncomingDataBuffer createDataBuffer() {
         IncomingDataBuffer incomingData = new IncomingDataBuffer(getClass().getSimpleName(), getStreamStats());
+        addCloseListener(incomingData::markClosed);
         setInputListener(incomingData::addData);
         return incomingData;
     }

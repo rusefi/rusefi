@@ -4,6 +4,7 @@ import com.opensr5.ConfigurationImage;
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.IoHelper;
+import com.rusefi.binaryprotocol.RemoteSupportOutputBatch;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
@@ -146,6 +147,11 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             @Override
             public void onAuthorizationInvalidated(Socket socket) {
                 ownerTunnelClosed(socket);
+            }
+
+            @Override
+            public boolean supportsOutputBatch() {
+                return true;
             }
 
             @Override
@@ -423,16 +429,22 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             }
             byte[] request = BinaryProtocolServer.getPacketContent(peer.getDataBuffer(), size);
             char opcode = (char) (request[0] & 0xff);
+            boolean outputBatch = opcode == RemoteSupportOutputBatch.COMMAND && ownerTunnel != null;
             boolean readOnly = BinaryProtocol.isReadOnlyOpcode(opcode);
-            Grant current = readOnly ? null : grantFor(ownerTunnel, ecu);
-            if (!readOnly && (current == null
+            Grant current = readOnly || outputBatch ? null : grantFor(ownerTunnel, ecu);
+            if (!readOnly && !outputBatch && (current == null
                     || (opcode != Integration.TS_CHUNK_WRITE_COMMAND && opcode != Integration.TS_BURN_COMMAND))) {
                 return;
             }
             byte[] arguments = Arrays.copyOfRange(request, 1, request.length);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(Timeouts.COMMAND_TIMEOUT_SEC);
             Future<byte[]> response = owner.COMMUNICATION_EXECUTOR.submit(() -> {
                 if (owner.getBinaryProtocol() != ecu || ecu.isClosed()) {
                     return null;
+                }
+                if (outputBatch) {
+                    return ecu.readRemoteOutputBatch(arguments,
+                        () -> !accepted.isClosed() && deadline - System.nanoTime() > 0);
                 }
                 if (readOnly) {
                     byte[] reply = ecu.executeCommand(opcode, arguments, "local support read");
@@ -443,7 +455,9 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                 }
                 return executeTuneCommand(ownerTunnel, current, opcode, arguments);
             });
-            byte[] reply = response.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
+            byte[] reply = outputBatch
+                ? response.get(RemoteSupportOutputBatch.OWNER_REPLY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                : response.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
             if (reply == null) {
                 return;
             }

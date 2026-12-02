@@ -1,5 +1,6 @@
 package com.rusefi.io.tcp;
 
+import com.rusefi.binaryprotocol.RemoteSupportOutputBatch;
 import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.drafts.Draft_6455;
@@ -46,6 +47,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
         default void onPeerDetached(Socket socket) { }
         default void onLeaseStatus(Socket socket, LeaseStatus status) { }
         default void onAuthorizationInvalidated(Socket socket) { }
+        default boolean supportsOutputBatch() { return false; }
     }
 
     public static final class LeaseStatus {
@@ -90,6 +92,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
     private final boolean reconnectable;
     private volatile boolean peerCanReconnect;
     private volatile boolean relaySupportsReconnect;
+    private volatile boolean peerSupportsOutputBatch;
     private boolean operatorEcuReady;
     private String ownerResumeId;
     private final ExecutorService localWriter = Executors.newSingleThreadExecutor(r -> {
@@ -294,9 +297,13 @@ public final class LocalSupportRelayTunnel implements Closeable {
                 }
                 boolean connected = (Boolean) control.get("peerConnected");
                 if (connected) {
+                    boolean newlyConnected = !peerConnected;
                     peerConnected = true;
                     if (owner && local != null) {
                         ownerListener.onPeerAttached(local);
+                        if (newlyConnected && ownerListener.supportsOutputBatch()) {
+                            sendOwnerControl(RemoteSupportOutputBatch.CAPABILITY);
+                        }
                     }
                 } else if (peerConnected || control.get("role") == null) {
                     peerConnected = false;
@@ -318,6 +325,8 @@ public final class LocalSupportRelayTunnel implements Closeable {
                 ready.put("action", "ready");
                 ready.put("resumeId", control.get("resumeId"));
                 sendControl(ready.toJSONString());
+            } else if (!owner && RemoteSupportOutputBatch.CAPABILITY.equals(message)) {
+                peerSupportsOutputBatch = true;
             } else if (owner && "transport".equals(control.get("type")) && "resumed".equals(control.get("action"))) {
                 finishOwnerResume(control.get("resumeId"));
             } else if (owner && "lease".equals(control.get("type")) && control.get("active") instanceof Boolean) {
@@ -457,6 +466,10 @@ public final class LocalSupportRelayTunnel implements Closeable {
 
     public boolean isEcuPaused() {
         return maintenance;
+    }
+
+    public boolean peerSupportsOutputBatch() {
+        return !closed && !maintenance && peerSupportsOutputBatch;
     }
 
     synchronized boolean resumeOwnerEcu(Socket socket) {
