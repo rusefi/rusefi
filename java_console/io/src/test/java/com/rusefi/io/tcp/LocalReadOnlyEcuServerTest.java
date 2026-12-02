@@ -19,8 +19,11 @@ import java.net.SocketException;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -156,6 +159,76 @@ class LocalReadOnlyEcuServerTest {
                     assertClosed(attached, "owner disconnect must close the operator");
                 }
             } finally {
+                ownerProtocol.close();
+                owner.close();
+            }
+        } finally {
+            BinaryProtocol.iniFileProvider = previous;
+        }
+    }
+
+    /**
+     * A detaching loopback client must free the single read-only serving slot promptly so the next
+     * connection is served. Regression coverage for a close-detection race: the server handler sat in
+     * its idle {@code waitForBytes}, swallowed the disconnect interrupt as an ordinary idle timeout and
+     * looped before the peer socket was observed closed, holding the slot for the full idle timeout and
+     * starving every following reattach.
+     */
+    @Test
+    void rapidReattachAfterDetachIsAlwaysServedPromptly() throws Throwable {
+        IniFileProvider previous = BinaryProtocol.iniFileProvider;
+        BinaryProtocol.iniFileProvider = MockIniFileProvider.create();
+        byte[] image = new byte[15000];
+        try (ServerSocket simulatedEcu = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+             Socket ownerSocket = new Socket("127.0.0.1", simulatedEcu.getLocalPort())) {
+            Thread ecuThread = new Thread(() -> {
+                try (Socket socket = simulatedEcu.accept();
+                     TcpIoStream stream = new TcpIoStream("simulated ECU", socket)) {
+                    while (!socket.isClosed()) {
+                        byte[] request = stream.readPacket().getPacket();
+                        if (request[0] == Integration.TS_HELLO_COMMAND) {
+                            new HelloCommand(TS_SIGNATURE).handle(stream);
+                        } else {
+                            stream.sendPacket(new byte[]{0});
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // The owner closing its socket ends the simulated ECU session.
+                }
+            }, "reattach-simulated-ecu");
+            ecuThread.setDaemon(true);
+            ecuThread.start();
+
+            LinkManager owner = new LinkManager().setNeedPullData(false);
+            BinaryProtocol ownerProtocol = new BinaryProtocol(owner, new TcpIoStream("owner", ownerSocket));
+            ownerProtocol.signature = TS_SIGNATURE;
+            ownerProtocol.setIniFileForUnitTest(BinaryProtocol.iniFileProvider.provide(TS_SIGNATURE));
+            ownerProtocol.setConfigurationImage(new ConfigurationImage(image, ByteOrder.LITTLE_ENDIAN));
+            owner.setBinaryProtocolForTests(ownerProtocol);
+
+            ExecutorService reader = Executors.newSingleThreadExecutor();
+            try (LocalReadOnlyEcuServer support = new LocalReadOnlyEcuServer(owner, 0)) {
+                int port = support.getLocalPort();
+                assertTrue(port > 0);
+                // Each iteration leaves the server handler idle, then disconnects, then immediately reconnects.
+                for (int attempt = 0; attempt < 25; attempt++) {
+                    Socket probeSocket = new Socket("127.0.0.1", port);
+                    TcpIoStream probe = new TcpIoStream("reattach", probeSocket);
+                    Future<String> signature = reader.submit(() -> {
+                        probe.sendPacket(new byte[]{(byte) Integration.TS_HELLO_COMMAND});
+                        return new String(probe.readPacket().getPacket(), StandardCharsets.UTF_8);
+                    });
+                    try {
+                        assertTrue(signature.get(3, TimeUnit.SECONDS).contains(TS_SIGNATURE),
+                            "reattach #" + attempt + " must read the owner signature");
+                    } catch (TimeoutException starved) {
+                        fail("reattach #" + attempt + " was not served after a detach: the serving slot is starved");
+                    } finally {
+                        probe.close();
+                    }
+                }
+            } finally {
+                reader.shutdownNow();
                 ownerProtocol.close();
                 owner.close();
             }

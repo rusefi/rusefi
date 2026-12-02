@@ -340,7 +340,13 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             }
             try (Socket accepted = socket; TcpIoStream peer = new TcpIoStream("[local support] ", accepted)) {
                 Thread handler = Thread.currentThread();
-                peer.addCloseListener(handler::interrupt);
+                // A disconnect must be observable by the idle loop below, not only via the interrupt that
+                // waitForBytes swallows: close the socket first so !accepted.isClosed() trips deterministically
+                // and the single serving slot is released promptly for the next connection.
+                peer.addCloseListener(() -> {
+                    closeSocket(accepted);
+                    handler.interrupt();
+                });
                 BinaryProtocol ecu = owner.getBinaryProtocol();
                 if (ecu == null || ecu.isClosed() || ecu.getControllerConfiguration() == null
                         || expectedEcu != null && ecu != expectedEcu) {
