@@ -27,12 +27,14 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -59,7 +61,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class LocalSupportPairingDialogTest {
-    private enum SessionEnd { OWNER, TUNER, USB_LOST, USB_LOST_WITH_PENDING_EDITS, FIRMWARE_UPDATE,
+    private enum SessionEnd { CANCEL_PAIRING, OWNER, TUNER, USB_LOST, USB_LOST_WITH_PENDING_EDITS, FIRMWARE_UPDATE,
         FIRMWARE_HANDOFF_FAILED, FIRMWARE_STATUS_LOST }
     @Test
     void operatorAdapterReportsGrantRevokeAndOwnerLoss() throws Exception {
@@ -112,6 +114,11 @@ class LocalSupportPairingDialogTest {
     @Test
     void fullScreenPairingAutomaticallyEnablesTuningThenHandsBackToOwner() throws Exception, IniNotFoundException {
         verifyTuneHandoff(SessionEnd.OWNER);
+    }
+
+    @Test
+    void cancellingPairingReturnsToTheConsoleAndRevokesTheCode() throws Exception, IniNotFoundException {
+        verifyTuneHandoff(SessionEnd.CANCEL_PAIRING);
     }
 
     @Test
@@ -185,6 +192,7 @@ class LocalSupportPairingDialogTest {
                 assertTrue(tuner.hasRemoteSupportSession());
                 assertFalse(operatorLink.getBinaryProtocol() == first);
                 assertArrayEquals(tune.getContent(), operatorLink.getBinaryProtocol().getControllerConfiguration().getContent());
+                assertTrue(operatorLink.canBatchRemoteOutputs(), "batch capability survives an ECU reconnect");
             }
         } finally {
             ConnectionStatusLogic.INSTANCE.removeListener(connectionListener);
@@ -231,7 +239,8 @@ class LocalSupportPairingDialogTest {
             ConsoleUI console = mock(ConsoleUI.class);
             AtomicReference<String> blockTuning = new AtomicReference<>();
             when(console.remoteTuningBlockReason()).thenAnswer(invocation -> blockTuning.get());
-            when(console.adoptRemoteTune(eq(protocol), any(ConfigurationImage.class), isNull(), eq(false)))
+            when(console.adoptRemoteTune(eq(protocol), any(ConfigurationImage.class), nullable(ConfigurationImage.class),
+                eq(false), nullable(ConfigurationImage.class)))
                 .thenReturn(sessionEnd != SessionEnd.FIRMWARE_HANDOFF_FAILED);
             CountDownLatch ready = new CountDownLatch(1);
             CountDownLatch connected = new CountDownLatch(1);
@@ -240,11 +249,23 @@ class LocalSupportPairingDialogTest {
             CountDownLatch firmwareUpdateStarted = new CountDownLatch(1);
             AtomicReference<java.util.function.Consumer<FirmwareProgress>> localProgress = new AtomicReference<>();
             AtomicReference<LocalSupportPairingDialog> dialog = new AtomicReference<>();
+            AtomicReference<JFrame> window = new AtomicReference<>();
+            AtomicReference<JComponent> pairingCard = new AtomicReference<>();
+            JPanel consoleCard = new JPanel();
             AtomicReference<JComponent> banner = new AtomicReference<>();
             AtomicReference<String> code = new AtomicReference<>();
             AtomicReference<String> password = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> {
-                LocalSupportPairingDialog pairing = new LocalSupportPairingDialog(null, URI.create(url),
+                JFrame frame = new JFrame();
+                window.set(frame);
+                CardLayout layout = new CardLayout();
+                JPanel cards = new JPanel(layout);
+                cards.add(consoleCard, "console");
+                frame.setContentPane(cards);
+                frame.setSize(1100, 700);
+                frame.setVisible(true);
+
+                LocalSupportPairingDialog pairing = new LocalSupportPairingDialog(frame,
                     server, link, console, current -> {
                         banner.set(current);
                         if (current != null && labelContains(current, "Ends on")) {
@@ -261,27 +282,49 @@ class LocalSupportPairingDialogTest {
                         return true;
                     });
                 dialog.set(pairing);
-                List<JTextField> credentials = components(pairing, JTextField.class);
-                credentials.get(1).addComponentListener(new ComponentAdapter() {
-                    @Override
-                    public void componentShown(ComponentEvent e) {
-                        code.set(credentials.get(0).getText());
-                        password.set(credentials.get(1).getText());
-                        ready.countDown();
-                    }
-                });
-                SwingUtilities.invokeLater(() -> pairing.setVisible(true));
+                assertTrue(pairing.show(URI.create(url), panel -> {
+                    pairingCard.set(panel);
+                    List<JTextField> credentials = components(panel, JTextField.class);
+                    credentials.get(1).addComponentListener(new ComponentAdapter() {
+                        @Override
+                        public void componentShown(ComponentEvent e) {
+                            code.set(credentials.get(0).getText());
+                            password.set(credentials.get(1).getText());
+                            ready.countDown();
+                        }
+                    });
+                    cards.add(panel, "pairing");
+                    layout.show(cards, "pairing");
+                    return () -> {
+                        layout.show(cards, "console");
+                        cards.remove(panel);
+                    };
+                }));
             });
             try {
-                assertTrue(ready.await(15, TimeUnit.SECONDS), "pairing dialog did not become ready");
+                assertTrue(ready.await(15, TimeUnit.SECONDS), "pairing card did not become ready");
                 SwingUtilities.invokeAndWait(() -> {
-                    assertEquals(Dialog.ModalityType.APPLICATION_MODAL, dialog.get().getModalityType());
-                    assertEquals(dialog.get().getGraphicsConfiguration().getBounds(), dialog.get().getBounds());
-                    assertTrue(dialog.get().isVisible());
-                    for (JTextField field : components(dialog.get(), JTextField.class)) {
+                    JComponent panel = pairingCard.get();
+                    assertEquals(window.get(), SwingUtilities.getWindowAncestor(panel));
+                    assertEquals(window.get().getContentPane().getSize(), panel.getSize());
+                    assertTrue(panel.isShowing());
+                    assertFalse(consoleCard.isShowing());
+                    for (JTextField field : components(panel, JTextField.class)) {
                         assertEquals("Noto Sans Mono", field.getFont().getFamily());
                     }
                 });
+                if (sessionEnd == SessionEnd.CANCEL_PAIRING) {
+                    SwingUtilities.invokeAndWait(() -> button(pairingCard.get(), "Cancel Session").doClick());
+                    assertTrue(ended.await(5, TimeUnit.SECONDS));
+                    SwingUtilities.invokeAndWait(() -> {
+                        assertFalse(pairingCard.get().isShowing());
+                        assertTrue(consoleCard.isShowing());
+                        assertTrue(labelContains(banner.get(), "Remote support session ended."));
+                        button(banner.get(), "Dismiss").doClick();
+                    });
+                    assertTrue(closed.await(5, TimeUnit.SECONDS));
+                    return;
+                }
                 CountDownLatch operatorTuning = new CountDownLatch(1);
                 CountDownLatch restoredTuning = new CountDownLatch(1);
                 CountDownLatch ecuResumed = new CountDownLatch(1);
@@ -318,15 +361,31 @@ class LocalSupportPairingDialogTest {
                     assertFalse(link.canEditRemoteTune());
                     stream.sendPacket(new byte[]{Integration.TS_CHUNK_WRITE_COMMAND, 0, 0, 4, 0, 1, 0, 42});
                     assertArrayEquals(new byte[]{Integration.TS_RESPONSE_OK}, stream.readPacket().getPacket());
-                    SwingUtilities.invokeAndWait(() -> assertFalse(dialog.get().isVisible()));
+                    SwingUtilities.invokeAndWait(() -> {
+                        assertFalse(pairingCard.get().isShowing());
+                        assertTrue(consoleCard.isShowing());
+                        verify(console).adoptRemoteTune(eq(protocol), argThat(image -> image.getContent()[4] == 42),
+                            isNull(), eq(false), isNull());
+                        assertFalse(link.canEditRemoteTune(), "mirroring must keep local editing paused");
+                    });
+                    if (sessionEnd == SessionEnd.OWNER) {
+                        stream.sendPacket(new byte[]{Integration.TS_CHUNK_WRITE_COMMAND, 0, 0, 5, 0, 1, 0, 17});
+                        assertArrayEquals(new byte[]{Integration.TS_RESPONSE_OK}, stream.readPacket().getPacket());
+                        stream.sendPacket(new byte[]{Integration.TS_BURN_COMMAND, 0, 0});
+                        assertArrayEquals(new byte[]{Integration.TS_RESPONSE_BURN_OK}, stream.readPacket().getPacket());
+                        SwingUtilities.invokeAndWait(() -> verify(console, atLeastOnce()).adoptRemoteTune(eq(protocol),
+                            argThat(image -> image.getContent()[4] == 42 && image.getContent()[5] == 17),
+                            argThat(image -> image != null && image.getContent()[5] == 17),
+                            eq(false), argThat(image -> image != null && image.getContent()[4] == 42)));
+                    }
                     if (sessionEnd == SessionEnd.USB_LOST || sessionEnd == SessionEnd.USB_LOST_WITH_PENDING_EDITS) {
                         if (sessionEnd == SessionEnd.USB_LOST_WITH_PENDING_EDITS) {
                             blockTuning.set("Resolve pending local edits.");
                         }
                         simulatedEcu.close();
                         awaitClosed(stream);
-                        verifyReconnect(link, simulator, operator, ecuResumed, restoredTuning, crcRequest, blockTuning);
-                        assertEquals(1, operatorDisconnected.getCount());
+                        verifyReconnect(link, simulator, operator, ecuResumed, restoredTuning, operatorDisconnected,
+                            crcRequest, blockTuning);
                         return;
                     } else if (sessionEnd != SessionEnd.OWNER && sessionEnd != SessionEnd.TUNER) {
                         assertTrue(operator.canRequestFirmwareReview());
@@ -354,10 +413,10 @@ class LocalSupportPairingDialogTest {
                             simulatedEcu.close();
                             localProgress.get().accept(new FirmwareProgress("FINISHED", 100));
                             assertEquals(new FirmwareProgress("FINISHED", 100), remoteProgress.poll(5, TimeUnit.SECONDS));
-                            verifyReconnect(link, simulator, operator, ecuResumed, restoredTuning, crcRequest, blockTuning);
-                            assertEquals(1, operatorDisconnected.getCount());
+                            verifyReconnect(link, simulator, operator, ecuResumed, restoredTuning, operatorDisconnected,
+                                crcRequest, blockTuning);
                             verify(console).adoptRemoteTune(eq(protocol),
-                                argThat(image -> image.getContent()[4] == 42), isNull(), eq(false));
+                                argThat(image -> image.getContent()[4] == 42), isNull(), eq(false), notNull());
                             return;
                         }
                         assertTrue(operatorDisconnected.await(5, TimeUnit.SECONDS));
@@ -376,8 +435,10 @@ class LocalSupportPairingDialogTest {
                         assertEquals("The ECU owner ended the session.", disconnectReason.get());
                         SwingUtilities.invokeAndWait(() -> assertTrue(labelContains(banner.get(), "session ended")));
                     }
-                    verify(console).adoptRemoteTune(eq(protocol),
-                        argThat(image -> image.getContent()[4] == 42), isNull(), eq(false));
+                    if (sessionEnd != SessionEnd.FIRMWARE_HANDOFF_FAILED) {
+                        verify(console, atLeastOnce()).adoptRemoteTune(eq(protocol),
+                            argThat(image -> image.getContent()[4] == 42), any(), eq(false), notNull());
+                    }
                     if (sessionEnd == SessionEnd.FIRMWARE_HANDOFF_FAILED) {
                         SwingUtilities.invokeAndWait(() -> assertTrue(link.needsRemoteTuneReview()));
                         assertEquals(1, firmwareUpdateStarted.getCount());
@@ -388,7 +449,10 @@ class LocalSupportPairingDialogTest {
                 }
                 assertTrue(closed.await(5, TimeUnit.SECONDS));
             } finally {
-                SwingUtilities.invokeAndWait(() -> dialog.get().close());
+                SwingUtilities.invokeAndWait(() -> {
+                    dialog.get().close();
+                    window.get().dispose();
+                });
             }
         }
     }
@@ -402,7 +466,8 @@ class LocalSupportPairingDialogTest {
     }
 
     private static void verifyReconnect(LinkManager link, ServerSocketReference simulator, RemoteSupportOperatorSession operator,
-                                        CountDownLatch ecuResumed, CountDownLatch restoredTuning, byte[] crcRequest,
+                                        CountDownLatch ecuResumed, CountDownLatch restoredTuning,
+                                        CountDownLatch operatorDisconnected, byte[] crcRequest,
                                         AtomicReference<String> blockTuning)
             throws Exception, IniNotFoundException {
         try (TcpIoStream replacement = new TcpIoStream("reconnected ECU", new Socket("127.0.0.1", simulator.getLocalPort()))) {
@@ -427,6 +492,7 @@ class LocalSupportPairingDialogTest {
                 assertTrue(operator.isTuningAllowed());
                 stream.sendPacket(new byte[]{Integration.TS_CHUNK_WRITE_COMMAND, 0, 0, 5, 0, 1, 0, 44});
                 assertArrayEquals(new byte[]{Integration.TS_RESPONSE_OK}, stream.readPacket().getPacket());
+                assertEquals(1, operatorDisconnected.getCount(), "the support session must stay connected through resume");
             }
         }
     }

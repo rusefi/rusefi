@@ -115,6 +115,11 @@ public final class LocalSupportRelayOwner implements Closeable {
                 public void onAuthorizationInvalidated(Socket socket) {
                     ownerListener.onAuthorizationInvalidated(socket);
                 }
+
+                @Override
+                public boolean supportsOutputBatch() {
+                    return ownerListener.supportsOutputBatch();
+                }
             });
     }
 

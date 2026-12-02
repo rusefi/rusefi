@@ -1,9 +1,14 @@
 package com.rusefi.io.tcp;
 
 import com.opensr5.ConfigurationImage;
+import com.opensr5.ini.IniFileMetaInfo;
+import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.IniFileModelMocks;
+import com.rusefi.Listener;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.IniFileProvider;
 import com.rusefi.binaryprotocol.IoHelper;
+import com.rusefi.binaryprotocol.RemoteSupportOutputBatch;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.LinkManager;
@@ -18,6 +23,8 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,8 +36,63 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static com.rusefi.config.generated.VariableRegistryValues.TS_SIGNATURE;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 class LocalReadOnlyEcuServerTest {
+    @Test
+    void privateOutputBatchUsesOrdinaryBoundedEcuReadsAndRejectsInvalidRanges() throws Exception {
+        byte[] outputs = new byte[1100];
+        for (int i = 0; i < outputs.length; i++) {
+            outputs[i] = (byte) i;
+        }
+        List<Integer> ecuChunkSizes = new ArrayList<>();
+        EcuSimulator simulated = new EcuSimulator(new byte[100], outputs) {
+            @Override
+            public synchronized Response handleCrcCommand(byte[] packet) {
+                assertEquals(Integration.TS_OUTPUT_COMMAND, packet[0]);
+                ecuChunkSizes.add((packet[3] & 0xff) | (packet[4] & 0xff) << 8);
+                return super.handleCrcCommand(packet);
+            }
+        };
+        try (LinkManager owner = new LinkManager().setNeedPullData(false);
+             ServerSocketReference simulator = new BinaryProtocolServer().start(simulated, 0, Listener.empty(),
+                 new BinaryProtocolServer.Context());
+             TcpIoStream ecu = new TcpIoStream("batch test ECU", new Socket("127.0.0.1", simulator.getLocalPort()));
+             LocalReadOnlyEcuServer support = new LocalReadOnlyEcuServer(owner, 0)) {
+            BinaryProtocol protocol = new BinaryProtocol(owner, ecu);
+            IniFileModel ini = IniFileModelMocks.empty();
+            IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+            doReturn(1024).when(ini).getBlockingFactor();
+            doReturn(true).when(ini).isLittleEndian();
+            doReturn(meta).when(ini).getMetaInfo();
+            doReturn(outputs.length).when(meta).getOchBlockSize();
+            protocol.setIniFileForUnitTest(ini);
+            protocol.setConfigurationImage(new ConfigurationImage(new byte[100], ByteOrder.LITTLE_ENDIAN));
+            owner.setBinaryProtocolForTests(protocol);
+
+            byte opcode = (byte) RemoteSupportOutputBatch.COMMAND;
+            byte[] request = {opcode, 0, 1, 0, 2, 0, 16, 4, 6};
+            try (TcpIoStream peer = new TcpIoStream("private batch", support.openOwnerTunnelSocket())) {
+                peer.sendPacket(new byte[]{opcode, 0, 16, 0, 2, 0, 17, 0, 1});
+                assertArrayEquals(new byte[]{(byte) Integration.TS_RESPONSE_OUT_OF_RANGE}, peer.readPacket().getPacket());
+                assertTrue(ecuChunkSizes.isEmpty());
+
+                peer.sendPacket(request);
+                byte[] expected = new byte[1033];
+                System.arraycopy(outputs, 1, expected, 1, 2);
+                System.arraycopy(outputs, 16, expected, 3, 1030);
+                assertArrayEquals(expected, peer.readPacket().getPacket());
+                assertEquals(List.of(2, 1024, 6), ecuChunkSizes);
+            }
+            try (Socket loopback = new Socket("127.0.0.1", support.getLocalPort())) {
+                loopback.setSoTimeout(2000);
+                loopback.getOutputStream().write(IoHelper.makeCrc32Packet(request));
+                assertClosed(loopback, "the private batch command is not exposed on the loopback listener");
+            }
+        }
+    }
+
     @Test
     void secondConsoleReadsSimulatedEcuWhileOwnerKeepsItsConnection() throws Throwable {
         IniFileProvider previous = BinaryProtocol.iniFileProvider;

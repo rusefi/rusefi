@@ -127,6 +127,12 @@ public final class OutputChannelPollPlan {
                 Collections.emptySet(), true, generation);
     }
 
+    OutputChannelPollPlan withFewerRequests(int blockSize, int chunkSize) {
+        int fullRequests = (blockSize - 1) / chunkSize + 1;
+        int selectiveRequests = ranges.stream().mapToInt(range -> (range.getSize() - 1) / chunkSize + 1).sum();
+        return selectiveRequests > fullRequests ? full(blockSize, generation) : this;
+    }
+
     private static <T> Map<String, T> normalize(Map<String, T> source) {
         Map<String, T> result = new HashMap<>();
         for (Map.Entry<String, T> entry : source.entrySet()) {

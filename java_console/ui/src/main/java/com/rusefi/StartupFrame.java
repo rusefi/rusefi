@@ -67,6 +67,10 @@ import com.rusefi.ui.startup.SupportCredentialFont;
 
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.*;
@@ -1195,6 +1199,8 @@ public class StartupFrame {
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         SupportCredentialFont.applyTo(code);
         SupportCredentialFont.applyTo(password);
+        formatSupportCredential(code, 9, "[0-9]*");
+        formatSupportCredential(password, 6, "[A-Za-z0-9]*");
         JPanel fields = new JPanel(new GridLayout(0, 1, 8, 8));
         fields.setOpaque(false);
         JLabel title = new JLabel(ATTACH_TO_REMOTE_ECU);
@@ -1230,6 +1236,56 @@ public class StartupFrame {
         dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
             KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         return dialog;
+    }
+
+    private static void formatSupportCredential(JTextField field, int maxLength, String allowed) {
+        ((AbstractDocument) field.getDocument()).setDocumentFilter(new DocumentFilter() {
+            @Override
+            public void insertString(FilterBypass fb, int offset, String text, AttributeSet attrs)
+                    throws BadLocationException {
+                replace(fb, offset, 0, text, attrs);
+            }
+
+            @Override
+            public void remove(FilterBypass fb, int offset, int length) throws BadLocationException {
+                replace(fb, offset, length, "", null);
+            }
+
+            @Override
+            public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs)
+                    throws BadLocationException {
+                String old = fb.getDocument().getText(0, fb.getDocument().getLength());
+                String incoming = text == null ? "" : text.replaceAll("[\\s-]", "");
+                if (length == 0 && incoming.isEmpty()) {
+                    return;
+                }
+                // Backspace and Delete should cross an automatic separator instead of re-inserting it.
+                if (length == 1 && incoming.isEmpty() && old.charAt(offset) == '-'
+                        && field.getSelectionStart() == field.getSelectionEnd()) {
+                    if (field.getCaretPosition() > offset) {
+                        offset--;
+                        length++;
+                    } else if (offset + 1 < old.length()) {
+                        length++;
+                    }
+                }
+                String before = old.substring(0, offset).replace("-", "") + incoming;
+                String raw = before + old.substring(offset + length).replace("-", "");
+                if (raw.length() > maxLength || !raw.matches(allowed)) {
+                    return;
+                }
+                StringBuilder formatted = new StringBuilder();
+                for (int i = 0; i < raw.length(); i++) {
+                    formatted.append(raw.charAt(i));
+                    if ((i + 1) % 3 == 0 && i + 1 < maxLength) {
+                        formatted.append('-');
+                    }
+                }
+                fb.replace(0, old.length(), formatted.toString(), attrs);
+                int typed = before.length();
+                field.setCaretPosition(typed + Math.min(typed / 3, (maxLength - 1) / 3));
+            }
+        });
     }
 
     private void connectToRemoteEcu(String backendOrigin, JTextField code, JTextField password) {
