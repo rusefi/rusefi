@@ -17,8 +17,10 @@ class UIContextSupportRelayTest {
         try {
             System.clearProperty("rusefi.supportRelayUrl");
             shared.setProperty("support_relay_url", "http://localhost:8798");
-            assertFalse(new UIContext(new ConnectedEcuTarget())
-                .getLinkManager().getCompositeLogicEnabled());
+            UIContext context = new UIContext(new ConnectedEcuTarget());
+            assertFalse(context.getLinkManager().getCompositeLogicEnabled());
+            assertFalse(context.getLinkManager().canBatchRemoteOutputText(),
+                "text batching must fail closed without an attached, negotiated operator session");
         } finally {
             if (previousUrl == null) {
                 shared.remove("support_relay_url");

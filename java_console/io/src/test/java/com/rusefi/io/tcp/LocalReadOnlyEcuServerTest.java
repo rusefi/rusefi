@@ -50,8 +50,11 @@ class LocalReadOnlyEcuServerTest {
         EcuSimulator simulated = new EcuSimulator(new byte[100], outputs) {
             @Override
             public synchronized Response handleCrcCommand(byte[] packet) {
-                assertEquals(Integration.TS_OUTPUT_COMMAND, packet[0]);
-                ecuChunkSizes.add((packet[3] & 0xff) | (packet[4] & 0xff) << 8);
+                if (packet[0] == Integration.TS_OUTPUT_COMMAND) {
+                    ecuChunkSizes.add((packet[3] & 0xff) | (packet[4] & 0xff) << 8);
+                } else {
+                    assertArrayEquals(new byte[]{Integration.TS_GET_TEXT}, packet);
+                }
                 return super.handleCrcCommand(packet);
             }
         };
@@ -84,13 +87,68 @@ class LocalReadOnlyEcuServerTest {
                 System.arraycopy(outputs, 16, expected, 3, 1030);
                 assertArrayEquals(expected, peer.readPacket().getPacket());
                 assertEquals(List.of(2, 1024, 6), ecuChunkSizes);
+
+                int[][] nearbyRanges = {{0, 100}, {132, 100}, {264, 100}};
+                ecuChunkSizes.clear();
+                peer.sendPacket(outputBatchRequest(opcode, nearbyRanges));
+                assertArrayEquals(packOutputRanges(outputs, nearbyRanges), peer.readPacket().getPacket());
+                assertEquals(List.of(364), ecuChunkSizes,
+                    "two 32-byte gaps coalesce within the local 96-byte budget");
+                assertTrue(ecuChunkSizes.stream().allMatch(size -> size <= 1024));
+
+                int[][] overBudgetRanges = {{0, 100}, {148, 100}, {297, 100}};
+                ecuChunkSizes.clear();
+                peer.sendPacket(outputBatchRequest(opcode, overBudgetRanges));
+                assertArrayEquals(packOutputRanges(outputs, overBudgetRanges), peer.readPacket().getPacket());
+                assertEquals(List.of(248, 100), ecuChunkSizes,
+                    "a group stops before its cumulative 97-byte gap exceeds the local budget");
+
+                byte[] combined = {(byte) RemoteSupportOutputBatch.TEXT_COMMAND, 0, 1, 0, 2};
+                simulated.appendText("rpm");
+                peer.sendPacket(new byte[]{combined[0], 0, 0, 0, 0});
+                assertArrayEquals(new byte[]{(byte) Integration.TS_RESPONSE_OUT_OF_RANGE}, peer.readPacket().getPacket());
+                peer.sendPacket(combined);
+                assertArrayEquals(new byte[]{0, 1, 2, 0, 'r', 'p', 'm'}, peer.readPacket().getPacket());
+                peer.sendPacket(combined);
+                assertArrayEquals(new byte[]{0, 1, 2, 0}, peer.readPacket().getPacket());
             }
-            try (Socket loopback = new Socket("127.0.0.1", support.getLocalPort())) {
-                loopback.setSoTimeout(2000);
-                loopback.getOutputStream().write(IoHelper.makeCrc32Packet(request));
-                assertClosed(loopback, "the private batch command is not exposed on the loopback listener");
+            for (char privateOpcode : new char[]{RemoteSupportOutputBatch.COMMAND, RemoteSupportOutputBatch.TEXT_COMMAND}) {
+                try (Socket loopback = new Socket("127.0.0.1", support.getLocalPort())) {
+                    loopback.setSoTimeout(2000);
+                    request[0] = (byte) privateOpcode;
+                    loopback.getOutputStream().write(IoHelper.makeCrc32Packet(request));
+                    assertClosed(loopback, "the private batch command is not exposed on the loopback listener");
+                }
             }
         }
+    }
+
+    private static byte[] outputBatchRequest(byte opcode, int[][] ranges) {
+        byte[] request = new byte[1 + ranges.length * 4];
+        request[0] = opcode;
+        int offset = 1;
+        for (int[] range : ranges) {
+            request[offset++] = (byte) (range[0] >>> 8);
+            request[offset++] = (byte) range[0];
+            request[offset++] = (byte) (range[1] >>> 8);
+            request[offset++] = (byte) range[1];
+        }
+        return request;
+    }
+
+    private static byte[] packOutputRanges(byte[] outputs, int[][] ranges) {
+        int dataSize = 0;
+        for (int[] range : ranges) {
+            dataSize += range[1];
+        }
+        byte[] packed = new byte[dataSize + 1];
+        packed[0] = Integration.TS_RESPONSE_OK;
+        int offset = 1;
+        for (int[] range : ranges) {
+            System.arraycopy(outputs, range[0], packed, offset, range[1]);
+            offset += range[1];
+        }
+        return packed;
     }
 
     @Test

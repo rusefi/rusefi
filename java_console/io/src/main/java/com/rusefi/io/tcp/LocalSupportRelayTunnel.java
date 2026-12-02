@@ -48,6 +48,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
         default void onLeaseStatus(Socket socket, LeaseStatus status) { }
         default void onAuthorizationInvalidated(Socket socket) { }
         default boolean supportsOutputBatch() { return false; }
+        default boolean supportsOutputTextBatch() { return false; }
     }
 
     public static final class LeaseStatus {
@@ -93,6 +94,7 @@ public final class LocalSupportRelayTunnel implements Closeable {
     private volatile boolean peerCanReconnect;
     private volatile boolean relaySupportsReconnect;
     private volatile boolean peerSupportsOutputBatch;
+    private volatile boolean peerSupportsOutputTextBatch;
     private boolean operatorEcuReady;
     private String ownerResumeId;
     private final ExecutorService localWriter = Executors.newSingleThreadExecutor(r -> {
@@ -304,6 +306,9 @@ public final class LocalSupportRelayTunnel implements Closeable {
                         if (newlyConnected && ownerListener.supportsOutputBatch()) {
                             sendOwnerControl(RemoteSupportOutputBatch.CAPABILITY);
                         }
+                        if (newlyConnected && ownerListener.supportsOutputTextBatch()) {
+                            sendOwnerControl(RemoteSupportOutputBatch.TEXT_CAPABILITY);
+                        }
                     }
                 } else if (peerConnected || control.get("role") == null) {
                     peerConnected = false;
@@ -327,6 +332,8 @@ public final class LocalSupportRelayTunnel implements Closeable {
                 sendControl(ready.toJSONString());
             } else if (!owner && RemoteSupportOutputBatch.CAPABILITY.equals(message)) {
                 peerSupportsOutputBatch = true;
+            } else if (!owner && RemoteSupportOutputBatch.TEXT_CAPABILITY.equals(message)) {
+                peerSupportsOutputTextBatch = true;
             } else if (owner && "transport".equals(control.get("type")) && "resumed".equals(control.get("action"))) {
                 finishOwnerResume(control.get("resumeId"));
             } else if (owner && "lease".equals(control.get("type")) && control.get("active") instanceof Boolean) {
@@ -470,6 +477,10 @@ public final class LocalSupportRelayTunnel implements Closeable {
 
     public boolean peerSupportsOutputBatch() {
         return !closed && !maintenance && peerSupportsOutputBatch;
+    }
+
+    public boolean peerSupportsOutputTextBatch() {
+        return !closed && !maintenance && peerSupportsOutputTextBatch;
     }
 
     synchronized boolean resumeOwnerEcu(Socket socket) {

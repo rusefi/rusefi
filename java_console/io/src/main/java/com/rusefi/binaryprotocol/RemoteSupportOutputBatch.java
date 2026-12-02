@@ -2,15 +2,22 @@ package com.rusefi.binaryprotocol;
 
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.OutputChannelPollPlan.Range;
+import com.rusefi.config.generated.Integration;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /** Console-to-Console telemetry: big-endian offset/length pairs, followed by a packed reply in range order. */
 public final class RemoteSupportOutputBatch {
     public static final char COMMAND = 0xf0;
     public static final String CAPABILITY = "{\"type\":\"control\",\"outputBatch\":1}";
+    public static final char TEXT_COMMAND = 0xf1;
+    public static final String TEXT_CAPABILITY = "{\"type\":\"control\",\"outputBatchText\":1}";
+    // Private reply code: preserve an already-drained text packet if the outputs won't fit beside it.
+    static final byte TEXT_ONLY = 1;
+    static final int MAX_REPLY_BYTES = IncomingDataBuffer.BUFFER_SIZE - Short.BYTES - Integer.BYTES;
     // An ECU read started just before the batch deadline must still finish before we reply.
     public static final int OWNER_REPLY_TIMEOUT_MS = Timeouts.COMMAND_TIMEOUT_SEC * 1000 + Timeouts.BINARY_IO_TIMEOUT;
     private static final int RANGE_BYTES = 2 * Short.BYTES;
@@ -60,5 +67,20 @@ public final class RemoteSupportOutputBatch {
 
     static int dataSize(List<Range> ranges) {
         return ranges.stream().mapToInt(Range::getSize).sum();
+    }
+
+    // Success: [OK, packed outputs, optional TS_GET_TEXT response (status + bytes)].
+    static byte[] appendText(byte[] outputs, byte[] text) {
+        if (text == null || text.length == 0 || text[0] != Integration.TS_RESPONSE_OK) {
+            return outputs;
+        }
+        if (outputs.length + text.length > MAX_REPLY_BYTES) {
+            byte[] textOnly = text.clone();
+            textOnly[0] = TEXT_ONLY;
+            return textOnly;
+        }
+        byte[] reply = Arrays.copyOf(outputs, outputs.length + text.length);
+        System.arraycopy(text, 0, reply, outputs.length, text.length);
+        return reply;
     }
 }

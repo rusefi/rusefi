@@ -172,13 +172,28 @@ terminal `support_operator` adapter is also available.
 
 When both Consoles support output batching, the operator sends the active
 output ranges in one request. The owner reads those ranges using ordinary ECU
-commands, then returns the packed bytes in one relay reply. The capability
+commands, then returns the packed bytes in one relay reply. On the owner, nearby
+ranges can share an ECU read when they fit in one ECU block; gap bytes are
+discarded locally. This trades a few extra bytes on the ECU link for fewer
+transactions without increasing the relay payload. The capability
 uses the relay's existing owner control message and stays negotiated through
 ECU pause/resume on the same WebSocket. A mixed-version pair falls back to
 ordinary polling, using a full block if it takes fewer relay round trips.
 An incomplete batch falls back to ordinary polling for that ECU connection.
 A transport close wakes any incomplete packet read so the old poll releases
 the communication executor for reconnect.
+
+The remote operator polls ECU text at most once per second in the background.
+Selecting **Tools → Messages** (read-only for the remote operator) or
+**Lua Scripting** restores the normal text cadence. Direct ECU connections
+use their normal cadence throughout.
+
+When both Consoles support combined polling, a due text read
+travels with the scheduled telemetry request. The owner reads the outputs first,
+then drains ECU text once and includes it in the same reply. Older peers and
+output plans that cannot be batched still poll text separately. If drained text
+would overflow the combined packet, the owner returns the text intact and the
+operator fetches telemetry separately. No relay or ECU firmware upgrade is needed.
 
 An active tuner can request the normal serial OpenBLT application update
 over a separate relay control message. Sharing the session authorizes that

@@ -501,6 +501,110 @@ public class BinaryProtocolTest {
     }
 
     @Test
+    void scheduledTextUsesOneRemoteExchangeOnlyWhenNegotiated() {
+        for (boolean combined : new boolean[]{false, true}) {
+            try (LinkManager link = new LinkManager(); TestStream stream = new TestStream()) {
+                link.setRemoteSupportOperator(1, () -> false, () -> true, () -> combined);
+                BinaryProtocol protocol = twoByteOutputProtocol(link, stream);
+                doReturn(new byte[]{0, 5, 6, 0, 'o', 'k'}).when(protocol).executeCommand(
+                    eq(RemoteSupportOutputBatch.TEXT_COMMAND), any(byte[].class), anyString(), anyInt());
+                doReturn(new byte[]{0, 5, 6}).when(protocol).executeCommand(
+                    eq(RemoteSupportOutputBatch.COMMAND), any(byte[].class), anyString(), anyInt());
+                doReturn("ok").when(protocol).requestPendingTextMessages();
+                DataListener listener = mock(DataListener.class);
+                protocol.pollOutputsAndText(listener);
+                assertTrue(protocol.isGoodOutputChannels);
+                assertArrayEquals(new byte[]{0, 5, 6}, SensorCentral.getInstance().getCurrentSnapshot().getResponse());
+                verify(listener).onDataArrived("ok\r\n".getBytes());
+                verify(protocol, times(combined ? 0 : 1)).requestPendingTextMessages();
+
+                link.setNeedPullText(false);
+                protocol.pollOutputsAndText(listener);
+                verify(protocol, times(combined ? 1 : 0)).executeCommand(
+                    eq(RemoteSupportOutputBatch.TEXT_COMMAND), any(byte[].class), anyString(), anyInt());
+                verify(protocol, times(combined ? 1 : 2)).executeCommand(
+                    eq(RemoteSupportOutputBatch.COMMAND), any(byte[].class), anyString(), anyInt());
+            }
+        }
+    }
+
+    @Test
+    void badCombinedReplyDoesNotPublishPartialDataOrRepeatTheTextRead() {
+        try (LinkManager link = new LinkManager(); TestStream stream = new TestStream()) {
+            link.setRemoteSupportOperator(1, () -> false, () -> true, () -> true);
+            BinaryProtocol protocol = twoByteOutputProtocol(link, stream);
+            doReturn(new byte[]{0, 5, 6, (byte) 0xff, 'x'}).when(protocol).executeCommand(
+                eq(RemoteSupportOutputBatch.TEXT_COMMAND), any(byte[].class), anyString(), anyInt());
+            doReturn(new byte[]{0, 5, 6}).when(protocol).executeCommand(
+                eq(RemoteSupportOutputBatch.COMMAND), any(byte[].class), anyString(), anyInt());
+            DataListener listener = mock(DataListener.class);
+            OutputChannelSnapshot previous = SensorCentral.getInstance().getCurrentSnapshot();
+            protocol.pollOutputsAndText(listener);
+            assertFalse(protocol.isGoodOutputChannels);
+            assertSame(previous, SensorCentral.getInstance().getCurrentSnapshot());
+            verify(protocol, times(0)).requestPendingTextMessages();
+            verify(listener, times(0)).onDataArrived(any(byte[].class));
+            link.setNeedPullText(false);
+            protocol.pollOutputsAndText(listener);
+            assertTrue(protocol.isGoodOutputChannels);
+            verify(protocol).executeCommand(eq(RemoteSupportOutputBatch.COMMAND), any(byte[].class), anyString(), anyInt());
+        }
+    }
+
+    @Test
+    void oversizedDrainedTextIsDeliveredOnceAndOutputsAreFetchedSeparately() {
+        try (LinkManager link = new LinkManager(); TestStream stream = new TestStream()) {
+            link.setRemoteSupportOperator(1, () -> false, () -> true, () -> true);
+            BinaryProtocol protocol = twoByteOutputProtocol(link, stream);
+            byte[] text = new byte[RemoteSupportOutputBatch.MAX_REPLY_BYTES];
+            java.util.Arrays.fill(text, 1, text.length, (byte) 'x');
+            byte[] reply = RemoteSupportOutputBatch.appendText(new byte[]{0, 5, 6}, text);
+            assertEquals(text.length, reply.length);
+            assertEquals(RemoteSupportOutputBatch.TEXT_ONLY, reply[0]);
+            doReturn(reply).when(protocol).executeCommand(
+                eq(RemoteSupportOutputBatch.TEXT_COMMAND), any(byte[].class), anyString(), anyInt());
+            doReturn(new byte[]{0, 5, 6}).when(protocol).executeCommand(
+                eq(RemoteSupportOutputBatch.COMMAND), any(byte[].class), anyString(), anyInt());
+            DataListener listener = mock(DataListener.class);
+            protocol.pollOutputsAndText(listener);
+            verify(listener).onDataArrived((new String(text, 1, text.length - 1) + "\r\n").getBytes());
+            verify(protocol, times(0)).requestPendingTextMessages();
+            assertTrue(protocol.isGoodOutputChannels);
+        }
+    }
+
+    private static BinaryProtocol twoByteOutputProtocol(LinkManager link, TestStream stream) {
+        IniFileModel ini = IniFileModelMocks.empty();
+        IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+        doReturn(meta).when(ini).getMetaInfo();
+        doReturn(2).when(meta).getOchBlockSize();
+        doReturn(TARGET_BLOCKING_FACTOR).when(ini).getBlockingFactor();
+        BinaryProtocol protocol = spy(new BinaryProtocol(link, stream));
+        protocol.setIniFileForUnitTest(ini);
+        return protocol;
+    }
+
+    @Test
+    void ownerReturnsAlreadyDrainedTextAndKeepsOutputsIfTextIsUnavailable() {
+        try (LinkManager link = new LinkManager(); TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = twoByteOutputProtocol(link, stream);
+            byte[] range = {0, 0, 0, 2};
+            doReturn(new byte[]{0, 5, 6}).when(protocol).executeCommand(
+                eq(Integration.TS_OUTPUT_COMMAND), any(byte[].class), anyString());
+            AtomicBoolean active = new AtomicBoolean(true);
+            doAnswer(invocation -> {
+                active.set(false);
+                return new byte[]{0, 'x'};
+            }).when(protocol).executeCommand(eq(Integration.TS_GET_TEXT), anyString());
+            assertArrayEquals(new byte[]{0, 5, 6, 0, 'x'}, protocol.readRemoteOutputBatch(range, true, active::get));
+
+            doReturn(new byte[]{(byte) Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND}).when(protocol).executeCommand(
+                eq(Integration.TS_GET_TEXT), anyString());
+            assertArrayEquals(new byte[]{0, 5, 6}, protocol.readRemoteOutputBatch(range, true, () -> true));
+        }
+    }
+
+    @Test
     void remoteBatchLetsTheActiveReadFinishBeforeReportingDeadline() {
         try (LinkManager link = new LinkManager(); TestStream stream = new TestStream()) {
             IniFileModel ini = IniFileModelMocks.empty();
@@ -519,8 +623,9 @@ public class BinaryProtocolTest {
             }).when(protocol).executeCommand(eq(Integration.TS_OUTPUT_COMMAND), any(byte[].class), anyString());
 
             assertArrayEquals(new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN},
-                protocol.readRemoteOutputBatch(new byte[]{0, 4, 0, 2, 1, 44, 0, 2}, batchActive::get));
+                protocol.readRemoteOutputBatch(new byte[]{0, 4, 0, 2, 1, 44, 0, 2}, true, batchActive::get));
             assertEquals(1, ecuReads.get());
+            verify(protocol, times(0)).executeCommand(eq(Integration.TS_GET_TEXT), anyString());
         }
     }
 
