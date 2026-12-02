@@ -80,8 +80,20 @@ endif
 # Compiler options here.
 # yes we have two kinds of EXTRA_*PARAMS so that we can define those in two different places independently
 #
+# GCC reads -fno-inline-functions as "do not inline functions that are not
+# declared inline". clang reads the same flag as "inline nothing except
+# always_inline", which turns every trivial getter and constructor into a call;
+# -finline-hint-functions is clang's spelling of the GCC behaviour. USE_OPT also
+# feeds the GCC assembler and link steps of a clang build, which reject that
+# spelling, so it is added to the clang command (CC/CPPC) further down instead.
+ifeq ($(USE_CLANG),yes)
+  RUSEFI_INLINE_OPT =
+  CLANG_INLINE_OPT = -finline-hint-functions
+else
+  RUSEFI_INLINE_OPT = -fno-inline-functions
+endif
 ifeq ($(USE_OPT),)
-  USE_OPT = $(EXTRA_PARAMS) $(EXTRA_2_PARAMS) $(EXTRA_3_PARAMS) $(DEBUG_LEVEL_OPT) $(RFLAGS) -fomit-frame-pointer -fsingle-precision-constant  -fno-inline-functions
+  USE_OPT = $(EXTRA_PARAMS) $(EXTRA_2_PARAMS) $(EXTRA_3_PARAMS) $(DEBUG_LEVEL_OPT) $(RFLAGS) -fomit-frame-pointer -fsingle-precision-constant  $(RUSEFI_INLINE_OPT)
 endif
 
 # EFI_UNIT_TEST determines if we are running in a unit test (hide things from hw/sim)
