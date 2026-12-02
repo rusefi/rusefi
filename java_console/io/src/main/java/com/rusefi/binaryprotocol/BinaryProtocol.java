@@ -444,6 +444,10 @@ public class BinaryProtocol {
      */
     public void uploadChangesWithoutBurn(ConfigurationImage newVersion) {
         ConfigurationImage current = getControllerConfiguration();
+        if (current == null) {
+            throw new IllegalStateException(
+                "ECU configuration is not loaded. Wait for loading to finish or reconnect before applying changes.");
+        }
         if (current.getSize() != newVersion.getSize()) {
             throw new IllegalStateException("Calibration size mismatch: ECU has " + current.getSize()
                 + " bytes but image has " + newVersion.getSize()
