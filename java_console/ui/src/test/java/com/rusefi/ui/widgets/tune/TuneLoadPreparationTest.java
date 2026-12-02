@@ -182,30 +182,30 @@ class TuneLoadPreparationTest {
         assertEquals(1, opened.get(0).getContent()[0] & 0xff);
     }
 
-    // https://github.com/rusefi/rusefi/issues/10741 follow-up, TDB coverage of the CURRENT defects:
-    // tunes saved by TunerStudio with the AFR display still fail to open offline.
+    // https://github.com/rusefi/rusefi/issues/10741: tunes saved by TunerStudio with the AFR display
+    // must open offline - lambdaTable's scale is recognised from its values, not from its units.
     @Test
-    void offlineOpenRejectsTunerStudioAfrTableAgainstExpressionScale() {
+    void offlineOpenAcceptsTunerStudioAfrTableAgainstExpressionScale() {
         // TunerStudio evaluates { useLambdaOnInterface ? 1/147 : 1/10 } before saving, so an AFR
-        // display stores 14.7 and spells the units without braces or quotes. The table is applied
-        // with the first (lambda) branch of the scale expression, which puts 14.7 out of U08 range.
-        ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 1, 1,
+        // display stores 14.7 and spells the units without braces or quotes.
+        ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 2, 1,
             "{useLambdaOnInterface ? \"lambda\" : \"afr\"}", 1.0 / 147, "0", "25", "1",
             "{ useLambdaOnInterface ? 1/147 : 1/10 }");
-        IniFileModel ini = singleFieldIni(lambdaTable);
+        IniFileModel ini = singleFieldIni(lambdaTable, 2);
 
         Msq tune = signedTune();
-        Page page = new Page(0, 1);
-        page.constant.add(new Constant("lambdaTable", "useLambdaOnInterface ? lambda : afr", "14.7", "1", "1", "1"));
+        Page page = new Page(0, 2);
+        // a zero cell is legal on the AFR display and must not flip the table to the lambda scale
+        page.constant.add(new Constant("lambdaTable", "useLambdaOnInterface ? lambda : afr", "14.7 0.0", "1", "1", "2"));
         tune.page.add(page);
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-            () -> TuneLoadPreparation.openOffline(tune, ini));
-        assertEquals("Invalid offline tune value for lambdaTable: value is out of range", e.getMessage());
+        byte[] opened = TuneLoadPreparation.openOffline(tune, ini).get(0).getContent();
+        assertEquals(147, opened[0] & 0xff);
+        assertEquals(0, opened[1] & 0xff);
     }
 
     @Test
-    void offlineOpenRejectsAfrTableAgainstLegacyConditionalIni() {
+    void offlineOpenAcceptsAfrTableAgainstLegacyConditionalIni() {
         // Before useLambdaOnInterface the ini declared lambdaTable twice under #if LAMBDA / #else;
         // the reader keeps the "lambda" declaration, while TunerStudio saved the "afr" one.
         ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 1, 1,
@@ -214,12 +214,25 @@ class TuneLoadPreparationTest {
 
         Msq tune = signedTune();
         Page page = new Page(0, 1);
-        page.constant.add(new Constant("lambdaTable", "afr", "14.7", "1", "1", "1"));
+        page.constant.add(new Constant("lambdaTable", "afr", "12.5", "1", "1", "1"));
         tune.page.add(page);
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-            () -> TuneLoadPreparation.openOffline(tune, ini));
-        assertEquals("Invalid offline tune value for lambdaTable: units do not match", e.getMessage());
+        assertEquals(125, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent()[0] & 0xff);
+    }
+
+    @Test
+    void offlineOpenKeepsLambdaScaledTableWhateverItsUnitsSay() {
+        // the Console saves lambda-scaled cells even for a tune set to the AFR display
+        ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 1, 1,
+            "lambda", 1.0 / 147, "0.6", "1.5", "2");
+        IniFileModel ini = singleFieldIni(lambdaTable);
+
+        Msq tune = signedTune();
+        Page page = new Page(0, 1);
+        page.constant.add(new Constant("lambdaTable", "afr", "0.85", "2", "1", "1"));
+        tune.page.add(page);
+
+        assertEquals(125, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent()[0] & 0xff);
     }
 
     private static Msq signedTune() {
@@ -229,7 +242,11 @@ class TuneLoadPreparationTest {
     }
 
     private static IniFileModel singleFieldIni(IniField field) {
-        IniFileMetaInfo meta = metaForMainPage(1);
+        return singleFieldIni(field, 1);
+    }
+
+    private static IniFileModel singleFieldIni(IniField field, int pageSize) {
+        IniFileMetaInfo meta = metaForMainPage(pageSize);
         IniFileModel ini = mock(IniFileModel.class);
         when(ini.getSignature()).thenReturn("same");
         when(ini.getPcVariableNames()).thenReturn(Collections.emptySet());

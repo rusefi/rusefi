@@ -22,6 +22,11 @@ import java.util.*;
 
 /** Builds candidate page images without changing the working tune or writing to an ECU. */
 public final class TuneLoadPreparation {
+    private static final String LAMBDA_TABLE_NAME = "lambdaTable";
+    /** 1/PACK_MULT_AFR_CFG of rusefi_config.txt */
+    private static final double LAMBDA_TABLE_AFR_SCALE = 1.0 / 10;
+    private static final double LAMBDA_TABLE_AFR_THRESHOLD = 3;
+
     public final Map<Integer, ConfigurationImage> incoming;
     public final List<String> warnings;
 
@@ -178,20 +183,11 @@ public final class TuneLoadPreparation {
     }
 
     static void applyTuneConstant(Constant constant, IniField field, ConfigurationImage image) {
-        String sourceUnits = constant.getUnits();
-        String destinationUnits = field.getUnits();
-        boolean sourceUnitsMissing = sourceUnits == null || sourceUnits.isEmpty();
-        boolean destinationUnitsMissing = destinationUnits == null || destinationUnits.isEmpty();
-        // A TS `{...}` units expression (e.g. lambdaTable's {useLambdaOnInterface ? "lambda" : "afr"})
-        // reaches us unevaluated, so a tune saved before a field's ini units became such an expression
-        // carries a plain or empty units string that tells us nothing about the physical unit. Treat
-        // the present-vs-absent asymmetry as a mismatch only when neither side is an expression,
-        // matching checkIfUnitsCanBeMigrated, which never blocks on an expression. [tag:lambdaTable]
-        boolean expressionUnits = IniFieldMigrationUtils.isUnitsExpression(sourceUnits)
-            || IniFieldMigrationUtils.isUnitsExpression(destinationUnits);
-        if ((!expressionUnits && sourceUnitsMissing != destinationUnitsMissing)
-                || !IniFieldMigrationUtils.checkIfUnitsCanBeMigrated(sourceUnits, destinationUnits)) {
-            throw new IllegalArgumentException("units do not match");
+        if (isLambdaTable(field)) {
+            // the scale is taken from the values, so the units string carries no information here
+            constant = toIniLambdaTableScale(constant, (ArrayIniField) field);
+        } else {
+            checkUnits(constant, field);
         }
         if (field instanceof ArrayIniField) {
             ArrayIniField array = (ArrayIniField) field;
@@ -208,6 +204,67 @@ public final class TuneLoadPreparation {
             validateNumericValues(field, constant);
             ConfigurationImageGetterSetter2.setValue(field, image, constant);
         }
+    }
+
+    private static void checkUnits(Constant constant, IniField field) {
+        String sourceUnits = constant.getUnits();
+        String destinationUnits = field.getUnits();
+        boolean sourceUnitsMissing = sourceUnits == null || sourceUnits.isEmpty();
+        boolean destinationUnitsMissing = destinationUnits == null || destinationUnits.isEmpty();
+        // A TS `{...}` units expression reaches us unevaluated, so a tune saved before a field's ini
+        // units became such an expression carries a plain or empty units string that tells us nothing
+        // about the physical unit. Treat the present-vs-absent asymmetry as a mismatch only when
+        // neither side is an expression, matching checkIfUnitsCanBeMigrated, which never blocks on
+        // an expression.
+        boolean expressionUnits = IniFieldMigrationUtils.isUnitsExpression(sourceUnits)
+            || IniFieldMigrationUtils.isUnitsExpression(destinationUnits);
+        if ((!expressionUnits && sourceUnitsMissing != destinationUnitsMissing)
+                || !IniFieldMigrationUtils.checkIfUnitsCanBeMigrated(sourceUnits, destinationUnits)) {
+            throw new IllegalArgumentException("units do not match");
+        }
+    }
+
+    private static boolean isLambdaTable(IniField field) {
+        return field instanceof ArrayIniField && LAMBDA_TABLE_NAME.equals(field.getName());
+    }
+
+    /**
+     * [tag:lambdaTable] One stored byte is shown as lambda (raw/147) or as gasoline-scale AFR (raw/10)
+     * depending on useLambdaOnInterface, or on #if LAMBDA in older inis. TunerStudio saves whichever
+     * display was active, the Console always saves the first (lambda) branch, and neither the units
+     * string nor the tune's own setting says reliably which one a file holds. The values do: a
+     * lambda-scaled cell cannot exceed 255/147 = 1.73, and an AFR below 3 would be lambda 0.2.
+     * The table is classified as a whole because AFR cells may be 0, which is raw 0 on either scale.
+     *
+     * @return the constant with AFR cells re-expressed in the scale the ini field is parsed with
+     */
+    private static Constant toIniLambdaTableScale(Constant constant, ArrayIniField field) {
+        String value = constant.getValue();
+        if (value == null || value.trim().isEmpty()) {
+            return constant;
+        }
+        String[] cells = value.trim().split("\\s+");
+        double[] parsed = new double[cells.length];
+        double max = 0;
+        try {
+            for (int i = 0; i < cells.length; i++) {
+                parsed[i] = Double.parseDouble(cells[i]);
+                max = Math.max(max, parsed[i]);
+            }
+        } catch (NumberFormatException e) {
+            // reported by validateNumericValues
+            return constant;
+        }
+        double iniScale = field.getMultiplier();
+        if (max <= LAMBDA_TABLE_AFR_THRESHOLD || Math.abs(iniScale - LAMBDA_TABLE_AFR_SCALE) < 1e-6) {
+            // lambda cells, which is what the ini reader's first-branch scale expects, or an AFR ini
+            return constant;
+        }
+        StringBuilder converted = new StringBuilder();
+        for (double cell : parsed) {
+            converted.append(' ').append(cell / LAMBDA_TABLE_AFR_SCALE * iniScale);
+        }
+        return constant.cloneWithValue(converted.toString());
     }
 
     private static void validateNumericValues(IniField field, Constant constant) {
