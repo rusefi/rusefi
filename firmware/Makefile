@@ -422,15 +422,26 @@ ifeq ($(CROSS_COMPILE),)
 else
   TRGT = $(CROSS_COMPILE)
 endif
-CC   = $(TRGT)gcc
-CPPC = $(TRGT)g++
-# Enable loading with g++ only if you need C++ runtime support.
-# NOTE: You can use C++ even without C++ support if you are careful. C++
-#       runtime support makes code size explode.
-LD   = $(CC)
-#LD   = $(CPPC)
+ifeq ($(USE_CLANG),yes)
+  # Compile C and C++ with clang, plus any board-supplied CLANG_TARGET_FLAGS
+  # (for example a target triple and sysroot). Assembly, linking and binutils
+  # stay on the GCC toolchain.
+  CC   = clang $(CLANG_TARGET_FLAGS) $(CLANG_INLINE_OPT)
+  CPPC = clang++ $(CLANG_TARGET_FLAGS) $(CLANG_INLINE_OPT)
+  LD   = $(TRGT)gcc
+  AS   = $(TRGT)gcc -x assembler-with-cpp
+  ASXC = $(TRGT)gcc
+else
+  CC   = $(TRGT)gcc
+  CPPC = $(TRGT)g++
+  # Enable loading with g++ only if you need C++ runtime support.
+  # NOTE: You can use C++ even without C++ support if you are careful. C++
+  #       runtime support makes code size explode.
+  LD   = $(CC)
+  #LD   = $(CPPC)
+  AS   = $(CC) -x assembler-with-cpp
+endif
 CP   = $(TRGT)objcopy
-AS   = $(CC) -x assembler-with-cpp
 AR   = $(TRGT)ar
 OD   = $(TRGT)objdump
 SZ   = $(TRGT)size
