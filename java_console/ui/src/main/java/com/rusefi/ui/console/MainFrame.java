@@ -1,6 +1,7 @@
 package com.rusefi.ui.console;
 
 import com.rusefi.ui.widgets.QuickAssist;
+import com.rusefi.ui.MessagesPane;
 import com.rusefi.ui.widgets.TuningIcons;
 import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
@@ -641,7 +642,9 @@ public class MainFrame {
 
     private void updateToolTabItemsEnabled() {
         for (JMenuItem item : toolTabItems) {
-            item.setEnabled(toolTabsAllowed);
+            boolean remoteMessages = MessagesPane.TITLE.equals(item.getText()) && consoleUI.uiContext.isRemoteOperator()
+                && !firmwareUpdateInProgress && !unsupportedEcuBlocking;
+            item.setEnabled(toolTabsAllowed || remoteMessages);
         }
     }
 

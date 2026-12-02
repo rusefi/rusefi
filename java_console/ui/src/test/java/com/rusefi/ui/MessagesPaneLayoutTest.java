@@ -14,6 +14,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MessagesPaneLayoutTest {
     @Test
+    void remoteMessagesKeepTheLogWithoutCommandControls() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext remote = new UIContext() {
+                @Override
+                public boolean isRemoteOperator() {
+                    return true;
+                }
+            };
+            MessagesPane pane = new MessagesPane(remote, new Node());
+            List<Component> all = UiUtils.getAllComponents(pane.getContent());
+            assertTrue(all.contains(pane.getZoomableText()));
+            assertTrue(all.stream().noneMatch(CommandBox.class::isInstance));
+            assertFalse(labelTexts(all).contains(RecentCommands.TITLE));
+        });
+    }
+
+    @Test
     void toolbarQuickCommandsAndCommandBoxFollowTheConsoleStyle() throws Throwable {
         SwingUtilities.invokeAndWait(() -> {
             MessagesPane pane = new MessagesPane(GaugesPanelLayoutTest.createContext(), new Node());

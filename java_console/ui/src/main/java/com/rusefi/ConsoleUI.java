@@ -530,7 +530,7 @@ public class ConsoleUI {
             MessagesPane messagesPane = new MessagesPane(uiContext, getConfig().getRoot().getChild("messages"));
             messagesTab = messagesPane.getContent();
             installTextZoom(messagesTab, "messages", messagesPane.getZoomableText());
-            toolTabAdd(toolTabs, "Messages", messagesTab, messagesPane.getTabSelectedListener());
+            toolTabAdd(toolTabs, MessagesPane.TITLE, messagesTab, messagesPane.getTabSelectedListener());
 
             int luaIndex = tabbedPane.tabbedPane.getTabCount();
             if (savedTab.is("Lua Scripting", luaIndex)) {
