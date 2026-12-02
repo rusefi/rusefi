@@ -27,8 +27,12 @@ static ioline_t camLines[CAM_INPUTS_COUNT];
 static void shaft_callback(void *arg, efitick_t stamp) {
 	// do the time sensitive things as early as possible!
 	int index = (int)arg;
+#ifdef EFI_EXTI_HAS_CAPTURED_STATE
+	bool rise = efiExtiReadPin(engineConfiguration->triggerInputPins[index]);
+#else
 	ioline_t pal_line = shaftLines[index];
 	bool rise = (palReadLine(pal_line) == PAL_HIGH);
+#endif
 
 	// todo: support for 3rd trigger input channel
 	// todo: start using real event time from HW event, not just software timer?
@@ -38,9 +42,13 @@ static void shaft_callback(void *arg, efitick_t stamp) {
 
 static void cam_callback(void *arg, efitick_t stamp) {
 	int index = (int)arg;
-	ioline_t pal_line = camLines[index];
 
+#ifdef EFI_EXTI_HAS_CAPTURED_STATE
+	bool rise = efiExtiReadPin(engineConfiguration->camInputs[index]);
+#else
+	ioline_t pal_line = camLines[index];
 	bool rise = (palReadLine(pal_line) == PAL_HIGH);
+#endif
 
 	hwHandleVvtCamSignal(rise, stamp, index);
 }

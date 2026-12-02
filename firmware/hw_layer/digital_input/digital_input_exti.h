@@ -16,4 +16,8 @@ int efiExtiEnablePin(const char *msg, brain_pin_e pin, uint32_t mode, ExtiCallba
 void efiExtiDisablePin(brain_pin_e brainPin);
 uint8_t getExtiOverflowCounter();
 
+#ifdef EFI_EXTI_HAS_CAPTURED_STATE
+bool efiExtiReadPin(brain_pin_e pin);
+#endif
+
 #endif /* HAL_USE_PAL || EFI_UNIT_TEST */
