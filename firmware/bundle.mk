@@ -314,7 +314,7 @@ CHECKSUM_ADDRESS = $(or $(shell \
     printf '0x%X' "$$checksum"),$(error Invalid .vectors base address '$(HEX_BASE_ADDRESS)' for checksum))
 
 ifneq ($(BOARD_IMAGE_SCRIPT),)
-$(BUILDDIR)/rusefi.srec: $(BUILDDIR)/$(PROJECT).elf
+$(BUILDDIR)/rusefi.srec: $(BUILDDIR)/$(PROJECT).elf $(BOARD_IMAGE_SCRIPT) $(BOARD_IMAGE_DEPS)
 	$(PYTHON) $(BOARD_IMAGE_SCRIPT) --format srec $< $@
 else ifneq ($(CPU_ARCH),ARMCMx)
 # no Cortex-M vector table, so no image CRC slot at .vectors + 0x1C;
