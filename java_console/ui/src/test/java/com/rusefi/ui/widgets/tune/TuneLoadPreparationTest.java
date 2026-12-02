@@ -182,6 +182,46 @@ class TuneLoadPreparationTest {
         assertEquals(1, opened.get(0).getContent()[0] & 0xff);
     }
 
+    // https://github.com/rusefi/rusefi/issues/10741 follow-up, TDB coverage of the CURRENT defects:
+    // tunes saved by TunerStudio with the AFR display still fail to open offline.
+    @Test
+    void offlineOpenRejectsTunerStudioAfrTableAgainstExpressionScale() {
+        // TunerStudio evaluates { useLambdaOnInterface ? 1/147 : 1/10 } before saving, so an AFR
+        // display stores 14.7 and spells the units without braces or quotes. The table is applied
+        // with the first (lambda) branch of the scale expression, which puts 14.7 out of U08 range.
+        ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 1, 1,
+            "{useLambdaOnInterface ? \"lambda\" : \"afr\"}", 1.0 / 147, "0", "25", "1",
+            "{ useLambdaOnInterface ? 1/147 : 1/10 }");
+        IniFileModel ini = singleFieldIni(lambdaTable);
+
+        Msq tune = signedTune();
+        Page page = new Page(0, 1);
+        page.constant.add(new Constant("lambdaTable", "useLambdaOnInterface ? lambda : afr", "14.7", "1", "1", "1"));
+        tune.page.add(page);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> TuneLoadPreparation.openOffline(tune, ini));
+        assertEquals("Invalid offline tune value for lambdaTable: value is out of range", e.getMessage());
+    }
+
+    @Test
+    void offlineOpenRejectsAfrTableAgainstLegacyConditionalIni() {
+        // Before useLambdaOnInterface the ini declared lambdaTable twice under #if LAMBDA / #else;
+        // the reader keeps the "lambda" declaration, while TunerStudio saved the "afr" one.
+        ArrayIniField lambdaTable = new ArrayIniField("lambdaTable", 0, FieldType.UINT8, 1, 1,
+            "lambda", 1.0 / 147, "0.6", "1.5", "2");
+        IniFileModel ini = singleFieldIni(lambdaTable);
+
+        Msq tune = signedTune();
+        Page page = new Page(0, 1);
+        page.constant.add(new Constant("lambdaTable", "afr", "14.7", "1", "1", "1"));
+        tune.page.add(page);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> TuneLoadPreparation.openOffline(tune, ini));
+        assertEquals("Invalid offline tune value for lambdaTable: units do not match", e.getMessage());
+    }
+
     private static Msq signedTune() {
         Msq tune = new Msq();
         tune.getVersionInfo().setSignature("same");
