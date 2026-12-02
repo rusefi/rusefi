@@ -306,9 +306,17 @@ include $(PROJECT_DIR)/common.mk
 include $(PROJECT_DIR)/controllers/modules/modules.mk
 
 ifeq ($(USE_OPENBLT),yes)
-  # Reserve start of flash for OpenBLT
-  USE_OPT += -Wl,--defsym=HAS_BOOTLOADER=1
   DDEFS += -DEFI_USE_OPENBLT=TRUE
+  # Reserve the start of flash for the bootloader: the linker script keys off
+  # DEFINED(HAS_BOOTLOADER), which must precede --script on the ld command line.
+  HAS_BOOTLOADER_DEFSYM := --defsym=HAS_BOOTLOADER=1
+
+ ifeq ($(CPU_ARCH),ARMCMx)
+  USE_OPT   += -Wl,$(HAS_BOOTLOADER_DEFSYM)
+ else
+  USE_LDOPT := $(USE_LDOPT),$(HAS_BOOTLOADER_DEFSYM)
+ endif
+
 endif
 
 $(info PROJECT_BOARD: $(PROJECT_BOARD))
