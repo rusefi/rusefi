@@ -37,6 +37,11 @@ public:
 		return m_hasInit;
 	}
 
+	// chip temperature from the latest read which had temperature data, degrees C
+	float getTemperatureC() const {
+		return temperature;
+	}
+
 #if WITH_BARO_INFO
 	void showDiagnostics();
 #endif // WITH_BARO_INFO
@@ -62,7 +67,7 @@ private:
 	msg_t m_lastStatus = MSG_OK;
 #endif // WITH_BARO_INFO
 
-	float temperature;
+	float temperature = 0;
 
 	uint8_t regCr1() const;
 };

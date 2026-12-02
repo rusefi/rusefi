@@ -6,6 +6,8 @@ public:
 	explicit Lps25TestBus(uint8_t whoAmI = 0xbd) : m_whoAmI(whoAmI) { }
 	uint8_t m_whoAmI;
 	int m_singleRegisterReads = 0;
+	// TEMP_OUT_L/H as the chip would report them
+	int16_t m_rawTemperature = 0;
 
 	bool init(brain_pin_e scl, brain_pin_e sda, i2c_speed_e) override { return true; }
 
@@ -28,8 +30,8 @@ public:
 			readData[1] = 0x00;
 			readData[2] = 0x80;
 			readData[3] = 0x3e; // 100 kPa at 40960 counts/kPa
-			readData[4] = 0;
-			readData[5] = 0;
+			readData[4] = m_rawTemperature & 0xff;
+			readData[5] = (m_rawTemperature >> 8) & 0xff;
 			return MSG_OK;
 		}
 		return MSG_RESET;
@@ -101,3 +103,37 @@ TEST(Lps25, DiagnosticsWorkForUnknownChipAndMissingBus) {
 	Sensor::resetRegistry();
 }
 #endif // WITH_BARO_INFO
+
+// LPS22HB/LPS22HH report 100 LSB/degC without offset; LPS25HB reports 480 LSB/degC around 42.5 degC
+TEST(Lps25, TemperatureFormulaDependsOnChip) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	for (uint8_t lps22Id : { 0xb1, 0xb3 }) {
+		Lps25TestBus bus(lps22Id);
+		Lps25 baro(&bus);
+		ASSERT_TRUE(baro.init(Gpio::B10, Gpio::B11));
+
+		// value seen on an hd81 bench unit: 0x0D05
+		bus.m_rawTemperature = 3333;
+		ASSERT_TRUE(baro.readPressureKpa());
+		EXPECT_NEAR(33.33f, baro.getTemperatureC(), 0.01f);
+
+		bus.m_rawTemperature = -1050;
+		ASSERT_TRUE(baro.readPressureKpa());
+		EXPECT_NEAR(-10.5f, baro.getTemperatureC(), 0.01f);
+		Sensor::resetRegistry();
+	}
+
+	Lps25TestBus bus(0xbd);
+	Lps25 baro(&bus);
+	ASSERT_TRUE(baro.init(Gpio::B10, Gpio::B11));
+
+	bus.m_rawTemperature = 0;
+	ASSERT_TRUE(baro.readPressureKpa());
+	EXPECT_NEAR(42.5f, baro.getTemperatureC(), 0.01f);
+
+	bus.m_rawTemperature = -4800;
+	ASSERT_TRUE(baro.readPressureKpa());
+	EXPECT_NEAR(32.5f, baro.getTemperatureC(), 0.01f);
+	Sensor::resetRegistry();
+}

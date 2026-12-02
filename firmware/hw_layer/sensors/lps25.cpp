@@ -67,7 +67,7 @@ bool Lps25::init(brain_pin_e scl, brain_pin_e sda) {
 		return false;
 	}
 
-	uint8_t cr1 = 
+	uint8_t cr1 =
 		LPS_CR1_ODR_7hz |	// 7hz update rate, why faster for ambient pressure?
 		// TODO: should bdu be set?
 		LPS_CR1_BDU |		// Output registers update only when read
@@ -110,7 +110,13 @@ expected<float> Lps25::readPressureKpa() {
 	if (hasTemp) {
 		int16_t raw_temp = (int16_t)((buffer[5] << 8) | buffer[4]);
 
-		temperature = 42.5f + ((float)raw_temp / 480.0f);
+		if (m_type == Type::Lps25) {
+			// LPS25HB: 480 LSB/degC, offset 42.5 degC
+			temperature = 42.5f + ((float)raw_temp / 480.0f);
+		} else {
+			// LPS22HB, LPS22HH: 100 LSB/degC, no offset
+			temperature = (float)raw_temp / 100.0f;
+		}
 	}
 
 	if (!hasPressure) {
@@ -119,7 +125,7 @@ expected<float> Lps25::readPressureKpa() {
 	}
 
 	// Glue the 3 bytes back in to a 24 bit integer
-	uint32_t counts = 
+	uint32_t counts =
 		((uint32_t)buffer[3] << 16) |
 		((uint32_t)buffer[2] << 8) |
 		buffer[1];
@@ -127,7 +133,7 @@ expected<float> Lps25::readPressureKpa() {
 	// 4096 counts per hectopascal
 	// = 40960 counts per kilopascal
 	constexpr float ratio = 1 / 40960.0f;
-	
+
 	float kilopascal = counts * ratio;
 
 	// Sensor limits are 26-126 kPa
