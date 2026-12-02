@@ -155,6 +155,11 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             }
 
             @Override
+            public boolean supportsOutputTextBatch() {
+                return true;
+            }
+
+            @Override
             public void onLeaseStatus(Socket socket, LocalSupportRelayTunnel.LeaseStatus lease) {
                 try {
                     Instant expiry = lease.isActive() && lease.getExpiresAt() != null
@@ -429,7 +434,8 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             }
             byte[] request = BinaryProtocolServer.getPacketContent(peer.getDataBuffer(), size);
             char opcode = (char) (request[0] & 0xff);
-            boolean outputBatch = opcode == RemoteSupportOutputBatch.COMMAND && ownerTunnel != null;
+            boolean includeText = opcode == RemoteSupportOutputBatch.TEXT_COMMAND;
+            boolean outputBatch = ownerTunnel != null && (opcode == RemoteSupportOutputBatch.COMMAND || includeText);
             boolean readOnly = BinaryProtocol.isReadOnlyOpcode(opcode);
             Grant current = readOnly || outputBatch ? null : grantFor(ownerTunnel, ecu);
             if (!readOnly && !outputBatch && (current == null
@@ -443,7 +449,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                     return null;
                 }
                 if (outputBatch) {
-                    return ecu.readRemoteOutputBatch(arguments,
+                    return ecu.readRemoteOutputBatch(arguments, includeText,
                         () -> !accepted.isClosed() && deadline - System.nanoTime() > 0);
                 }
                 if (readOnly) {

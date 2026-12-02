@@ -1,5 +1,6 @@
 package com.rusefi.io.tcp;
 
+import com.rusefi.binaryprotocol.RemoteSupportOutputBatch;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
@@ -20,6 +21,67 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalSupportRelayTunnelTest {
+    @Test
+    void ownerAdvertisesTextBatchOnlyWhenItsListenerSupportsIt() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch capabilities = new CountDownLatch(2);
+        CopyOnWriteArrayList<String> received = new CopyOnWriteArrayList<>();
+        WebSocketServer relay = new WebSocketServer(new InetSocketAddress("127.0.0.1", 0)) {
+            @Override
+            public void onStart() {
+                started.countDown();
+            }
+
+            @Override
+            public void onOpen(WebSocket connection, ClientHandshake handshake) { }
+
+            @Override
+            public void onClose(WebSocket connection, int code, String reason, boolean remote) { }
+
+            @Override
+            public void onMessage(WebSocket connection, String text) {
+                if ("{\"type\":\"status\"}".equals(text)) {
+                    connection.send("{\"type\":\"status\",\"role\":\"owner\",\"peerConnected\":true}");
+                } else if (RemoteSupportOutputBatch.CAPABILITY.equals(text)
+                        || RemoteSupportOutputBatch.TEXT_CAPABILITY.equals(text)) {
+                    received.add(text);
+                    capabilities.countDown();
+                }
+            }
+
+            @Override
+            public void onMessage(WebSocket connection, ByteBuffer bytes) { }
+
+            @Override
+            public void onError(WebSocket connection, Exception error) { }
+        };
+        relay.start();
+        try (ServerSocket localListener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            URI uri = URI.create("ws://localhost:" + relay.getPort() + "/sessions/test/owner");
+            Socket local = new Socket("127.0.0.1", localListener.getLocalPort());
+            try (LocalSupportRelayTunnel tunnel = LocalSupportRelayTunnel.connectOwner(
+                    uri, "owner-secret", local, ignored -> {}, new LocalSupportRelayTunnel.OwnerListener() {
+                        @Override
+                        public boolean supportsOutputBatch() {
+                            return true;
+                        }
+
+                        @Override
+                        public boolean supportsOutputTextBatch() {
+                            return true;
+                        }
+                    });
+                 Socket accepted = localListener.accept()) {
+                assertTrue(capabilities.await(5, TimeUnit.SECONDS));
+                assertTrue(received.contains(RemoteSupportOutputBatch.CAPABILITY));
+                assertTrue(received.contains(RemoteSupportOutputBatch.TEXT_CAPABILITY));
+            }
+        } finally {
+            relay.stop(5000);
+        }
+    }
+
     @Test
     void ownerSocketReceivesTypedLeaseAndInvalidatesBeforeDetachStatus() throws Exception {
         CountDownLatch started = new CountDownLatch(1);

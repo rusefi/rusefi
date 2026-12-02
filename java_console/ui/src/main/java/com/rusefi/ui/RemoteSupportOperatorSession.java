@@ -82,6 +82,11 @@ public final class RemoteSupportOperatorSession implements Closeable {
         return connection != null && connection.peerSupportsOutputBatch();
     }
 
+    public boolean canBatchRemoteOutputText() {
+        LocalSupportRelayTunnel connection = tunnel;
+        return connection != null && connection.peerSupportsOutputTextBatch();
+    }
+
     public void setFirmwareProgressListener(Consumer<FirmwareProgress> listener) {
         firmwareProgressListener = listener;
     }

@@ -120,6 +120,11 @@ public final class LocalSupportRelayOwner implements Closeable {
                 public boolean supportsOutputBatch() {
                     return ownerListener.supportsOutputBatch();
                 }
+
+                @Override
+                public boolean supportsOutputTextBatch() {
+                    return ownerListener.supportsOutputTextBatch();
+                }
             });
     }
 

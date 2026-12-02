@@ -30,7 +30,7 @@ public class IncomingDataBuffer {
         log.configureDebugEnabled(false);
     }
 
-    private static final int BUFFER_SIZE = 32768;
+    static final int BUFFER_SIZE = 32768;
     private final String loggingPrefix;
 
     /**

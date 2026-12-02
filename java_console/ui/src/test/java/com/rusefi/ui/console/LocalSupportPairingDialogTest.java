@@ -99,6 +99,7 @@ class LocalSupportPairingDialogTest {
              Socket local = new Socket("127.0.0.1", operator.getLocalPort())) {
             assertTrue(attached.await(5, TimeUnit.SECONDS));
             assertTrue(ownerSeen.await(5, TimeUnit.SECONDS), "operator did not see the owner connect");
+            assertFalse(operator.canBatchRemoteOutputText(), "a plain TCP owner does not advertise text batching");
             assertFalse(operator.isTuningAllowed());
             assertTrue(owner.grantLease(UUID.randomUUID().toString()));
             assertTrue(allowed.await(5, TimeUnit.SECONDS));
@@ -193,6 +194,7 @@ class LocalSupportPairingDialogTest {
                 assertFalse(operatorLink.getBinaryProtocol() == first);
                 assertArrayEquals(tune.getContent(), operatorLink.getBinaryProtocol().getControllerConfiguration().getContent());
                 assertTrue(operatorLink.canBatchRemoteOutputs(), "batch capability survives an ECU reconnect");
+                assertTrue(operatorLink.canBatchRemoteOutputText(), "combined text capability survives an ECU reconnect");
             }
         } finally {
             ConnectionStatusLogic.INSTANCE.removeListener(connectionListener);

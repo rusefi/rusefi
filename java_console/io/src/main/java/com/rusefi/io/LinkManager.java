@@ -75,6 +75,7 @@ public class LinkManager implements Closeable {
     private final OwnerMutationGate ownerMutationGate = new OwnerMutationGate();
     private volatile BooleanSupplier remoteTuningAllowed;
     private BooleanSupplier remoteOutputBatchSupported;
+    private BooleanSupplier remoteOutputTextBatchSupported;
     private String remoteSupportPort;
 
     private String lastTriedPort;
@@ -288,6 +289,13 @@ public class LinkManager implements Closeable {
             }
             readOnly = true;
         }
+        if (opcode == RemoteSupportOutputBatch.TEXT_COMMAND) {
+            if (!canBatchRemoteOutputText()) {
+                throw new OwnerMutationGate.MutationBlockedException(
+                    "This connection does not support batched remote text commands.");
+            }
+            readOnly = true;
+        }
         BooleanSupplier allowed = remoteTuningAllowed;
         if (!readOnly && allowed != null && (!allowed.getAsBoolean()
                 || (opcode != Integration.TS_CHUNK_WRITE_COMMAND && opcode != Integration.TS_BURN_COMMAND))) {
@@ -313,11 +321,19 @@ public class LinkManager implements Closeable {
     }
 
     public void setRemoteSupportOperator(int adapterPort, BooleanSupplier tuningAllowed, BooleanSupplier outputBatchSupported) {
+        setRemoteSupportOperator(adapterPort, tuningAllowed, outputBatchSupported, () -> false);
+    }
+
+    public void setRemoteSupportOperator(
+        int adapterPort, BooleanSupplier tuningAllowed, BooleanSupplier outputBatchSupported,
+        BooleanSupplier outputTextBatchSupported
+    ) {
         if (adapterPort < 1 || adapterPort > 65535) {
             throw new IllegalArgumentException("Invalid remote support port.");
         }
         remoteSupportPort = "127.0.0.1:" + adapterPort;
         remoteOutputBatchSupported = Objects.requireNonNull(outputBatchSupported, "outputBatchSupported");
+        remoteOutputTextBatchSupported = Objects.requireNonNull(outputTextBatchSupported, "outputTextBatchSupported");
         remoteTuningAllowed = Objects.requireNonNull(tuningAllowed, "tuningAllowed");
         setCompositeLogicEnabled(false);
     }
@@ -328,6 +344,11 @@ public class LinkManager implements Closeable {
 
     public boolean canBatchRemoteOutputs() {
         return isRemoteSupportOperator() && remoteOutputBatchSupported.getAsBoolean();
+    }
+
+    public boolean canBatchRemoteOutputText() {
+        return isRemoteSupportOperator() && remoteOutputTextBatchSupported != null
+            && remoteOutputTextBatchSupported.getAsBoolean();
     }
 
     /** Resumes only the existing support adapter, after the relay has reopened ECU forwarding. */

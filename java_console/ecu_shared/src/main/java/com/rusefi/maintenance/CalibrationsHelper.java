@@ -25,6 +25,7 @@ import com.rusefi.maintenance.jobs.OpenBltManualJob.RestoreResult;
 import com.rusefi.tune.ConfigurationImageGetterSetter2;
 import com.rusefi.tune.xml.Constant;
 import com.rusefi.tune.xml.Msq;
+import com.rusefi.tune.xml.SavedTuneValues;
 import com.rusefi.ui.basic.MigrateSettingsCheckboxState;
 
 import java.io.IOException;
@@ -1209,7 +1210,9 @@ public class CalibrationsHelper {
 
         final TuneMigrationContext context = new TuneMigrationContext(
             prevIniFile,
-            prevMsq,
+            SavedTuneValues.forMigration(prevMsq, prevIniFile, (name, error) -> {
+                throw new IllegalArgumentException("Invalid source value for " + name, error);
+            }),
             newIniFile,
             newMsq,
             callbacks,
@@ -1286,7 +1289,10 @@ public class CalibrationsHelper {
 
         final TuneMigrationContext context = new TuneMigrationContext(
             prevIniFile,
-            prevMsq,
+            SavedTuneValues.forMigration(prevMsq, prevIniFile, (name, error) -> {
+                failedFields.add(name);
+                callbacks.logLine("Skipped " + name + ": " + error.getMessage());
+            }),
             newIniFile,
             newMsq,
             callbacks,
