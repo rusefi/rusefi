@@ -814,6 +814,35 @@ class TuningToolbarPersistenceDefectTest {
     }
 
     @Test
+    void uploadsWithoutLoadedMainImageFailBeforeWritingOrBurning() throws Exception {
+        UIContext context = new UIContext();
+        context.getLinkManager().setNotifyGlobalStatusOnClose(false);
+        FakeProtocol protocol = new FakeProtocol(context.getLinkManager(), null);
+        IniFileModel ini = IniFileModelMocks.withGauges();
+        when(ini.getBlockingFactor()).thenReturn(64);
+        protocol.setIniFileForUnitTest(ini);
+        try {
+            ConfigurationImage newVersion = ConfigurationImageTestHelper.newLittleEndian(new byte[]{9, 8, 7, 6, 5, 4, 3, 2});
+
+            String expectedMessage = "ECU configuration is not loaded. Wait for loading to finish or reconnect before applying changes.";
+            IllegalStateException withoutBurn = assertThrows(IllegalStateException.class,
+                () -> protocol.uploadChangesWithoutBurn(newVersion));
+            assertEquals(expectedMessage, withoutBurn.getMessage());
+            IllegalStateException withBurn = assertThrows(IllegalStateException.class,
+                () -> protocol.uploadChanges(newVersion));
+            assertEquals(expectedMessage, withBurn.getMessage());
+
+            assertNull(protocol.getControllerConfiguration());
+            assertNull(protocol.getCachedImage());
+            assertEquals(0, protocol.writeCount);
+            assertEquals(0, protocol.burnCount);
+        } finally {
+            context.getLinkManager().close();
+            protocol.stream.close();
+        }
+    }
+
+    @Test
     void failedDebouncedUploadReportsErrorOnEdt() throws Exception {
         Fixture[] fixture = new Fixture[1];
         AtomicBoolean errorOnEdt = new AtomicBoolean();
