@@ -7,8 +7,10 @@ import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.EnumIniField;
+import com.opensr5.ini.field.ScalarIniField;
 import com.opensr5.ini.field.StringIniField;
 import com.rusefi.config.FieldType;
+import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.tune.xml.Constant;
 import com.rusefi.tune.xml.Msq;
@@ -19,6 +21,7 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -233,6 +236,60 @@ class TuneLoadPreparationTest {
         tune.page.add(page);
 
         assertEquals(125, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent()[0] & 0xff);
+    }
+
+    // https://github.com/rusefi/rusefi/issues/10741, TDB coverage of the CURRENT defect: TunerStudio
+    // saves a value in the tune's active display units, here Fahrenheit, while it is applied with the
+    // first (metric) branch of the ini scale and translate expressions.
+    @Test
+    void offlineOpenReadsTunerStudioImperialTemperatureAsCelsius() {
+        IniFileModel ini = imperialTemperatureIni();
+
+        // as saved by TunerStudio 3.3.01 for a 60 C threshold
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> TuneLoadPreparation.openOffline(imperialTune("139.999986"), ini));
+        assertEquals("Invalid offline tune value for stft_minClt: value is out of range", e.getMessage());
+
+        // a Fahrenheit value that fits the byte is stored as that many degrees Celsius: 100 F should be 38
+        byte[] opened = TuneLoadPreparation.openOffline(imperialTune("100.0"), ini).get(0).getContent();
+        assertEquals(100, opened[0]);
+    }
+
+    private static Msq imperialTune(String minCltFahrenheit) {
+        Msq tune = signedTune();
+        Page page = new Page(0, 8);
+        page.constant.add(new Constant("stft_minClt", "F", minCltFahrenheit, "0"));
+        page.constant.add(new Constant("useMetricOnInterface", null, "\"Imperial\"", null));
+        tune.page.add(page);
+        return tune;
+    }
+
+    private static IniFileModel imperialTemperatureIni() {
+        // ini lines of rusEFI main.2026.05.24.nano, offsets moved into an 8 byte page
+        IniField minClt = ScalarIniField.parse(new LinkedList<>(Arrays.asList(IniFileReaderUtil.splitTokens(
+            "stft_minClt = scalar, S08, 0, {bitStringValue(unitsLabels, useMetricOnInterface)},"
+                + " {useMetricOnInterface ? 1 : 1.8}, {useMetricOnInterface ? 0 : 17.77777},"
+                + " {useMetricOnInterface ? -20 : -4}, {useMetricOnInterface ? 100 : 212}, 0"))));
+        // useMetricOnInterface = bits, U32, 12, [1:1], "Imperial", "Metric"
+        Map<Integer, String> displayUnits = new LinkedHashMap<>();
+        displayUnits.put(0, "Imperial");
+        displayUnits.put(1, "Metric");
+        IniField metric = new EnumIniField("useMetricOnInterface", 4, FieldType.INT,
+            new EnumIniField.EnumKeyValueMap(displayUnits), 1, 0);
+        Map<String, IniField> fields = new LinkedHashMap<>();
+        fields.put(minClt.getName(), minClt);
+        fields.put(metric.getName(), metric);
+
+        IniFileMetaInfo meta = metaForMainPage(8);
+        IniFileModel ini = mock(IniFileModel.class);
+        when(ini.getSignature()).thenReturn("same");
+        when(ini.getPcVariableNames()).thenReturn(Collections.emptySet());
+        when(ini.getAllIniFields()).thenReturn(fields);
+        when(ini.findIniField(anyString())).thenAnswer(invocation ->
+            Optional.ofNullable(fields.get(invocation.<String>getArgument(0))));
+        when(ini.getMetaInfo()).thenReturn(meta);
+        when(ini.getByteOrder()).thenReturn(ByteOrder.LITTLE_ENDIAN);
+        return ini;
     }
 
     private static Msq signedTune() {
