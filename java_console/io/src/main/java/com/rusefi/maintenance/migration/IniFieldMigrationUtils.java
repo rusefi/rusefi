@@ -5,9 +5,11 @@ import com.opensr5.ini.field.ArrayIniField;
 import com.rusefi.CompatibilitySet;
 import com.rusefi.config.FieldType;
 import com.rusefi.tune.xml.Constant;
+import com.rusefi.tune.xml.SavedTuneValues;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -49,7 +51,9 @@ public class IniFieldMigrationUtils {
             }
             final String lcPrevUnits = prevUnits.toLowerCase();
             final String lcNewUnits = newUnits.toLowerCase();
-            if (lcPrevUnits.equals(lcNewUnits)) {
+            // Some TunerStudio tunes declare Latin-1 but contain UTF-8, e.g. "gear N°" in #10741.
+            if (lcPrevUnits.equals(lcNewUnits) || prevUnits.equals(
+                    new String(newUnits.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1))) {
                 return true;
             } else {
                 for (final Set<String> synonyms: UNITS_SYNONYMS) {
@@ -63,7 +67,7 @@ public class IniFieldMigrationUtils {
     }
 
     public static boolean isUnitsExpression(@Nullable final String units) {
-        return units != null && units.trim().startsWith("{");
+        return SavedTuneValues.isUnitsExpression(units);
     }
 
     //TODO: reuse on BattLagCorrExtensionMigrator.java

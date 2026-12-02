@@ -16,8 +16,12 @@ import com.rusefi.tune.xml.Constant;
 import com.rusefi.tune.xml.Msq;
 import com.rusefi.tune.xml.Page;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -238,21 +242,31 @@ class TuneLoadPreparationTest {
         assertEquals(125, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent()[0] & 0xff);
     }
 
-    // https://github.com/rusefi/rusefi/issues/10741, TDB coverage of the CURRENT defect: TunerStudio
-    // saves a value in the tune's active display units, here Fahrenheit, while it is applied with the
-    // first (metric) branch of the ini scale and translate expressions.
+    // #10741: TunerStudio saves the value in the active display units, here Fahrenheit.
     @Test
-    void offlineOpenReadsTunerStudioImperialTemperatureAsCelsius() {
+    void offlineOpenConvertsTunerStudioImperialTemperatureToCelsius() {
         IniFileModel ini = imperialTemperatureIni();
 
         // as saved by TunerStudio 3.3.01 for a 60 C threshold
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-            () -> TuneLoadPreparation.openOffline(imperialTune("139.999986"), ini));
-        assertEquals("Invalid offline tune value for stft_minClt: value is out of range", e.getMessage());
+        assertEquals(60, TuneLoadPreparation.openOffline(imperialTune("139.999986"), ini).get(0).getContent()[0]);
 
-        // a Fahrenheit value that fits the byte is stored as that many degrees Celsius: 100 F should be 38
+        // A Fahrenheit value that already fits the byte still needs conversion.
         byte[] opened = TuneLoadPreparation.openOffline(imperialTune("100.0"), ini).get(0).getContent();
-        assertEquals(100, opened[0]);
+        assertEquals(38, opened[0]);
+    }
+
+    @Test
+    void offlineOpenKeepsMetricAndConsoleTemperaturesInBaseUnits() {
+        IniFileModel ini = imperialTemperatureIni();
+        Msq tune = imperialTune("60");
+        Page page = tune.findPage();
+        page.constant.get(0).setUnits("C");
+        page.constant.get(1).setValue("\"Metric\"");
+        assertEquals(60, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent()[0]);
+
+        page.constant.get(0).setUnits(ini.findIniField("stft_minClt").get().getUnits());
+        page.constant.get(1).setValue("\"Imperial\"");
+        assertEquals(60, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent()[0]);
     }
 
     private static Msq imperialTune(String minCltFahrenheit) {
@@ -262,6 +276,72 @@ class TuneLoadPreparationTest {
         page.constant.add(new Constant("useMetricOnInterface", null, "\"Imperial\"", null));
         tune.page.add(page);
         return tune;
+    }
+
+    @Test
+    void crossSignatureImportOfImperialPressureTemperatureAndGearBins(@TempDir Path dir) throws Exception {
+        String header = "pageSize = 12\npageReadCommand = \"R\"\nochBlockSize = 0\n[Constants]\npage = 1\n";
+        String fields = "useMetricOnInterface = bits, U08, 0, [0:0], \"Imperial\", \"Metric\"\n"
+            + "fuelReferencePressure = scalar, F32, 4, {bitStringValue(pressureUnitsLabels, useMetricOnInterface)},"
+            + " {useMetricOnInterface ? 1 : 0.145038}, 0, 0, 1000, 0\n"
+            + "stft_minClt = scalar, S08, 8, {bitStringValue(unitsLabels, useMetricOnInterface)},"
+            + " {useMetricOnInterface ? 1 : 1.8}, {useMetricOnInterface ? 0 : 17.77777}, -40, 127, 0\n"
+            + "torqueReductionCutGearBins = array, S08, 9, [2], \"gear N°\", 1, 0, 0, 20, 0\n";
+        Path sourceFile = dir.resolve("source.ini"), targetFile = dir.resolve("target.ini");
+        Files.writeString(sourceFile, "signature = \"same\"\n" + header + fields);
+        Files.writeString(targetFile, "signature = \"updated\"\n" + header + fields);
+        IniFileModel source = IniFileReaderUtil.readIniFile(sourceFile.toString());
+        IniFileModel target = IniFileReaderUtil.readIniFile(targetFile.toString());
+        Msq tune = imperialTune("139.999986");
+        tune.findPage().setSize(12);
+        tune.findPage().constant.add(new Constant("fuelReferencePressure", "psi", "43.5114", "0"));
+        tune.findPage().constant.add(new Constant("torqueReductionCutGearBins", "gear NÂ°", "1 5", "0", "2", "1"));
+        ConfigurationImage base = new ConfigurationImage(12, ByteOrder.LITTLE_ENDIAN);
+        TuneLoadPreparation result = TuneLoadPreparation.prepare(tune, source, target, Map.of(0, base),
+            UpdateOperationCallbacks.DUMMY);
+        ConfigurationImage migrated = result.incoming.get(0);
+        // #10741: the source tune stores psi and Fahrenheit; the migrated image stores kPa and Celsius.
+        assertEquals(300, migrated.getByteBuffer(4, 4).getFloat(), 0.00001);
+        assertEquals(60, migrated.getContent()[8]);
+        assertArrayEquals(new byte[]{1, 5}, Arrays.copyOfRange(migrated.getContent(), 9, 11));
+        assertTrue(result.warnings.isEmpty(), result.warnings.toString());
+    }
+
+    @Test
+    void offlineOpenReadsTunerStudioGearUnits(@TempDir Path dir) throws Exception {
+        // Both #10741 projects declare Latin-1 but contain UTF-8 bytes for the degree sign.
+        Path file = dir.resolve("gear.msq");
+        String xml = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>"
+            + "<msq xmlns=\"http://www.msefi.com/:msq\"><versionInfo signature=\"same\"/>"
+            + "<page number=\"0\" size=\"2\"><constant name=\"torqueReductionCutGearBins\""
+            + " units=\"gear N°\" rows=\"2\" cols=\"1\">1 5</constant></page></msq>";
+        Files.write(file, xml.getBytes(StandardCharsets.UTF_8));
+        IniField gears = new ArrayIniField("torqueReductionCutGearBins", 0, FieldType.INT8,
+            1, 2, "gear N°", 1, "0", "20", "0");
+        Msq tune = Msq.readTune(file.toString());
+        assertArrayEquals(new byte[]{1, 5}, TuneLoadPreparation.openOffline(tune, singleFieldIni(gears, 2)).get(0).getContent());
+    }
+
+    @Test
+    void pcDisplaySelectorConvertsArrayWithoutOccupyingEcuStorage(@TempDir Path dir) throws Exception {
+        Path definition = dir.resolve("controller.ini");
+        Files.writeString(definition, "signature = \"same\"\npageSize = 3\npageReadCommand = \"R\"\nochBlockSize = 0\n"
+            + "[PcVariables]\nmetric = scalar, U08, \"\", 1, 0, 0, 1, 0\n"
+            + "unitsLabels = bits, U08, [0:1], \"F\", \"C\"\n"
+            + "[Constants]\npage = 1\nfanBins = array, S08, 1, [2], {bitStringValue(unitsLabels, metric)},"
+            + " {metric ? 1 : 1.8}, {metric ? 0 : 17.77777}, -40, 127, 0\n");
+        IniFileModel ini = IniFileReaderUtil.readIniFile(definition.toString());
+        Path file = dir.resolve("fan.msq");
+        Files.writeString(file, "<msq xmlns=\"http://www.msefi.com/:msq\"><versionInfo signature=\"same\"/>"
+            + "<page><pcVariable name=\"metric\">0</pcVariable></page>"
+            + "<page number=\"0\" size=\"3\"><constant name=\"fanBins\" units=\"F\" rows=\"2\" cols=\"1\">"
+            + "139.999986 100</constant></page></msq>");
+
+        Msq tune = Msq.readTune(file.toString());
+        Map<Integer, ConfigurationImage> opened = TuneLoadPreparation.openOffline(tune, ini);
+        assertArrayEquals(new byte[]{0, 60, 38}, opened.get(0).getContent());
+        Msq consoleSave = Msq.valueOf(opened, "same", ini);
+        assertArrayEquals(opened.get(0).getContent(), TuneLoadPreparation.openOffline(consoleSave, ini).get(0).getContent());
     }
 
     private static IniFileModel imperialTemperatureIni() {

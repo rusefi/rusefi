@@ -17,6 +17,7 @@ import com.rusefi.tune.xml.Constant;
 import com.rusefi.tune.xml.Msq;
 import com.rusefi.tune.xml.MsqFactory;
 import com.rusefi.tune.xml.Page;
+import com.rusefi.tune.xml.SavedTuneValues;
 
 import java.util.*;
 
@@ -65,8 +66,10 @@ public final class TuneLoadPreparation {
                 return new TuneLoadPreparation(result, warnings);
             }
             Msq targetMsq = MsqFactory.valueOf(result, targetIni);
+            Msq sourceMsq = SavedTuneValues.forMigration(msq, sourceIni,
+                (name, error) -> warning(reporting, name + ": " + safeMessage(error)));
             TuneMigrationContext context = new TuneMigrationContext(
-                sourceIni, msq, targetIni, targetMsq, reporting, Collections.emptySet());
+                sourceIni, sourceMsq, targetIni, targetMsq, reporting, Collections.emptySet());
             ComposedTuneMigrator.INSTANCE.migrateTune(context);
             for (Map.Entry<String, Constant> migrated : context.getMigratedConstants().entrySet()) {
                 if (isPcVariable(targetIni, migrated.getKey())) {
@@ -124,6 +127,7 @@ public final class TuneLoadPreparation {
     private static void applySameSignature(Msq msq, IniFileModel ini,
                                            Map<Integer, ConfigurationImage> images,
                                            UpdateOperationCallbacks callbacks, boolean failOnInvalidValue) {
+        SavedTuneValues savedValues = new SavedTuneValues(msq, ini);
         boolean foundPage = false;
         for (Page page : msq.page) {
             if (page.getSize() == null) {
@@ -165,7 +169,7 @@ public final class TuneLoadPreparation {
                 try {
                     ConfigurationImage candidate = image.clone();
                     validateLuaValue(field, constant.getValue());
-                    applyTuneConstant(constant, field, candidate);
+                    applyTuneConstant(savedValues.toBaseUnits(constant, field), field, candidate);
                     images.put(identifier, candidate);
                     image = candidate;
                 } catch (RuntimeException e) {
