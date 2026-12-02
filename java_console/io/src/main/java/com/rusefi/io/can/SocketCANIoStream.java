@@ -39,6 +39,8 @@ public class SocketCANIoStream extends AbstractIoStream {
         }
     };
 
+    private final CanTuningAnnouncement tuningAnnouncement = new CanTuningAnnouncement();
+
     private final FlowControlledIsoTpConnector isoTpConnector = new FlowControlledIsoTpConnector(CAN_ECU_SERIAL_RX_ID) {
         @Override
         public void sendCanData(byte[] total) {
@@ -98,6 +100,11 @@ public class SocketCANIoStream extends AbstractIoStream {
     void readOnePacket(DataListener listener) {
         try {
             CanConnector.CanPacket rx = SocketCANHelper.read(socket);
+            // A 29-bit value: only an extended frame can carry this ID.
+            if (rx.id() == CanTuningAnnouncement.ADDRESS.getId()) {
+                tuningAnnouncement.onFrame(rx.payload());
+                return;
+            }
             if (rx.id() != CAN_ECU_SERIAL_TX_ID) {
                 if (log.debugEnabled())
                     log.debug("Skipping non " + String.format("%X", CAN_ECU_SERIAL_TX_ID) + " packet: " + String.format("%X", rx.id()));

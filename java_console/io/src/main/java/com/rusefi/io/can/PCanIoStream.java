@@ -61,6 +61,7 @@ public class PCanIoStream extends AbstractIoStream {
             sendCanPacket(total);
         }
     };
+    private final CanTuningAnnouncement tuningAnnouncement = new CanTuningAnnouncement();
     private int logSkipRate;
 
     interface Sleeper {
@@ -78,6 +79,7 @@ public class PCanIoStream extends AbstractIoStream {
 
     static PCanIoStream createStream(StatusConsumer statusListener, RawCanPort can) {
         try {
+            can.acceptAlso(CanTuningAnnouncement.ADDRESS);
             can.open(new CanAddress(CAN_ECU_SERIAL_TX_ID, false));
         } catch (IOException e) {
             statusListener.logLine("Error initializing " + can.describe() + ": " + e.getMessage());
@@ -180,6 +182,10 @@ public class PCanIoStream extends AbstractIoStream {
         if (received.isPresent()) {
             ClassicCanFrame frame = received.get();
             totalCounter.add();
+            if (CanTuningAnnouncement.isAnnouncement(frame.getAddress().getId(), frame.getAddress().isExtended())) {
+                tuningAnnouncement.onFrame(frame.getPayload());
+                return;
+            }
             if (frame.getAddress().isExtended() || frame.getAddress().getId() != CAN_ECU_SERIAL_TX_ID) {
                 logSkipRate++;
                 if (logSkipRate % INFO_SKIP_RATE == 0) {
