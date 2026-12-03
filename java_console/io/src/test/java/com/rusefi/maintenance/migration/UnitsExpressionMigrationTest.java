@@ -134,6 +134,13 @@ class UnitsExpressionMigrationTest {
     }
 
     @Test
+    void gearBinUnitsReadWithWindowsDefaultCharset() {
+        // #10741: UTF-8 MSQ vs the same UTF-8 INI bytes read with the Windows Java 17 default.
+        assertTrue(checkIfUnitsCanBeMigrated("gear N°", "gear NÂ°"));
+        assertFalse(checkIfUnitsCanBeMigrated("gear N°", "°C"));
+    }
+
+    @Test
     void differentLiteralUnitsAreStillRefused() {
         // the expression tolerance must not weaken the literal-vs-literal guard
         assertFalse(checkIfUnitsCanBeMigrated("afr", "lambda"));
