@@ -11,28 +11,38 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | 184 | normal SPI sensor read | 24 | 24 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
-| firmware | bench test | 1600 | 148 | idle production worker | 1932 | 1932 | PROXY +0; partial proxy: 33 unknown, 6 indirect, recursion |
-| firmware | CAN RX | 768 | 440 | CAN serial receive | 1244 | 1364 | REVIEW PROXY +120; partial proxy: 59 unknown, 30 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1364 | NOT REVIEWED: 37 unknown, 10 indirect, recursion |
-| firmware | electronic throttle | 512 | 304 | normal ETB update | 556 | 652 | REVIEW PROXY +96; partial proxy: 19 unknown, 3 indirect, recursion |
+| firmware | bench test | 1600 | 148 | idle production worker | 1592 | 1592 | PROXY +0; partial proxy: 26 unknown, 5 indirect |
+| firmware | CAN RX | 768 | 440 | CAN serial receive | 868 | 868 | PROXY +0; partial proxy: 57 unknown, 30 indirect |
+| firmware | CAN TX | 1536 | - | - | - | 752 | NOT REVIEWED: 30 unknown, 9 indirect |
+| firmware | electronic throttle | 512 | 304 | normal ETB update | 8 | 8 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
-| firmware | Lua | 4096 | - | - | - | 2880 | NOT REVIEWED: 42 unknown, 15 indirect, recursion |
-| firmware | main loop | 1024 | - | - | - | 772 | NOT REVIEWED: 21 unknown, 4 indirect, recursion |
-| firmware | main/process | 1536 | - | - | - | 1292 | NOT REVIEWED: 69 unknown, 30 indirect, recursion |
-| firmware | MAX3185x | 400 | 192 | normal sensor read | 756 | 852 | REVIEW PROXY +96; partial proxy: 26 unknown, 2 indirect, recursion |
-| firmware | PCA9685 | 784 | - | - | - | 756 | NOT REVIEWED: 21 unknown, 4 indirect, recursion |
-| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 2052 | 1916 | PROXY -136; partial proxy: 53 unknown, 20 indirect, recursion |
-| firmware | software knock | 400 | 144 | normal RMS processing | 628 | 724 | REVIEW PROXY +96; partial proxy: 23 unknown, 2 indirect, recursion |
-| firmware | stepper | 400 | 280 | dual H-bridge stepping | 676 | 772 | REVIEW PROXY +96; partial proxy: 24 unknown, 6 indirect, recursion |
-| firmware | storage manager | 1200 | 1032 | SD extra-page burn | 660 | 756 | REVIEW PROXY +96, PROXY BELOW REVIEWED; partial proxy: 30 unknown, 5 indirect, recursion |
-| firmware | timer watchdog | 256 | 104 | normal watchdog sleep | 552 | 648 | REVIEW PROXY +96; partial proxy: 19 unknown, 2 indirect, recursion |
-| firmware | TunerStudio | 1200 | 824 | normal communication | 1324 | 1404 | REVIEW PROXY +80; partial proxy: 66 unknown, 38 indirect, recursion |
-| firmware | USB mass storage | 256 | 240 | SD block read | 756 | 852 | REVIEW PROXY +96; partial proxy: 26 unknown, 5 indirect, recursion |
+| firmware | Lua | 4096 | - | - | - | 2880 | NOT REVIEWED: 41 unknown, 14 indirect, recursion |
+| firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 17 unknown, 3 indirect |
+| firmware | main/process | 1536 | - | - | - | 792 | NOT REVIEWED: 67 unknown, 30 indirect |
+| firmware | MAX3185x | 400 | 192 | normal sensor read | 216 | 216 | PROXY +0; partial proxy: 8 unknown |
+| firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
+| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 51 unknown, 20 indirect, recursion |
+| firmware | software knock | 400 | 144 | normal RMS processing | 260 | 260 | PROXY +0; partial proxy: 16 unknown, 1 indirect |
+| firmware | stepper | 400 | 280 | dual H-bridge stepping | 228 | 228 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 17 unknown, 5 indirect |
+| firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 344 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
+| firmware | timer watchdog | 256 | 104 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
+| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 908 | PROXY +0; partial proxy: 64 unknown, 38 indirect |
+| firmware | USB mass storage | 256 | 240 | SD block read | 216 | 216 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
 | bootloader | main/process | 2048 | - | - | - | 488 | NOT REVIEWED: 14 unknown, 3 indirect |
+
+## Fatal Error Path
+
+Calls into these functions are not followed in the table above: they are entered at most once, and following them charged the whole error path to every stack. Whichever stack hits a fatal error needs this much on top of its depth at that moment.
+
+| Image | Entry | Direct proxy | Result |
+|---|---|---:|---|
+| firmware | firmwareError(ObdCode, char const*, ...) | 308 | 17 unknown, 2 indirect |
+| firmware | chSysHalt | 332 | 19 unknown, 2 indirect |
+| bootloader | chSysHalt | 0 | direct graph resolved |
 
 ## Largest Post-LTO Frames
 
@@ -69,26 +79,36 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 
 | Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |
 |---|---|---:|---:|---|---:|---:|---|
-| firmware | bench test | 1600 | - | - | - | 716 | NOT REVIEWED: 20 unknown, 3 indirect, recursion |
-| firmware | CAN RX | 768 | 296 | normal IOBox receive | 1212 | 1252 | REVIEW PROXY +40; partial proxy: 51 unknown, 30 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1260 | NOT REVIEWED: 27 unknown, 10 indirect, recursion |
+| firmware | bench test | 1600 | - | - | - | 360 | NOT REVIEWED: 16 unknown, 2 indirect |
+| firmware | CAN RX | 768 | 296 | normal IOBox receive | 848 | 848 | PROXY +0; partial proxy: 49 unknown, 30 indirect |
+| firmware | CAN TX | 1536 | - | - | - | 756 | NOT REVIEWED: 21 unknown, 9 indirect |
 | firmware | electronic throttle | 512 | 256 | normal ETB update | 8 | 8 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
-| firmware | Lua | 4096 | - | - | - | 2864 | NOT REVIEWED: 31 unknown, 15 indirect, recursion |
-| firmware | lwIP driver | 672 | 240 | normal Ethernet delivery | 804 | 820 | REVIEW PROXY +16; partial proxy: 32 unknown, 6 indirect, recursion |
-| firmware | lwIP TCP/IP | 1024 | - | - | - | 676 | NOT REVIEWED: 15 unknown, 5 indirect, recursion |
-| firmware | main loop | 1024 | - | - | - | 684 | NOT REVIEWED: 12 unknown, 4 indirect, recursion |
-| firmware | main/process | 1536 | - | - | - | 1172 | NOT REVIEWED: 55 unknown, 30 indirect, recursion |
-| firmware | PCA9685 | 816 | - | - | - | 652 | NOT REVIEWED: 13 unknown, 4 indirect, recursion |
-| firmware | stepper | 400 | 220 | normal startup positioning | 652 | 668 | REVIEW PROXY +16; partial proxy: 15 unknown, 6 indirect, recursion |
-| firmware | storage manager | 400 | 308 | internal-flash tune burn | 628 | 644 | REVIEW PROXY +16; partial proxy: 20 unknown, 5 indirect, recursion |
-| firmware | timer watchdog | 256 | 112 | normal watchdog sleep | 528 | 544 | REVIEW PROXY +16; partial proxy: 11 unknown, 2 indirect, recursion |
-| firmware | TunerStudio | 1200 | 804 | normal tune burn | 1244 | 1308 | REVIEW PROXY +64; partial proxy: 53 unknown, 36 indirect, recursion |
+| firmware | Lua | 4096 | - | - | - | 2864 | NOT REVIEWED: 30 unknown, 14 indirect, recursion |
+| firmware | lwIP driver | 672 | 240 | normal Ethernet delivery | 300 | 300 | PROXY +0; partial proxy: 26 unknown, 4 indirect |
+| firmware | lwIP TCP/IP | 1024 | - | - | - | 156 | NOT REVIEWED: 8 unknown, 3 indirect |
+| firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 8 unknown, 3 indirect |
+| firmware | main/process | 1536 | - | - | - | 768 | NOT REVIEWED: 53 unknown, 30 indirect |
+| firmware | PCA9685 | 816 | - | - | - | 132 | NOT REVIEWED: 6 unknown, 2 indirect |
+| firmware | stepper | 400 | 220 | normal startup positioning | 212 | 212 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 9 unknown, 5 indirect |
+| firmware | storage manager | 400 | 308 | internal-flash tune burn | 320 | 320 | PROXY +0; partial proxy: 16 unknown, 4 indirect |
+| firmware | timer watchdog | 256 | 112 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
+| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 904 | PROXY +0; partial proxy: 51 unknown, 36 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
 | bootloader | main/process | 2048 | - | - | - | 560 | NOT REVIEWED: 21 unknown, 3 indirect |
+
+## Fatal Error Path
+
+Calls into these functions are not followed in the table above: they are entered at most once, and following them charged the whole error path to every stack. Whichever stack hits a fatal error needs this much on top of its depth at that moment.
+
+| Image | Entry | Direct proxy | Result |
+|---|---|---:|---|
+| firmware | firmwareError(ObdCode, char const*, ...) | 292 | 9 unknown, 2 indirect |
+| firmware | chSysHalt | 316 | 11 unknown, 2 indirect |
+| bootloader | chSysHalt | 0 | direct graph resolved |
 
 ## Largest Post-LTO Frames
 
@@ -126,28 +146,38 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
-| firmware | bench test | 1600 | - | - | - | 1940 | NOT REVIEWED: 33 unknown, 6 indirect, recursion |
-| firmware | CAN RX | 768 | - | - | - | 1356 | NOT REVIEWED: 63 unknown, 33 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1372 | NOT REVIEWED: 38 unknown, 11 indirect, recursion |
-| firmware | electronic throttle | 512 | - | - | - | 660 | NOT REVIEWED: 19 unknown, 3 indirect, recursion |
+| firmware | bench test | 1600 | - | - | - | 1592 | NOT REVIEWED: 26 unknown, 5 indirect |
+| firmware | CAN RX | 768 | - | - | - | 852 | NOT REVIEWED: 61 unknown, 33 indirect |
+| firmware | CAN TX | 1536 | - | - | - | 752 | NOT REVIEWED: 31 unknown, 10 indirect |
+| firmware | electronic throttle | 512 | - | - | - | 8 | NOT REVIEWED: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
-| firmware | Lua | 4096 | - | - | - | 2880 | NOT REVIEWED: 42 unknown, 15 indirect, recursion |
-| firmware | main loop | 1024 | - | - | - | 780 | NOT REVIEWED: 21 unknown, 5 indirect, recursion |
-| firmware | main/process | 1536 | - | - | - | 1276 | NOT REVIEWED: 70 unknown, 33 indirect, recursion |
-| firmware | MAX3185x | 400 | - | - | - | 860 | NOT REVIEWED: 26 unknown, 2 indirect, recursion |
-| firmware | PCA9685 | 784 | - | - | - | 764 | NOT REVIEWED: 21 unknown, 4 indirect, recursion |
-| firmware | SD/MMC | 1600 | - | - | - | 1924 | NOT REVIEWED: 54 unknown, 22 indirect, recursion |
-| firmware | software knock | 400 | - | - | - | 732 | NOT REVIEWED: 23 unknown, 2 indirect, recursion |
-| firmware | stepper | 400 | - | - | - | 780 | NOT REVIEWED: 24 unknown, 6 indirect, recursion |
-| firmware | storage manager | 1200 | - | - | - | 764 | NOT REVIEWED: 30 unknown, 5 indirect, recursion |
-| firmware | timer watchdog | 256 | - | - | - | 656 | NOT REVIEWED: 19 unknown, 2 indirect, recursion |
-| firmware | TunerStudio | 1200 | - | - | - | 1396 | NOT REVIEWED: 67 unknown, 39 indirect, recursion |
-| firmware | USB mass storage | 256 | - | - | - | 860 | NOT REVIEWED: 26 unknown, 5 indirect, recursion |
+| firmware | Lua | 4096 | - | - | - | 2880 | NOT REVIEWED: 41 unknown, 14 indirect, recursion |
+| firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 17 unknown, 4 indirect |
+| firmware | main/process | 1536 | - | - | - | 768 | NOT REVIEWED: 68 unknown, 33 indirect |
+| firmware | MAX3185x | 400 | - | - | - | 216 | NOT REVIEWED: 8 unknown |
+| firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
+| firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 52 unknown, 22 indirect, recursion |
+| firmware | software knock | 400 | - | - | - | 260 | NOT REVIEWED: 16 unknown, 1 indirect |
+| firmware | stepper | 400 | - | - | - | 228 | NOT REVIEWED: 17 unknown, 5 indirect |
+| firmware | storage manager | 1200 | - | - | - | 344 | NOT REVIEWED: 26 unknown, 4 indirect |
+| firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
+| firmware | TunerStudio | 1200 | - | - | - | 892 | NOT REVIEWED: 65 unknown, 39 indirect |
+| firmware | USB mass storage | 256 | - | - | - | 216 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
 | bootloader | main/process | 2048 | - | - | - | 488 | NOT REVIEWED: 14 unknown, 3 indirect |
+
+## Fatal Error Path
+
+Calls into these functions are not followed in the table above: they are entered at most once, and following them charged the whole error path to every stack. Whichever stack hits a fatal error needs this much on top of its depth at that moment.
+
+| Image | Entry | Direct proxy | Result |
+|---|---|---:|---|
+| firmware | firmwareError(ObdCode, char const*, ...) | 316 | 17 unknown, 2 indirect |
+| firmware | chSysHalt | 340 | 19 unknown, 2 indirect |
+| bootloader | chSysHalt | 0 | direct graph resolved |
 
 ## Largest Post-LTO Frames
 
@@ -185,28 +215,38 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
-| firmware | bench test | 1600 | - | - | - | 1908 | NOT REVIEWED: 26 unknown, 6 indirect, recursion |
-| firmware | CAN RX | 768 | - | - | - | 1388 | NOT REVIEWED: 54 unknown, 34 indirect, recursion |
-| firmware | CAN TX | 1536 | - | - | - | 1372 | NOT REVIEWED: 30 unknown, 12 indirect, recursion |
-| firmware | electronic throttle | 512 | - | - | - | 652 | NOT REVIEWED: 12 unknown, 3 indirect, recursion |
+| firmware | bench test | 1600 | - | - | - | 1568 | NOT REVIEWED: 19 unknown, 5 indirect |
+| firmware | CAN RX | 768 | - | - | - | 872 | NOT REVIEWED: 52 unknown, 34 indirect |
+| firmware | CAN TX | 1536 | - | - | - | 764 | NOT REVIEWED: 24 unknown, 11 indirect |
+| firmware | electronic throttle | 512 | - | - | - | 8 | NOT REVIEWED: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
-| firmware | Lua | 4096 | - | - | - | 2864 | NOT REVIEWED: 34 unknown, 15 indirect, recursion |
-| firmware | main loop | 1024 | - | - | - | 788 | NOT REVIEWED: 14 unknown, 5 indirect, recursion |
-| firmware | main/process | 1536 | - | - | - | 1316 | NOT REVIEWED: 62 unknown, 33 indirect, recursion |
-| firmware | MAX3185x | 400 | - | - | - | 852 | NOT REVIEWED: 19 unknown, 2 indirect, recursion |
-| firmware | PCA9685 | 816 | - | - | - | 756 | NOT REVIEWED: 14 unknown, 4 indirect, recursion |
-| firmware | SD/MMC | 1600 | - | - | - | 1916 | NOT REVIEWED: 46 unknown, 22 indirect, recursion |
-| firmware | software knock | 400 | - | - | - | 732 | NOT REVIEWED: 17 unknown, 2 indirect, recursion |
-| firmware | stepper | 400 | - | - | - | 772 | NOT REVIEWED: 16 unknown, 6 indirect, recursion |
-| firmware | storage manager | 1200 | - | - | - | 748 | NOT REVIEWED: 22 unknown, 5 indirect, recursion |
-| firmware | timer watchdog | 256 | - | - | - | 648 | NOT REVIEWED: 12 unknown, 2 indirect, recursion |
-| firmware | TunerStudio | 1200 | - | - | - | 1412 | NOT REVIEWED: 58 unknown, 39 indirect, recursion |
-| firmware | USB mass storage | 2048 | - | - | - | 852 | NOT REVIEWED: 19 unknown, 5 indirect, recursion |
+| firmware | Lua | 4096 | - | - | - | 2864 | NOT REVIEWED: 33 unknown, 14 indirect, recursion |
+| firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 10 unknown, 4 indirect |
+| firmware | main/process | 1536 | - | - | - | 800 | NOT REVIEWED: 60 unknown, 33 indirect |
+| firmware | MAX3185x | 400 | - | - | - | 228 | NOT REVIEWED: 8 unknown |
+| firmware | PCA9685 | 816 | - | - | - | 132 | NOT REVIEWED: 6 unknown, 2 indirect |
+| firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 44 unknown, 22 indirect, recursion |
+| firmware | software knock | 400 | - | - | - | 252 | NOT REVIEWED: 10 unknown, 1 indirect |
+| firmware | stepper | 400 | - | - | - | 212 | NOT REVIEWED: 9 unknown, 5 indirect |
+| firmware | storage manager | 1200 | - | - | - | 320 | NOT REVIEWED: 18 unknown, 4 indirect |
+| firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
+| firmware | TunerStudio | 1200 | - | - | - | 896 | NOT REVIEWED: 56 unknown, 39 indirect |
+| firmware | USB mass storage | 2048 | - | - | - | 228 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
 | bootloader | main/process | 2048 | - | - | - | 496 | NOT REVIEWED: 14 unknown, 3 indirect |
+
+## Fatal Error Path
+
+Calls into these functions are not followed in the table above: they are entered at most once, and following them charged the whole error path to every stack. Whichever stack hits a fatal error needs this much on top of its depth at that moment.
+
+| Image | Entry | Direct proxy | Result |
+|---|---|---:|---|
+| firmware | firmwareError(ObdCode, char const*, ...) | 300 | 10 unknown, 2 indirect |
+| firmware | chSysHalt | 324 | 12 unknown, 2 indirect |
+| bootloader | chSysHalt | 0 | direct graph resolved |
 
 ## Largest Post-LTO Frames
 
