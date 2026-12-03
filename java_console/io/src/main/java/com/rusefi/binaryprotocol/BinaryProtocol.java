@@ -6,10 +6,12 @@ import com.opensr5.ConfigurationImageMetaVersion0_0;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageWithMeta;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.OrdinalOutOfRangeException;
 import com.opensr5.io.DataListener;
 import com.rusefi.ConfigurationImageDiff;
 import com.rusefi.NamedThreadFactory;
+import com.rusefi.config.FieldType;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.test.Bug3923;
@@ -24,8 +26,10 @@ import com.rusefi.core.io.BundleInfo;
 import com.rusefi.core.io.BundleUtil;
 import com.rusefi.core.io.UnsupportedEcuInfo;
 import com.rusefi.core.net.ConnectionAndMeta;
+import com.rusefi.core.net.PropertiesHolder;
 import com.rusefi.io.*;
 import com.rusefi.io.can.PCanIoStream;
+import com.rusefi.io.can.SocketCANIoStream;
 import com.rusefi.io.commands.*;
 import com.rusefi.io.tcp.TcpIoStream;
 import com.rusefi.ui.livedocs.LiveDocsRegistry;
@@ -88,6 +92,10 @@ public class BinaryProtocol {
     private final Integer blockingFactorOverride;
     private final LongSupplier currentTimeMillis;
     private boolean mainPageBurnPending;
+    private static final int SCATTER_PAGE = 0x0100;
+    private Boolean scatterSupported;
+    private long scatterRetryAfterMillis;
+    private List<OutputChannelPollPlan.Range> installedScatterEntries;
     private boolean remoteOutputBatchTimedOut;
     private boolean remoteOutputTextBatchFailed;
     private volatile OwnerOutputStream ownerOutputStream;
@@ -1044,6 +1052,9 @@ public class BinaryProtocol {
     }
 
     public void writeInBlocks(byte[] content, int contentOffset, int ecuOffset, int size, int page) {
+        if (page == SCATTER_PAGE) {
+            installedScatterEntries = null;
+        }
         int idx = 0;
         int remaining;
         int blockingFactor = getBlockingFactor();
@@ -1390,6 +1401,81 @@ public class BinaryProtocol {
         return true;
     }
 
+    boolean supportsScatter() {
+        if (!(stream instanceof SocketCANIoStream || stream instanceof PCanIoStream)) {
+            return false;
+        }
+        RusEfiSignature live = SignatureHelper.parse(signature);
+        // Some builds expose a dummy page at this address even with the command compiled out.
+        return live != null && live.getBundleTarget().equalsIgnoreCase(PropertiesHolder.getProperty("scatter_read_target", ""))
+            && !isSinglePageController()
+            && iniFile.findIniField("highSpeedOffsets").filter(field -> field instanceof ArrayIniField
+                && ((ArrayIniField) field).getType() == FieldType.UINT16 && field.getPageIndex() == SCATTER_PAGE
+                && field.getOffset() == 0 && field.getSize() == Short.BYTES * Integration.TS_SCATTER_OFFSETS_COUNT)
+                .isPresent();
+    }
+
+    private boolean readScatter(OutputChannelPollPlan plan, byte[] buffer, BitSet valid) {
+        List<OutputChannelPollPlan.Range> entries = plan.getScatterEntries();
+        if (entries.isEmpty() || linkManager.isRemoteSupportOperator()
+                || currentTimeMillis.getAsLong() < scatterRetryAfterMillis) {
+            return false;
+        }
+        if (scatterSupported == null) {
+            scatterSupported = supportsScatter();
+        }
+        if (!scatterSupported) {
+            return false;
+        }
+        int size = entries.stream().mapToInt(OutputChannelPollPlan.Range::getSize).sum();
+        if (size > getBlockingFactor()) {
+            return false;
+        }
+        try {
+            if (!entries.equals(installedScatterEntries)) {
+                installedScatterEntries = null;
+                byte[] table = plan.scatterTable(getWireByteOrder());
+                for (int offset = 0; offset < table.length;) {
+                    int count = Math.min(getBlockingFactor(), table.length - offset);
+                    byte[] packet = WriteCommand.getWritePacket(this, table, offset, offset, count, SCATTER_PAGE);
+                    byte[] ack = executeCommand(Integration.TS_CHUNK_WRITE_COMMAND, packet, "configure scatter");
+                    if (!isOutputReply(ack, 0)) {
+                        return scatterFailed(ack);
+                    }
+                    offset += count;
+                }
+                installedScatterEntries = entries;
+            }
+            byte[] response = executeCommand(Integration.TS_GET_SCATTERED_GET_COMMAND, "scatter outputs");
+            if (!isOutputReply(response, size)) {
+                return scatterFailed(response);
+            }
+            int source = 1;
+            for (OutputChannelPollPlan.Range entry : entries) {
+                int offset = entry.getOffset();
+                System.arraycopy(response, source, buffer, 1 + offset, entry.getSize());
+                valid.set(offset, offset + entry.getSize());
+                source += entry.getSize();
+            }
+            return true;
+        } catch (OwnerMutationGate.MutationBlockedException blocked) {
+            // An owner lease can start while the poll is queued. Range reads remain available.
+            return false;
+        }
+    }
+
+    private boolean scatterFailed(byte[] response) {
+        installedScatterEntries = null;
+        if (response != null && response.length == 1
+                && Byte.toUnsignedInt(response[0]) == Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND) {
+            scatterSupported = false;
+            log.warn("ECU rejected scatter command, using output range reads for this connection");
+        }
+        // Flash-busy GPEC2A serves O reads in RAM and rejects scatter until normal service resumes.
+        scatterRetryAfterMillis = currentTimeMillis.getAsLong() + 1000;
+        return false;
+    }
+
     boolean requestOutputChannels(OutputChannelDemand demand) {
         return requestOutputChannels(demand, null);
     }
@@ -1418,10 +1504,9 @@ public class BinaryProtocol {
         reassemblyBuffer[0] = Integration.TS_RESPONSE_OK;
         BitSet validBytes = new BitSet(ochBlockSize);
 
-        byte[] packed = null;
         if (batch != null) {
             int outputSize = RemoteSupportOutputBatch.dataSize(plan.getRanges());
-            packed = batchText == null ? requestRemoteOutputBatch(RemoteSupportOutputBatch.COMMAND, batch)
+            byte[] packed = batchText == null ? requestRemoteOutputBatch(RemoteSupportOutputBatch.COMMAND, batch)
                 : requestRemoteOutputsWithText(batch, outputSize, batchText);
             if (packed != null && packed.length == 1
                     && packed[0] == (byte) Integration.TS_RESPONSE_UNDERRUN) {
@@ -1433,16 +1518,19 @@ public class BinaryProtocol {
                 }
                 return false;
             }
-        }
-        int packedOffset = 1;
-        for (OutputChannelPollPlan.Range range : plan.getRanges()) {
-            if (packed != null) {
+            int packedOffset = 1;
+            for (OutputChannelPollPlan.Range range : plan.getRanges()) {
                 System.arraycopy(packed, packedOffset, reassemblyBuffer, range.getOffset() + 1, range.getSize());
                 packedOffset += range.getSize();
-            } else if (!readOutputRange(range, reassemblyBuffer, range.getOffset() + 1, () -> true)) {
-                return false;
             }
-            validBytes.set(range.getOffset(), range.getOffset() + range.getSize());
+            markRanges(validBytes, plan.getRanges());
+        } else if (!readScatter(plan, reassemblyBuffer, validBytes)) {
+            for (OutputChannelPollPlan.Range range : plan.getRanges()) {
+                if (!readOutputRange(range, reassemblyBuffer, range.getOffset() + 1, () -> true)) {
+                    return false;
+                }
+            }
+            markRanges(validBytes, plan.getRanges());
         }
 
         OutputChannelSnapshot snapshot = new OutputChannelSnapshot(
