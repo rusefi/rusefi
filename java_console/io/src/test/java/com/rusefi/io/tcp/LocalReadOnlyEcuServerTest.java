@@ -123,6 +123,53 @@ class LocalReadOnlyEcuServerTest {
         }
     }
 
+    @Test
+    void privateTelemetrySubscriptionSamplesWhenOwnerPollingIsDisabled() throws Exception {
+        byte[] outputs = new byte[16];
+        for (int i = 0; i < outputs.length; i++) {
+            outputs[i] = (byte) (i + 1);
+        }
+        CountDownLatch sampled = new CountDownLatch(1);
+        AtomicReference<byte[]> sample = new AtomicReference<>();
+        AtomicReference<Thread> sampleThread = new AtomicReference<>();
+        EcuSimulator simulated = new EcuSimulator(new byte[100], outputs);
+        try (LinkManager owner = new LinkManager().setNeedPullData(false);
+             ServerSocketReference simulator = new BinaryProtocolServer().start(simulated, 0, Listener.empty(),
+                 new BinaryProtocolServer.Context());
+             TcpIoStream ecu = new TcpIoStream("telemetry test ECU", new Socket("127.0.0.1", simulator.getLocalPort()));
+             LocalReadOnlyEcuServer support = new LocalReadOnlyEcuServer(owner, 0)) {
+            BinaryProtocol protocol = new BinaryProtocol(owner, ecu);
+            IniFileModel ini = IniFileModelMocks.empty();
+            IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+            doReturn(1024).when(ini).getBlockingFactor();
+            doReturn(true).when(ini).isLittleEndian();
+            doReturn(meta).when(ini).getMetaInfo();
+            doReturn(outputs.length).when(meta).getOchBlockSize();
+            protocol.setIniFileForUnitTest(ini);
+            protocol.setConfigurationImage(new ConfigurationImage(new byte[100], ByteOrder.LITTLE_ENDIAN));
+            owner.setBinaryProtocolForTests(protocol);
+
+            Socket privateSocket = support.openOwnerTunnelSocket(protocol, ignored -> {}, ignored -> {});
+            LocalSupportRelayTunnel.OwnerListener listener = support.relayListener();
+            listener.onPeerAttached(privateSocket);
+            assertTrue(listener.supportsTelemetryStream());
+            listener.onTelemetrySubscription(privateSocket, new byte[]{0, 0, 0, 4}, (timestamp, bytes) -> {
+                sample.set(bytes);
+                sampleThread.set(Thread.currentThread());
+                sampled.countDown();
+            });
+
+            assertTrue(sampled.await(3, TimeUnit.SECONDS), "owner telemetry should sample independently of normal polling");
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, sample.get());
+            assertTrue(sampleThread.get().getName().contains("Communication Executor"),
+                "ECU sampling and publication must run on the communication executor");
+
+            listener.onPeerDetached(privateSocket);
+            privateSocket.close();
+            protocol.close();
+        }
+    }
+
     private static byte[] outputBatchRequest(byte opcode, int[][] ranges) {
         byte[] request = new byte[1 + ranges.length * 4];
         request[0] = opcode;

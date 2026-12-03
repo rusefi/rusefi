@@ -23,10 +23,15 @@ import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static com.rusefi.config.generated.VariableRegistryValues.TS_PROTOCOL;
@@ -37,14 +42,25 @@ import static com.rusefi.config.generated.VariableRegistryValues.TS_PROTOCOL;
  */
 public final class LocalReadOnlyEcuServer implements Closeable {
     private static final int MAX_REQUEST_BYTES = 4096;
+    private static final long TELEMETRY_PERIOD_MS = 50;
     private static final long MAX_GRANT_MS = LocalSupportRelaySession.MAX_SESSION_MILLIS;
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
+    private static final ScheduledExecutorService TELEMETRY_TIMER = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "owner telemetry timer");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final LinkManager owner;
     private final ServerSocketReference listener;
     private final AtomicReference<Socket> client = new AtomicReference<>();
     private EcuDisconnectWatch ecuDisconnectWatch;
     private Socket tunnelSocket;
     private Socket tunnelPeer;
+    private BinaryProtocol tunnelEcu;
+    private AutoCloseable telemetrySubscription;
+    private ScheduledFuture<?> telemetryTimer;
+    private long telemetryGeneration;
+    private boolean telemetryPollOutstanding;
     private boolean operatorAttached;
     private Integer operatorRamCrc;
     private boolean closed;
@@ -121,6 +137,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
                 }
                 tunnelSocket = end;
                 tunnelPeer = peer;
+                tunnelEcu = expectedEcu;
                 Thread handler = new Thread(() -> serve(peer, end, expectedEcu, onTuneRead, onEcuLost), "owner support connection");
                 handler.setDaemon(true);
                 handler.start();
@@ -160,6 +177,16 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             }
 
             @Override
+            public boolean supportsTelemetryStream() {
+                return true;
+            }
+
+            @Override
+            public void onTelemetrySubscription(Socket socket, byte[] ranges, BiConsumer<Long, byte[]> sink) {
+                updateTelemetrySubscription(socket, ranges, sink);
+            }
+
+            @Override
             public void onLeaseStatus(Socket socket, LocalSupportRelayTunnel.LeaseStatus lease) {
                 try {
                     Instant expiry = lease.isActive() && lease.getExpiresAt() != null
@@ -177,6 +204,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
             operatorAttached = attached;
             if (!attached) {
                 operatorRamCrc = null;
+                stopTelemetrySubscription();
                 stopTuning();
             }
         }
@@ -186,10 +214,98 @@ public final class LocalReadOnlyEcuServer implements Closeable {
         if (socket == tunnelSocket) {
             operatorAttached = false;
             operatorRamCrc = null;
+            stopTelemetrySubscription();
             stopTuning();
             closeSocket(tunnelPeer);
             tunnelPeer = null;
             tunnelSocket = null;
+            tunnelEcu = null;
+        }
+    }
+
+    private synchronized void updateTelemetrySubscription(Socket socket, byte[] ranges, BiConsumer<Long, byte[]> sink) {
+        if (ranges == null || sink == null) {
+            if (socket == tunnelSocket) {
+                stopTelemetrySubscription();
+            }
+            return;
+        }
+        BinaryProtocol ecu = tunnelEcu;
+        if (socket == null || socket != tunnelSocket || socket.isClosed() || !operatorAttached || closed
+                || ecu == null || owner.getBinaryProtocol() != ecu || ecu.isClosed()) {
+            return;
+        }
+        stopTelemetrySubscription();
+        AutoCloseable subscription = ecu.subscribeRemoteOutputs(ranges.clone(), sink);
+        if (subscription == null || socket != tunnelSocket || !operatorAttached || closed
+                || owner.getBinaryProtocol() != ecu || ecu.isClosed()) {
+            closeSubscription(subscription);
+            return;
+        }
+        telemetrySubscription = subscription;
+        long generation = ++telemetryGeneration;
+        telemetryTimer = TELEMETRY_TIMER.scheduleAtFixedRate(
+            () -> queueTelemetryPoll(socket, ecu, generation),
+            TELEMETRY_PERIOD_MS, TELEMETRY_PERIOD_MS, TimeUnit.MILLISECONDS);
+    }
+
+    private void queueTelemetryPoll(Socket socket, BinaryProtocol ecu, long generation) {
+        synchronized (this) {
+            if (generation != telemetryGeneration || telemetrySubscription == null) {
+                return;
+            }
+            if (owner.getBinaryProtocol() != ecu || ecu.isClosed() || socket != tunnelSocket
+                    || socket.isClosed() || !operatorAttached || closed) {
+                stopTelemetrySubscription();
+                return;
+            }
+            if (telemetryPollOutstanding || !owner.COMMUNICATION_QUEUE.isEmpty()
+                    || ((ThreadPoolExecutor) owner.COMMUNICATION_EXECUTOR).getActiveCount() != 0) {
+                return;
+            }
+            telemetryPollOutstanding = true;
+        }
+        try {
+            owner.COMMUNICATION_EXECUTOR.execute(() -> {
+                try {
+                    synchronized (LocalReadOnlyEcuServer.this) {
+                        if (generation != telemetryGeneration || telemetrySubscription == null
+                                || owner.getBinaryProtocol() != ecu || ecu.isClosed()
+                                || socket != tunnelSocket || socket.isClosed() || !operatorAttached || closed) {
+                            return;
+                        }
+                    }
+                    ecu.pollRemoteStreamIfDue();
+                } finally {
+                    synchronized (LocalReadOnlyEcuServer.this) {
+                        telemetryPollOutstanding = false;
+                    }
+                }
+            });
+        } catch (RuntimeException rejected) {
+            synchronized (this) {
+                telemetryPollOutstanding = false;
+            }
+        }
+    }
+
+    private synchronized void stopTelemetrySubscription() {
+        ++telemetryGeneration;
+        if (telemetryTimer != null) {
+            telemetryTimer.cancel(false);
+            telemetryTimer = null;
+        }
+        AutoCloseable subscription = telemetrySubscription;
+        telemetrySubscription = null;
+        closeSubscription(subscription);
+    }
+
+    private static void closeSubscription(AutoCloseable subscription) {
+        if (subscription != null) {
+            try {
+                subscription.close();
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -533,6 +649,7 @@ public final class LocalReadOnlyEcuServer implements Closeable {
     @Override
     public synchronized void close() {
         closed = true;
+        stopTelemetrySubscription();
         stopTuning();
         closeSocket(tunnelSocket);
         closeSocket(tunnelPeer);

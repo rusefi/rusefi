@@ -15,6 +15,8 @@ public final class RemoteSupportOutputBatch {
     public static final String CAPABILITY = "{\"type\":\"control\",\"outputBatch\":1}";
     public static final char TEXT_COMMAND = 0xf1;
     public static final String TEXT_CAPABILITY = "{\"type\":\"control\",\"outputBatchText\":1}";
+    // The streaming relay carries base64 inside its existing 4 KiB text frame limit.
+    public static final int MAX_STREAM_DATA_BYTES = 2400;
     // Private reply code: preserve an already-drained text packet if the outputs won't fit beside it.
     static final byte TEXT_ONLY = 1;
     static final int MAX_REPLY_BYTES = IncomingDataBuffer.BUFFER_SIZE - Short.BYTES - Integer.BYTES;
@@ -67,6 +69,16 @@ public final class RemoteSupportOutputBatch {
 
     static int dataSize(List<Range> ranges) {
         return ranges.stream().mapToInt(Range::getSize).sum();
+    }
+
+    /** Wire-level validation before the owner checks the ranges against its actual ECU definition. */
+    public static int packedStreamSize(byte[] request) {
+        List<Range> ranges = request == null ? null : decode(request, 0x10000);
+        if (ranges == null) {
+            return -1;
+        }
+        int size = dataSize(ranges);
+        return size <= MAX_STREAM_DATA_BYTES ? size : -1;
     }
 
     // Success: [OK, packed outputs, optional TS_GET_TEXT response (status + bytes)].

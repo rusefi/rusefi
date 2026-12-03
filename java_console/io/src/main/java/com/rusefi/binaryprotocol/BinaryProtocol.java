@@ -44,6 +44,7 @@ import java.util.Objects;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 
 import static com.devexperts.logging.Logging.getLogging;
@@ -89,6 +90,12 @@ public class BinaryProtocol {
     private boolean mainPageBurnPending;
     private boolean remoteOutputBatchTimedOut;
     private boolean remoteOutputTextBatchFailed;
+    private volatile OwnerOutputStream ownerOutputStream;
+    private volatile OutputChannelSnapshot latestStreamSnapshot;
+    private volatile OutputChannelPollPlan operatorStreamPlan;
+    private OutputChannelDemand plannedStreamDemand;
+    private OutputChannelPollPlan cachedStreamPlan;
+    private byte[] cachedStreamRequest;
     private long lastOutputFallbackGeneration = Long.MIN_VALUE;
     private volatile boolean lastOutputPollWasFull = true;
     private long lastTextPullNanos = System.nanoTime()
@@ -97,7 +104,7 @@ public class BinaryProtocol {
     private boolean configErrorReadScheduled;
     private volatile String configErrorMessage;
     public String signature;
-    public boolean isGoodOutputChannels;
+    public volatile boolean isGoodOutputChannels;
     // NotNull once connected
     private IniFileModel iniFile;
 
@@ -187,7 +194,11 @@ public class BinaryProtocol {
         // Scanner probes (notifyGlobalStatusOnClose=false) own neither the global connection
         // status nor its sensor readings. Closing one must leave the active console data intact.
         stream.addCloseListener(() -> {
+            linkManager.stopRemoteOutputs(this);
+            ownerOutputStream = null;
             synchronized (publicationLock) {
+                operatorStreamPlan = null;
+                latestStreamSnapshot = null;
                 if (linkManager.getNotifyGlobalStatusOnClose()) {
                     ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.NOT_CONNECTED);
                     SensorCentral.getInstance().reset();
@@ -423,9 +434,20 @@ public class BinaryProtocol {
 
     void pollOutputsAndText(DataListener textListener) {
         long start = System.nanoTime();
+        OutputChannelDemand demand = currentOutputDemand();
+        if (pollingWithStream(demand)) {
+            // Sample publication continues while the communication executor services text and edits.
+            OutputChannelSnapshot snapshot = latestStreamSnapshot;
+            if (snapshot != null) {
+                updateConfigError(snapshot, start);
+            }
+            binaryProtocolLogger.compositeLogic(this);
+            pollPendingText(textListener, start);
+            return;
+        }
         boolean canCombine = linkManager.canBatchRemoteOutputText() && !remoteOutputBatchTimedOut && !remoteOutputTextBatchFailed;
         DataListener batchText = canCombine && isTextDue(start) ? textListener : null;
-        isGoodOutputChannels = requestOutputChannels(currentOutputDemand(), batchText);
+        isGoodOutputChannels = requestOutputChannels(demand, batchText);
         log.debug("requestOutputChannels " + isGoodOutputChannels);
         if (isGoodOutputChannels) {
             onConsoleLinkDataArrived();
@@ -1201,6 +1223,171 @@ public class BinaryProtocol {
             demand = OutputChannelDemand.full(demand.getGeneration());
         }
         return demand;
+    }
+
+    /** Accessed only by the communication executor; resolving gauge expressions is unnecessary on every tick. */
+    private OutputChannelPollPlan streamPlan(OutputChannelDemand demand) {
+        if (plannedStreamDemand == null || plannedStreamDemand.getGeneration() != demand.getGeneration()
+                || plannedStreamDemand.isFull() != demand.isFull()
+                || !plannedStreamDemand.getChannels().equals(demand.getChannels())) {
+            plannedStreamDemand = demand;
+            cachedStreamPlan = OutputChannelPollPlan.create(iniFile, demand);
+            List<OutputChannelPollPlan.Range> ranges = cachedStreamPlan.getRanges();
+            cachedStreamRequest = RemoteSupportOutputBatch.dataSize(ranges) <= RemoteSupportOutputBatch.MAX_STREAM_DATA_BYTES
+                ? RemoteSupportOutputBatch.encode(ranges) : null;
+        }
+        return cachedStreamPlan;
+    }
+
+    private boolean pollingWithStream(OutputChannelDemand demand) {
+        OwnerOutputStream owner = ownerOutputStream;
+        if (owner != null && System.nanoTime() - owner.lastSuccess < TimeUnit.SECONDS.toNanos(2)) {
+            return true; // The timer samples the union of the local and remote views.
+        }
+        if (linkManager.supportsRemoteStream()) {
+            OutputChannelPollPlan plan = streamPlan(demand);
+            if (cachedStreamRequest != null) {
+                operatorStreamPlan = plan;
+                if (linkManager.streamRemoteOutputs(this, cachedStreamRequest,
+                        (time, bytes) -> acceptStreamSample(plan, demand, time, bytes))) {
+                    return true;
+                }
+            }
+        }
+        if (operatorStreamPlan != null) {
+            synchronized (publicationLock) {
+                operatorStreamPlan = null;
+                latestStreamSnapshot = null;
+            }
+            // Stop on an unsupported plan too. A timed-out subscription remains disabled for this connection.
+            linkManager.streamRemoteOutputs(this, null, null);
+        }
+        return false;
+    }
+
+    private void acceptStreamSample(OutputChannelPollPlan plan, OutputChannelDemand demand, long time, byte[] bytes) {
+        if (bytes.length != RemoteSupportOutputBatch.dataSize(plan.getRanges())) {
+            return;
+        }
+        byte[] outputs = new byte[iniFile.getMetaInfo().getOchBlockSize() + 1];
+        int from = 0;
+        for (OutputChannelPollPlan.Range range : plan.getRanges()) {
+            System.arraycopy(bytes, from, outputs, range.getOffset() + 1, range.getSize());
+            from += range.getSize();
+        }
+        synchronized (publicationLock) {
+            if (operatorStreamPlan != plan || stream.isClosed() || linkManager.getBinaryProtocol() != this
+                    || !linkManager.getNeedPullData()) {
+                return;
+            }
+            publishStreamSample(outputs, plan, demand, time);
+        }
+    }
+
+    /** Caller checks the connection and holds publicationLock, just as for an ordinary poll. */
+    private void publishStreamSample(byte[] outputs, OutputChannelPollPlan plan, OutputChannelDemand demand, long time) {
+        BitSet valid = new BitSet();
+        markRanges(valid, plan.getRanges());
+        OutputChannelSnapshot snapshot = new OutputChannelSnapshot(outputs, valid, demand.getChannels(),
+            plan.getGeneration(), plan.isFull(), time);
+        state.setCurrentOutputs(plan.isFull() ? outputs : null);
+        SensorCentral.getInstance().grabSensorValues(snapshot, getIniFile(), getControllerConfiguration());
+        latestStreamSnapshot = snapshot;
+        lastOutputPollWasFull = plan.isFull();
+        isGoodOutputChannels = true;
+        onConsoleLinkDataArrived();
+    }
+
+    private static void markRanges(BitSet valid, List<OutputChannelPollPlan.Range> ranges) {
+        for (OutputChannelPollPlan.Range range : ranges) {
+            valid.set(range.getOffset(), range.getOffset() + range.getSize());
+        }
+    }
+
+    private static final class OwnerOutputStream {
+        final List<OutputChannelPollPlan.Range> ranges;
+        final BiConsumer<Long, byte[]> sink;
+        long lastSuccess = System.nanoTime();
+
+        OwnerOutputStream(List<OutputChannelPollPlan.Range> ranges, BiConsumer<Long, byte[]> sink) {
+            this.ranges = ranges;
+            this.sink = sink;
+        }
+    }
+
+    /** Registers an output-only view on this ECU instance. Closing a retired registration cannot stop its successor. */
+    public AutoCloseable subscribeRemoteOutputs(byte[] request, BiConsumer<Long, byte[]> sink) {
+        if (iniFile == null || stream.isClosed() || request == null || sink == null) {
+            return null;
+        }
+        List<OutputChannelPollPlan.Range> ranges = RemoteSupportOutputBatch.decode(request, iniFile.getMetaInfo().getOchBlockSize());
+        if (ranges == null || RemoteSupportOutputBatch.dataSize(ranges) > RemoteSupportOutputBatch.MAX_STREAM_DATA_BYTES) {
+            return null;
+        }
+        OwnerOutputStream subscription = new OwnerOutputStream(ranges, sink);
+        synchronized (publicationLock) {
+            if (stream.isClosed()) {
+                return null;
+            }
+            ownerOutputStream = subscription;
+            latestStreamSnapshot = null;
+        }
+        return () -> {
+            synchronized (publicationLock) {
+                if (ownerOutputStream == subscription) {
+                    ownerOutputStream = null;
+                    latestStreamSnapshot = null;
+                }
+            }
+        };
+    }
+
+    /** One timer tick, on the owner ECU executor. Each read covers as many requested bytes as fit in one transaction. */
+    public boolean pollRemoteStreamIfDue() {
+        OwnerOutputStream subscription = ownerOutputStream;
+        if (subscription == null || stream.isClosed()) {
+            return false;
+        }
+        int chunk = getBlockingFactor();
+        if (chunk <= 0) {
+            return false;
+        }
+        BitSet needed = new BitSet();
+        markRanges(needed, subscription.ranges);
+        OutputChannelDemand localDemand = currentOutputDemand();
+        OutputChannelPollPlan localPlan = linkManager.getNeedPullData() ? streamPlan(localDemand) : null;
+        if (localPlan != null) {
+            markRanges(needed, localPlan.getRanges());
+        }
+        int blockSize = iniFile.getMetaInfo().getOchBlockSize();
+        byte[] outputs = new byte[blockSize + 1];
+        long time = currentTimeMillis.getAsLong();
+        for (int start = needed.nextSetBit(0); start >= 0;) {
+            int limit = start + Math.min(chunk, blockSize - start);
+            int end = needed.previousSetBit(limit - 1) + 1;
+            OutputChannelPollPlan.Range span = new OutputChannelPollPlan.Range(start, end - start);
+            if (!readOutputRange(span, outputs, start + 1, () -> ownerOutputStream == subscription && !stream.isClosed())) {
+                return false;
+            }
+            start = needed.nextSetBit(end);
+        }
+        byte[] packed = new byte[RemoteSupportOutputBatch.dataSize(subscription.ranges)];
+        int offset = 0;
+        for (OutputChannelPollPlan.Range range : subscription.ranges) {
+            System.arraycopy(outputs, range.getOffset() + 1, packed, offset, range.getSize());
+            offset += range.getSize();
+        }
+        synchronized (publicationLock) {
+            if (ownerOutputStream != subscription || stream.isClosed()) {
+                return false;
+            }
+            subscription.lastSuccess = System.nanoTime();
+            if (localPlan != null && linkManager.getNeedPullData()) {
+                publishStreamSample(outputs, localPlan, localDemand, time);
+            }
+        }
+        subscription.sink.accept(time, packed);
+        return true;
     }
 
     boolean requestOutputChannels(OutputChannelDemand demand) {
