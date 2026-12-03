@@ -215,7 +215,7 @@ class SensorLoggerTest {
         assertEquals(2.35, logger.getLastRecordingSeconds(), 1e-9);
     }
 
-    /** A profile only decides which fields go into the file; the rows still match the header. */
+    /** Partial snapshots must cover all recorded fields and belong to this recording. */
     @Test
     void profileRecordsOnlyItsSignals() throws Exception {
         BinaryProtocol protocol = mock(BinaryProtocol.class);
@@ -238,15 +238,22 @@ class SensorLoggerTest {
             assertTrue(logger.start(file.toFile(), null, profile));
             SensorCentral sensorCentral = SensorCentral.getInstance();
             long generation = sensorCentral.getOutputChannelDemand().getGeneration();
-            assertTrue(sensorCentral.getOutputChannelDemand().isFull(), "the ECU is read the same way");
+            assertFalse(sensorCentral.getOutputChannelDemand().isFull());
+            assertEquals(java.util.Set.of("rpmvalue", "coolant"), sensorCentral.getOutputChannelDemand().getChannels());
             byte[] response = {0, -24, 3, 85, 0, 100, 0};
             BitSet valid = new BitSet(response.length - 1);
-            valid.set(0, response.length - 1);
+            valid.set(0, 3);
             sensorCentral.grabSensorValues(new OutputChannelSnapshot(
-                    response, valid, Collections.emptySet(), generation, true), ini, null);
+                    response, valid, Collections.emptySet(), generation, false), ini, null);
+            valid.set(3);
+            sensorCentral.grabSensorValues(new OutputChannelSnapshot(
+                    response, valid, Collections.emptySet(), generation - 1, false), ini, null);
+            sensorCentral.grabSensorValues(new OutputChannelSnapshot(
+                    response, valid, Collections.emptySet(), generation, false), ini, null);
         } finally {
             logger.stop();
         }
+        assertTrue(SensorCentral.getInstance().getOutputChannelDemand().getChannels().isEmpty());
 
         ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.BIG_ENDIAN);
         assertEquals(3, data.getShort(22));

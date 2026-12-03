@@ -727,6 +727,83 @@ public class BinaryProtocolTest {
         }
     }
 
+    @Test
+    public void scatterInstallsOncePerLayoutAndRecoversFromResetAndBusyReplies() {
+        LinkManager link = new LinkManager();
+        java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1000);
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = spy(new BinaryProtocol(link, stream, null, clock::get));
+            IniFileModel ini = IniFileModelMocks.empty();
+            IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+            doReturn(meta).when(ini).getMetaInfo();
+            doReturn(ByteOrder.BIG_ENDIAN).when(meta).getByteOrder();
+            doReturn(100).when(meta).getOchBlockSize();
+            doReturn(1024).when(ini).getBlockingFactor();
+            IniField first = new com.opensr5.ini.field.ScalarIniField("first", 2, "", com.rusefi.config.FieldType.UINT16, 1, "0", 0);
+            IniField last = new com.opensr5.ini.field.ScalarIniField("last", 80, "", com.rusefi.config.FieldType.UINT8, 1, "0", 0);
+            doReturn(java.util.Map.of("first", first, "last", last)).when(ini).getAllOutputChannels();
+            protocol.setIniFileForUnitTest(ini);
+            doReturn(true).when(protocol).supportsScatter();
+            doReturn(false).when(protocol).isSinglePageController();
+
+            List<byte[]> tables = new ArrayList<>();
+            doAnswer(call -> {
+                tables.add(call.getArgument(1));
+                return new byte[]{0};
+            }).when(protocol).executeCommand(eq(Integration.TS_CHUNK_WRITE_COMMAND), any(byte[].class), anyString());
+            doReturn(new byte[]{0, 0x12, 0x34, 0x56}, new byte[]{0, 0x12, 0x34, 0x57},
+                    new byte[]{0, 0x78}, new byte[]{0}, new byte[]{0, 0x79},
+                    new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN},
+                    new byte[]{(byte) Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND})
+                    .when(protocol).executeCommand(eq(Integration.TS_GET_SCATTERED_GET_COMMAND), anyString());
+            AtomicInteger rangeReads = new AtomicInteger();
+            doAnswer(call -> {
+                rangeReads.incrementAndGet();
+                return new byte[]{0, 42};
+            }).when(protocol).executeCommand(eq(Integration.TS_OUTPUT_COMMAND), any(byte[].class), anyString());
+
+            OutputChannelDemand both = OutputChannelDemand.selective(java.util.Set.of("first", "last"), 1);
+            assertTrue(protocol.requestOutputChannels(both));
+            assertTrue(protocol.requestOutputChannels(both));
+            assertEquals(1, tables.size());
+            byte[] expected = new byte[262];
+            byte[] prefix = {1, 0, 0, 0, 1, 0, 0x40, 2, 0x20, 80};
+            System.arraycopy(prefix, 0, expected, 0, prefix.length);
+            assertArrayEquals(expected, tables.get(0));
+            OutputChannelSnapshot snapshot = SensorCentral.getInstance().getCurrentSnapshot();
+            assertTrue(snapshot.isRangeValid(2, 2));
+            assertTrue(snapshot.isRangeValid(80, 1));
+            assertFalse(snapshot.isRangeValid(4, 1));
+            assertArrayEquals(new byte[]{0x12, 0x34}, java.util.Arrays.copyOfRange(snapshot.getResponse(), 3, 5));
+            assertEquals(0x57, snapshot.getResponse()[81]);
+
+            OutputChannelDemand small = OutputChannelDemand.selective(Collections.singleton("last"), 2);
+            assertTrue(protocol.requestOutputChannels(small));
+            expected[6] = 0x20;
+            expected[7] = 80;
+            expected[8] = expected[9] = 0;
+            assertArrayEquals(expected, tables.get(1));
+            assertFalse(SensorCentral.getInstance().getCurrentSnapshot().isRangeValid(2, 1));
+            assertTrue(protocol.requestOutputChannels(small)); // Empty table after ECU reset
+            assertEquals(42, SensorCentral.getInstance().getCurrentSnapshot().getResponse()[81]);
+            clock.addAndGet(1001);
+            assertTrue(protocol.requestOutputChannels(small));
+            assertEquals(0x79, SensorCentral.getInstance().getCurrentSnapshot().getResponse()[81]);
+            assertArrayEquals(expected, tables.get(2));
+            assertTrue(protocol.requestOutputChannels(small)); // Flash-busy
+            assertTrue(protocol.requestOutputChannels(small)); // Backoff
+            assertEquals(3, tables.size());
+            clock.addAndGet(1001);
+            assertTrue(protocol.requestOutputChannels(small)); // Unsupported
+            clock.addAndGet(1001);
+            assertTrue(protocol.requestOutputChannels(small)); // Range reads for the rest of the session
+            assertEquals(4, tables.size());
+            assertEquals(5, rangeReads.get());
+        } finally {
+            link.COMMUNICATION_EXECUTOR.shutdownNow();
+        }
+    }
+
     private static BinaryProtocol createProtocol(TestStream stream) {
         return createProtocol(stream, OVERRIDDEN_BLOCKING_FACTOR);
     }
