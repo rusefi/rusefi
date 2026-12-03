@@ -51,9 +51,8 @@ public class IniFieldMigrationUtils {
             }
             final String lcPrevUnits = prevUnits.toLowerCase();
             final String lcNewUnits = newUnits.toLowerCase();
-            // Some TunerStudio tunes declare Latin-1 but contain UTF-8, e.g. "gear N°" in #10741.
-            if (lcPrevUnits.equals(lcNewUnits) || prevUnits.equals(
-                    new String(newUnits.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1))) {
+            if (lcPrevUnits.equals(lcNewUnits) || isMisdecodedUtf8(prevUnits, newUnits)
+                    || isMisdecodedUtf8(newUnits, prevUnits)) {
                 return true;
             } else {
                 for (final Set<String> synonyms: UNITS_SYNONYMS) {
@@ -64,6 +63,11 @@ public class IniFieldMigrationUtils {
             }
         }
         return false;
+    }
+
+    // Either the MSQ or the INI can have had its UTF-8 unit label read as Latin-1 (#10741).
+    private static boolean isMisdecodedUtf8(String decoded, String original) {
+        return decoded.equals(new String(original.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1));
     }
 
     public static boolean isUnitsExpression(@Nullable final String units) {

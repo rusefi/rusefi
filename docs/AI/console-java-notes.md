@@ -96,7 +96,22 @@ the source scale and translation with the selectors saved in that tune, before
 comparing against destination values or applying field migrations. A unit label
 alone is unreliable: some older INIs label temperature fields `psi` but use
 the Fahrenheit formula. MSQ `<pcVariable>` values can supply selectors but
-have no ECU storage.
+have no ECU storage. The offline lambda table importer uses the cell values
+to distinguish AFR from lambda even when labels or selectors are stale.
+
+`Msq.asImage` and `Msq.applyOnto` resolve array display scales using
+`Msq.resolveSerializationField` and the incoming tune's selectors. Arrays
+with unchanged units and digits retain their base scale; these two APIs do
+not support nonzero array translation.
+
+### Gear-bin units on tune import
+
+An MSQ and its matching INI can spell the same gear unit `gear N°` and
+`gear NÂ°` in either order. TunerStudio MSQs can declare Latin-1 for UTF-8
+bytes; Java 17 on Windows can also read UTF-8 INI bytes using Windows-1252.
+The gear-bin values need no conversion. A regression check using real files
+should run the offline loader with both `-Dfile.encoding=windows-1252` and
+`-Dfile.encoding=UTF-8`.
 
 ## Console keyboard shortcuts
 
