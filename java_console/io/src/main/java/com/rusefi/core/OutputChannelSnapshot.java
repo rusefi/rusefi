@@ -16,15 +16,22 @@ public final class OutputChannelSnapshot {
     private final Set<String> requestedChannels;
     private final long generation;
     private final boolean full;
+    private final long sampledAtMillis;
 
     public OutputChannelSnapshot(byte[] response, BitSet validBytes, Set<String> requestedChannels,
                                  long generation, boolean full) {
+        this(response, validBytes, requestedChannels, generation, full, 0);
+    }
+
+    public OutputChannelSnapshot(byte[] response, BitSet validBytes, Set<String> requestedChannels,
+                                 long generation, boolean full, long sampledAtMillis) {
         this.response = Objects.requireNonNull(response, "response").clone();
         this.validBytes = (BitSet) Objects.requireNonNull(validBytes, "validBytes").clone();
         this.requestedChannels = Collections.unmodifiableSet(
             new LinkedHashSet<>(Objects.requireNonNull(requestedChannels, "requestedChannels")));
         this.generation = generation;
         this.full = full;
+        this.sampledAtMillis = sampledAtMillis;
     }
 
     public static OutputChannelSnapshot full(byte[] response) {
@@ -54,5 +61,10 @@ public final class OutputChannelSnapshot {
 
     public boolean isFull() {
         return full;
+    }
+
+    /** Owner wall clock at the start of acquisition; zero for ordinary request/reply polling. */
+    public long getSampledAtMillis() {
+        return sampledAtMillis;
     }
 }

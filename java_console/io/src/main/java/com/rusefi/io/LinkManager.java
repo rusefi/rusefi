@@ -30,6 +30,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -76,6 +78,7 @@ public class LinkManager implements Closeable {
     private volatile BooleanSupplier remoteTuningAllowed;
     private BooleanSupplier remoteOutputBatchSupported;
     private BooleanSupplier remoteOutputTextBatchSupported;
+    private volatile RemoteTelemetrySubscription remoteTelemetrySubscription;
     private String remoteSupportPort;
 
     private String lastTriedPort;
@@ -83,7 +86,7 @@ public class LinkManager implements Closeable {
     private LinkConnector connector = LinkConnector.VOID;
     private boolean isStarted;
     private boolean compositeLogicEnabled = true;
-    private boolean needPullData = true;
+    private volatile boolean needPullData = true;
     private boolean needPullText = true;
     private volatile boolean remoteTextViewActive;
     private boolean needPullLiveData = true;
@@ -351,6 +354,67 @@ public class LinkManager implements Closeable {
             && remoteOutputTextBatchSupported.getAsBoolean();
     }
 
+    /** Installs the operator relay stream transport; legacy relay connections may leave it unset. */
+    public synchronized void setRemoteTelemetryTransport(
+            BooleanSupplier supported, BiFunction<byte[], BiConsumer<Long, byte[]>, Boolean> subscribe) {
+        if (remoteTelemetrySubscription != null) {
+            remoteTelemetrySubscription.disconnect();
+        }
+        remoteTelemetrySubscription = supported == null || subscribe == null ? null
+            : new RemoteTelemetrySubscription(new RemoteTelemetrySubscription.Transport() {
+                @Override
+                public boolean supports() {
+                    return supported.getAsBoolean();
+                }
+
+                @Override
+                public boolean subscribe(byte[] ranges, BiConsumer<Long, byte[]> receiver) {
+                    return subscribe.apply(ranges, receiver);
+                }
+            });
+    }
+
+    /** Cheap capability probe used before building a stream plan. */
+    public boolean supportsRemoteStream() {
+        RemoteTelemetrySubscription subscription = remoteTelemetrySubscription;
+        return isRemoteSupportOperator() && subscription != null && subscription.supports();
+    }
+
+    /**
+     * Updates the active protocol's stream demand. Passing null/null stops it. Delivery is
+     * latest-wins on a dedicated worker, never on the relay WebSocket reader.
+     */
+    public boolean streamRemoteOutputs(BinaryProtocol protocol, byte[] ranges,
+                                       BiConsumer<Long, byte[]> receiver) {
+        RemoteTelemetrySubscription subscription = remoteTelemetrySubscription;
+        if (ranges == null && receiver == null) {
+            if (subscription != null) {
+                subscription.stop(protocol);
+            }
+            return true;
+        }
+        if (!needPullData || protocol == null || protocol != getBinaryProtocol() || protocol.isClosed()
+                || subscription == null) {
+            return false;
+        }
+        return subscription.update(protocol, ranges, receiver);
+    }
+
+    /** Invalidates only the stream owned by this exact protocol instance. */
+    public void stopRemoteOutputs(BinaryProtocol protocol) {
+        RemoteTelemetrySubscription subscription = remoteTelemetrySubscription;
+        if (subscription != null) {
+            subscription.stop(protocol);
+        }
+    }
+
+    private void stopRemoteOutputs() {
+        RemoteTelemetrySubscription subscription = remoteTelemetrySubscription;
+        if (subscription != null) {
+            subscription.disconnect();
+        }
+    }
+
     /** Resumes only the existing support adapter, after the relay has reopened ECU forwarding. */
     public void reconnectRemoteSupport() {
         if (isRemoteSupportOperator() && isDisconnectedByUser) {
@@ -439,6 +503,9 @@ public class LinkManager implements Closeable {
 
     public LinkManager setNeedPullData(boolean needPullData) {
         this.needPullData = needPullData;
+        if (!needPullData) {
+            stopRemoteOutputs(getBinaryProtocol());
+        }
         return this;
     }
 
@@ -734,6 +801,7 @@ public class LinkManager implements Closeable {
 
     @Override
     public void close() {
+        stopRemoteOutputs();
         if (notifyGlobalStatusOnClose) {
             ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.NOT_CONNECTED);
         }

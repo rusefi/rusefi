@@ -585,6 +585,48 @@ public class BinaryProtocolTest {
     }
 
     @Test
+    void ownerSharesThreeBlockReadsWithItsLocalPollAndSendsOnlySubscribedBytes() throws Exception {
+        try (LinkManager owner = new LinkManager(); TestStream stream = new TestStream()) {
+            owner.setNeedPullText(false).setCompositeLogicEnabled(false);
+            BinaryProtocol protocol = twoByteOutputProtocol(owner, stream);
+            IniFileModel ini = protocol.getIniFile();
+            IniFileMetaInfo meta = ini.getMetaInfo();
+            doReturn(2248).when(meta).getOchBlockSize();
+            doReturn(true).when(ini).isLittleEndian();
+            List<byte[]> reads = new ArrayList<>();
+            doAnswer(invocation -> {
+                byte[] request = invocation.getArgument(1);
+                reads.add(request);
+                int start = unsignedShort(request, 0);
+                int size = unsignedShort(request, 2);
+                byte[] response = new byte[size + 1];
+                for (int i = 0; i < size; i++) {
+                    response[i + 1] = (byte) (start + i);
+                }
+                return response;
+            }).when(protocol).executeCommand(eq(Integration.TS_OUTPUT_COMMAND), any(byte[].class), anyString());
+            List<byte[]> sent = new ArrayList<>();
+            // Deliberately sparse: a local full view and a remote three-range view share the physical reads.
+            byte[] ranges = {0, 1, 0, 2, 4, 1, 0, 2, 8, 1, 0, 2};
+            AutoCloseable previous = protocol.subscribeRemoteOutputs(ranges, (time, bytes) -> {});
+            AutoCloseable current = protocol.subscribeRemoteOutputs(ranges, (time, bytes) -> sent.add(bytes));
+            previous.close();
+            assertTrue(protocol.pollRemoteStreamIfDue());
+            assertEquals(3, reads.size());
+            assertOutputRequest(reads.get(0), 0, 1024);
+            assertOutputRequest(reads.get(1), 1024, 1024);
+            assertOutputRequest(reads.get(2), 2048, 200);
+            assertArrayEquals(new byte[]{1, 2, 1, 2, 1, 2}, sent.get(0));
+            protocol.pollOutputsAndText(mock(DataListener.class));
+            assertEquals(3, reads.size(), "regular owner polling must reuse the acquisition");
+            assertTrue(SensorCentral.getInstance().getCurrentSnapshot().getSampledAtMillis() > 0);
+            current.close();
+            assertFalse(protocol.pollRemoteStreamIfDue());
+            assertNull(protocol.subscribeRemoteOutputs(new byte[]{0, 1, 0, 0}, (time, bytes) -> {}));
+        }
+    }
+
+    @Test
     void ownerReturnsAlreadyDrainedTextAndKeepsOutputsIfTextIsUnavailable() {
         try (LinkManager link = new LinkManager(); TestStream stream = new TestStream()) {
             BinaryProtocol protocol = twoByteOutputProtocol(link, stream);

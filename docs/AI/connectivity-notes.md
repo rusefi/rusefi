@@ -170,6 +170,24 @@ remote-session banner with the local end time and a **Disconnect** button. It di
 automatic ECU time sync and firmware operations for that connection. The
 terminal `support_operator` adapter is also available.
 
+When the relay and both Consoles advertise gauge streaming, the operator
+subscribes to the visible output ranges. Every 50 ms the owner can service
+both views with one set of ECU reads. The owner reads across gaps within
+one ECU block to save transactions, but sends only the operator's selected
+bytes. Text and tune commands use the ordinary request/reply connection.
+The stream allows up to 12 unacknowledged snapshots; a busy owner skips a
+tick and a slow operator keeps only the newest pending snapshot. Sequence
+numbers are scoped to a subscription and increase even if the gauge values
+have not changed. The sample timestamp is
+the owner clock at the **start** of acquisition; computing display age from
+it requires synchronized clocks. Gauge cadence alone does not measure age.
+Fewer ECU reads can mean more bytes on the local link; 20 Hz is the
+requested cadence, not a guarantee on a slower ECU transport.
+
+An unsupported view, an older peer, or a stream that does not deliver a
+sample for two seconds uses the existing polling path. A new ECU connection
+negotiates its own stream. No ECU firmware change is required.
+
 When both Consoles support output batching, the operator sends the active
 output ranges in one request. The owner reads those ranges using ordinary ECU
 commands, then returns the packed bytes in one relay reply. On the owner, nearby

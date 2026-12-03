@@ -100,6 +100,7 @@ class LocalSupportPairingDialogTest {
             assertTrue(attached.await(5, TimeUnit.SECONDS));
             assertTrue(ownerSeen.await(5, TimeUnit.SECONDS), "operator did not see the owner connect");
             assertFalse(operator.canBatchRemoteOutputText(), "a plain TCP owner does not advertise text batching");
+            assertFalse(operator.supportsTelemetryStream(), "streaming requires an owner sampler");
             assertFalse(operator.isTuningAllowed());
             assertTrue(owner.grantLease(UUID.randomUUID().toString()));
             assertTrue(allowed.await(5, TimeUnit.SECONDS));
@@ -195,6 +196,7 @@ class LocalSupportPairingDialogTest {
                 assertArrayEquals(tune.getContent(), operatorLink.getBinaryProtocol().getControllerConfiguration().getContent());
                 assertTrue(operatorLink.canBatchRemoteOutputs(), "batch capability survives an ECU reconnect");
                 assertTrue(operatorLink.canBatchRemoteOutputText(), "combined text capability survives an ECU reconnect");
+                assertTrue(operatorLink.supportsRemoteStream(), "a paired Console can resubscribe after ECU reconnect");
             }
         } finally {
             ConnectionStatusLogic.INSTANCE.removeListener(connectionListener);

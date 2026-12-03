@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.UUID;
 
@@ -85,6 +86,16 @@ public final class RemoteSupportOperatorSession implements Closeable {
     public boolean canBatchRemoteOutputText() {
         LocalSupportRelayTunnel connection = tunnel;
         return connection != null && connection.peerSupportsOutputTextBatch();
+    }
+
+    public boolean supportsTelemetryStream() {
+        LocalSupportRelayTunnel connection = tunnel;
+        return connection != null && connection.supportsTelemetryStream();
+    }
+
+    public boolean subscribeTelemetry(byte[] ranges, BiConsumer<Long, byte[]> receiver) {
+        LocalSupportRelayTunnel connection = tunnel;
+        return connection != null && connection.subscribeTelemetry(ranges, receiver);
     }
 
     public void setFirmwareProgressListener(Consumer<FirmwareProgress> listener) {
