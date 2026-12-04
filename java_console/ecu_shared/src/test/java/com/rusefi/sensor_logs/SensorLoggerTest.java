@@ -20,8 +20,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -234,12 +236,17 @@ class SensorLoggerTest {
         profile.add("coolant");
         SensorLogger logger = new SensorLogger(() -> protocol);
         Path file = tempDir.resolve("profile.mlg");
+        SensorCentral sensorCentral = SensorCentral.getInstance();
+        // SensorCentral is shared by the whole test JVM: other subscribers, such as ConnectionStatusLogic, stay registered.
+        Set<String> otherDemand = new HashSet<>(sensorCentral.getOutputChannelDemand().getChannels());
+        Set<String> recordingDemand = new HashSet<>(otherDemand);
+        recordingDemand.add("rpmvalue");
+        recordingDemand.add("coolant");
         try {
             assertTrue(logger.start(file.toFile(), null, profile));
-            SensorCentral sensorCentral = SensorCentral.getInstance();
             long generation = sensorCentral.getOutputChannelDemand().getGeneration();
             assertFalse(sensorCentral.getOutputChannelDemand().isFull());
-            assertEquals(java.util.Set.of("rpmvalue", "coolant"), sensorCentral.getOutputChannelDemand().getChannels());
+            assertEquals(recordingDemand, sensorCentral.getOutputChannelDemand().getChannels());
             byte[] response = {0, -24, 3, 85, 0, 100, 0};
             BitSet valid = new BitSet(response.length - 1);
             valid.set(0, 3);
@@ -253,7 +260,7 @@ class SensorLoggerTest {
         } finally {
             logger.stop();
         }
-        assertTrue(SensorCentral.getInstance().getOutputChannelDemand().getChannels().isEmpty());
+        assertEquals(otherDemand, sensorCentral.getOutputChannelDemand().getChannels());
 
         ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.BIG_ENDIAN);
         assertEquals(3, data.getShort(22));
