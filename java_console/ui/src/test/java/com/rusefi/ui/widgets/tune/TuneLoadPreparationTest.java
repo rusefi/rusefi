@@ -147,13 +147,16 @@ class TuneLoadPreparationTest {
             + "nPages = 1\npageSize = 2\npageReadCommand = \"R\"\nochBlockSize = 1\n"
             + "[Constants]\npage = 1\n"
             + "selector = scalar, U08, 0, \"\", 1, 10, 0, 255, 0\n"
-            + "table = array, U08, 1, [1], {selector ? \"a\" : \"b\"}, "
-            + "{selector ? 2 : 1}, 0, 0, 255, {selector ? 0 : 1}\n");
+            + "table = array, U08, 1, [1], {mode ? \"a\" : \"b\"}, "
+            + "{mode ? 2 : 1}, 0, 0, 255, {mode ? 0 : 1}\n"
+            + "[PcVariables]\nmode = scalar, U08, \"\", 1, 0, 0, 1, 0, noMsqSave\n"
+            + "[ConstantsExtensions]\nmaintainConstantValue = mode, {selector}\n");
         Msq tune = Msq.create(2, "same");
-        tune.findPage().constant.add(new Constant("table", "b", "1", "1", "1", "1"));
+        tune.findPage().constant.add(new Constant("table", "b", "4", "1", "1", "1"));
         Constant selector = new Constant("selector", "", "10", "0");
         tune.findPage().constant.add(selector);
-        assertArrayEquals(new byte[]{0, 1}, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent());
+        assertArrayEquals(new byte[]{0, 4}, tune.asImage(ini).getContent());
+        assertArrayEquals(new byte[]{0, 4}, TuneLoadPreparation.openOffline(tune, ini).get(0).getContent());
         for (String invalid : new String[]{null, "NaN", "Infinity", "bad"}) {
             selector.setValue(invalid);
             assertThrows(IllegalArgumentException.class, () -> TuneLoadPreparation.openOffline(tune, ini));

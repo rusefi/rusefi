@@ -196,11 +196,10 @@ class RestorePointsWindowTest {
 
         RestorePointDiff diff = RestorePointDiff.of(point, current, model);
 
-        assertEquals(100, diff.restored.getContent()[1], "temporarily expected bad behavior: raw Fahrenheit is copied");
-        assertEquals(43.5114f, diff.restored.getByteBuffer(2, 4).getFloat(), 0f,
-            "temporarily expected bad behavior: raw psi is copied");
-        assertEquals(50, diff.restored.getContent()[6], "temporarily expected bad behavior: fanBins is skipped");
-        assertEquals(40, diff.restored.getContent()[7], "temporarily expected bad behavior: fanBins is skipped");
+        assertEquals(38, diff.restored.getContent()[1]);
+        assertEquals(300f, diff.restored.getByteBuffer(2, 4).getFloat(), 0.001f);
+        assertEquals(60, diff.restored.getContent()[6]);
+        assertEquals(38, diff.restored.getContent()[7]);
         assertEquals(77, diff.restored.getContent()[8], "the field omitted from the point is retained");
     }
 

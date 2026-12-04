@@ -99,10 +99,12 @@ the Fahrenheit formula. MSQ `<pcVariable>` values can supply selectors but
 have no ECU storage. The offline lambda table importer uses the cell values
 to distinguish AFR from lambda even when labels or selectors are stale.
 
-`Msq.asImage` and `Msq.applyOnto` resolve array display scales using
-`Msq.resolveSerializationField` and the incoming tune's selectors. Arrays
-with unchanged units and digits retain their base scale; these two APIs do
-not support nonzero array translation.
+The offline file loader builds its main-page image with `Msq.asImage` before
+the UI opens the tune. The restore-point preview overlays saved fields with
+`Msq.applyOnto`. Both paths need the same scalar and array display conversion
+as offline preparation, including nonzero translation for Fahrenheit arrays.
+Test the file loader and preview directly: a passing `openOffline` test alone
+does not exercise either image path.
 
 ### Gear-bin units on tune import
 
