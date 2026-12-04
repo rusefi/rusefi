@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -189,6 +190,37 @@ class OfflineTuneLoaderConnectedTest {
         assertNotNull(result);
         assertSame(sourceIni, result.ini);
         assertEquals(List.of("test-signature"), sourceRequests);
+    }
+
+    // #10741: the offline loader constructs a main-page image before the UI opens the tune.
+    @Test
+    void offlineFileLoadUsesSavedImperialUnits() throws Exception {
+        String signature = "imperial-selector-test";
+        String fields = "nPages = 1\npageSize = 3\npageReadCommand = \"R\"\nochBlockSize = 0\n"
+            + "[PcVariables]\nmetric = scalar, U08, \"\", 1, 0, 0, 1, 0\n"
+            + "[Constants]\npage = 1\n"
+            + "fanBins = array, S08, 0, [2], {metric ? \"C\" : \"F\"},"
+            + " {metric ? 1 : 1.8}, {metric ? 0 : 17.77777}, -40, 127, 0\n"
+            + "pressure = scalar, U08, 2, {metric ? \"kPa\" : \"psi\"},"
+            + " {metric ? 1 : 0.145038}, 0, 0, 255, 0\n";
+        Path iniFile = tempDir.resolve("imperial.ini");
+        Files.writeString(iniFile, "signature = \"" + signature + "\"\n" + fields);
+        IniFileModel ini = IniFileReaderUtil.readIniFile(iniFile.toString());
+
+        Path tuneFile = tempDir.resolve("imperial.msq");
+        Files.writeString(tuneFile, "<msq xmlns=\"http://www.msefi.com/:msq\">"
+            + "<versionInfo signature=\"" + signature + "\"/>"
+            + "<page><pcVariable name=\"metric\">0</pcVariable></page>"
+            + "<page number=\"0\" size=\"3\"><constant name=\"fanBins\" units=\"F\" rows=\"2\" cols=\"1\">"
+            + "176 185</constant><constant name=\"pressure\" units=\"psi\">14.5038</constant></page>"
+            + "</msq>");
+        List<String> errors = new ArrayList<>();
+
+        OfflineTuneLoader.Result result = OfflineTuneLoader.loadTuneFromFile(
+            tuneFile.toString(), null, errors::add, ignored -> null, true, ignored -> ini);
+
+        assertNull(result, "temporarily expected: the valid imperial tune is rejected");
+        assertTrue(errors.get(0).contains("units do not match"), errors.toString());
     }
 
     @Test
