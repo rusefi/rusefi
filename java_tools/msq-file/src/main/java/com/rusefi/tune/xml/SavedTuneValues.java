@@ -7,7 +7,6 @@ import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.ScalarIniField;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.TreeMap;
@@ -58,12 +57,16 @@ public final class SavedTuneValues {
         return result;
     }
 
-    public Constant toBaseUnits(Constant constant, IniField field) {
+    static boolean hasSavedDisplayUnits(Constant constant, IniField field) {
         // The Console already saves base-scaled values with the literal INI units expression.
         // lambdaTable has its own AFR/lambda handling in both import paths.
         String units = constant.getUnits();
-        if (!isUnitsExpression(field.getUnits()) || units == null || units.isEmpty()
-                || isUnitsExpression(units) || "lambdaTable".equals(field.getName())) {
+        return isUnitsExpression(field.getUnits()) && units != null && !units.isEmpty()
+            && !isUnitsExpression(units) && !"lambdaTable".equals(field.getName());
+    }
+
+    public Constant toBaseUnits(Constant constant, IniField field) {
+        if (!hasSavedDisplayUnits(constant, field)) {
             return constant;
         }
         String scaleExpression;
@@ -122,26 +125,33 @@ public final class SavedTuneValues {
         if (expression == null) {
             return fallback;
         }
-        Map<String, Double> variables = new HashMap<>();
-        for (String name : ExpressionEvaluator.extractVariables(expression)) {
-            String value = savedValues.get(name);
-            if (value == null) {
-                continue;
-            }
-            IniField selector = ini.findIniField(name).orElse(null);
-            if (selector instanceof EnumIniField) {
-                int ordinal = ((EnumIniField) selector).getEnums().indexOf(value);
-                if (ordinal >= 0) {
-                    variables.put(name, (double) ordinal);
-                }
-            } else {
-                variables.put(name, Double.parseDouble(value));
-            }
-        }
-        Double resolved = ExpressionEvaluator.tryEvaluateWithContext(expression, variables);
+        Double resolved = ExpressionEvaluator.tryEvaluateWithContext(expression, variables(expression));
         if (resolved == null || !Double.isFinite(resolved)) {
             throw new IllegalArgumentException("cannot resolve display expression " + expression);
         }
         return resolved;
+    }
+
+    Map<String, Double> variables(String expression) {
+        return ExpressionEvaluator.resolveSavedVariables(expression, ini, name -> {
+            String value = savedValues.get(name);
+            if (value == null) {
+                return null;
+            }
+            IniField selector = ini.findIniField(name).orElse(null);
+            if (selector instanceof EnumIniField) {
+                int ordinal = ((EnumIniField) selector).getEnums().indexOf(value);
+                if (ordinal < 0) {
+                    throw new IllegalArgumentException("invalid display selector " + name);
+                }
+                return (double) ordinal;
+            }
+            double numeric = Double.parseDouble(value);
+            if (!Double.isFinite(numeric)) {
+                throw new IllegalArgumentException("invalid display selector " + name);
+            }
+            // A saved ECU scalar includes its serialization offset; expression evaluation does not.
+            return selector instanceof ScalarIniField ? numeric - ((ScalarIniField) selector).getSerializationOffset() : numeric;
+        });
     }
 }

@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -219,8 +220,9 @@ class OfflineTuneLoaderConnectedTest {
         OfflineTuneLoader.Result result = OfflineTuneLoader.loadTuneFromFile(
             tuneFile.toString(), null, errors::add, ignored -> null, true, ignored -> ini);
 
-        assertNull(result, "temporarily expected: the valid imperial tune is rejected");
-        assertTrue(errors.get(0).contains("units do not match"), errors.toString());
+        assertNotNull(result, errors.toString());
+        assertTrue(errors.isEmpty(), errors.toString());
+        assertArrayEquals(new byte[]{80, 85, 100}, result.image.getContent());
     }
 
     @Test
