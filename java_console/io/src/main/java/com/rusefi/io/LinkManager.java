@@ -727,6 +727,14 @@ public class LinkManager implements Closeable {
         return PCAN.equals(port) || SOCKET_CAN.equals(port) || isSlcanPort(port);
     }
 
+    /**
+     * CAN transports over which automatic OpenBLT flashing is supported. SLCAN is deliberately
+     * excluded: automatic OpenBLT flashing over SLCAN is not supported (see OpenBltAutoJob).
+     */
+    public static boolean isAutomaticOpenBltCanPort(String port) {
+        return PCAN.equals(port) || SOCKET_CAN.equals(port);
+    }
+
     public static boolean isSlcanPort(String port) {
         return port != null && port.startsWith(SLCAN_PREFIX);
     }

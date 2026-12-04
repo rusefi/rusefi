@@ -535,8 +535,9 @@ MCP installation is not replaced or restarted. Allow several minutes for large b
 ### `update_firmware`
 
 Runs the Console's automatic OpenBLT update with configuration migration. Start with a
-live ECU connection over serial or SocketCAN; do not call `reboot_to_blt` first, since
-running firmware is needed to back up the tune. TCP/simulator connections are unsupported.
+live ECU connection over serial, PCAN, or SocketCAN; do not call `reboot_to_blt` first, since
+running firmware is needed to back up the tune. SLCAN, TCP, and simulator connections are
+unsupported (automatic OpenBLT flashing over SLCAN is not available).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

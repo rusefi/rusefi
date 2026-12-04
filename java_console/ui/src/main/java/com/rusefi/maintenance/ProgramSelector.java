@@ -1300,7 +1300,7 @@ public class ProgramSelector {
 
     /** CAN transports supported by the OpenBLT flasher. */
     private static boolean isAutomaticCanPort(String port) {
-        return LinkManager.PCAN.equals(port) || LinkManager.SOCKET_CAN.equals(port);
+        return LinkManager.isAutomaticOpenBltCanPort(port);
     }
 
 }
