@@ -12,5 +12,9 @@ struct StartStopState {
 };
 
 void doStartCranking();
+// Release the starter without changing the start timestamp or engine-stop window.
+// Returns whether the starter was engaged; repeated calls are safe.
+bool doStopCranking();
+bool isStarterEngaged();
 void startStopButtonToggle();
 void initStartStopButton();

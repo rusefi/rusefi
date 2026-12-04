@@ -32,6 +32,50 @@ protected:
 	}
 };
 
+TEST_F(StartStopTest, stopCrankingReleasesStarterOnly) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->engineShutDownPeriod = 3;
+	ASSERT_FALSE(isStarterEngaged());
+	// Nothing to release yet.
+	EXPECT_FALSE(doStopCranking());
+
+	doStartCranking();
+	ASSERT_TRUE(isStarterEngaged());
+	auto startTimestamp = engine->startStopState.startStopStateLastPush.get();
+	eth.moveTimeForwardSec(1);
+	doScheduleStopEngine(StopRequestedReason::Lua);
+	ASSERT_TRUE(getLimpManager()->shutdownController.isEngineStop(getTimeNowNt()));
+
+	EXPECT_TRUE(doStopCranking());
+	EXPECT_FALSE(isStarterEngaged());
+	EXPECT_FALSE(enginePins.starterControl.getLogicValue());
+	// Repeated release is safe and reports that nothing was engaged.
+	EXPECT_FALSE(doStopCranking());
+	EXPECT_FALSE(isStarterEngaged());
+
+	// Release touches neither the start timestamp nor the engine-stop window.
+	EXPECT_EQ(startTimestamp, engine->startStopState.startStopStateLastPush.get());
+	EXPECT_TRUE(getLimpManager()->shutdownController.isEngineStop(getTimeNowNt()));
+}
+
+TEST_F(StartStopTest, runningEngineReleasesStarterBeforeTimeout) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->startCrankingDuration = 10;
+	doStartCranking();
+	ASSERT_TRUE(isStarterEngaged());
+
+	// Still cranking and well inside the timeout: starter stays engaged.
+	eth.moveTimeForwardSec(1);
+	ASSERT_FALSE(engine->rpmCalculator.isRunning());
+	slowStartStopButtonCallback();
+	EXPECT_TRUE(isStarterEngaged());
+
+	engine->rpmCalculator.setRpmValue(1000);
+	ASSERT_TRUE(engine->rpmCalculator.isRunning());
+	slowStartStopButtonCallback();
+	EXPECT_FALSE(isStarterEngaged());
+}
+
 TEST_F(StartStopTest, luaStartAfterStopRequest) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->engineShutDownPeriod = 3;

@@ -1,10 +1,10 @@
 /**
  * @file start_stop.cpp
- * @brief Start/Stop button engine control.
+ * @brief Shared starter control and Start/Stop button engine control.
  *
- * Implements the push-button start/stop behavior: on a button press it engages the
- * starter to crank the engine (and can stop a running engine), honoring the relevant
- * safety conditions.
+ * Provides shared starter engagement/release operations and push-button behavior.
+ * A button press cranks the engine (or stops a running engine), honoring the
+ * relevant safety conditions.
  *
  * See test_start_stop.cpp
  */
@@ -36,6 +36,16 @@ void doStartCranking() {
 		}
 }
 
+bool isStarterEngaged() {
+	return enginePins.starterControl.getLogicValue();
+}
+
+bool doStopCranking() {
+	const bool wasStarterEngaged = isStarterEngaged();
+	enginePins.starterControl.setValue(0);
+	return wasStarterEngaged;
+}
+
 void startStopButtonToggle() {
 	engine->engineState.startStopStateToggleCounter++;
 
@@ -49,13 +59,13 @@ void startStopButtonToggle() {
 static void disengageStarterIfNeeded() {
 	if (engine->rpmCalculator.isRunning()) {
 		// turn starter off once engine is now running!
-		bool wasStarterEngaged = enginePins.starterControl.getAndSet(0);
+		bool wasStarterEngaged = doStopCranking();
 		if (wasStarterEngaged) {
 			efiPrintf("Engine runs we can disengage the starter");
 		}
 	} else {
     	if (engine->startStopState.startStopStateLastPush.hasElapsedSec(engineConfiguration->startCrankingDuration)) {
-    		bool wasStarterEngaged = enginePins.starterControl.getAndSet(0);
+    		bool wasStarterEngaged = doStopCranking();
     		if (wasStarterEngaged) {
     			efiPrintf("Cranking timeout %d seconds", engineConfiguration->startCrankingDuration);
     		}
@@ -69,7 +79,7 @@ PUBLIC_API_WEAK bool isCrankingSuppressed() {
 
 void slowStartStopButtonCallback() {
 	// Always service an active starter before checks that can reject a new start.
-	if (enginePins.starterControl.getLogicValue()) {
+	if (isStarterEngaged()) {
 		disengageStarterIfNeeded();
 	}
 
