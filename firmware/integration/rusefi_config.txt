@@ -2287,6 +2287,7 @@ uint8_t[CRANKING_FLEX_SIZE x CRANKING_CURVE_SIZE] autoscale crankingFuelFlexTabl
 
 #define TCU_TABLE_WIDTH 8
 
+! pressure control tables below use airflow as a proxy for produced engine torque, see tc_4.cpp
 uint8_t[TCU_TABLE_WIDTH] autoscale tcu_pcAirmassBins;;"Airmass", 5, 0, 0, 1200, 0
 uint8_t[TCU_TABLE_WIDTH] tcu_pcValsR;;"%", 1, 0, 0, 255, 0
 uint8_t[TCU_TABLE_WIDTH] tcu_pcValsN;;"%", 1, 0, 0, 255, 0

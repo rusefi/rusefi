@@ -128,6 +128,8 @@ void Generic4TransmissionController::setPcState(gear_e gear) {
 	}
 
 	if (pcts) {
+		// Line pressure has to scale with the torque the clutches must hold. We have no torque model here,
+		// so estimated engine airflow (the tcu_pcAirmassBins axis) is used as a proxy for produced torque.
 		pressureControlDuty = static_cast<int8_t>(interpolate2d(engine->engineState.airflowEstimate, config->tcu_pcAirmassBins, *pcts));
 		pcPwm.setSimplePwmDutyCycle(0.01f * pressureControlDuty);
 	}
