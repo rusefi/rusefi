@@ -109,11 +109,13 @@ does not exercise either image path.
 ### Gear-bin units on tune import
 
 An MSQ and its matching INI can spell the same gear unit `gear N°` and
-`gear NÂ°` in either order. TunerStudio MSQs can declare Latin-1 for UTF-8
-bytes; Java 17 on Windows can also read UTF-8 INI bytes using Windows-1252.
-The gear-bin values need no conversion. A regression check using real files
-should run the offline loader with both `-Dfile.encoding=windows-1252` and
-`-Dfile.encoding=UTF-8`.
+`gear NÂ°` in either order: TunerStudio MSQs can declare Latin-1 for UTF-8
+bytes, and tunes saved before `IniFileReaderUtil` pinned INI decoding to
+UTF-8 can carry labels mis-decoded by the platform charset (Windows-1252 on
+Windows under the bundled Java 17). `isMisdecodedUtf8` accepts both
+directions. The gear-bin values need no conversion. A regression check using
+real files should run the offline loader with both
+`-Dfile.encoding=windows-1252` and `-Dfile.encoding=UTF-8`.
 
 ## Console keyboard shortcuts
 
