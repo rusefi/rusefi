@@ -67,3 +67,7 @@ coverage_reports/
 .ai/mcp
 
 .claude/settings.local.json
+
+# Python bytecode caches
+__pycache__/
+*.py[cod]
