@@ -253,7 +253,14 @@ private:
 		spiStart(driver, &spiConfig);
 		/* Slave Select assertion. */
 		spiSelect(driver);
-		spiExchange(driver, n, tx, rx);
+		/* Polled byte-by-byte instead of spiExchange(): no DMA, so tx/rx can stay on
+		 * the stack. With DMA the stack buffers live in cacheable RAM on F7/H7 and the
+		 * CPU reads stale cache lines instead of the reply (random Ok/Open/no reply).
+		 * At most 7 bytes, so the busy wait is short. Same approach as the smart
+		 * driver chips (tle8888, l9779, tle9104...). */
+		for (size_t i = 0; i < n; i++) {
+			rx[i] = (uint8_t)spiPolledExchange(driver, tx[i]);
+		}
 		/* Slave Select de-assertion. */
 		spiUnselect(driver);
 		/* Ownership release. */
