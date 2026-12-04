@@ -265,8 +265,8 @@
 #endif
 
 #ifndef BOOT_BACKDOOR_ENTRY_TIMEOUT_MS
-// 500 ms is not enough for USB init but we hope is enough for CAN
-#define BOOT_BACKDOOR_ENTRY_TIMEOUT_MS  (500)
+// 200 ms is enough for CAN (USB-based boards override this to 0 in board.mk)
+#define BOOT_BACKDOOR_ENTRY_TIMEOUT_MS  (200)
 #endif
 
 
