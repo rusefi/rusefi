@@ -12,7 +12,12 @@ git submodule update --init
 # leftover of a submodule converted to plain files (e.g. cmsis-svd) and would hide the directory
 # from 'git status' and 'git clean' forever; purge the stale metadata so the clean below reaches it
 topgit=$(git rev-parse --absolute-git-dir)
+# registered submodules (gitlinks, mode 160000) own a '.git' pointing into .git/modules: never purge them
+submodules=$(git ls-files -s | awk '$1=="160000"{print $4}')
 git ls-files | sed 's|/[^/]*$||' | sort -u | while IFS= read -r dir; do
+  if printf '%s\n' "$submodules" | grep -qxF "$dir"; then
+    continue
+  fi
   if [ -e "$dir/.git" ]; then
     gitdir=$(cd "$dir" && git rev-parse --absolute-git-dir 2>/dev/null || true)
     if [ -n "$gitdir" ] && [ "$gitdir" != "$topgit" ]; then
