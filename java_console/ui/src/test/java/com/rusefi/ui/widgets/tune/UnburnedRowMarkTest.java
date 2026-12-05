@@ -32,11 +32,15 @@ public class UnburnedRowMarkTest {
         + "enableA = bits, U32, 4, [0:0], \"Disabled\", \"Enabled\"\n"
         + "enableB = bits, U32, 4, [1:1], \"Disabled\", \"Enabled\"\n"
         + "injMode = bits, U08, 8, [0:1], \"Sequential\", \"Batch\", \"Simultaneous\", \"Off\"\n"
+        + "useMetricOnInterface = bits, U08, 9, [0:0], \"Imperial\", \"Metric\"\n"
+        + "cltLow = scalar, F32, 12, {bitStringValue(unitsLabels, useMetricOnInterface)}, 1, 0, -55, 200, 1\n"
+        + "[PcVariables]\nunitsLabels = bits, U08, [0:2], \"F\", \"C\"\n"
         + "[UserDefined]\ndialog = injection, \"Injection\"\n"
         + "field = \"Injector flow\", injectorFlow\n"
         + "field = \"Enable A\", enableA\n"
         + "field = \"Enable B\", enableB\n"
-        + "field = \"Injection mode\", injMode\n";
+        + "field = \"Injection mode\", injMode\n"
+        + "field = \"Lowest temperature\", cltLow\n";
 
     private static IniFileModel ini() throws IniParsingException {
         return IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
@@ -45,8 +49,10 @@ public class UnburnedRowMarkTest {
     }
 
     private static ConfigurationImage burned() {
-        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[12]);
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[16]);
         image.getByteBuffer(0, 4).putFloat(440);
+        image.getByteBuffer(9, 1).put((byte) 1); // metric
+        image.getByteBuffer(12, 4).putFloat(-17.8f);
         return image;
     }
 
@@ -89,6 +95,26 @@ public class UnburnedRowMarkTest {
             String burnedText = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
             assertTrue(burnedText.startsWith("Burned: 440"), burnedText);
             assertTrue(burnedText.endsWith("cc/min"), burnedText);
+        });
+    }
+
+    @Test
+    void unitsGivenByAnExpressionAreShownResolved() throws Exception {
+        onPage(burned(), widget -> {
+            find(row(widget, "cltLow"), JTextField.class).setText("10");
+
+            assertEquals("Burned: -17.8 C", find(row(widget, "cltLow"), JLabel.class, "unburnedValue").getText());
+        });
+    }
+
+    @Test
+    void expressionUnitsFollowTheBurnedTune() throws Exception {
+        ConfigurationImage burned = burned();
+        burned.getByteBuffer(9, 1).put((byte) 0); // imperial
+        onPage(burned, widget -> {
+            find(row(widget, "cltLow"), JTextField.class).setText("10");
+
+            assertEquals("Burned: -17.8 F", find(row(widget, "cltLow"), JLabel.class, "unburnedValue").getText());
         });
     }
 

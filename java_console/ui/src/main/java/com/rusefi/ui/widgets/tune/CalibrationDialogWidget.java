@@ -893,7 +893,7 @@ public class CalibrationDialogWidget {
         }
 
         if (iniField.isPresent()) {
-            UnburnedRowMark mark = UnburnedRowMark.install(row, iniField.get(),
+            UnburnedRowMark mark = UnburnedRowMark.install(row, iniField.get(), iniFileModel,
                 () -> workingImage, () -> burnedImage.get(), onChange);
             if (mark != null) {
                 unburnedMarks.add(mark);
