@@ -8,6 +8,7 @@
 #include "pch.h"
 #include "rusefi_lua.h"
 #include "start_stop.h"
+#include "bench_test.h"
 
 // [tag:max_cylinder_count_engine_guard] the start button tests used to run on PROTEUS_BMW_M73 only for
 // its start/stop pins, but that preset is compiled out when a board's prepend.txt shrinks
@@ -28,6 +29,7 @@ protected:
 
 	void TearDown() override {
 		// EngineTestHelper resets injector/coil outputs, but not the starter's logical state.
+		setOutputOnTheBenchTestForUnitTest(nullptr);
 		enginePins.starterControl.setValue(false);
 	}
 };
@@ -56,6 +58,30 @@ TEST_F(StartStopTest, stopCrankingReleasesStarterOnly) {
 	// Release touches neither the start timestamp nor the engine-stop window.
 	EXPECT_EQ(startTimestamp, engine->startStopState.startStopStateLastPush.get());
 	EXPECT_TRUE(getLimpManager()->shutdownController.isEngineStop(getTimeNowNt()));
+}
+
+TEST_F(StartStopTest, benchTestKeepsStarterAndReportsNoRelease) {
+	// The starter relay bench test owns the pin: non-forced writes are dropped, so the
+	// cranking timeout cannot release the starter while the bench pulse is active.
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->startCrankingDuration = 3;
+	eth.moveTimeForwardSec(10);
+	setOutputOnTheBenchTestForUnitTest(&enginePins.starterControl);
+	enginePins.starterControl.setValue("bench", true, /*isForce*/ true);
+	ASSERT_TRUE(isStarterEngaged());
+
+	slowStartStopButtonCallback();
+	EXPECT_TRUE(isStarterEngaged());
+	// todo: nothing was released, yet this reports a release, which is what makes
+	// "Cranking timeout" print on every slow callback for the whole bench pulse.
+	EXPECT_TRUE(doStopCranking());
+	EXPECT_TRUE(isStarterEngaged());
+
+	// The bench test's own forced write still turns the starter off.
+	enginePins.starterControl.setValue("bench", false, /*isForce*/ true);
+	setOutputOnTheBenchTestForUnitTest(nullptr);
+	EXPECT_FALSE(isStarterEngaged());
+	EXPECT_FALSE(doStopCranking());
 }
 
 TEST_F(StartStopTest, runningEngineReleasesStarterBeforeTimeout) {
