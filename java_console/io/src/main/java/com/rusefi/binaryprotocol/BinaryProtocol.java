@@ -322,13 +322,13 @@ public class BinaryProtocol {
             linkManager.getConnectedEcuTarget().set(ecuSignature.getBundleTarget());
         }
 
+        String port = linkManager.getLastTriedPort();
+        java.util.function.BooleanSupplier connectionCurrent = () -> !isClosed()
+            && Objects.equals(port, linkManager.getLastTriedPort());
         try {
-            String port = linkManager.getLastTriedPort();
             linkManager.onIniResolutionStarted(port);
             iniFile = Objects.requireNonNull(
-                iniFileProvider.provide(signature, port, connectionGeneration,
-                    () -> !isClosed()
-                        && Objects.equals(port, linkManager.getLastTriedPort())));
+                iniFileProvider.provide(signature, port, connectionGeneration, connectionCurrent));
             linkManager.clearMissingIniFailure();
             // SensorLogger is in the UI module, we can't easily access it from the IO module if it's not on the classpath
             // However, BinaryProtocol is often used in the context where UI is also present.
@@ -337,12 +337,22 @@ public class BinaryProtocol {
         } catch (IniNotFoundException e) {
             // #10349: the usual paths (bundle, cache, download) had no match. Pull the
             // .ini straight from the ECU's embedded filesystem image over the live link.
+            if (!connectionCurrent.getAsBoolean()
+                    || (e instanceof IniNotFoundException && isIniLookupCancelled((IniNotFoundException) e))) {
+                iniFileProvider.finishProgress(signature, port, connectionGeneration, connectionCurrent);
+                return "INI lookup cancelled because the connection is no longer current";
+            }
             log.info("INI not found for signature: " + signature + ", pulling it from the ECU");
             try {
-                iniFile = Objects.requireNonNull(downloadIniFromEcu(signature));
+                iniFile = Objects.requireNonNull(downloadIniFromEcu(signature, port, connectionCurrent));
                 linkManager.clearMissingIniFailure();
             } catch (Throwable ecuPull) {
                 log.info("Could not pull .ini from the ECU: " + ecuPull);
+                if (!connectionCurrent.getAsBoolean()) {
+                    return "INI lookup cancelled because the connection is no longer current";
+                }
+                iniFileProvider.finishProgress(signature, port, connectionGeneration, connectionCurrent);
+                iniFileProvider.requestManualPicker(signature, port, connectionGeneration, connectionCurrent);
                 linkManager.recordMissingIniFailure(signature);
                 close();
                 return "Failed to located .ini";
@@ -378,24 +388,47 @@ public class BinaryProtocol {
 
     /**
      * #10349: pull the .ini from the ECU's embedded filesystem image over the live
-     * link, cache it under the ECU signature, and resolve it through the normal
-     * provider (which validates the signature). Runs on the connection thread.
+     * link. The provider caches and resolves the extracted INI.
      */
     @NotNull
-    private IniFileModel downloadIniFromEcu(String signature) throws IOException, IniNotFoundException {
+    private IniFileModel downloadIniFromEcu(String signature, String port,
+                                            java.util.function.BooleanSupplier connectionCurrent)
+            throws IOException, IniNotFoundException {
         final com.rusefi.ui.StatusConsumer status = iniFileProvider.getStatusConsumer();
+        checkIniConnectionCurrent(connectionCurrent);
         status.logLine("No local .ini for " + signature + "; downloading it from the ECU over CAN...");
+        reportIniProgress(signature, port, connectionCurrent,
+            com.opensr5.ini.IniLocator.LookupStage.ECU_IMAGE_SIZE, 0, 0);
         final int[] lastShownPct = {-1};
-        byte[] iniBytes = CanIniDownloader.downloadIni(this, (bytesRead, totalBytes) -> {
-            int pct = totalBytes > 0 ? (int) (bytesRead * 100L / totalBytes) : 0;
-            // throttle to whole-percent changes so the UI isn't flooded (~38 chunks of 4 KB)
-            if (pct != lastShownPct[0]) {
-                lastShownPct[0] = pct;
-                status.logLine(String.format("Downloading .ini from ECU: %d%% (%d / %d bytes)",
-                        pct, bytesRead, totalBytes));
+        byte[] image = FsImageReader.readImage(this, new FsImageReader.ProgressListener() {
+            @Override
+            public void onProgress(int bytesRead, int totalBytes) {
+                int pct = totalBytes > 0 ? (int) (bytesRead * 100L / totalBytes) : 0;
+                // throttle to whole-percent changes so the UI isn't flooded (~38 chunks of 4 KB)
+                if (pct != lastShownPct[0]) {
+                    lastShownPct[0] = pct;
+                    status.logLine(String.format("Downloading .ini from ECU: %d%% (%d / %d bytes)",
+                            pct, bytesRead, totalBytes));
+                }
+                reportIniProgress(signature, port, connectionCurrent,
+                    com.opensr5.ini.IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD, bytesRead, totalBytes);
+            }
+
+            @Override
+            public void onVerifying() {
+                reportIniProgress(signature, port, connectionCurrent,
+                    com.opensr5.ini.IniLocator.LookupStage.ECU_IMAGE_VERIFY, 0, 0);
+                status.logLine("Verifying ECU filesystem image CRC...");
             }
         });
+        checkIniConnectionCurrent(connectionCurrent);
+        reportIniProgress(signature, port, connectionCurrent,
+            com.opensr5.ini.IniLocator.LookupStage.ECU_INI_EXTRACTION, 0, 0);
         status.logLine("Extracting .ini from the ECU image...");
+        byte[] iniBytes = CanIniDownloader.extractIni(image);
+        checkIniConnectionCurrent(connectionCurrent);
+        reportIniProgress(signature, port, connectionCurrent,
+            com.opensr5.ini.IniLocator.LookupStage.ECU_INI_LOADING, 0, 0);
         java.io.File tmp = java.io.File.createTempFile("rusefi_ecu_", ".ini");
         tmp.deleteOnExit();
         java.nio.file.Files.write(tmp.toPath(), iniBytes);
@@ -403,7 +436,24 @@ public class BinaryProtocol {
         status.logLine("Got .ini from the ECU (" + iniBytes.length + " bytes), caching for " + signature);
         // so subsequent connects resolve it without any download or prompt
         SignatureHelper.importIntoCache(signature, tmp);
-        return iniFileProvider.provide(signature);
+        return iniFileProvider.provide(signature, port, connectionGeneration, connectionCurrent);
+    }
+
+    private static void checkIniConnectionCurrent(java.util.function.BooleanSupplier connectionCurrent)
+            throws IniNotFoundException {
+        if (!connectionCurrent.getAsBoolean()) {
+            throw new IniNotFoundException("INI lookup cancelled because the connection is no longer current");
+        }
+    }
+
+    private static boolean isIniLookupCancelled(IniNotFoundException error) {
+        return error.getMessage() != null && error.getMessage().startsWith("INI lookup cancelled");
+    }
+
+    private void reportIniProgress(String signature, String port,
+                                   java.util.function.BooleanSupplier connectionCurrent,
+                                   com.opensr5.ini.IniLocator.LookupStage stage, int completed, int total) {
+        iniFileProvider.reportProgress(signature, port, connectionGeneration, connectionCurrent, stage, completed, total);
     }
 
     private void startPullThread(final DataListener textListener) {

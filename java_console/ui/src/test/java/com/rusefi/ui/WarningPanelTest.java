@@ -3,6 +3,7 @@ package com.rusefi.ui;
 import com.rusefi.core.MessagesCentral;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.core.preferences.storage.Node;
+import com.opensr5.ini.IniLocator;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -14,6 +15,25 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class WarningPanelTest {
+    @Test
+    public void consoleStatusStripShowsAndClearsIniLookupProgress() throws Exception {
+        WarningPanel[] warning = new WarningPanel[1];
+        SwingUtilities.invokeAndWait(() -> {
+            warning[0] = new WarningPanel(new Node());
+            warning[0].setIniLookupProgress(new IniLocator.LookupProgress(
+                IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD, 75, 100, 0, 1));
+
+            assertTrue(warning[0].isIniProgressVisibleForTests());
+            assertEquals("Downloading ECU filesystem image… 75% (75 / 100 bytes)",
+                warning[0].getIniProgressLabelForTests().getText());
+            assertFalse(warning[0].getIniProgressBarForTests().isIndeterminate());
+            assertEquals(75, warning[0].getIniProgressBarForTests().getValue());
+
+            warning[0].setIniLookupProgress(IniLocator.LookupProgress.stage(IniLocator.LookupStage.COMPLETE));
+            assertFalse(warning[0].isIniProgressVisibleForTests());
+        });
+    }
+
     @Test
     public void criticalBlinkDoesNotMoveStatusControls() throws Exception {
         WarningPanel[] warning = new WarningPanel[1];

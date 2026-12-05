@@ -3,6 +3,7 @@ package com.rusefi.binaryprotocol;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.IniFileMetaInfo;
 import com.opensr5.ini.IniFileModelMocks;
+import com.opensr5.ConfigurationImageMeta;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.io.DataListener;
 import com.rusefi.Timeouts;
@@ -16,14 +17,18 @@ import com.rusefi.io.LinkManager;
 import com.rusefi.io.OwnerMutationGate;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.tcp.TcpIoStream;
+import com.rusefi.core.SignatureHelper;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -66,6 +71,16 @@ public class BinaryProtocolTest {
 
     private static class TestStream extends AbstractIoStream {
         private final IncomingDataBuffer dataBuffer = new IncomingDataBuffer("test", getStreamStats());
+        private final String helloSignature;
+        private boolean helloReplied;
+
+        TestStream() {
+            this(null);
+        }
+
+        TestStream(String helloSignature) {
+            this.helloSignature = helloSignature;
+        }
 
         @Override
         public void setInputListener(DataListener listener) {
@@ -74,6 +89,19 @@ public class BinaryProtocolTest {
         @Override
         public IncomingDataBuffer getDataBuffer() {
             return dataBuffer;
+        }
+
+        @Override
+        public void write(byte[] bytes) throws java.io.IOException {
+            super.write(bytes);
+            if (helloSignature != null && !helloReplied) {
+                helloReplied = true;
+                byte[] signature = helloSignature.getBytes(StandardCharsets.US_ASCII);
+                byte[] response = new byte[signature.length + 1];
+                response[0] = Integration.TS_RESPONSE_OK;
+                System.arraycopy(signature, 0, response, 1, signature.length);
+                dataBuffer.addData(IoHelper.makeCrc32Packet(response));
+            }
         }
     }
 
@@ -119,6 +147,123 @@ public class BinaryProtocolTest {
                 'B',
                 0, 0,
         }, fullRequest);
+    }
+
+    @Test
+    public void ecuIniFallbackSuccessKeepsConnectionIdentityAndNeverRequestsPicker() throws Exception {
+        String signature = "unparseable-test-signature";
+        String port = "COM_INI_SUCCESS";
+        byte[] fsImage = readResource("test_uaefi_fs.bin");
+        List<String> events = new ArrayList<>();
+        RecordingIniProvider provider = new RecordingIniProvider(events, false);
+        IniFileProvider previousProvider = BinaryProtocol.iniFileProvider;
+        BinaryProtocol.iniFileProvider = provider;
+        LinkManager linkManager = new LinkManager().setNeedPullData(false);
+        TestStream stream = new TestStream(signature);
+        linkManager.start(port, ConnectionStatusLogic.Listener.VOID);
+        try {
+            BinaryProtocol protocol = spy(new BinaryProtocol(linkManager, stream));
+            linkManager.setBinaryProtocolForTests(protocol);
+            stubFsImageResponses(protocol, fsImage, events, false);
+            IniFileModel ini = mock(IniFileModel.class);
+            IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+            doReturn(meta).when(ini).getMetaInfo();
+            doReturn(16).when(meta).getPageSize(0);
+            doReturn("READ").when(meta).getPageReadCommand(0);
+            provider.ini = ini;
+            doReturn(true).when(protocol).readImage(
+                any(BinaryProtocol.Arguments.class), any(ConfigurationImageMeta.class));
+
+            assertNull(protocol.connectAndReadConfiguration(new BinaryProtocol.Arguments(false), null));
+
+            assertEquals(2, provider.lookups.size(), "the ECU INI is resolved through the same provider");
+            assertSame(provider.lookups.get(0).connectionCurrent, provider.lookups.get(1).connectionCurrent);
+            assertEquals(signature, provider.lookups.get(0).signature);
+            assertEquals(port, provider.lookups.get(0).port);
+            assertEquals(protocol.getConnectionGeneration(), provider.lookups.get(0).generation);
+            assertEquals(provider.lookups.get(0).signature, provider.lookups.get(1).signature);
+            assertEquals(provider.lookups.get(0).port, provider.lookups.get(1).port);
+            assertEquals(provider.lookups.get(0).generation, provider.lookups.get(1).generation);
+            assertFalse(provider.pickerRequested);
+            assertTrue(events.indexOf("ECU_IMAGE_SIZE") < events.indexOf("ECU_IMAGE_DOWNLOAD"));
+            assertTrue(events.indexOf("ECU_IMAGE_DOWNLOAD") < events.indexOf("ECU_IMAGE_VERIFY"));
+            assertTrue(events.indexOf("ECU_IMAGE_VERIFY") < events.indexOf("ECU_INI_EXTRACTION"));
+            assertTrue(events.indexOf("ECU_INI_EXTRACTION") < events.indexOf("ECU_INI_LOADING"));
+            assertEquals(1, Collections.frequency(events, "COMPLETE"),
+                "the ECU fallback must not emit an early terminal event");
+            assertEquals("COMPLETE", events.get(events.size() - 1),
+                "the terminal progress event follows extraction and provider validation");
+        } finally {
+            BinaryProtocol.iniFileProvider = previousProvider;
+            linkManager.COMMUNICATION_EXECUTOR.shutdownNow();
+            stream.close();
+        }
+    }
+
+    @Test
+    public void failedEcuIniPullRequestsPickerOnlyAfterFilesystemQueryFails() throws Exception {
+        String signature = "unparseable-test-signature";
+        String port = "COM_INI_FAILURE";
+        List<String> events = new ArrayList<>();
+        RecordingIniProvider provider = new RecordingIniProvider(events, false);
+        IniFileProvider previousProvider = BinaryProtocol.iniFileProvider;
+        BinaryProtocol.iniFileProvider = provider;
+        LinkManager linkManager = new LinkManager().setNeedPullData(false);
+        TestStream stream = new TestStream(signature);
+        linkManager.start(port, ConnectionStatusLogic.Listener.VOID);
+        try {
+            BinaryProtocol protocol = spy(new BinaryProtocol(linkManager, stream));
+            linkManager.setBinaryProtocolForTests(protocol);
+            stubFsImageResponses(protocol, new byte[0], events, true);
+
+            assertEquals("Failed to located .ini",
+                protocol.connectAndReadConfiguration(new BinaryProtocol.Arguments(false), null));
+
+            assertTrue(events.indexOf("ECU_IMAGE_SIZE_COMMAND") >= 0,
+                "the ECU filesystem query must be attempted");
+            assertTrue(events.indexOf("ECU_IMAGE_SIZE_COMMAND") < events.indexOf("COMPLETE"));
+            assertTrue(events.indexOf("COMPLETE") < events.indexOf("manual-picker"));
+            assertTrue(provider.pickerRequested);
+            assertEquals(signature, provider.pickerSignature);
+            assertEquals(port, provider.pickerPort);
+            assertEquals(protocol.getConnectionGeneration(), provider.pickerGeneration);
+            assertEquals(1, provider.lookups.size());
+        } finally {
+            BinaryProtocol.iniFileProvider = previousProvider;
+            linkManager.COMMUNICATION_EXECUTOR.shutdownNow();
+            stream.close();
+        }
+    }
+
+    @Test
+    public void staleConnectionDoesNotAttemptEcuIniPullOrRequestPicker() throws Exception {
+        String signature = "unparseable-test-signature";
+        String port = "COM_INI_STALE";
+        List<String> events = new ArrayList<>();
+        RecordingIniProvider provider = new RecordingIniProvider(events, true);
+        IniFileProvider previousProvider = BinaryProtocol.iniFileProvider;
+        BinaryProtocol.iniFileProvider = provider;
+        LinkManager linkManager = new LinkManager().setNeedPullData(false);
+        TestStream stream = new TestStream(signature);
+        provider.cancelConnection = stream::close;
+        linkManager.start(port, ConnectionStatusLogic.Listener.VOID);
+        try {
+            BinaryProtocol protocol = spy(new BinaryProtocol(linkManager, stream));
+            linkManager.setBinaryProtocolForTests(protocol);
+            stubFsImageResponses(protocol, new byte[0], events, true);
+
+            assertTrue(protocol.connectAndReadConfiguration(new BinaryProtocol.Arguments(false), null)
+                .contains("cancelled"));
+
+            assertFalse(events.contains("ECU_IMAGE_SIZE_COMMAND"));
+            assertFalse(events.contains("manual-picker"));
+            assertFalse(provider.pickerRequested);
+            assertEquals(1, provider.lookups.size());
+        } finally {
+            BinaryProtocol.iniFileProvider = previousProvider;
+            linkManager.COMMUNICATION_EXECUTOR.shutdownNow();
+            stream.close();
+        }
     }
 
     @Test
@@ -801,6 +946,134 @@ public class BinaryProtocolTest {
             assertEquals(5, rangeReads.get());
         } finally {
             link.COMMUNICATION_EXECUTOR.shutdownNow();
+        }
+    }
+
+    private static final class RecordingIniProvider implements IniFileProvider {
+        final List<LookupCall> lookups = new ArrayList<>();
+        final List<String> events;
+        final boolean cancelFirstLookup;
+        IniFileModel ini;
+        Runnable cancelConnection = () -> {};
+        boolean pickerRequested;
+        String pickerSignature;
+        String pickerPort;
+        long pickerGeneration;
+
+        RecordingIniProvider(List<String> events, boolean cancelFirstLookup) {
+            this.events = events;
+            this.cancelFirstLookup = cancelFirstLookup;
+        }
+
+        @Override
+        public IniFileModel provide(String signature) throws IniNotFoundException {
+            throw new IniNotFoundException("unexpected unscoped INI lookup");
+        }
+
+        @Override
+        public IniFileModel provide(String signature, String port, long generation,
+                                    java.util.function.BooleanSupplier connectionCurrent)
+                throws IniNotFoundException {
+            lookups.add(new LookupCall(signature, port, generation, connectionCurrent));
+            events.add("lookup-" + lookups.size());
+            if (lookups.size() == 1) {
+                if (cancelFirstLookup) {
+                    cancelConnection.run();
+                    throw new IniNotFoundException("INI lookup cancelled because the connection is no longer current");
+                }
+                throw new IniNotFoundException("matching INI unavailable");
+            }
+            reportProgress(signature, port, generation, connectionCurrent,
+                com.opensr5.ini.IniLocator.LookupStage.COMPLETE, 0, 0);
+            return ini;
+        }
+
+        @Override
+        public void reportProgress(String signature, String port, long generation,
+                                   java.util.function.BooleanSupplier connectionCurrent,
+                                   com.opensr5.ini.IniLocator.LookupStage stage, int completed, int total) {
+            if (connectionCurrent.getAsBoolean()) {
+                events.add(stage.name());
+            }
+        }
+
+        @Override
+        public void requestManualPicker(String signature, String port, long generation,
+                                        java.util.function.BooleanSupplier connectionCurrent) {
+            if (connectionCurrent.getAsBoolean()) {
+                pickerRequested = true;
+                pickerSignature = signature;
+                pickerPort = port;
+                pickerGeneration = generation;
+                events.add("manual-picker");
+            }
+        }
+    }
+
+    private static final class LookupCall {
+        final String signature;
+        final String port;
+        final long generation;
+        final java.util.function.BooleanSupplier connectionCurrent;
+
+        LookupCall(String signature, String port, long generation,
+                   java.util.function.BooleanSupplier connectionCurrent) {
+            this.signature = signature;
+            this.port = port;
+            this.generation = generation;
+            this.connectionCurrent = connectionCurrent;
+        }
+    }
+
+    private static void stubFsImageResponses(BinaryProtocol protocol, byte[] image,
+                                             List<String> events, boolean failAtSize) {
+        doAnswer(invocation -> {
+            char command = invocation.getArgument(0);
+            byte[] payload = invocation.getArgument(1);
+            if (command == Integration.TS_READ32_COMMAND) {
+                int page = readIntLe(payload, 0);
+                if (page == FsImageReader.TS_PAGE_FS_IMAGE_SIZE) {
+                    events.add("ECU_IMAGE_SIZE_COMMAND");
+                    if (failAtSize) {
+                        return new byte[]{Integration.TS_RESPONSE_OK, 0, 0, 0, 0};
+                    }
+                    return new byte[]{Integration.TS_RESPONSE_OK,
+                        (byte) image.length, (byte) (image.length >>> 8),
+                        (byte) (image.length >>> 16), (byte) (image.length >>> 24)};
+                }
+                int offset = readIntLe(payload, 4);
+                int count = readIntLe(payload, 8);
+                byte[] response = new byte[count + 1];
+                response[0] = Integration.TS_RESPONSE_OK;
+                System.arraycopy(image, offset, response, 1, count);
+                return response;
+            }
+            if (command == Integration.TS_CRC32_CHECK_COMMAND) {
+                int crc = IoHelper.getCrc32(image);
+                return new byte[]{Integration.TS_RESPONSE_OK, (byte) (crc >>> 24),
+                    (byte) (crc >>> 16), (byte) (crc >>> 8), (byte) crc};
+            }
+            throw new AssertionError("unexpected command " + command);
+        }).when(protocol).executeCommand(anyChar(), any(byte[].class), anyString());
+    }
+
+    private static int readIntLe(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xff)
+            | ((bytes[offset + 1] & 0xff) << 8)
+            | ((bytes[offset + 2] & 0xff) << 16)
+            | ((bytes[offset + 3] & 0xff) << 24);
+    }
+
+    private static byte[] readResource(String name) throws Exception {
+        try (InputStream in = BinaryProtocolTest.class.getResourceAsStream(name)) {
+            assertNotNull(in, "test resource not found on classpath: " + name);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
         }
     }
 

@@ -33,6 +33,9 @@ public class FsImageReader {
     public interface ProgressListener {
         ProgressListener NONE = (bytesRead, totalBytes) -> {};
         void onProgress(int bytesRead, int totalBytes);
+
+        default void onVerifying() {
+        }
     }
 
     public static byte[] readImage(BinaryProtocol bp) {
@@ -53,6 +56,7 @@ public class FsImageReader {
             throw new IllegalStateException("FS image read failed with both chunk sizes");
         }
 
+        progress.onVerifying();
         int expectedCrc = readImageCrc(bp, totalSize);
         int actualCrc = IoHelper.getCrc32(image);
         if (expectedCrc != actualCrc) {
