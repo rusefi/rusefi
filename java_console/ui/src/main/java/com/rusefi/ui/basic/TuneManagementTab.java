@@ -439,6 +439,7 @@ public class TuneManagementTab {
         try {
             pages = new TreeMap<>(TuneLoadPreparation.openOffline(result.msq, result.ini));
         } catch (RuntimeException ex) {
+            log.error("Failed to open tune " + path, ex);
             JOptionPane.showMessageDialog(totalContent, "Failed to open tune: " + ex.getMessage(),
                 "Open Tune", JOptionPane.ERROR_MESSAGE);
             return;

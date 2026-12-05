@@ -456,36 +456,38 @@ public class ExpressionEvaluator {
 
     private static Map<String, Double> resolveVariables(String expression, IniFileModel ini,
                                                          Function<IniField, Double> ecuValue, Map<String, Double> outputValues) {
-        return resolveVariables(expression, ini, ecuValue, outputValues, new TreeSet<>(String.CASE_INSENSITIVE_ORDER));
+        return resolveSavedVariables(expression, ini, name -> {
+            if (ini.getPcVariableNames().contains(name)) {
+                return null; // PC definitions have no ECU bytes or live output value.
+            }
+            Double output = outputValues.get(name);
+            return output != null ? output : ini.findIniField(name).map(ecuValue).orElse(null);
+        });
     }
 
-    private static Map<String, Double> resolveVariables(String expression, IniFileModel ini, Function<IniField, Double> ecuValue,
-                                                         Map<String, Double> outputValues, Set<String> resolving) {
+    /** Explicit values take precedence over INI defaults, maintained PC variables and derived channels. */
+    public static Map<String, Double> resolveSavedVariables(String expression, IniFileModel ini, Function<String, Double> valueByName) {
+        return resolveVariables(expression, ini, valueByName, new TreeSet<>(String.CASE_INSENSITIVE_ORDER));
+    }
+
+    private static Map<String, Double> resolveVariables(String expression, IniFileModel ini, Function<String, Double> valueByName,
+                                                         Set<String> resolving) {
         Map<String, Double> context = new HashMap<>();
         for (String name : extractVariables(expression)) {
             if (!resolving.add(name)) {
                 continue;
             }
             try {
-                Double value;
-                if (ini.getPcScalarVariables().contains(name)) {
+                Double value = valueByName.apply(name);
+                if (value == null && ini.getPcScalarVariables().contains(name)) {
                     String maintained = ini.getMaintainedPcVariableExpressions().get(name);
                     // A missing dependency or cycle must not silently select the default.
                     value = maintained == null ? ini.getPcVariableDefaults().get(name)
-                        : tryEvaluateWithContext(maintained, resolveVariables(maintained, ini, ecuValue, outputValues, resolving));
-                } else if (ini.getPcVariableNames().contains(name)) {
-                    // PC enum/array definitions are not backed by ECU bytes.
-                    continue;
-                } else {
-                    value = outputValues.get(name);
-                    if (value == null) {
-                        value = ini.findIniField(name).map(ecuValue).orElse(null);
-                    }
-                    if (value == null) {
-                        String channel = ini.getExpressionOutputChannel(name);
-                        if (channel != null) {
-                            value = tryEvaluateWithContext(channel, resolveVariables(channel, ini, ecuValue, outputValues, resolving));
-                        }
+                        : tryEvaluateWithContext(maintained, resolveVariables(maintained, ini, valueByName, resolving));
+                } else if (value == null && !ini.getPcVariableNames().contains(name)) {
+                    String channel = ini.getExpressionOutputChannel(name);
+                    if (channel != null) {
+                        value = tryEvaluateWithContext(channel, resolveVariables(channel, ini, valueByName, resolving));
                     }
                 }
                 if (value != null) {
