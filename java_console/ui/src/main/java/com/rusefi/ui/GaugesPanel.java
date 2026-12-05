@@ -20,6 +20,8 @@ import org.jetbrains.annotations.NotNull;
 import javax.swing.*;
 import javax.swing.event.MenuEvent;
 import javax.swing.event.MenuListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.io.File;
@@ -63,6 +65,8 @@ public class GaugesPanel {
     static final String LOAD_LAYOUT = "Load layout…";
     static final String RESET = "Reset layout…";
     static final String INDICATORS = "Indicators";
+    static final String INDICATORS_HIDDEN =
+        "The indicators are hidden. Go to View > Indicators to show them.";
 
     private final JPanel content = new JPanel(new BorderLayout());
     private final GaugesGrid gauges;
@@ -79,6 +83,8 @@ public class GaugesPanel {
     private final JMenuItem addGaugeItem = new JMenuItem("Add gauge…");
     private final JMenuItem editLayoutItem = new JMenuItem(EDIT_LAYOUT);
     private final JMenu indicatorsMenu = new JMenu(INDICATORS);
+    /** Stands in for {@link #indicatorsMenu} while View > Indicators is off, and says how to turn them on. */
+    private final JMenuItem indicatorsHiddenItem = new JMenuItem(INDICATORS);
     private final JButton editDashboardButton = new JButton(EDIT_DASHBOARD, new EditIcon());
     private final JButton doneEditingButton = new JButton(DONE_EDITING);
     private final JButton undoButton = new JButton(UNDO);
@@ -241,6 +247,25 @@ public class GaugesPanel {
             }
         });
         editMenu.add(indicatorsMenu);
+        indicatorsHiddenItem.setToolTipText("The indicators are hidden; show them from the View menu");
+        indicatorsHiddenItem.addActionListener(e -> JOptionPane.showMessageDialog(content, INDICATORS_HIDDEN,
+            INDICATORS, JOptionPane.INFORMATION_MESSAGE));
+        editMenu.add(indicatorsHiddenItem);
+        editMenu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                updateIndicatorsItems();
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        updateIndicatorsItems();
         editMenu.addSeparator();
 
         JMenuItem saveLayout = new JMenuItem(SAVE_LAYOUT);
@@ -265,6 +290,16 @@ public class GaugesPanel {
         rightUpperPanel.add(new JoinedButtons(editDashboardButton));
 
         return rightUpperPanel;
+    }
+
+    private void updateIndicatorsItems() {
+        boolean shown = uiContext.indicatorStripSettings.isStripVisible();
+        indicatorsMenu.setVisible(shown);
+        indicatorsHiddenItem.setVisible(!shown);
+    }
+
+    JMenuItem getIndicatorsHiddenItemForTests() {
+        return indicatorsHiddenItem;
     }
 
     private void chooseLayoutFile(boolean save) {
