@@ -43,7 +43,9 @@ bool isStarterEngaged() {
 bool doStopCranking() {
 	const bool wasStarterEngaged = isStarterEngaged();
 	enginePins.starterControl.setValue(0);
-	return wasStarterEngaged;
+	// The write is dropped while the pin is owned by a bench test or HW QC mode,
+	// see OutputPin::setValue. Report a release only if the starter really turned off.
+	return wasStarterEngaged && !isStarterEngaged();
 }
 
 void startStopButtonToggle() {

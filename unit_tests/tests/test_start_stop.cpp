@@ -72,9 +72,9 @@ TEST_F(StartStopTest, benchTestKeepsStarterAndReportsNoRelease) {
 
 	slowStartStopButtonCallback();
 	EXPECT_TRUE(isStarterEngaged());
-	// todo: nothing was released, yet this reports a release, which is what makes
-	// "Cranking timeout" print on every slow callback for the whole bench pulse.
-	EXPECT_TRUE(doStopCranking());
+	// Nothing was released, so no release is reported: this keeps "Cranking timeout"
+	// from printing on every slow callback for the whole bench pulse.
+	EXPECT_FALSE(doStopCranking());
 	EXPECT_TRUE(isStarterEngaged());
 
 	// The bench test's own forced write still turns the starter off.
