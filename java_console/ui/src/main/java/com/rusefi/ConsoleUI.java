@@ -404,6 +404,9 @@ public class ConsoleUI {
         // on-screen log buffer size is the Messages tab's setting.
         Node messagesConfig = getConfig().getRoot().getChild("messages");
         WarningPanel statusStrip = new WarningPanel(messagesConfig, uiContext);
+        // The startup content is replaced during handoff; keep ECU INI lookup status in this visible owner.
+        StartupFrame.registerConsoleIniProgressHost(mainFrame.getFrame().getFrame(),
+            statusStrip::setIniLookupProgress);
         consoleCard.add(statusStrip.getPanel(messagesConfig), BorderLayout.SOUTH);
 
         WizardContainer wizardContainer = new WizardContainer(uiContext);
@@ -886,6 +889,7 @@ console live data tab is broken #8402
         mainFrame.getFrame().getFrame().addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
+                StartupFrame.unregisterConsoleIniProgressHost(mainFrame.getFrame().getFrame());
                 releaseOutputPolling();
             }
         });

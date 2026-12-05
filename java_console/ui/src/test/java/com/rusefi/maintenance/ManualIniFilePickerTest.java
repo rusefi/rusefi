@@ -122,6 +122,60 @@ class ManualIniFilePickerTest {
     }
 
     @Test
+    void consoleHandoffLookupFailureShowsPickerOnVisibleFrameGlassPane() {
+        JRootPane rootPane = new JRootPane();
+        JPanel connect = new JPanel();
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Firmware", new JPanel());
+        tabs.addTab("Connect", connect);
+        rootPane.setContentPane(tabs);
+        ManualIniFilePicker.registerStartupHostWithLookupProgress(rootPane, tabs, connect, () -> {},
+            ignored -> {}, port -> true, () -> null);
+        ManualIniFilePicker.useConsoleGlassPanePicker(rootPane);
+        ManualIniFilePicker.StartupHost host = (ManualIniFilePicker.StartupHost)
+            rootPane.getClientProperty(ManualIniFilePicker.class.getName() + ".startupHost");
+
+        ManualIniFilePicker.applyLookupProgressForTests(host, "missing-signature", "ttyACM1", 1,
+            IniLocator.LookupProgress.stage(IniLocator.LookupStage.COMPLETE));
+        ManualIniFilePicker.showPicker(rootPane, rootPane, "missing-signature", (signature, file) -> null);
+
+        assertSame(connect, tabs.getComponentAt(1), "detached startup tabs must not receive the fallback picker");
+        assertTrue(rootPane.getGlassPane().isVisible());
+        assertNotNull(findChooser(rootPane.getGlassPane()));
+
+        clickCancel(rootPane.getGlassPane());
+        assertFalse(rootPane.getGlassPane().isVisible());
+        assertSame(connect, tabs.getComponentAt(1));
+    }
+
+    @Test
+    void consoleRecoveryAcceptsLiveRenumberedPortAndRejectsStalePortGeneration() {
+        JRootPane rootPane = new JRootPane();
+        JTabbedPane tabs = new JTabbedPane();
+        JPanel connect = new JPanel();
+        tabs.addTab("Connect", connect);
+        AtomicReference<String> livePort = new AtomicReference<>("ttyACM0");
+        AtomicReference<IniLocator.LookupProgress> received = new AtomicReference<>();
+        ManualIniFilePicker.registerStartupHostWithLookupProgress(rootPane, tabs, connect, () -> {},
+            received::set, port -> port != null && port.equals(livePort.get()), () -> null);
+        livePort.set("ttyACM1");
+        ManualIniFilePicker.StartupHost host = (ManualIniFilePicker.StartupHost)
+            rootPane.getClientProperty(ManualIniFilePicker.class.getName() + ".startupHost");
+        IniLocator.LookupProgress currentProgress = new IniLocator.LookupProgress(
+            IniLocator.LookupStage.ECU_INI_LOADING, 0, 0, 0, 1);
+
+        ManualIniFilePicker.applyLookupProgressForTests(host, "same-signature", "ttyACM1", 2, currentProgress);
+        assertSame(currentProgress, received.get(), "the live LinkManager target should own recovery after renumbering");
+
+        ManualIniFilePicker.applyLookupProgressForTests(host, "same-signature", "ttyACM0", 1,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_INI_LOADING, 0, 0, 0, 2));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "same-signature", "ttyACM1", 1,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_INI_LOADING, 0, 0, 0, 3));
+
+        assertSame(currentProgress, received.get(), "old-port and old-generation progress must remain filtered");
+    }
+
+    @Test
     void startupPickerLeavesTabsAccessibleAndCancelRestoresConnectContent() {
         JRootPane rootPane = new JRootPane();
         JPanel connect = new JPanel();
@@ -472,6 +526,59 @@ class ManualIniFilePickerTest {
         assertEquals(4, progress.size(),
             "no late root callback can revive progress after terminal completion");
         assertEquals(IniLocator.LookupStage.COMPLETE, progress.get(3).stage);
+    }
+
+    @Test
+    void ecuImageStagesRespectTargetGenerationAndResolvedConnectionClosesProgress() {
+        JRootPane rootPane = new JRootPane();
+        JPanel connect = new JPanel();
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Connect", connect);
+        rootPane.setContentPane(tabs);
+        List<IniLocator.LookupProgress> progress = new ArrayList<>();
+        ManualIniFilePicker.registerStartupHostWithLookupProgress(rootPane, tabs, connect, () -> {},
+            progress::add, "COM-A"::equals, null);
+        ManualIniFilePicker.StartupHost host = (ManualIniFilePicker.StartupHost) rootPane.getClientProperty(
+            ManualIniFilePicker.class.getName() + ".startupHost");
+
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.BUNDLED_INI, 0, 0, 0, 1));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 9,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_IMAGE_SIZE, 0, 0, 0, 2));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "other-signature", "COM-B", 11,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_IMAGE_SIZE, 0, 0, 0, 3));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_IMAGE_SIZE, 0, 0, 0, 4));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD, 128, 512, 0, 5));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_IMAGE_VERIFY, 0, 0, 0, 6));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_INI_EXTRACTION, 0, 0, 0, 7));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_INI_LOADING, 0, 0, 0, 8));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.COMPLETE, 0, 0, 0, 9));
+        ManualIniFilePicker.applyLookupProgressForTests(host, "signature", "COM-A", 10,
+            new IniLocator.LookupProgress(IniLocator.LookupStage.ECU_INI_LOADING, 0, 0, 0, 10));
+
+        assertEquals(List.of(
+            IniLocator.LookupStage.BUNDLED_INI,
+            IniLocator.LookupStage.ECU_IMAGE_SIZE,
+            IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD,
+            IniLocator.LookupStage.ECU_IMAGE_VERIFY,
+            IniLocator.LookupStage.ECU_INI_EXTRACTION,
+            IniLocator.LookupStage.ECU_INI_LOADING,
+            IniLocator.LookupStage.COMPLETE),
+            progress.stream().map(update -> update.stage).collect(java.util.stream.Collectors.toList()));
+
+        ManualIniFilePicker.applySearchResolvedForTests(host, "signature", "COM-A", 10);
+
+        assertNull(ManualIniFilePicker.activeRecoveryPort(),
+            "successful resolution for the owning generation clears its recovery state");
+        assertEquals(IniLocator.LookupStage.COMPLETE, progress.get(progress.size() - 1).stage);
+        assertEquals(8, progress.size(),
+            "resolved cleanup emits a terminal update but no late ECU stage can revive progress");
     }
 
     @Test

@@ -439,6 +439,25 @@ public class RealIniFileProviderManualPickerTest {
     }
 
     @Test
+    public void connectionFallbackDefersManualPickerUntilEcuFallbackFails() {
+        List<String> events = new ArrayList<>();
+        RealIniFileProvider.manualPicker = ignored -> events.add("manual-picker");
+        RealIniFileProvider provider = new RealIniFileProvider(
+            (signature, location, allowDownload) -> null, true,
+            (signature, progress) -> IniLocator.RootSearchResult.unavailable(),
+            (signature, source) -> null,
+            signature -> null);
+
+        assertThrows(IniNotFoundException.class,
+            () -> provider.provide(MISSING_SIGNATURE, "COM_TEST", 1, () -> true));
+        events.add("ecu-fallback");
+        provider.finishProgress(MISSING_SIGNATURE, "COM_TEST", 1, () -> true);
+        provider.requestManualPicker(MISSING_SIGNATURE, "COM_TEST", 1, () -> true);
+
+        assertEquals(List.of("ecu-fallback", "manual-picker"), events);
+    }
+
+    @Test
     public void unrelatedMissingProbeStillSuppliesPortForUiOwnershipFiltering() {
         AtomicReference<String> fallbackPort = new AtomicReference<>();
         AtomicInteger fallbackEvents = new AtomicInteger();

@@ -136,6 +136,13 @@ so the protocol and INI provider remain free of Swing dependencies.
 Repeated scanner probes for the same missing signature do not repeatedly
 open that picker.
 
+When the startup frame is reused for `ConsoleUI`, its startup-host registration
+continues to route lookup progress and recovery ownership, but the startup tabs
+are no longer visible. The handoff switches the manual picker to the frame's
+glass pane before replacing that content, and recovery ownership follows
+`LinkManager.getLastTriedPort()` so USB port renumbering does not pin recovery
+to the original splash port.
+
 The [`UIContext`](../../java_console/ui/src/main/java/com/rusefi/ui/UIContext.java)
 is the main window's access point for its LinkManager, INI, working tune,
 offline status, and [`SensorLogger`](../../java_console/ecu_shared/src/main/java/com/rusefi/sensor_logs/SensorLogger.java).

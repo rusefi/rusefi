@@ -128,6 +128,10 @@ public class StartupFrame {
     // typical scan -> auto-connect on a slow machine so the controls never flash before auto-connect.
     private static final int REVEAL_CONTROLS_DELAY_MS = 4000;
     private static final int INI_LOOKUP_INDICATOR_DELAY_MS = 175;
+    private static final String SCANNING_FOR_ECU = "Scanning for ECU…";
+    private static final String CONSOLE_INI_PROGRESS_CONSUMER =
+        StartupFrame.class.getName() + ".consoleIniProgressConsumer";
+    private static final String PENDING_INI_PROGRESS = StartupFrame.class.getName() + ".pendingIniProgress";
 
     private final JFrame frame;
     /**
@@ -204,15 +208,17 @@ public class StartupFrame {
     private final JPanel rootContent = new JPanel(new CardLayout());
     private UnsupportedEcuCardHost unsupportedEcuHost;
     private final JPanel rollbackPicker = new JPanel(new BorderLayout());
-    // The large "scanning" card shown first (#9715); its status line is updated to "Connecting to X…"
-    // if a single-ECU auto-connect fires before the controls are revealed.
-    private JLabel scanningStatusLabel;
+    // Shared status and progress display on the large "scanning" card shown first (#9715).
     private JLabel iniSearchStatusLabel;
     private JPanel iniSearchProgressArea;
     private JProgressBar iniSearchProgressBar;
     private IniLookupProgressDisplay iniLookupProgressDisplay;
+    private JPanel startupTabs;
+    private JComponent connectStatusRow;
+    private String iniLookupIdleStatus = SCANNING_FOR_ECU;
     private Timer revealControlsTimer;
     private boolean controlsRevealed = false;
+    private boolean consoleFrameHandoff = false;
     private WizardContainer wizardContainer;
     private PortResult autoConnectedPort;
     private Thread autoConnectThread;
@@ -601,8 +607,7 @@ public class StartupFrame {
         JPanel startupContent = new JPanel(new BorderLayout());
         JPanel applicationUpdateOffer = startupUpdateActions.getSoftwareUpdateOffer();
         startupContent.add(applicationUpdateOffer, BorderLayout.NORTH);
-        JPanel startupTabs = new JPanel(new BorderLayout());
-        startupTabs.add(iniSearchProgressArea, BorderLayout.NORTH);
+        startupTabs = new JPanel(new BorderLayout());
         startupTabs.add(outerTabs, BorderLayout.CENTER);
         startupContent.add(startupTabs, BorderLayout.CENTER);
         rootContent.add(startupContent, CARD_STARTUP);
@@ -895,18 +900,23 @@ public class StartupFrame {
         JPanel statusArea = new JPanel(new BorderLayout());
         statusArea.setOpaque(false);
         statusArea.add(noPortsMessage, BorderLayout.NORTH);
-        iniSearchStatusLabel = new JLabel("", SwingConstants.CENTER);
+        iniSearchStatusLabel = new JLabel(SCANNING_FOR_ECU, SwingConstants.CENTER);
+        iniSearchStatusLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        iniSearchStatusLabel.setFont(iniSearchStatusLabel.getFont().deriveFont(Font.BOLD, 18f));
         iniSearchProgressBar = new JProgressBar();
         iniSearchProgressBar.setIndeterminate(true);
-        iniSearchProgressBar.setPreferredSize(new Dimension(240, 16));
+        iniSearchProgressBar.setPreferredSize(new Dimension(320, 28));
         iniSearchProgressArea = new JPanel(new BorderLayout(0, 4));
         iniSearchProgressArea.setOpaque(false);
         iniSearchProgressArea.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
         iniSearchProgressArea.add(iniSearchStatusLabel, BorderLayout.NORTH);
-        iniSearchProgressArea.add(iniSearchProgressBar, BorderLayout.SOUTH);
-        iniSearchProgressArea.setVisible(false);
+        JPanel centeredProgressBar = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        centeredProgressBar.setOpaque(false);
+        centeredProgressBar.add(iniSearchProgressBar);
+        iniSearchProgressArea.add(centeredProgressBar, BorderLayout.SOUTH);
         iniLookupProgressDisplay = new IniLookupProgressDisplay(
-            iniSearchProgressArea, iniSearchStatusLabel, this::revealControls);
+            iniSearchStatusLabel, iniSearchProgressBar,
+            this::showIniLookupProgress, this::hideIniLookupProgress, () -> iniLookupIdleStatus);
         JPanel dfuArea = new JPanel(new BorderLayout());
         dfuArea.setOpaque(false);
         dfuArea.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
@@ -925,7 +935,8 @@ public class StartupFrame {
         });
         dfuArea.setVisible(dfuBanner.isVisible());
         statusArea.add(dfuArea, BorderLayout.SOUTH);
-        startupCard.addRow(StartupCard.fullWidth(statusArea), 0);
+        connectStatusRow = StartupCard.fullWidth(statusArea);
+        startupCard.addRow(connectStatusRow, 0);
 
         startupCard.addRow(StartupCard.fullWidth(connectPanel), 20);
 
@@ -1165,7 +1176,12 @@ public class StartupFrame {
         // Reuse this maximized splash frame for the console
         log.info("connect: handing off splash frame to ConsoleUI");
         prepareForHandoff();
+        consoleFrameHandoff = true;
+        ManualIniFilePicker.useConsoleGlassPanePicker(frame.getRootPane());
         LoadingOverlay.show(frame, "Loading " + UiProperties.getDisplayName() + "…", LogoHelper.createLogoLabel());
+        if (iniSearchPending && iniLookupProgressDisplay.isProgressShown()) {
+            showIniLookupProgress(iniLookupProgressDisplay.latestProgress());
+        }
         SwingUtilities.invokeLater(() ->
             new ConsoleUI(uiContext, selectedPort.port, selectedPort.type, alreadyConnected,
                 frame, unsupportedEcuHost, connectivityContext, softwareUpdateCoordinator));
@@ -1324,6 +1340,8 @@ public class StartupFrame {
         offlineConsoleOpen = true;
         // Shared teardown-without-dispose; keeps the scanner alive for later auto-connect.
         prepareForHandoff();
+        consoleFrameHandoff = true;
+        ManualIniFilePicker.useConsoleGlassPanePicker(frame.getRootPane());
         LoadingOverlay.show(frame, "Loading " + UiProperties.getDisplayName() + "…", LogoHelper.createLogoLabel());
         SwingUtilities.invokeLater(() ->
             new ConsoleUI(uiContext, ini, image, frame, unsupportedEcuHost, connectivityContext,
@@ -1384,9 +1402,7 @@ public class StartupFrame {
         if (revealControlsTimer != null) {
             revealControlsTimer.stop();
         }
-        if (scanningStatusLabel != null) {
-            scanningStatusLabel.setText("Connecting to " + target.port + "…");
-        }
+        setIniLookupIdleStatus("Connecting to " + target.port + "…");
         // Pin the target while connecting so the scanner never reopens the same stream when its
         // normal identity-cache TTL expires. DeviceSessionManager keeps it pinned after handoff.
         connectivityContext.getPortScanner().cachePort(target);
@@ -1449,19 +1465,9 @@ public class StartupFrame {
         }
         inner.add(Box.createVerticalStrut(16));
 
-        scanningStatusLabel = new JLabel("Scanning for ECU…");
-        scanningStatusLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        scanningStatusLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        scanningStatusLabel.setFont(scanningStatusLabel.getFont().deriveFont(Font.BOLD, 18f));
-        inner.add(scanningStatusLabel);
+        iniSearchProgressArea.setAlignmentX(Component.CENTER_ALIGNMENT);
+        inner.add(iniSearchProgressArea);
         inner.add(Box.createVerticalStrut(16));
-
-        JProgressBar progressBar = new JProgressBar();
-        progressBar.setIndeterminate(true);
-        progressBar.setPreferredSize(new Dimension(320, 28));
-        progressBar.setMaximumSize(progressBar.getPreferredSize());
-        progressBar.setAlignmentX(Component.CENTER_ALIGNMENT);
-        inner.add(progressBar);
 
         // Center the inner block in the maximized window.
         JPanel centered = new JPanel(new GridBagLayout());
@@ -1501,29 +1507,130 @@ public class StartupFrame {
         if (revealControlsTimer != null) {
             revealControlsTimer.stop();
         }
+        if (iniLookupProgressDisplay.isProgressShown()) {
+            showIniLookupProgress(iniLookupProgressDisplay.latestProgress());
+        }
         showCard(CARD_STARTUP);
+    }
+
+    private void showIniLookupProgress(IniLocator.LookupProgress progress) {
+        if (consoleFrameHandoff) {
+            Consumer<IniLocator.LookupProgress> consoleProgress = consoleProgressConsumer(frame.getRootPane());
+            if (consoleProgress != null) {
+                publishConsoleIniProgress(frame.getRootPane(), progress);
+            } else {
+                LoadingOverlay.updateProgress(frame, iniSearchStatusLabel.getText(),
+                    progress.completedRoots, progress.totalRoots,
+                    progress.stage == IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD);
+            }
+        } else if (controlsRevealed) {
+            moveProgressAreaToConnectCard(iniSearchProgressArea, startupCard, connectStatusRow);
+        }
+    }
+
+    private void hideIniLookupProgress() {
+        if (iniSearchProgressArea.getParent() == startupCard) {
+            iniSearchProgressArea.setVisible(false);
+            startupCard.revalidate();
+            startupCard.repaint();
+        }
+    }
+
+    static void moveProgressAreaToConnectCard(JPanel progressArea, StartupCard connectCard,
+                                              Component connectionStatusRow) {
+        Container parent = progressArea.getParent();
+        if (parent != connectCard) {
+            if (parent != null) {
+                parent.remove(progressArea);
+            }
+            int statusIndex = connectCard.getComponentZOrder(connectionStatusRow);
+            connectCard.add(progressArea, statusIndex < 0 ? connectCard.getComponentCount() : statusIndex + 1);
+        }
+        progressArea.setAlignmentX(Component.CENTER_ALIGNMENT);
+        progressArea.setVisible(true);
+        connectCard.revalidate();
+        connectCard.repaint();
+        if (parent != null) {
+            parent.revalidate();
+            parent.repaint();
+        }
+    }
+
+    private void setIniLookupIdleStatus(String status) {
+        iniLookupIdleStatus = status;
+        if (!iniSearchPending && iniSearchStatusLabel != null) {
+            iniSearchStatusLabel.setText(status);
+        }
     }
 
     private void updateIniLookupProgress(IniLocator.LookupProgress progress) {
         if (progress.stage == IniLocator.LookupStage.COMPLETE) {
             iniSearchPending = false;
+            frame.getRootPane().putClientProperty(PENDING_INI_PROGRESS, null);
+            if (consoleFrameHandoff) {
+                publishConsoleIniProgress(frame.getRootPane(), progress);
+                LoadingOverlay.completeProgress(frame);
+            }
         } else {
             iniSearchPending = true;
+            frame.getRootPane().putClientProperty(PENDING_INI_PROGRESS, progress);
         }
         iniLookupProgressDisplay.accept(progress);
     }
 
+    static void registerConsoleIniProgressHost(JFrame frame, Consumer<IniLocator.LookupProgress> consumer) {
+        registerConsoleIniProgressHost(frame.getRootPane(), consumer);
+        Object pending = frame.getRootPane().getClientProperty(PENDING_INI_PROGRESS);
+        if (pending instanceof IniLocator.LookupProgress) {
+            LoadingOverlay.completeProgress(frame);
+        }
+    }
+
+    static void registerConsoleIniProgressHost(JRootPane rootPane,
+                                               Consumer<IniLocator.LookupProgress> consumer) {
+        rootPane.putClientProperty(CONSOLE_INI_PROGRESS_CONSUMER, consumer);
+        Object pending = rootPane.getClientProperty(PENDING_INI_PROGRESS);
+        if (pending instanceof IniLocator.LookupProgress) {
+            consumer.accept((IniLocator.LookupProgress) pending);
+        }
+    }
+
+    static void unregisterConsoleIniProgressHost(JFrame frame) {
+        frame.getRootPane().putClientProperty(CONSOLE_INI_PROGRESS_CONSUMER, null);
+        frame.getRootPane().putClientProperty(PENDING_INI_PROGRESS, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Consumer<IniLocator.LookupProgress> consoleProgressConsumer(JRootPane rootPane) {
+        Object consumer = rootPane.getClientProperty(CONSOLE_INI_PROGRESS_CONSUMER);
+        return consumer instanceof Consumer ? (Consumer<IniLocator.LookupProgress>) consumer : null;
+    }
+
+    static void publishConsoleIniProgress(JRootPane rootPane, IniLocator.LookupProgress progress) {
+        Consumer<IniLocator.LookupProgress> consumer = consoleProgressConsumer(rootPane);
+        if (consumer != null) {
+            consumer.accept(progress);
+        }
+    }
+
     static final class IniLookupProgressDisplay {
-        private final JPanel area;
         private final JLabel label;
-        private final Runnable revealControls;
+        private final JProgressBar progressBar;
+        private final Consumer<IniLocator.LookupProgress> showProgress;
+        private final Runnable hideProgress;
+        private final Supplier<String> idleStatus;
         private Timer timer;
         private IniLocator.LookupProgress latest;
+        private boolean progressShown;
 
-        IniLookupProgressDisplay(JPanel area, JLabel label, Runnable revealControls) {
-            this.area = area;
+        IniLookupProgressDisplay(JLabel label, JProgressBar progressBar,
+                                 Consumer<IniLocator.LookupProgress> showProgress,
+                                 Runnable hideProgress, Supplier<String> idleStatus) {
             this.label = label;
-            this.revealControls = revealControls;
+            this.progressBar = progressBar;
+            this.showProgress = showProgress;
+            this.hideProgress = hideProgress;
+            this.idleStatus = idleStatus;
         }
 
         void accept(IniLocator.LookupProgress progress) {
@@ -1533,14 +1640,17 @@ public class StartupFrame {
                     timer.stop();
                     timer = null;
                 }
-                label.setText("");
-                setVisible(false);
+                progressShown = false;
+                label.setText(idleStatus.get());
+                setProgressIndeterminate(true);
+                hideProgress.run();
                 return;
             }
 
             latest = progress;
-            if (area.isVisible()) {
+            if (progressShown) {
                 render(progress);
+                showProgress.accept(progress);
             } else if (timer == null) {
                 timer = new Timer(INI_LOOKUP_INDICATOR_DELAY_MS, event -> {
                     timer.stop();
@@ -1549,9 +1659,9 @@ public class StartupFrame {
                     if (buffered == null) {
                         return;
                     }
-                    revealControls.run();
+                    progressShown = true;
                     render(buffered);
-                    setVisible(true);
+                    showProgress.accept(buffered);
                 });
                 timer.setRepeats(false);
                 timer.start();
@@ -1562,13 +1672,12 @@ public class StartupFrame {
             return timer != null && timer.isRunning();
         }
 
-        private void setVisible(boolean visible) {
-            area.setVisible(visible);
-            Container parent = area.getParent();
-            if (parent != null) {
-                parent.revalidate();
-                parent.repaint();
-            }
+        boolean isProgressShown() {
+            return progressShown;
+        }
+
+        IniLocator.LookupProgress latestProgress() {
+            return latest;
         }
 
         private void render(IniLocator.LookupProgress progress) {
@@ -1591,15 +1700,57 @@ public class StartupFrame {
                 case TUNERSTUDIO_CACHE:
                     label.setText("Checking TunerStudio cache…");
                     break;
+                case ECU_IMAGE_SIZE:
+                    label.setText("Querying ECU filesystem image size…");
+                    setProgressIndeterminate(true);
+                    break;
+                case ECU_IMAGE_DOWNLOAD:
+                    label.setText(progress.totalRoots > 0
+                        ? String.format("Downloading ECU filesystem image… %d%% (%d / %d bytes)",
+                            progress.completedRoots * 100L / progress.totalRoots,
+                            progress.completedRoots, progress.totalRoots)
+                        : "Downloading ECU filesystem image…");
+                    if (progressBar != null && progress.totalRoots > 0) {
+                        progressBar.setMinimum(0);
+                        progressBar.setMaximum(progress.totalRoots);
+                        progressBar.setValue(progress.completedRoots);
+                        progressBar.setStringPainted(false);
+                        progressBar.setIndeterminate(false);
+                    } else {
+                        setProgressIndeterminate(true);
+                    }
+                    break;
+                case ECU_IMAGE_VERIFY:
+                    label.setText("Verifying ECU filesystem image…");
+                    setProgressIndeterminate(true);
+                    break;
+                case ECU_INI_EXTRACTION:
+                    label.setText("Extracting ECU INI…");
+                    setProgressIndeterminate(true);
+                    break;
+                case ECU_INI_LOADING:
+                    label.setText("Validating and loading ECU INI…");
+                    setProgressIndeterminate(true);
+                    break;
                 case COMPLETE:
                     break;
                 default:
                     throw new IllegalStateException("Unhandled INI lookup stage: " + progress.stage);
             }
         }
+
+        private void setProgressIndeterminate(boolean indeterminate) {
+            if (progressBar != null) {
+                progressBar.setStringPainted(false);
+                progressBar.setIndeterminate(indeterminate);
+            }
+        }
     }
 
     private boolean ownsIniRecoveryPort(String port) {
+        if (consoleFrameHandoff) {
+            return ownsCurrentConsoleRecoveryPort(port, uiContext.getLinkManager().getLastTriedPort());
+        }
         PortResult selected = (PortResult) portsComboBox.getComboPorts().getSelectedItem();
         String selectedPort = selected != null
             && (selected.type == SerialPortType.Ecu || selected.type == EcuWithOpenblt)
@@ -1612,6 +1763,10 @@ public class StartupFrame {
         return ManualIniFilePicker.ownsRecoveryPort(port,
             autoConnectedPort == null ? null : autoConnectedPort.port,
             selectedPort, initialScanIntent);
+    }
+
+    static boolean ownsCurrentConsoleRecoveryPort(String port, String currentLinkManagerPort) {
+        return port != null && Objects.equals(port, currentLinkManagerPort);
     }
 
     private boolean isExpectedMissingIniClose(String port) {
@@ -1665,9 +1820,7 @@ public class StartupFrame {
         noPortsMessage.setForeground(STATUS_INFO);
         noPortsMessage.setText(launchingMsg);
         noPortsMessage.setVisible(true);
-        if (scanningStatusLabel != null) {
-            scanningStatusLabel.setText(launchingMsg);
-        }
+        setIniLookupIdleStatus(launchingMsg);
 
         // Hand the live LinkManager to firmware-update jobs so they can disconnect/reconnect
         // cleanly instead of closing and re-opening the port from scratch.
@@ -1913,6 +2066,7 @@ public class StartupFrame {
         }
         autoConnectedPort = null;
         autoConnectThread = null;
+        setIniLookupIdleStatus(SCANNING_FOR_ECU);
         connectButton.setText("Connect");
         updateConnectButtonState();
         portsComboBox.getComboPorts().setEnabled(true);
@@ -1944,6 +2098,7 @@ public class StartupFrame {
         }
         autoConnectedPort = null;
         autoConnectThread = null;
+        setIniLookupIdleStatus("Auto-connect failed: " + msg);
         connectButton.setText("Connect");
         updateConnectButtonState();
         portsComboBox.getComboPorts().setEnabled(true);
