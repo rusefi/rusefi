@@ -20,7 +20,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | Lua | 4096 | - | - | - | 2880 | NOT REVIEWED: 41 unknown, 14 indirect, recursion |
 | firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 17 unknown, 3 indirect |
 | firmware | main/process | 1536 | - | - | - | 792 | NOT REVIEWED: 67 unknown, 30 indirect |
-| firmware | MAX3185x | 400 | 192 | normal sensor read | 216 | 216 | PROXY +0; partial proxy: 8 unknown |
+| firmware | MAX3185x | 400 | 192 | normal sensor read | 216 | 192 | PROXY -24; partial proxy: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
 | firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 51 unknown, 20 indirect, recursion |
 | firmware | software knock | 400 | 144 | normal RMS processing | 260 | 260 | PROXY +0; partial proxy: 16 unknown, 1 indirect |
@@ -155,7 +155,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | Lua | 4096 | - | - | - | 2880 | NOT REVIEWED: 41 unknown, 14 indirect, recursion |
 | firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 17 unknown, 4 indirect |
 | firmware | main/process | 1536 | - | - | - | 768 | NOT REVIEWED: 68 unknown, 33 indirect |
-| firmware | MAX3185x | 400 | - | - | - | 216 | NOT REVIEWED: 8 unknown |
+| firmware | MAX3185x | 400 | - | - | - | 192 | NOT REVIEWED: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
 | firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 52 unknown, 22 indirect, recursion |
 | firmware | software knock | 400 | - | - | - | 260 | NOT REVIEWED: 16 unknown, 1 indirect |
@@ -224,7 +224,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | Lua | 4096 | - | - | - | 2864 | NOT REVIEWED: 33 unknown, 14 indirect, recursion |
 | firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 10 unknown, 4 indirect |
 | firmware | main/process | 1536 | - | - | - | 800 | NOT REVIEWED: 60 unknown, 33 indirect |
-| firmware | MAX3185x | 400 | - | - | - | 228 | NOT REVIEWED: 8 unknown |
+| firmware | MAX3185x | 400 | - | - | - | 204 | NOT REVIEWED: 8 unknown |
 | firmware | PCA9685 | 816 | - | - | - | 132 | NOT REVIEWED: 6 unknown, 2 indirect |
 | firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 44 unknown, 22 indirect, recursion |
 | firmware | software knock | 400 | - | - | - | 252 | NOT REVIEWED: 10 unknown, 1 indirect |
