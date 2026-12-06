@@ -8,6 +8,7 @@ import com.rusefi.core.preferences.storage.PersistentConfiguration;
 import com.rusefi.ui.widgets.AnyCommand;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.rusefi.ui.widgets.EditIcon;
+import com.rusefi.ui.widgets.HoverCloseLayer;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.DetachedSensor;
 import com.rusefi.ui.widgets.GaugeMenuSearch;
@@ -162,7 +163,8 @@ public class GaugesPanel {
         // the indicator chips, under the command bar; the strip's 6px gap plus 2 lines them up with the RPM label
         JComponent indicators = indicatorStrip.getContent();
         indicators.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
-        toolbar.add(indicators);
+        toolbar.add(HoverCloseLayer.wrap(indicators, IndicatorStrip.HIDE_TOOLTIP,
+            () -> uiContext.indicatorStripSettings.setStripVisible(false)));
         return toolbar;
     }
 

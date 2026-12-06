@@ -6,6 +6,13 @@ Swing invariants, headless tests, keyboard shortcuts, themes and Java version co
 
 A `JFrame` has exactly one glass pane (`JFrame.setGlassPane` delegates to `getRootPane().setGlassPane`). In the console TWO subsystems both grab the main frame's glass pane: `MainFrame`'s `FrameOverlay`s (config error, unsaved-tune, firmware-update prompts) and `TabbedPanel.installGlassPane()` (the loading/updating/critical-error `statusGlassPane`). They only coexist because `installGlassPane` runs once early (on the tabbedPane's `SHOWING_CHANGED` `invokeLater`) and `showOverlay` save/restores `previousGlassPane`. Any `FrameOverlay` shown *during* start-up races that install and gets silently replaced by the invisible status pane while `activeOverlay` still points at the orphan - the overlay is logically "up" but never on screen (issue #10219, config-error overlay shown at connect time). If you add or move a start-up overlay, make it displacement-aware: re-assert when `frame.getGlassPane() != yourOverlay` (see `ConfigErrorOverlayController`'s `displaced` predicate). A single glass-pane arbiter would remove the whole class of bug.
 
+### JLayer glass panes start hidden
+
+A `JLayer`'s own glass pane (unrelated to the frame's) is not visible until `setVisible(true)`, so
+anything added to it is never painted even when the child itself is visible. Once visible, the
+default empty glass pane still lets mouse events through except over its visible children.
+`HoverCloseLayer` (the red hover × that hides the indicator strip and Tuning gauge row) relies on both.
+
 ### Swing startup readiness in tests
 
 An enabled control can be a transient state between startup operations. In

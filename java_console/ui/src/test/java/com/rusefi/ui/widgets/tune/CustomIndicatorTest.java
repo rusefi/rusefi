@@ -67,7 +67,7 @@ class CustomIndicatorTest {
     @Test
     void chipFollowsItsChannelWithTheChosenColours() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            IndicatorStripSettings settings = IndicatorStripTest.shown(new Node());
+            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
             settings.putCustomIndicator(hot());
             IndicatorStrip strip = new IndicatorStrip(() -> ini(CHANNEL), settings);
             try {
@@ -98,7 +98,7 @@ class CustomIndicatorTest {
     @Test
     void missingChannelShowsAGreyChipThatSaysWhy() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            IndicatorStripSettings settings = IndicatorStripTest.shown(new Node());
+            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
             settings.putCustomIndicator(hot());
             IndicatorStrip strip = new IndicatorStrip(() -> ini("somethingElse"), settings);
             try {
@@ -119,7 +119,7 @@ class CustomIndicatorTest {
     @Test
     void customChipsShowWithoutAnyIni() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            IndicatorStripSettings settings = IndicatorStripTest.shown(new Node());
+            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
             settings.putCustomIndicator(hot());
             IndicatorStrip strip = new IndicatorStrip(() -> null, settings);
             try {

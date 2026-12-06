@@ -36,7 +36,6 @@ class GaugesPanelIndicatorStripTest {
         when(ini.getFrontPage()).thenReturn(frontPage);
         UIContext context = new UIContext();
         context.iniFileState.setIniFileModelForTest(ini);
-        context.indicatorStripSettings.setStripVisible(true);
         Node config = new Node();
         config.setProperty("gauges_rows", 1);
         config.setProperty("gauges_cols", 1);
@@ -48,11 +47,14 @@ class GaugesPanelIndicatorStripTest {
             SwingUtilities.invokeAndWait(() -> {
                 JComponent strip = panel.getIndicatorStrip().getContent();
                 assertTrue(strip.isVisible());
-                Container toolbar = strip.getParent();
+                // wrapped for its hover close button
+                Container layer = strip.getParent();
+                assertTrue(layer instanceof JLayer);
+                Container toolbar = layer.getParent();
                 JComponent content = panel.getContent();
                 assertSame(toolbar, ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.NORTH),
                     "the strip is part of the toolbar above the gauges");
-                assertSame(strip, toolbar.getComponent(toolbar.getComponentCount() - 1),
+                assertSame(layer, toolbar.getComponent(toolbar.getComponentCount() - 1),
                     "below the command bar");
 
                 // Edit dashboard > Indicators is the strip's right-click menu, filled when opened
@@ -87,6 +89,7 @@ class GaugesPanelIndicatorStripTest {
     void hiddenStripLeavesAnItemThatPointsToTheViewMenu() throws Exception {
         UIContext context = new UIContext();
         context.iniFileState.setIniFileModelForTest(IniFileModelMocks.empty());
+        context.indicatorStripSettings.setStripVisible(false);
         Node config = new Node();
         config.setProperty("gauges_rows", 1);
         config.setProperty("gauges_cols", 1);
@@ -104,7 +107,7 @@ class GaugesPanelIndicatorStripTest {
                 }
                 assertNotNull(indicators);
                 JMenuItem hiddenItem = panel.getIndicatorsHiddenItemForTests();
-                assertFalse(indicators.isVisible(), "off by default");
+                assertFalse(indicators.isVisible());
                 assertTrue(hiddenItem.isVisible());
                 assertEquals(GaugesPanel.INDICATORS, hiddenItem.getText());
                 assertTrue(GaugesPanel.INDICATORS_HIDDEN.contains("View > Indicators"));

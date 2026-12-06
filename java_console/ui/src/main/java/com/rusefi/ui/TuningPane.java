@@ -13,6 +13,7 @@ import com.rusefi.maintenance.OfflineEditMigration;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ui.widgets.HoverCloseLayer;
 import com.rusefi.ui.widgets.TextGaugeStrip;
 import com.rusefi.ui.widgets.SegmentedControl;
 import com.rusefi.ui.widgets.StatusPanel;
@@ -93,6 +94,7 @@ public class TuningPane {
     private SensorCentral.ResponseListenerToken eventTriggerToken;
     private IndicatorStrip indicatorStrip;
     private final Runnable viewListener = this::applyGaugeStripView;
+    static final String HIDE_GAUGES_TOOLTIP = "Hide these live values (View > Tuning Gauges shows them again)";
     private ConnectionStatusLogic.Listener connectionStatusListener;
     private boolean active;
     private boolean destroyed;
@@ -375,9 +377,11 @@ public class TuningPane {
         northPanel.add(withHelpChoices(toolbar.getPanel(), config, workspace::rebuildViews));
         indicatorStrip = new IndicatorStrip(() -> uiContext.iniFileState.getIniFileModel(),
             uiContext.indicatorStripSettings);
-        northPanel.add(indicatorStrip.getContent());
+        northPanel.add(HoverCloseLayer.wrap(indicatorStrip.getContent(), IndicatorStrip.HIDE_TOOLTIP,
+            () -> uiContext.indicatorStripSettings.setStripVisible(false)));
         if (gaugeStrip != null) {
-            northPanel.add(gaugeStrip.getContent());
+            northPanel.add(HoverCloseLayer.wrap(gaugeStrip.getContent(), HIDE_GAUGES_TOOLTIP,
+                () -> uiContext.viewSettings.setShown(ViewSettings.Part.TUNING_GAUGES, false)));
             uiContext.viewSettings.addListener(viewListener);
             applyGaugeStripView();
         }
