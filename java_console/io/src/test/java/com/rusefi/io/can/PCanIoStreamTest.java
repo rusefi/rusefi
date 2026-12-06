@@ -343,7 +343,8 @@ class PCanIoStreamTest {
             }
         });
 
-        assertThrows(IllegalStateException.class, () -> readers.get(0).run());
+        // The reader reports the failure as status text; it must not throw into the uncaught-exception dialog.
+        readers.get(0).run();
 
         // #10138: close on malformed ISO-TP so a retry cannot mix frames.
         assertEquals(1, received.size());

@@ -206,10 +206,12 @@ public class PCanIoStream extends AbstractIoStream {
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             } catch (RuntimeException e) {
-                statusListener.logLine(can.describe() + " decode failed: " + e.getMessage());
-                log.error(can.describe() + " ISO-TP decode failed", e);
+                // Report and drop the connection; rethrowing from the reader thread
+                // would only surface as an "Exception Occurred" dialog.
+                statusListener.logLine(can.describe() + " connection lost, decode failed: " + e.getMessage());
+                log.warn(can.describe() + " ISO-TP decode failed, closing stream: " + e.getMessage());
                 close();
-                throw e;
+                return;
             }
             dataBuffer.addData(decode);
             DataListener listener = inputListener;
