@@ -11,11 +11,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.nio.charset.StandardCharsets;
 import com.rusefi.binaryprotocol.IncomingDataBuffer;
 import com.rusefi.io.commands.HelloCommand;
@@ -252,6 +254,31 @@ public class EcuHardwareProbesInspectTest {
 
         assertEquals(new PortResult(LinkManager.PCAN, SerialPortType.Ecu), result);
         verify(probe.stream).close();
+    }
+
+    @Test
+    public void canAdapterOpenCallbacksPrecedeSignatureReadsForBothDrivers() {
+        List<String> order = new ArrayList<>();
+        FakeSocketCanProbe socketCan = new FakeSocketCanProbe() {
+            @Override
+            public String readSignature(IoStream stream) {
+                order.add("SocketCAN signature");
+                return null;
+            }
+        };
+        FakePcanProbe pcan = new FakePcanProbe() {
+            @Override
+            public String readSignature(IoStream stream) {
+                order.add("PCAN signature");
+                return null;
+            }
+        };
+
+        EcuHardwareProbes.inspectSocketCan(socketCan, () -> order.add("SocketCAN opened"));
+        EcuHardwareProbes.inspectPcan(pcan, () -> order.add("PCAN opened"));
+
+        assertEquals(Arrays.asList(
+            "SocketCAN opened", "SocketCAN signature", "PCAN opened", "PCAN signature"), order);
     }
 
     @Test

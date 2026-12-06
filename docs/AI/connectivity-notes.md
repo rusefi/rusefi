@@ -28,6 +28,17 @@ therefore never beat the heartbeat or call `ConnectionStatusLogic.markConnected(
 If they do, the watchdog never fires and the console stays at "Connecting…".
 The rule is marked `[tag:probe_heartbeat_isolation]`.
 
+### CAN adapter discovery
+
+SocketCAN and PCAN availability means the corresponding `IoStream` opened
+successfully, not merely that the OS exposes a CAN interface. `EcuHardwareProbes`
+publishes that open before sending HELLO and waiting for an ECU signature, since
+the protocol response can time out long after the adapter is usable. A failed
+open stays unavailable; an open without a rusEFI response is an adapter with no
+detected ECU. `SerialPortScanner` validates the callback against the probe's
+port/invalidation generation and pin state before notifying adapter listeners.
+`StartupFrame` schedules those listener updates on Swing's EDT.
+
 The watchdog is the fallback. When the scanner sees the lost port disappear and
 then identifies an ECU on it again, `ConsoleUI.shouldReconnectReturnedPort`
 reconnects at once. While `LinkManager.isAutoReconnectPending()` (the user did
