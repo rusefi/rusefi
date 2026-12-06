@@ -504,6 +504,7 @@ public class ConsoleUI {
         ToolTabs toolTabs = new ToolTabs(tabbedPane);
         // before the Gauges and Tuning tabs build their indicator strips
         uiContext.indicatorStripSettings.bind(getConfig().getRoot().getChild(IndicatorStripSettings.NODE));
+        uiContext.viewSettings.bind(getConfig().getRoot().getChild(ViewSettings.NODE));
         if (isOffline || !linkManager.isLogViewer()) {
             gaugesPanel = new GaugesPanel(uiContext, getConfig().getRoot().getChild("gauges"));
             gaugesTab = gaugesPanel.getContent();

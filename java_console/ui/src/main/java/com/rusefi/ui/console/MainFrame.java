@@ -3,6 +3,8 @@ package com.rusefi.ui.console;
 import com.rusefi.ui.widgets.QuickAssist;
 import com.rusefi.ui.MessagesPane;
 import com.rusefi.ui.widgets.TuningIcons;
+import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
+import com.rusefi.ui.ViewSettings;
 import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.util.SystemInfo;
@@ -298,6 +300,8 @@ public class MainFrame {
     private JMenuItem checkEcuUpdateItem;
     private JMenuItem updateEcuItem;
     private BinaryLoggingMenu binaryLoggingMenu;
+    static final String VIEW_INDICATORS = "Indicators";
+    static final String VIEW_TUNING_GAUGES = "Tuning Gauges";
     private JMenu toolsMenu;
     private final List<JMenuItem> toolTabItems = new ArrayList<>();
     private boolean toolTabsAllowed = true;
@@ -517,6 +521,27 @@ public class MainFrame {
         toolsMenu.setMnemonic(KeyEvent.VK_T);
         menuBar.add(toolsMenu);
         rebuildToolsMenu();
+
+        // show/hide parts of the window; items are added as each part becomes hideable
+        JMenu viewMenu = new JMenu("View");
+        viewMenu.setMnemonic(KeyEvent.VK_V);
+        IndicatorStripSettings stripSettings = consoleUI.uiContext.indicatorStripSettings;
+        JCheckBoxMenuItem indicatorsItem = new JCheckBoxMenuItem(VIEW_INDICATORS, stripSettings.isStripVisible());
+        indicatorsItem.setMnemonic(KeyEvent.VK_I);
+        indicatorsItem.setToolTipText("Show the indicator strip on the Gauges and Tuning tabs");
+        indicatorsItem.addActionListener(e -> stripSettings.setStripVisible(indicatorsItem.isSelected()));
+        // the saved preferences are bound after start-up, so follow the setting rather than read it once
+        stripSettings.addListener(() -> indicatorsItem.setSelected(stripSettings.isStripVisible()));
+        viewMenu.add(indicatorsItem);
+        ViewSettings view = consoleUI.uiContext.viewSettings;
+        JCheckBoxMenuItem gaugesItem = new JCheckBoxMenuItem(VIEW_TUNING_GAUGES,
+            view.isShown(ViewSettings.Part.TUNING_GAUGES));
+        gaugesItem.setMnemonic(KeyEvent.VK_G);
+        gaugesItem.setToolTipText("Show the row of live values at the top of the Tuning tab");
+        gaugesItem.addActionListener(e -> view.setShown(ViewSettings.Part.TUNING_GAUGES, gaugesItem.isSelected()));
+        view.addListener(() -> gaugesItem.setSelected(view.isShown(ViewSettings.Part.TUNING_GAUGES)));
+        viewMenu.add(gaugesItem);
+        menuBar.add(viewMenu);
 
         menuBar.add(new MenuBarDivider());
 

@@ -92,6 +92,7 @@ public class TuningPane {
     private Runnable showTuningTab = () -> { };
     private SensorCentral.ResponseListenerToken eventTriggerToken;
     private IndicatorStrip indicatorStrip;
+    private final Runnable viewListener = this::applyGaugeStripView;
     private ConnectionStatusLogic.Listener connectionStatusListener;
     private boolean active;
     private boolean destroyed;
@@ -377,6 +378,8 @@ public class TuningPane {
         northPanel.add(indicatorStrip.getContent());
         if (gaugeStrip != null) {
             northPanel.add(gaugeStrip.getContent());
+            uiContext.viewSettings.addListener(viewListener);
+            applyGaugeStripView();
         }
 
         tuningContent.add(northPanel, BorderLayout.NORTH);
@@ -470,14 +473,23 @@ public class TuningPane {
         return content;
     }
 
+    /** Shows the gauge row as View > Tuning Gauges says; a hidden row polls nothing. */
+    private void applyGaugeStripView() {
+        if (gaugeStrip == null || destroyed) {
+            return;
+        }
+        boolean shown = uiContext.viewSettings.isShown(ViewSettings.Part.TUNING_GAUGES);
+        gaugeStrip.getContent().setVisible(shown);
+        gaugeStrip.setActive(active && shown);
+        gaugeStrip.getContent().revalidate();
+    }
+
     public void setActive(boolean active) {
         if (destroyed) {
             return;
         }
         this.active = active;
-        if (gaugeStrip != null) {
-            gaugeStrip.setActive(active);
-        }
+        applyGaugeStripView();
         right.setActive(active);
         indicatorStrip.setActive(active);
         updateEventTriggerDemand();
@@ -495,6 +507,10 @@ public class TuningPane {
         return left.getUnburnedPageKeys();
     }
 
+    JComponent getGaugeStripContentForTests() {
+        return gaugeStrip == null ? null : gaugeStrip.getContent();
+    }
+
     boolean isMenuPageDisabledForTests(String subMenuKey) {
         return left.isPageDisabled(subMenuKey);
     }
@@ -506,6 +522,7 @@ public class TuningPane {
         destroyed = true;
         active = false;
         if (gaugeStrip != null) {
+            uiContext.viewSettings.removeListener(viewListener);
             gaugeStrip.destroy();
         }
         workspace.destroy();

@@ -25,6 +25,8 @@ public class IndicatorStripSettings {
     static final String HIDDEN_KEY = "hidden";
     static final String CUSTOM_COUNT = "custom_count";
     static final String CUSTOM = "custom_";
+    /** Whether the strip is shown at all (View menu, hidden by default); a console preference, not part of gauge layout files. */
+    static final String VISIBLE_KEY = "visible";
     public static final int MAX_CUSTOM = 64;
     // INI expressions are single lines, but may contain '|'
     private static final String SEPARATOR = "\n";
@@ -61,6 +63,22 @@ public class IndicatorStripSettings {
             unique = key + "#" + n;
         }
         return unique;
+    }
+
+    public boolean isStripVisible() {
+        return config.getBoolProperty(VISIBLE_KEY, false);
+    }
+
+    public void setStripVisible(boolean visible) {
+        if (visible == isStripVisible()) {
+            return;
+        }
+        if (visible) {
+            config.setBoolProperty(VISIBLE_KEY, true);
+        } else {
+            config.getConfig().remove(VISIBLE_KEY);
+        }
+        fireChanged();
     }
 
     public List<String> getOrder() {
@@ -247,7 +265,11 @@ public class IndicatorStripSettings {
 
     /** Replaces the whole strip with one read by {@link #fromFile}. */
     public void replaceWith(Node strip) {
+        boolean visible = isStripVisible();
         config.getConfig().clear();
+        if (visible) {
+            config.setBoolProperty(VISIBLE_KEY, true);
+        }
         for (String key : new String[]{ORDER_KEY, HIDDEN_KEY}) {
             String value = strip.getProperty(key, null);
             if (value != null) {
