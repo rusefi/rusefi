@@ -162,6 +162,12 @@ public class IndicatorStrip {
             entries.add(customEntry(indicator));
         }
         shown = new ArrayList<>();
+        if (!settings.isStripVisible()) {
+            // hidden from the View menu: no chips, so nothing is polled either
+            content.setVisible(false);
+            content.revalidate();
+            return;
+        }
         for (Entry entry : settings.arrange(entries, e -> e.key)) {
             if (!settings.isHidden(entry.key)) {
                 shown.add(entry);

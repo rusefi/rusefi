@@ -86,6 +86,8 @@ public class UIContext {
     public IniFileState iniFileState = new IniFileState(this);
     /** Order and hidden chips of the indicator strip, shared by the Gauges and Tuning tabs; ConsoleUI binds it to the saved preferences. */
     public final IndicatorStripSettings indicatorStripSettings = new IndicatorStripSettings(new Node());
+    /** Parts of the window shown or hidden from the View menu; ConsoleUI binds it to the saved preferences. */
+    public final ViewSettings viewSettings = new ViewSettings(new Node());
     public GaugesPanel.DetachedRepository DetachedRepositoryINSTANCE = new GaugesPanel.DetachedRepository(this);
 
     /** [tag:offline_tune] True when the console was opened in offline mode (no ECU connection, tune loaded from file). */

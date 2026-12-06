@@ -46,7 +46,7 @@ class IndicatorStripTest {
     void followsTheIniAndHidesWithoutIndicators() throws Exception {
         onEdt(() -> {
             AtomicReference<IniFileModel> ini = new AtomicReference<>();
-            IndicatorStrip strip = new IndicatorStrip(ini::get, new IndicatorStripSettings(new Node()));
+            IndicatorStrip strip = new IndicatorStrip(ini::get, shown(new Node()));
             try {
                 assertFalse(strip.getContent().isVisible(), "no INI yet");
                 assertNull(strip.getIndicatorPanel());
@@ -85,7 +85,7 @@ class IndicatorStripTest {
         onEdt(() -> {
             IniFileModel ini = iniWithIndicators("a", "b", "c", "d");
             Node config = new Node();
-            IndicatorStripSettings settings = new IndicatorStripSettings(config);
+            IndicatorStripSettings settings = shown(config);
             IndicatorStrip gauges = new IndicatorStrip(() -> ini, settings);
             IndicatorStrip tuning = new IndicatorStrip(() -> ini, settings);
             try {
@@ -113,10 +113,57 @@ class IndicatorStripTest {
         });
     }
 
+    /** Settings with the strip turned on in View, as the chip tests need. */
+    static IndicatorStripSettings shown(Node config) {
+        IndicatorStripSettings settings = new IndicatorStripSettings(config);
+        settings.setStripVisible(true);
+        return settings;
+    }
+
+    @Test
+    void stripIsHiddenByDefaultAndViewSettingSurvivesLayoutFiles() throws Exception {
+        onEdt(() -> {
+            Node config = new Node();
+            IndicatorStripSettings settings = new IndicatorStripSettings(config);
+            IndicatorStrip gauges = new IndicatorStrip(() -> iniWithIndicators("a", "b"), settings);
+            IndicatorStrip tuning = new IndicatorStrip(() -> iniWithIndicators("a", "b"), settings);
+            try {
+                assertFalse(settings.isStripVisible(), "hidden by default");
+                for (IndicatorStrip strip : Arrays.asList(gauges, tuning)) {
+                    assertFalse(strip.getContent().isVisible());
+                    assertNull(strip.getIndicatorPanel(), "no chips, so nothing is polled");
+                }
+                assertTrue(config.getConfig().isEmpty(), "the default is not stored");
+
+                settings.setStripVisible(true);
+                for (IndicatorStrip strip : Arrays.asList(gauges, tuning)) {
+                    assertTrue(strip.getContent().isVisible());
+                    assertEquals(Arrays.asList("a", "b"), shownKeys(strip));
+                }
+                assertTrue(new IndicatorStripSettings(config).isStripVisible(), "kept in the preferences");
+
+                java.util.Properties file = new java.util.Properties();
+                settings.toFile(file, "indicators.");
+                assertFalse(file.toString().contains(IndicatorStripSettings.VISIBLE_KEY),
+                    "a console preference, not part of gauge layouts");
+                settings.replaceWith(new Node());
+                assertTrue(settings.isStripVisible(), "loading a layout keeps the strip shown");
+
+                settings.setStripVisible(false);
+                assertFalse(tuning.getContent().isVisible());
+                assertNull(tuning.getIndicatorPanel());
+                assertFalse(config.getConfig().containsKey(IndicatorStripSettings.VISIBLE_KEY));
+            } finally {
+                gauges.destroy();
+                tuning.destroy();
+            }
+        });
+    }
+
     @Test
     void movingAChipKeepsHiddenChipsInPlace() throws Exception {
         onEdt(() -> {
-            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
+            IndicatorStripSettings settings = shown(new Node());
             IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators("a", "b", "c", "d"), settings);
             try {
                 settings.setHidden("b", true);
@@ -137,7 +184,7 @@ class IndicatorStripTest {
     @Test
     void storedOrderSurvivesOtherFirmware() throws Exception {
         onEdt(() -> {
-            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
+            IndicatorStripSettings settings = shown(new Node());
             settings.setOrder(Arrays.asList("c", "gone", "a"));
             IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators("a", "b", "c", "new"), settings);
             try {
@@ -153,7 +200,7 @@ class IndicatorStripTest {
     @Test
     void dragMovesOnlyPastTheThresholdAndAfterRelease() throws Exception {
         onEdt(() -> {
-            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
+            IndicatorStripSettings settings = shown(new Node());
             IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators("a", "b", "c"), settings);
             try {
                 JPanel panel = strip.getIndicatorPanel().getPanel();
@@ -192,7 +239,7 @@ class IndicatorStripTest {
     @Test
     void menuHidesAChipAndBringsHiddenOnesBack() throws Exception {
         onEdt(() -> {
-            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
+            IndicatorStripSettings settings = shown(new Node());
             IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators("a", "b"), settings);
             try {
                 JPopupMenu menu = new JPopupMenu();
@@ -222,7 +269,7 @@ class IndicatorStripTest {
     @Test
     void menuCreatesEditsAndDeletesCustomIndicators() throws Exception {
         onEdt(() -> {
-            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
+            IndicatorStripSettings settings = shown(new Node());
             IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators("a"), settings);
             CustomIndicator hot = new CustomIndicator("hot1", "clt > 100", "CLT ok", "CLT hot",
                 CustomIndicator.Tone.NEUTRAL, CustomIndicator.Tone.RED);
@@ -280,7 +327,7 @@ class IndicatorStripTest {
     @Test
     void renamedIndicatorIsCalledByItsName() throws Exception {
         onEdt(() -> {
-            IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
+            IndicatorStripSettings settings = shown(new Node());
             settings.putCustomIndicator(new CustomIndicator("hot1", "clt > 100", "CLT ok", "CLT hot",
                 CustomIndicator.Tone.NEUTRAL, CustomIndicator.Tone.RED));
             IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators("a"), settings);
