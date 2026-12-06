@@ -1038,6 +1038,8 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, char *data, int inco
 	// The scratchBuffer is only byte-aligned, and after data++ the pointer is
 	// misaligned for 16/32-bit access. Cortex-M7 does not support unaligned
 	// access for all instructions (e.g., ldmia), causing a UsageFault.
+	// [tag:ts_page_identifier_endianness] data16 page/offset/count are read native-endian; the
+	// .ini generator emits pageIdentifier byte strings in controller byte order to match.
 	const uint16_t* data16 = reinterpret_cast<uint16_t*>(data);
 	uint32_t data32[3];
 	if (incomingPacketSize >= 13) {

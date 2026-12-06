@@ -197,6 +197,8 @@ public class TSProjectConsumer implements ConfigurationConsumer {
         String write = registry.get("TS_CHUNK_WRITE_COMMAND_char");
         String crc = registry.get("TS_CRC_CHECK_COMMAND_char");
 
+        boolean bigEndian = "big".equalsIgnoreCase(registry.get("TS_INI_ENDIANNESS"));
+
         List<String> ids = new ArrayList<>();
         List<String> sizes = new ArrayList<>();
         List<String> readCmds = new ArrayList<>();
@@ -215,7 +217,7 @@ public class TSProjectConsumer implements ConfigurationConsumer {
             if (!enabled)
                 continue;
             ordinal++;
-            ids.add("\"" + page.identifier + "\"");
+            ids.add("\"" + wireIdentifier(page.identifier, bigEndian) + "\"");
             sizes.add(registry.get(page.sizeVar));
             readCmds.add("\"" + read + "%2i%2o%2c\"");
             burnCmds.add(page.burnable ? "\"" + burn + "%2i\"" : "\"\"");
@@ -240,6 +242,20 @@ public class TSProjectConsumer implements ConfigurationConsumer {
         registry.register("TS_PAGE_CRC_CHECK", String.join(", ", crcCmds));
         registry.register("TS_PAGE_FIELD_BLOCKS", fieldBlocks.toString());
         registry.register("TS_PAGE_REFRESH_TRIGGERS", refreshTriggers.toString());
+    }
+
+    // [tag:ts_page_identifier_endianness] TunerStudio sends the pageIdentifier byte string
+    // verbatim and the firmware parses the wire page field as a native-endian uint16
+    // (tunerstudio.cpp data16[0]), so the emitted byte escapes must be in controller byte order:
+    // page 0x0100 is "\x00\x01" little-endian but "\x01\x00" big-endian.  TS_PAGES holds the
+    // little-endian form.  The console decodes with the same declared order
+    // (IniFileMetaInfoImpl.parsePageIdentifier), keeping the on-wire bytes verbatim everywhere.
+    private static String wireIdentifier(String identifier, boolean bigEndian) {
+        if (!bigEndian) {
+            return identifier;
+        }
+        // each identifier is exactly two \xNN escapes
+        return identifier.substring(4) + identifier.substring(0, 4);
     }
 
     protected void writeTunerStudioFile(String tsPath, String fieldsSection) throws IOException {

@@ -14,6 +14,7 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -1045,12 +1046,12 @@ public class IniFileReaderTest {
 
     @Test
     public void testParsePageIdentifier() {
-        // The generator emits each identifier little-endian as two \xNN byte escapes.
-        assertEquals(0x0000, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x00"));
-        assertEquals(0x0100, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x01"));
-        assertEquals(0x0400, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x04")); // Lua page
+        // The generator emits each little-endian identifier as two \xNN byte escapes.
+        assertEquals(0x0000, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x00", ByteOrder.LITTLE_ENDIAN));
+        assertEquals(0x0100, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x01", ByteOrder.LITTLE_ENDIAN));
+        assertEquals(0x0400, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x04", ByteOrder.LITTLE_ENDIAN)); // Lua page
         // plain numeric fallback
-        assertEquals(7, IniFileMetaInfoImpl.parsePageIdentifier("7"));
+        assertEquals(7, IniFileMetaInfoImpl.parsePageIdentifier("7", ByteOrder.LITTLE_ENDIAN));
     }
 
     @Test
@@ -1065,8 +1066,8 @@ public class IniFileReaderTest {
         IniFileMetaInfo metaInfo = new IniFileMetaInfoImpl(lines);
 
         assertEquals(0x0000, metaInfo.getPageIdentifier(0));
-        // Current bug: the parser treats 01 00 as little-endian despite the INI declaration.
-        assertEquals(0x0001, metaInfo.getPageIdentifier(1));
+        // The parser decodes 01 00 in the INI's declared byte order.
+        assertEquals(0x0100, metaInfo.getPageIdentifier(1));
     }
 
     @Test
