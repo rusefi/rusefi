@@ -1054,6 +1054,22 @@ public class IniFileReaderTest {
     }
 
     @Test
+    public void testBigEndianPageIdentifier() {
+        String ini = "nPages = 2\n" + SIGNATURE_UNIT_TEST +
+            "endianness = big\n" +
+            "pageReadCommand = \"X\", \"X\"\n" +
+            "ochBlockSize = 1\n" +
+            "pageSize = 100, 256\n" +
+            "pageIdentifier = \"\\x00\\x00\", \"\\x01\\x00\"\n";
+        RawIniFile lines = IniFileReaderUtil.read(new ByteArrayInputStream(ini.getBytes()));
+        IniFileMetaInfo metaInfo = new IniFileMetaInfoImpl(lines);
+
+        assertEquals(0x0000, metaInfo.getPageIdentifier(0));
+        // Current bug: the parser treats 01 00 as little-endian despite the INI declaration.
+        assertEquals(0x0001, metaInfo.getPageIdentifier(1));
+    }
+
+    @Test
     public void testLuaPageWireIdentifier() {
         // Regression for #9693: a field on a secondary TS page must resolve to the real wire
         // page identifier (Lua = 0x0400), NOT the page ordinal (4).  Sending the ordinal made

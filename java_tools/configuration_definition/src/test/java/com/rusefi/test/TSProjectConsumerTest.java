@@ -506,6 +506,18 @@ public class TSProjectConsumerTest {
     }
 
     @Test
+    public void tsPageTableBigEndianIdentifiers() {
+        ReaderStateImpl state = stateWithFivePages();
+        VariableRegistry reg = state.getVariableRegistry();
+        reg.put("TS_INI_ENDIANNESS", "big");
+        new TestTSProjectConsumer(state).registerTsPagesBlockForTest();
+
+        // Current bug: TunerStudio sends these little-endian bytes verbatim to the big-endian ECU.
+        assertEquals("\"\\x00\\x00\", \"\\x00\\x01\", \"\\x00\\x02\", \"\\x00\\x03\", \"\\x00\\x04\"",
+                reg.get("TS_PAGE_IDENTIFIERS"));
+    }
+
+    @Test
     public void tsPageTableLtftDisabledRenumbers() {
         ReaderStateImpl state = stateWithFivePages();
         VariableRegistry reg = state.getVariableRegistry();
