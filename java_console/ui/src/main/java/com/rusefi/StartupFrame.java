@@ -153,6 +153,8 @@ public class StartupFrame {
     };
     // todo: move this line to the connectPanel
     private final PortsComboBox portsComboBox = new PortsComboBox();
+    private final JLabel canAdapterStatusLabel = new JLabel("", SwingConstants.CENTER);
+    private final JPanel canAdapterStatusPanel = new JPanel(new BorderLayout());
     /** The Connect tab's content: a centred card [tag:console_theme]. */
     private final StartupCard startupCard = new StartupCard();
     /** Visible form of the ALWAYS_AUTO_PORT setting (inverted: ticked = pre-select the last used port). */
@@ -337,6 +339,16 @@ public class StartupFrame {
         portsComboBox.getComboPorts().setPreferredSize(new Dimension(StartupCard.CONTENT_WIDTH, 40));
         deviceLabel.setLabelFor(portsComboBox.getComboPorts());
         connectPanel.add(portsComboBox.getComboPorts(), BorderLayout.CENTER);
+        canAdapterStatusPanel.setOpaque(false);
+        canAdapterStatusPanel.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(
+                StartupCard.themed("Console.Banner.info.borderColor", new Color(0xc9dafb))),
+            BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+        canAdapterStatusLabel.setForeground(
+            StartupCard.themed("Console.Banner.info.accent", new Color(0x1d4ed8)));
+        canAdapterStatusPanel.add(canAdapterStatusLabel, BorderLayout.CENTER);
+        canAdapterStatusPanel.setVisible(false);
+        connectPanel.add(canAdapterStatusPanel, BorderLayout.SOUTH);
 /*
     make baud rate selection much less visible #9103
         final JComboBox<String> comboSpeeds = createSpeedCombo();
@@ -614,6 +626,8 @@ public class StartupFrame {
         rootContent.add(wizardContainer, CARD_WIZARD);
         rootContent.add(rollbackPicker, CARD_ROLLBACK);
         rootContent.add(createScanningPanel(), CARD_SCANNING);
+        connectivityContext.getPortScanner().addCanAdapterListener(adapterHardware ->
+            SwingUtilities.invokeLater(() -> onCanAdapterHardwareChanged(adapterHardware)));
         ((CardLayout) rootContent.getLayout()).show(rootContent, CARD_SCANNING);
 
         unsupportedEcuHost.setNormalContent(rootContent);
@@ -1066,6 +1080,8 @@ public class StartupFrame {
 
     private void applyKnownPorts(AvailableHardware currentHardware) {
         List<PortResult> ports = currentHardware.getKnownPorts();
+        String canAdapterStatus = canAdapterStatusText(currentHardware);
+        setCanAdapterStatus(canAdapterStatusLabel, canAdapterStatusPanel, canAdapterStatus);
         // Once auto-connect is in flight (or succeeded), the splash-connect flow owns the Connect
         // tab's UI state — skip re-rendering so we don't stomp on the "Connecting..."/"Connected to X"
         // label and re-enable a disabled combo.
@@ -1073,7 +1089,7 @@ public class StartupFrame {
             return;
         }
         log.info("Rendering available ports: " + ports);
-        connectPanel.setVisible(!ports.isEmpty());
+        connectPanel.setVisible(!ports.isEmpty() || canAdapterStatus != null);
 
 
         boolean hasEcuOrBootloader = applyPortSelectionToUIcontrol(portsComboBox.getComboPorts(), ports);
@@ -1086,6 +1102,7 @@ public class StartupFrame {
             String message = emptyHardwareMessage(currentHardware);
             noPortsMessage.setForeground(SOCKET_CAN_WITHOUT_ECU.equals(message) ? STATUS_INFO : STATUS_ERROR);
             noPortsMessage.setText(message);
+            noPortsMessage.setVisible(canAdapterStatus == null);
         } else if (hasOpenBlt) {
             // A board sitting in the OpenBLT bootloader has no running firmware to auto-connect to —
             // mirror the auto-connect status line and point the user at the firmware-update flow.
@@ -1099,7 +1116,12 @@ public class StartupFrame {
 
         updateConnectButtonState();
 
-        noPortsMessage.setVisible(ports.isEmpty() || !hasEcuOrBootloader || hasOpenBlt);
+        if (!ports.isEmpty()) {
+            noPortsMessage.setVisible(!hasEcuOrBootloader || hasOpenBlt);
+        }
+        if (canAdapterStatus != null && !hasOpenBlt) {
+            noPortsMessage.setVisible(false);
+        }
 
         AutoupdateUtil.trueLayoutAndRepaint(connectPanel);
 
@@ -1123,6 +1145,45 @@ public class StartupFrame {
             && !hardware.isStLinkConnected()
             && !hardware.isPCANConnected();
         return onlySocketCanDetected ? SOCKET_CAN_WITHOUT_ECU : NO_PORTS_FOUND;
+    }
+
+    static String canAdapterStatusText(AvailableHardware hardware) {
+        String port;
+        if (hardware.isSocketCanAvailable()) {
+            port = LinkManager.SOCKET_CAN;
+        } else if (hardware.isPCANConnected()) {
+            port = LinkManager.PCAN;
+        } else {
+            return null;
+        }
+        boolean ecuDetected = hardware.getKnownPorts().stream()
+            .anyMatch(knownPort -> port.equals(knownPort.port) && knownPort.isEcu());
+        if (ecuDetected) {
+            return null;
+        }
+        String adapter = LinkManager.SOCKET_CAN.equals(port) ? "SocketCAN" : "PCAN";
+        return "Detected " + adapter + ": scanning for ECU";
+    }
+
+    private void onCanAdapterHardwareChanged(AvailableHardware adapterHardware) {
+        if (isProceeding && !offlineConsoleOpen) {
+            return;
+        }
+        AvailableHardware hardware = connectivityContext.getCurrentHardware();
+        AvailableHardware combinedHardware = new AvailableHardware(
+            hardware.getKnownPorts(), hardware.isDfuFound(), hardware.isStLinkConnected(),
+            adapterHardware.isPCANConnected(), adapterHardware.isSocketCanAvailable());
+        String statusText = canAdapterStatusText(combinedHardware);
+        setCanAdapterStatus(canAdapterStatusLabel, canAdapterStatusPanel, statusText);
+        if (controlsRevealed) {
+            connectPanel.setVisible(!hardware.getKnownPorts().isEmpty() || statusText != null);
+        }
+        AutoupdateUtil.trueLayoutAndRepaint(rootContent);
+    }
+
+    static void setCanAdapterStatus(JLabel label, JPanel panel, String statusText) {
+        label.setText(statusText == null ? "" : statusText);
+        panel.setVisible(statusText != null);
     }
 
     public static void setFrameIcon(Frame frame) {
@@ -1468,6 +1529,7 @@ public class StartupFrame {
         iniSearchProgressArea.setAlignmentX(Component.CENTER_ALIGNMENT);
         inner.add(iniSearchProgressArea);
         inner.add(Box.createVerticalStrut(16));
+        moveCanAdapterStatusPanel(canAdapterStatusPanel, inner, null);
 
         // Center the inner block in the maximized window.
         JPanel centered = new JPanel(new GridBagLayout());
@@ -1510,7 +1572,28 @@ public class StartupFrame {
         if (iniLookupProgressDisplay.isProgressShown()) {
             showIniLookupProgress(iniLookupProgressDisplay.latestProgress());
         }
+        AvailableHardware hardware = connectivityContext.getCurrentHardware();
+        revealConnectPanel(connectPanel, canAdapterStatusPanel, hardware);
+        moveCanAdapterStatusPanel(canAdapterStatusPanel, connectPanel, BorderLayout.SOUTH);
         showCard(CARD_STARTUP);
+    }
+
+    static void revealConnectPanel(JPanel panel, JPanel canAdapterStatus, AvailableHardware hardware) {
+        panel.setVisible(!hardware.getKnownPorts().isEmpty() || canAdapterStatus.isVisible());
+    }
+
+    static void moveCanAdapterStatusPanel(JPanel panel, Container target, Object constraints) {
+        Container parent = panel.getParent();
+        if (parent != null) {
+            parent.remove(panel);
+        }
+        if (constraints == null) {
+            target.add(panel);
+        } else {
+            target.add(panel, constraints);
+        }
+        target.revalidate();
+        target.repaint();
     }
 
     private void showIniLookupProgress(IniLocator.LookupProgress progress) {
@@ -2053,10 +2136,10 @@ public class StartupFrame {
         startupUpdateActions.setSplashLinkManager(null);
         // Sets isStarted=false so the next connect() can create a new LinkManager connector.
         uiContext.getLinkManager().close();
+        PortResult invalidatedPort = autoConnectedPort;
         if (autoConnectedPort != null) {
             ManualIniFilePicker.targetLost(autoConnectedPort.port,
                 isExpectedMissingIniClose(autoConnectedPort.port));
-            connectivityContext.getPortScanner().invalidatePort(autoConnectedPort.port);
         }
         if (offlineConsoleOpen && autoConnectedPort != null) {
             // [tag:offline_tune] The offline console is still up. Re-arm scanner-driven auto-connect and
@@ -2066,6 +2149,10 @@ public class StartupFrame {
         }
         autoConnectedPort = null;
         autoConnectThread = null;
+        if (invalidatedPort != null) {
+            invalidatePortAndRefresh(connectivityContext.getPortScanner(), invalidatedPort.port,
+                this::refreshAfterCanPortInvalidation);
+        }
         setIniLookupIdleStatus(SCANNING_FOR_ECU);
         connectButton.setText("Connect");
         updateConnectButtonState();
@@ -2091,13 +2178,17 @@ public class StartupFrame {
         }
         // Per design: keep auto-connect gate closed for the rest of the session.
         uiContext.getLinkManager().close();
+        PortResult invalidatedPort = autoConnectedPort;
         if (autoConnectedPort != null) {
             ManualIniFilePicker.targetLost(autoConnectedPort.port,
                 isExpectedMissingIniClose(autoConnectedPort.port));
-            connectivityContext.getPortScanner().invalidatePort(autoConnectedPort.port);
         }
         autoConnectedPort = null;
         autoConnectThread = null;
+        if (invalidatedPort != null) {
+            invalidatePortAndRefresh(connectivityContext.getPortScanner(), invalidatedPort.port,
+                this::refreshAfterCanPortInvalidation);
+        }
         setIniLookupIdleStatus("Auto-connect failed: " + msg);
         connectButton.setText("Connect");
         updateConnectButtonState();
@@ -2107,6 +2198,20 @@ public class StartupFrame {
         noPortsMessage.setVisible(true);
         // Reveal the connect controls so the user can retry/pick a port (#9715).
         revealControls();
+    }
+
+    private void refreshAfterCanPortInvalidation(AvailableHardware hardware) {
+        selector.apply(hardware);
+        applyKnownPorts(hardware);
+    }
+
+    static void invalidatePortAndRefresh(PortScanner scanner, String port,
+                                        Consumer<AvailableHardware> refresh) {
+        scanner.invalidatePort(port);
+        if (LinkManager.PCAN.equals(port) || LinkManager.SOCKET_CAN.equals(port)) {
+            // CAN invalidation mutates the current snapshot without notifying scanner listeners.
+            refresh.accept(scanner.getCurrentHardware());
+        }
     }
 
     private void onSplashConnectFailed(String msg, long attemptGeneration) {
