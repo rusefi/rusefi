@@ -79,6 +79,16 @@ tasks.register('slcanConnectorSandbox', JavaExec) {
     }
 }
 
+// Auto-detects the CAN adapter; never part of the automated test suite.
+tasks.register('canBusToTcpSandbox', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.rusefi.binaryprotocol.test.CanBusToTcpSandbox'
+    if (System.getProperty('CAN_DEVICE_NAME') != null) {
+        systemProperty 'CAN_DEVICE_NAME', System.getProperty('CAN_DEVICE_NAME')
+    }
+}
+
 // Explicitly selected hardware only: -PcanPort=auto|PCAN|SLCAN:<serial port>|SocketCAN, optional -PfsImage=<saved image>
 tasks.register('canIniDownloadSandbox', JavaExec) {
     dependsOn testClasses
