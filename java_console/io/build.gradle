@@ -23,6 +23,14 @@ tasks.withType(Test) {
     systemProperty "java.library.path", "../../unit_tests/build"
 }
 
+// PEAK PCANBasic JNI natives (PCANBasic_JNI.dll / libpcanbasic_jni.dylib) are checked in at
+// java_console/.  Cover every JavaExec in this project: the registered sandbox tasks AND the
+// ad-hoc ':ecu_io:<MainClass>.main()' task IntelliJ IDEA generates when running a main() with
+// gradle delegation, which bypasses the registered tasks.
+tasks.withType(JavaExec).configureEach {
+    systemProperty 'java.library.path', file('..').absolutePath
+}
+
 if (System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('windows')) {
     def sharedIoProject = project(':shared_io')
     def test7za = project(':shared_io').layout.buildDirectory
@@ -84,8 +92,6 @@ tasks.register('canBusToTcpSandbox', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.rusefi.binaryprotocol.test.CanBusToTcpSandbox'
-    // PCANBasic_JNI.dll / libpcanbasic_jni.dylib live beside the console sources
-    systemProperty 'java.library.path', file('..').absolutePath
     if (System.getProperty('CAN_DEVICE_NAME') != null) {
         systemProperty 'CAN_DEVICE_NAME', System.getProperty('CAN_DEVICE_NAME')
     }
@@ -106,8 +112,6 @@ tasks.register('canIniDownloadSandbox', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.opensr5.ini.CanIniDownloadSandbox'
-    // PCANBasic_JNI.dll / libpcanbasic_jni.dylib live beside the console sources
-    systemProperty 'java.library.path', file('..').absolutePath
     args project.findProperty('canPort') ?: 'auto'
     if (project.hasProperty('fsImage')) {
         args project.property('fsImage')
