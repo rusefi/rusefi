@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Which parts of the main window the user shows, from the View menu. Every part is hidden by default
- * for a calmer window; only parts the user turned on are stored. The indicator strip keeps its own flag in
+ * Which parts of the main window the user shows, from the View menu or a part's hover close button.
+ * Every part is shown by default; only parts the user hid are stored. The indicator strip keeps its own flag in
  * {@link com.rusefi.ui.widgets.tune.IndicatorStripSettings} next to its other settings.
  */
 public class ViewSettings {
@@ -38,7 +38,7 @@ public class ViewSettings {
     }
 
     public boolean isShown(Part part) {
-        return config.getBoolProperty(part.key, false);
+        return config.getBoolProperty(part.key, true);
     }
 
     public void setShown(Part part, boolean shown) {
@@ -46,9 +46,9 @@ public class ViewSettings {
             return;
         }
         if (shown) {
-            config.setBoolProperty(part.key, true);
-        } else {
             config.getConfig().remove(part.key);
+        } else {
+            config.setBoolProperty(part.key, false);
         }
         fireChanged();
     }

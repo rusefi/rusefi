@@ -7,7 +7,7 @@ import javax.swing.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** View > Tuning Gauges (off by default) shows or hides the Tuning tab's row of text gauges, and is remembered. */
+/** View > Tuning Gauges (on by default) shows or hides the Tuning tab's row of text gauges, and is remembered. */
 class TuningGaugeStripViewTest {
     @Test
     void viewMenuSettingHidesTheGaugeRow() throws Exception {
@@ -20,15 +20,15 @@ class TuningGaugeStripViewTest {
                 tuning.getContent();
                 JComponent row = tuning.getGaugeStripContentForTests();
                 assertNotNull(row);
-                assertFalse(context.viewSettings.isShown(ViewSettings.Part.TUNING_GAUGES), "hidden by default");
-                assertFalse(row.isVisible());
-
-                context.viewSettings.setShown(ViewSettings.Part.TUNING_GAUGES, true);
+                assertTrue(context.viewSettings.isShown(ViewSettings.Part.TUNING_GAUGES), "shown by default");
                 assertTrue(row.isVisible());
-                assertTrue(new ViewSettings(preferences).isShown(ViewSettings.Part.TUNING_GAUGES), "remembered");
 
                 context.viewSettings.setShown(ViewSettings.Part.TUNING_GAUGES, false);
                 assertFalse(row.isVisible());
+                assertFalse(new ViewSettings(preferences).isShown(ViewSettings.Part.TUNING_GAUGES), "remembered");
+
+                context.viewSettings.setShown(ViewSettings.Part.TUNING_GAUGES, true);
+                assertTrue(row.isVisible());
                 assertTrue(preferences.getConfig().isEmpty(), "the default is not stored");
             } finally {
                 tuning.destroy();
