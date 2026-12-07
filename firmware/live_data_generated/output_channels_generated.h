@@ -1695,9 +1695,27 @@ struct output_channels_s {
 	 * units: units
 	 * offset 913
 	 */
-	uint8_t alignmentFill_at_913[3] = {};
+	uint8_t alignmentFill_at_913[1] = {};
+	/**
+	 * CPU load
+	 * units: %
+	 * offset 914
+	 */
+	scaled_channel<int16_t, 100, 1> cpuLoad = (int16_t)0;
+	/**
+	 * IRQ load
+	 * units: %
+	 * offset 916
+	 */
+	scaled_channel<int16_t, 100, 1> irqLoad = (int16_t)0;
+	/**
+	 * need 4 byte alignment
+	 * units: units
+	 * offset 918
+	 */
+	uint8_t alignmentFill_at_918[2] = {};
 };
-static_assert(sizeof(output_channels_s) == 916);
+static_assert(sizeof(output_channels_s) == 920);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition_base-all.jar based on (unknown script) console/binary/output_channels.txt

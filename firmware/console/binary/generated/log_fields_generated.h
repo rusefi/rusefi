@@ -475,6 +475,8 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->outputChannels.rawAnalogInput[6]), "RAW: rawAnalogInput 7", "V", 3},
 	{MLG_SOURCE(engine->outputChannels.rawAnalogInput[7]), "RAW: rawAnalogInput 8", "V", 3},
 	{MLG_SOURCE(engine->outputChannels.rawFlexFreq), "RAW: rawFlexFreq", "", 0},
+	{MLG_SOURCE(engine->outputChannels.cpuLoad), "CPU load", "%", 1},
+	{MLG_SOURCE(engine->outputChannels.irqLoad), "IRQ load", "%", 1},
 	{MLG_SOURCE(engine->ignitionState.baseDwell), "Ignition: base dwell", "ms", 1, "Timing"},
 	{MLG_SOURCE(engine->ignitionState.sparkDwell), "Ignition: coil charge time", "ms", 1, "Timing"},
 	{MLG_SOURCE(engine->ignitionState.dwellDurationAngle), "Ignition: dwell duration", "deg", 1, "Timing"},

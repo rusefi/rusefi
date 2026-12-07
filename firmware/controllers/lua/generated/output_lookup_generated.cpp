@@ -958,6 +958,12 @@ float getOutputValueByHash(const int hash) {
 // rawFlexFreq
 		case -1935221780:
 			return engine->outputChannels.rawFlexFreq;
+// cpuLoad
+		case -699845779:
+			return engine->outputChannels.cpuLoad;
+// irqLoad
+		case -1467445455:
+			return engine->outputChannels.irqLoad;
 // baseDwell
 		case -1777838088:
 			return engine->ignitionState.baseDwell;
