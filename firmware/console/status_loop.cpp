@@ -651,6 +651,9 @@ static void updateFlags() {
 // this method is invoked ONLY if we SD card log or have serial connection with some frontend app
 void updateTunerStudioState() {
 	output_channels_s *tsOutputChannels = &engine->outputChannels;
+#if EFI_TS_SCATTER
+	tsOutputChannels->supportsFreshScatter = true;
+#endif
 #if EFI_USB_SERIAL
   // pretty much SD card logs know if specifically USB serial is active
 	engine->outputChannels.isUsbConnected =	is_usb_serial_ready();

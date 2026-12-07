@@ -82,6 +82,19 @@ Choosing among the detected ports:
 If the connection is lost, the tuner keeps retrying the same port, so a CAN session
 resumes on CAN after the ECU is power cycled.
 
+### Gauge update rate
+
+With a matching ECU definition, the tuner checks the live `supportsFreshScatter`
+bit before it configures packed gauge reads on direct CAN. A set bit means that
+command `9` refreshes the output data on each request. An ECU can expose the
+`highSpeedOffsets` table without providing that guarantee.
+
+For an eligible gauge layout, a successful packed read selects a 10 ms polling
+interval. No per-board tuner property is required. Older firmware and firmware
+with the bit clear continue to use ordinary `O` reads. These default to 50 ms
+for selected ranges and 100 ms for the full output block. The displayed rate
+depends on how long a complete set of replies takes.
+
 ## Step by step
 
 ### Windows with PCAN-USB

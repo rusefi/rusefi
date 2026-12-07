@@ -7,6 +7,8 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageWithMeta;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.field.ArrayIniField;
+import com.opensr5.ini.field.EnumIniField;
+import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.OrdinalOutOfRangeException;
 import com.opensr5.io.DataListener;
 import com.rusefi.ConfigurationImageDiff;
@@ -93,8 +95,10 @@ public class BinaryProtocol {
     private final LongSupplier currentTimeMillis;
     private boolean mainPageBurnPending;
     private static final int SCATTER_PAGE = 0x0100;
+    private static final int MAX_FRESH_SCATTER_PROBES = 3;
     private Boolean scatterSupported;
     private long scatterRetryAfterMillis;
+    private int freshScatterProbeAttempts;
     private List<OutputChannelPollPlan.Range> installedScatterEntries;
     private boolean remoteOutputBatchTimedOut;
     private boolean remoteOutputTextBatchFailed;
@@ -105,7 +109,7 @@ public class BinaryProtocol {
     private OutputChannelPollPlan cachedStreamPlan;
     private byte[] cachedStreamRequest;
     private long lastOutputFallbackGeneration = Long.MIN_VALUE;
-    private volatile boolean lastOutputPollWasFull = true;
+    private volatile int outputPollPeriodMillis = Timeouts.FULL_OUTPUT_CHANNEL_PULL_PERIOD;
     private long lastTextPullNanos = System.nanoTime()
         - TimeUnit.MILLISECONDS.toNanos(Timeouts.REMOTE_BACKGROUND_TEXT_PULL_PERIOD);
     private long nextConfigErrorReadNanos;
@@ -479,9 +483,7 @@ public class BinaryProtocol {
                             }
                         });
                     }
-                    sleep(lastOutputPollWasFull
-                        ? Timeouts.FULL_OUTPUT_CHANNEL_PULL_PERIOD
-                        : Timeouts.OUTPUT_CHANNEL_PULL_PERIOD);
+                    sleep(getOutputPollPeriodMillis());
                 }
                 log.info("Port shutdown: Stopping text pull");
             }
@@ -490,10 +492,19 @@ public class BinaryProtocol {
         tr.start();
     }
 
+    int getOutputPollPeriodMillis() {
+        return outputPollPeriodMillis;
+    }
+
+    private static int normalPollPeriodMillis(OutputChannelPollPlan plan) {
+        return plan.isFull() ? Timeouts.FULL_OUTPUT_CHANNEL_PULL_PERIOD : Timeouts.OUTPUT_CHANNEL_PULL_PERIOD;
+    }
+
     void pollOutputsAndText(DataListener textListener) {
         long start = System.nanoTime();
         OutputChannelDemand demand = currentOutputDemand();
         if (pollingWithStream(demand)) {
+            outputPollPeriodMillis = normalPollPeriodMillis(streamPlan(demand));
             // Sample publication continues while the communication executor services text and edits.
             OutputChannelSnapshot snapshot = latestStreamSnapshot;
             if (snapshot != null) {
@@ -1354,7 +1365,7 @@ public class BinaryProtocol {
         state.setCurrentOutputs(plan.isFull() ? outputs : null);
         SensorCentral.getInstance().grabSensorValues(snapshot, getIniFile(), getControllerConfiguration());
         latestStreamSnapshot = snapshot;
-        lastOutputPollWasFull = plan.isFull();
+        outputPollPeriodMillis = normalPollPeriodMillis(plan);
         isGoodOutputChannels = true;
         onConsoleLinkDataArrived();
     }
@@ -1455,14 +1466,57 @@ public class BinaryProtocol {
         if (!(stream instanceof SocketCANIoStream || stream instanceof PCanIoStream)) {
             return false;
         }
-        RusEfiSignature live = SignatureHelper.parse(signature);
-        // Some builds expose a dummy page at this address even with the command compiled out.
-        return live != null && live.getBundleTarget().equalsIgnoreCase(PropertiesHolder.getProperty("scatter_read_target", ""))
+        return signature != null && signature.equals(iniFile.getSignature())
             && !isSinglePageController()
             && iniFile.findIniField("highSpeedOffsets").filter(field -> field instanceof ArrayIniField
                 && ((ArrayIniField) field).getType() == FieldType.UINT16 && field.getPageIndex() == SCATTER_PAGE
                 && field.getOffset() == 0 && field.getSize() == Short.BYTES * Integration.TS_SCATTER_OFFSETS_COUNT)
                 .isPresent();
+    }
+
+    private EnumIniField freshScatterFlag() {
+        IniField field = iniFile.getAllOutputChannels().get("supportsFreshScatter");
+        if (!(field instanceof EnumIniField)) {
+            return null;
+        }
+        EnumIniField bit = (EnumIniField) field;
+        if (!"supportsFreshScatter".equals(bit.getName()) || bit.getType() != FieldType.INT || bit.getBitSize0() != 0
+                || (bit.getEnums().size() != 0 && !bit.getEnums().isBitField())
+                || bit.getBitPosition() < 0 || bit.getBitPosition() >= Integer.SIZE
+                || bit.getOffset() < 0 || bit.getOffset() > iniFile.getMetaInfo().getOchBlockSize() - Integer.BYTES) {
+            return null;
+        }
+        return bit;
+    }
+
+    static boolean isFreshScatterEnabled(byte[] outputs, EnumIniField bit, ByteOrder order) {
+        if (outputs.length < bit.getSize()) {
+            return false;
+        }
+        int packed = ByteBuffer.wrap(outputs, 0, bit.getSize()).order(order).getInt();
+        return (packed & (1 << bit.getBitPosition())) != 0;
+    }
+
+    private boolean hasFreshScatter() {
+        if (scatterSupported != null) {
+            return scatterSupported;
+        }
+        // Older firmware can expose the table and even acknowledge '9' without refreshing its data.
+        EnumIniField bit = supportsScatter() ? freshScatterFlag() : null;
+        if (bit == null) {
+            scatterSupported = false;
+            return false;
+        }
+        freshScatterProbeAttempts++;
+        byte[] outputs = new byte[bit.getSize()];
+        if (!readOutputRange(new OutputChannelPollPlan.Range(bit.getOffset(), bit.getSize()), outputs, 0, () -> true)) {
+            if (freshScatterProbeAttempts == MAX_FRESH_SCATTER_PROBES) {
+                scatterSupported = false;
+            }
+            return false;
+        }
+        scatterSupported = isFreshScatterEnabled(outputs, bit, getWireByteOrder());
+        return scatterSupported;
     }
 
     private boolean readScatter(OutputChannelPollPlan plan, byte[] buffer, BitSet valid) {
@@ -1471,14 +1525,8 @@ public class BinaryProtocol {
                 || currentTimeMillis.getAsLong() < scatterRetryAfterMillis) {
             return false;
         }
-        if (scatterSupported == null) {
-            scatterSupported = supportsScatter();
-        }
-        if (!scatterSupported) {
-            return false;
-        }
         int size = entries.stream().mapToInt(OutputChannelPollPlan.Range::getSize).sum();
-        if (size > getBlockingFactor()) {
+        if (size > getBlockingFactor() || !hasFreshScatter()) {
             return false;
         }
         try {
@@ -1547,13 +1595,14 @@ public class BinaryProtocol {
             // Each range requires a relay round trip per chunk. A full poll can be cheaper on that link.
             plan = plan.withFewerRequests(ochBlockSize, getBlockingFactor());
         }
-        lastOutputPollWasFull = plan.isFull();
         // TODO: Get rid of the +1.  This adds a byte at the front to tack a fake TS response code on the front
         //  of the reassembled packet.
         byte[] reassemblyBuffer = new byte[ochBlockSize + 1];
         reassemblyBuffer[0] = Integration.TS_RESPONSE_OK;
         BitSet validBytes = new BitSet(ochBlockSize);
 
+        boolean readPacked = batch == null && readScatter(plan, reassemblyBuffer, validBytes);
+        outputPollPeriodMillis = readPacked ? Timeouts.SCATTER_OUTPUT_CHANNEL_PULL_PERIOD : normalPollPeriodMillis(plan);
         if (batch != null) {
             int outputSize = RemoteSupportOutputBatch.dataSize(plan.getRanges());
             byte[] packed = batchText == null ? requestRemoteOutputBatch(RemoteSupportOutputBatch.COMMAND, batch)
@@ -1574,7 +1623,7 @@ public class BinaryProtocol {
                 packedOffset += range.getSize();
             }
             markRanges(validBytes, plan.getRanges());
-        } else if (!readScatter(plan, reassemblyBuffer, validBytes)) {
+        } else if (!readPacked) {
             for (OutputChannelPollPlan.Range range : plan.getRanges()) {
                 if (!readOutputRange(range, reassemblyBuffer, range.getOffset() + 1, () -> true)) {
                     return false;
