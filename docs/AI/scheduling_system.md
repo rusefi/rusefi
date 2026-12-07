@@ -12,6 +12,20 @@ rusEFI has two distinct scheduling domains:
 - Generic GPT ports (cypress/kinetis) use a 1 MHz one-shot GPT instead (`microsecond_timer_gpt.cpp`).
 - Convert with `US2NT`/`NT2US`/`MS2NT`.
 
+### CPU and IRQ load
+
+The ECU Status gauges on STM32 and AT32 update on each status-loop pass,
+normally about 200 ms apart. Both use the actual elapsed time. CPU load
+includes non-idle thread work and measured IRQ time. IRQ load measures the
+outermost ChibiOS IRQ handler, including time spent in nested interrupts.
+Fast EXTI capture runs without hooks, so its time stays with the thread or
+IRQ it interrupted. The EXTI handoff IRQ is measured normally.
+
+The ChibiOS idle thread can remain selected across multiple interrupts. Its
+enter and leave hooks therefore measure elapsed timer ticks minus completed IRQ
+ticks. The status thread samples both counters while neither interval is open.
+Keep sampling in thread context when changing the update cadence.
+
 ## Precise Event Scheduling (the "executor")
 
 Key files, all in `firmware/controllers/system/timer/` unless noted:

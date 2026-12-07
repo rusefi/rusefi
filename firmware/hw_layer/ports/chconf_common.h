@@ -20,6 +20,10 @@
 #define _CHIBIOS_RT_CONF_
 #define _CHIBIOS_RT_CONF_VER_7_0_
 
+#ifndef EFI_CPU_LOAD
+#define EFI_CPU_LOAD 0
+#endif
+
 #ifndef PORT_IDLE_THREAD_STACK_SIZE
 #define PORT_IDLE_THREAD_STACK_SIZE     32
 #endif
@@ -40,6 +44,10 @@ extern "C"
  #ifndef __ASSEMBLER__
  void irqEnterHook(void);
  void irqExitHook(void);
+#if EFI_CPU_LOAD
+ void cpuIdleEnter(void);
+ void cpuIdleLeave(void);
+#endif
  void contextSwitchHook(void);
  void threadInitHook(void* tp);
  void onLockHook(void);
@@ -167,9 +175,11 @@ extern "C" {
  *          should be invoked from here.
  * @note    This macro can be used to activate a power saving mode.
  */
-#define CH_CFG_IDLE_ENTER_HOOK() {                                          \
-  /* Idle-enter code here.*/                                                \
-}
+#if EFI_CPU_LOAD
+#define CH_CFG_IDLE_ENTER_HOOK() cpuIdleEnter()
+#else
+#define CH_CFG_IDLE_ENTER_HOOK() { }
+#endif
 
 /**
  * @brief   Idle thread leave hook.
@@ -177,9 +187,11 @@ extern "C" {
  *          should be invoked from here.
  * @note    This macro can be used to deactivate a power saving mode.
  */
-#define CH_CFG_IDLE_LEAVE_HOOK() {                                          \
-  /* Idle-leave code here.*/                                                \
-}
+#if EFI_CPU_LOAD
+#define CH_CFG_IDLE_LEAVE_HOOK() cpuIdleLeave()
+#else
+#define CH_CFG_IDLE_LEAVE_HOOK() { }
+#endif
 
 /**
  * @brief   Idle Loop hook.
