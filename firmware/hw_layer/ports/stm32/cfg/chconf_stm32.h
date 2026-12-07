@@ -28,6 +28,10 @@
 #ifndef CHCONF_H
 #define CHCONF_H
 
+#if EFI_PROD_CODE && defined(__ARM_ARCH_7EM__) && !defined(EFI_BOOTLOADER)
+#define EFI_CPU_LOAD 1
+#endif
+
 #include "chconf_common.h"
 
 /*===========================================================================*/

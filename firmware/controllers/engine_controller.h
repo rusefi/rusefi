@@ -14,6 +14,7 @@ bool validateConfigOnStartUpOrBurn(bool isRunningOnBurn);
 bool validateConfigForSave();
 char * getPinNameByAdcChannel(const char *msg, adc_channel_e hwChannel, char *buffer, size_t bufferSize);
 void initPeriodicEvents();
+void updateCpuLoad();
 // see also applyNewHardwareSettings
 void initRealHardwareEngineController();
 void commonEarlyInit();
