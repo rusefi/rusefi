@@ -84,6 +84,10 @@ public class KnockMagnitudeCanvas {
         return magnitudes.clone();
     }
 
+    public double getFrequencyAtBin(int bin) {
+        return yAxisHz[bin];
+    }
+
     public void processValues(float[] values) {
         System.arraycopy(values, 0, magnitudes, 0, Math.min(values.length, VALUE_COUNT));
         AutoupdateUtil.trueLayoutAndRepaint(component);

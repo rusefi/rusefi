@@ -91,7 +91,7 @@ public class KnockPane {
     private final JButton resetPeakButton = new JButton(RESET_PEAK);
     private final StatusChip statusChip = new StatusChip();
 
-    private boolean started = false;
+    private volatile boolean started = false;
     private boolean connected = false;
     /** Whether the connected firmware streams the spectrum; null while not yet known. */
     private Boolean supported = null;
@@ -553,7 +553,6 @@ public class KnockPane {
                 }
             }));
         }
-
     }
 
     private void unsubscribe() {
@@ -682,6 +681,10 @@ public class KnockPane {
         return canvases.isEmpty() ? new double[0] : canvases.get(0).yAxisHz;
     }
 
+    double getMagnitudeFrequencyForTests(int bin) {
+        return magnitudes.getFrequencyAtBin(bin);
+    }
+
     int getCurrentCylinderForTests() {
         return currentCylinder;
     }
@@ -697,19 +700,19 @@ public class KnockPane {
     }
 
     public void setStartState(boolean enabled) {
-        boolean changed = started != enabled;
-        started = enabled;
-        if (changed) {
+        line_sum_index[0] = 0;
+        if (started != enabled) {
             if (enabled) {
                 Arrays.fill(values, 0);
                 subscribe();
+                started = true;
             } else {
+                started = false;
                 unsubscribe();
             }
         }
         buttonStartStop.setText(started ? STOP_CAPTURE : START_CAPTURE);
         buttonStartStop.setIcon(started ? CommandIcon.STOP : CommandIcon.PLAY);
-        line_sum_index[0] = 0;
         if (started)
             canvases.forEach(KnockCanvas::resetPeak);
         updateStatus();
