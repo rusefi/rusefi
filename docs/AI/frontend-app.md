@@ -200,7 +200,14 @@ owns Undo, Redo, Discard, Load, Save, and Burn controls. Edits are grouped
 into undo steps after a short idle period (`IDLE_TIMEOUT_MS`). One-shot edits
 end the current step before and after themselves (`flushBeforeNavigate`,
 `[tag:undo_boundary]`), so each one is its own step even when it follows
-another quickly. A separate short debounce sends
+another quickly. Typing in a setting's text field writes every keystroke into
+the tune, so it stays one step until that field loses focus or another setting
+changes; Undo commits an open step before taking it back. Ctrl+Z / Ctrl+Y and
+Edit › Undo / Redo press the same buttons (`[tag:tune_undo_keys]`): the keys are
+bound on the Tuning toolbar, its Gauges copy and each detached page window, so
+they act only where the tune is on screen, and the Edit menu only shows them.
+While a cell or axis value is being typed, Ctrl+Z cancels that typing first.
+A separate short debounce sends
 a snapshot of the working image to the ECU while connected.
 `BinaryProtocol.uploadChangesWithoutBurn` compares it with the ECU image and
 writes only changed byte ranges to ECU RAM. The engine can respond to those

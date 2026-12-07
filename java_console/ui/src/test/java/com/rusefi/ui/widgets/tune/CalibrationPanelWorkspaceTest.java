@@ -142,6 +142,35 @@ class CalibrationPanelWorkspaceTest {
         });
     }
 
+    /** [tag:tune_undo_keys] Every page window, detached, split or restored, gets the tune's undo keys. */
+    @Test
+    void pageWindowsGetTheUndoKeys() throws Throwable {
+        IniFileModel ini = ini();
+        SwingUtilities.invokeAndWait(() -> {
+            Node config = new Node();
+            List<JComponent> hosts = new ArrayList<>();
+            try (Fixture fixture = new Fixture(ini, config)) {
+                fixture.workspace.setUndoKeys(hosts::add);
+                fixture.select("combined");
+                fixture.workspace.detachCurrentPanel();
+                assertEquals(List.of(fixture.windows.get(0).content), hosts);
+                fixture.windows.get(0).split.run();
+                for (FakeWindow window : fixture.windows.subList(1, fixture.windows.size())) {
+                    assertTrue(hosts.contains(window.content), window.title + " has the keys");
+                }
+            }
+            hosts.clear();
+            try (Fixture restored = new Fixture(ini, roundTrip(config))) {
+                restored.workspace.setUndoKeys(hosts::add);
+                restored.workspace.restoreWindows();
+                assertFalse(restored.windows.isEmpty());
+                for (FakeWindow window : restored.windows) {
+                    assertTrue(hosts.contains(window.content), "restored " + window.title + " has the keys");
+                }
+            }
+        });
+    }
+
     @Test
     void splitPreservesParentControlsReusesOpenChildrenAndRestoresGeneralWindow() throws Throwable {
         IniFileModel ini = ini();

@@ -196,6 +196,27 @@ class CurveDeltaTest {
         });
     }
 
+    /** [tag:tune_undo_keys] Ctrl+Z in a curve cell being typed in drops the typing, then is passed on. */
+    @Test
+    void undoKeyCancelsTypedValue() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JTable table = curve().getTableForTests();
+            KeyStroke ctrlZ = KeyStroke.getKeyStroke("ctrl Z");
+            Action undo = table.getActionMap().get(
+                table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(ctrlZ));
+            assertNotNull(undo);
+            assertFalse(undo.isEnabled(), "no typing: the key goes on to the tune's Undo");
+
+            assertTrue(table.editCellAt(1, 1));
+            ((JTextField) table.getEditorComponent()).setText("3");
+            assertTrue(undo.isEnabled());
+            undo.actionPerformed(new ActionEvent(table, ActionEvent.ACTION_PERFORMED, null));
+            assertFalse(table.isEditing(), "Ctrl+Z drops the typed value");
+            assertArrayEquals(new Double[]{1.0, 1.0, 1.0, 1.0}, stored(values));
+            assertFalse(undo.isEnabled());
+        });
+    }
+
     private CurveWidget curve() {
         return new CurveWidget(ini.getCurves().get("ratioCurve"), ini, image);
     }

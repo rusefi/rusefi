@@ -289,6 +289,9 @@ public class MainFrame {
 
     private JMenuItem loadTuneItem;
     private JMenuItem saveTuneItem;
+    /** [tag:tune_undo_keys] Edit › Undo / Redo; disabled until the Tuning pane supplies its actions. */
+    private final JMenuItem undoItem = new ShortcutShownMenuItem();
+    private final JMenuItem redoItem = new ShortcutShownMenuItem();
     private JMenuItem saveTuneAsItem;
     private JMenuItem createRestorePointItem;
     private JMenuItem restorePointsItem;
@@ -473,6 +476,18 @@ public class MainFrame {
         fileMenu.add(exitItem);
 
         menuBar.add(fileMenu);
+
+        JMenu editMenu = new JMenu("Edit");
+        editMenu.setMnemonic(KeyEvent.VK_E);
+        undoItem.setText("Undo");
+        undoItem.setMnemonic(KeyEvent.VK_U);
+        undoItem.setEnabled(false);
+        editMenu.add(undoItem);
+        redoItem.setText("Redo");
+        redoItem.setMnemonic(KeyEvent.VK_R);
+        redoItem.setEnabled(false);
+        editMenu.add(redoItem);
+        menuBar.add(editMenu);
 
         JMenu actionsMenu = new JMenu("Actions");
         actionsMenu.setMnemonic(KeyEvent.VK_A);
@@ -1488,6 +1503,17 @@ public class MainFrame {
         saveAction.addPropertyChangeListener(e -> refreshActionsAfterActionStateChange(e.getPropertyName()));
         saveAsAction.addPropertyChangeListener(e -> refreshActionsAfterActionStateChange(e.getPropertyName()));
         refreshFirmwareUpdateExclusion();
+    }
+
+    /**
+     * Edit › Undo / Redo: the tune's, showing Ctrl+Z / Ctrl+Y. The keys themselves work where the tune is on
+     * screen (Tuning, Gauges, page windows), not from every tab ([tag:tune_undo_keys]).
+     */
+    public void setEditActions(Action undoAction, Action redoAction) {
+        undoItem.setAction(undoAction);
+        undoItem.setMnemonic(KeyEvent.VK_U);
+        redoItem.setAction(redoAction);
+        redoItem.setMnemonic(KeyEvent.VK_R);
     }
 
     /**

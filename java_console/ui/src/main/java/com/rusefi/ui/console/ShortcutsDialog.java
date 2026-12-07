@@ -111,7 +111,12 @@ final class ShortcutsDialog extends JDialog {
             "Rebin… moves the axis breakpoints and recalculates the values so the engine sees the "
                     + "same values; tables sharing an axis are re-binned too. It has no shortcut; in the "
                     + "dialog, Enter accepts and Esc cancels.",
-            "Tune Undo and Redo are toolbar buttons without dedicated shortcuts.",
+            "Ctrl+Z  Undo the last tune change (same as the Undo button and Edit > Undo), on the Tuning and Gauges tabs",
+            "        and in pages opened in their own window (detached or from Ctrl+K).",
+            "Ctrl+Y / Ctrl+Shift+Z  Redo the last undone tune change (same as the Redo button).",
+            "While a table, curve or axis value is being typed, Ctrl+Z drops the typing like Esc",
+            "and Ctrl+Y does nothing; the next Ctrl+Z undoes the tune. Typing in a setting's field",
+            "is one undo step until you leave the field.",
             "In curve tables, type to replace a cell value, Enter to accept, or Esc to cancel "
                     + "an edit. Δ and + - * / = and D work as in tables, on the selected Y values; "
                     + "X breakpoints are left alone. To type a negative value, press F2 or double-click first.",

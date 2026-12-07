@@ -45,6 +45,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -141,6 +142,22 @@ public class TuningToolbarWidget {
     private final JFileChooser saveTuneChooser = createMsqFileChooser();
 
     private final Timer undoCommitTimer;
+    /**
+     * [tag:tune_undo_keys] The setting text field being typed in: its edits make one undo step, which ends
+     * when it loses focus, so the first Ctrl+Z takes back all the typing and the next one the change before.
+     */
+    private Component typingField;
+    private final java.awt.event.FocusListener typingFieldLeft = new java.awt.event.FocusAdapter() {
+        @Override
+        public void focusLost(java.awt.event.FocusEvent e) {
+            // not when just another window is activated
+            if (!e.isTemporary()) {
+                flushBeforeNavigate();
+            }
+        }
+    };
+    private java.util.function.Supplier<Component> focusOwner =
+        () -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getPermanentFocusOwner();
     private final Timer uploadTimer;
     private volatile boolean firmwareUpdateInProgress;
     private volatile boolean loadInProgress;
@@ -206,28 +223,17 @@ public class TuningToolbarWidget {
         stateLabel.addMouseListener(noteClick);
         undoButton.setEnabled(false);
         redoButton.setEnabled(false);
-        undoButton.setToolTipText("Undo the last tune change");
-        redoButton.setToolTipText("Redo the last undone tune change");
+        undoButton.setToolTipText("Undo the last tune change (Ctrl+Z)");
+        redoButton.setToolTipText("Redo the last undone tune change (Ctrl+Y)");
 
-        Runnable updateButtons = () -> {
-            boolean editable = uiContext.getLinkManager().canEditRemoteTune();
-            undoButton.setEnabled(editable && !undoStack.isEmpty());
-            redoButton.setEnabled(editable && !redoStack.isEmpty());
-        };
+        Runnable updateButtons = this::updateUndoButtons;
 
-        Runnable flushUndoBaseline = () -> {
-            ConfigurationImage baseline = undoBaseline.getAndSet(null);
-            if (baseline != null) {
-                undoStack.push(new TuneSnapshot(baseline, workingSecondary()));
-                if (undoStack.size() > MAX_UNDO) {
-                    undoStack.removeLast();
-                }
-                redoStack.clear();
-                updateButtons.run();
+        undoCommitTimer = new Timer(IDLE_TIMEOUT_MS, e -> {
+            // [tag:tune_undo_keys] typing in one setting field stays one step until focus leaves it
+            if (typingField == null || typingField != focusOwner.get()) {
+                flushBeforeNavigate();
             }
-        };
-
-        undoCommitTimer = new Timer(IDLE_TIMEOUT_MS, e -> flushUndoBaseline.run());
+        });
         undoCommitTimer.setRepeats(false);
 
         uploadTimer = new Timer(UPLOAD_DELAY_MS, e -> uploadPendingChanges());
@@ -244,11 +250,14 @@ public class TuningToolbarWidget {
         buildSaveTuneAction(uiContext, right, sessionImage);
 
         undoButton.addActionListener(e -> {
-            if (loadInProgress || undoStack.isEmpty() || !uiContext.getLinkManager().canEditRemoteTune()) {
+            if (loadInProgress || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
-            undoCommitTimer.stop();
-            undoBaseline.set(null);
+            // an edit not yet grouped into a step becomes its own, so Undo takes back just that edit
+            flushBeforeNavigate();
+            if (undoStack.isEmpty()) {
+                return;
+            }
             ConfigurationImage image = sessionImage.get();
             if (image != null) {
                 redoStack.push(new TuneSnapshot(image, workingSecondary()));
@@ -265,11 +274,15 @@ public class TuningToolbarWidget {
         });
 
         redoButton.addActionListener(e -> {
-            if (loadInProgress || redoStack.isEmpty() || !uiContext.getLinkManager().canEditRemoteTune()) {
+            if (loadInProgress || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
-            undoCommitTimer.stop();
-            undoBaseline.set(null);
+            // a new edit, even one not yet grouped into a step, ends what can be redone
+            flushBeforeNavigate();
+            if (redoStack.isEmpty()) {
+                updateButtons.run();
+                return;
+            }
             ConfigurationImage image = sessionImage.get();
             if (image != null) {
                 undoStack.push(new TuneSnapshot(image, workingSecondary()));
@@ -285,6 +298,7 @@ public class TuningToolbarWidget {
         // sits on the Tuning tab's toolbar strip (TuningPane), which supplies the colour
         panel = layOut(CONTROLS_TOP, stateLabel, burnButton, discardButton, undoButton, redoButton);
         panel.add(new JoinedButtons(new JButton(loadTuneAction)), 2);
+        installUndoKeys(panel, () -> true);
 
         // [tag:offline_tune] Refresh the state label whenever offline mode toggles (e.g. Load Tune
         // while disconnected). Edit/discard/burn/connect/disconnect paths call refreshState() directly.
@@ -292,13 +306,22 @@ public class TuningToolbarWidget {
         refreshState();
     }
 
-    public void refreshRemoteTuneControls() {
+    /**
+     * Undo is on as soon as there is an edit to take back, even one still being grouped into a step; Redo
+     * goes off at a new edit.
+     */
+    private void updateUndoButtons() {
         boolean editable = uiContext.getLinkManager().canEditRemoteTune();
-        undoButton.setEnabled(editable && !undoStack.isEmpty());
-        redoButton.setEnabled(editable && !redoStack.isEmpty());
+        boolean pending = undoBaseline.get() != null;
+        undoButton.setEnabled(editable && (pending || !undoStack.isEmpty()));
+        redoButton.setEnabled(editable && !pending && !redoStack.isEmpty());
+    }
+
+    public void refreshRemoteTuneControls() {
+        updateUndoButtons();
         updateLoadControls();
         if (pendingResendEnabled != null) {
-            pendingResendEnabled.accept(editable);
+            pendingResendEnabled.accept(uiContext.getLinkManager().canEditRemoteTune());
         }
     }
 
@@ -345,6 +368,14 @@ public class TuningToolbarWidget {
      * places always agree; the label repeats the unburned-changes text.
      */
     public JComponent createMirrorControls() {
+        return createMirrorControls(() -> true);
+    }
+
+    /**
+     * As {@link #createMirrorControls()}, with the undo keys ([tag:tune_undo_keys]) working only while
+     * {@code keysActive} holds, e.g. not while the Gauges screen uses Ctrl+Z for its own layout undo.
+     */
+    public JComponent createMirrorControls(BooleanSupplier keysActive) {
         JLabel label = new JLabel();
         // a note's link works here too
         label.addMouseListener(noteClick);
@@ -357,8 +388,154 @@ public class TuningToolbarWidget {
         stateLabel.addPropertyChangeListener("text", e -> syncLabel.run());
         stateLabel.addPropertyChangeListener("foreground", e -> syncLabel.run());
         syncLabel.run();
-        return layOut(0, label, mirrorOf(burnButton), mirrorOf(discardButton), mirrorOf(undoButton),
+        JPanel row = layOut(0, label, mirrorOf(burnButton), mirrorOf(discardButton), mirrorOf(undoButton),
             mirrorOf(redoButton));
+        installUndoKeys(row, keysActive);
+        return row;
+    }
+
+    /**
+     * Edit › Undo for the main window's menu: clicks the toolbar's Undo and follows its enabled state. Its
+     * Ctrl+Z is shown as the accelerator; the menu item must not act on it ([tag:tune_undo_keys]).
+     */
+    public Action createUndoMenuAction() {
+        return menuActionFor(undoButton, "Undo", UNDO_KEYS.get(0), "Undo the last tune change");
+    }
+
+    /** Edit › Redo, as {@link #createUndoMenuAction()}. */
+    public Action createRedoMenuAction() {
+        return menuActionFor(redoButton, "Redo", REDO_KEYS.get(0), "Redo the last undone tune change");
+    }
+
+    private static Action menuActionFor(JButton original, String name, KeyStroke key, String tip) {
+        AbstractAction action = new AbstractAction(name) {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (original.isEnabled()) {
+                    original.doClick(0);
+                }
+            }
+        };
+        action.putValue(Action.ACCELERATOR_KEY, key);
+        action.putValue(Action.SHORT_DESCRIPTION, tip);
+        action.setEnabled(original.isEnabled());
+        original.addPropertyChangeListener("enabled", e -> action.setEnabled(original.isEnabled()));
+        return action;
+    }
+
+    /** [tag:tune_undo_keys] Undo; Cmd is bound too, for Mac. */
+    static final List<KeyStroke> UNDO_KEYS = List.of(
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z, java.awt.event.InputEvent.CTRL_DOWN_MASK),
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z, java.awt.event.InputEvent.META_DOWN_MASK));
+    /** [tag:tune_undo_keys] Redo, as in the Gauges layout editor: Ctrl+Y or Ctrl+Shift+Z. */
+    static final List<KeyStroke> REDO_KEYS = List.of(
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Y, java.awt.event.InputEvent.CTRL_DOWN_MASK),
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z,
+            java.awt.event.InputEvent.CTRL_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK),
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Y, java.awt.event.InputEvent.META_DOWN_MASK),
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z,
+            java.awt.event.InputEvent.META_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
+    static final String UNDO_KEY_ACTION = "tuneUndo";
+    static final String REDO_KEY_ACTION = "tuneRedo";
+
+    /**
+     * True for an undo or redo key ([tag:tune_undo_keys]). A table that starts a cell edit on any key
+     * must let these through, or the key opens an editor instead of reaching the tune's Undo / Redo.
+     */
+    public static boolean isUndoRedoKey(java.awt.event.KeyEvent event) {
+        int code = event.getKeyCode();
+        return (event.isControlDown() || event.isMetaDown())
+            && (code == java.awt.event.KeyEvent.VK_Z || code == java.awt.event.KeyEvent.VK_Y);
+    }
+
+    /**
+     * [tag:tune_undo_keys] While a value is being typed in a cell or axis editor ({@code entryOpen}), Ctrl+Z
+     * cancels the typing as Esc does, and Ctrl+Y / Ctrl+Shift+Z do nothing; the next Ctrl+Z undoes the tune.
+     * Otherwise the keys are passed on to the tune's Undo / Redo.
+     */
+    public static void bindUndoCancelsEntry(JComponent component, int condition, BooleanSupplier entryOpen,
+                                            Runnable cancel) {
+        InputMap keys = component.getInputMap(condition);
+        UNDO_KEYS.forEach(key -> keys.put(key, "undoCancelsEntry"));
+        REDO_KEYS.forEach(key -> keys.put(key, "redoInEntry"));
+        component.getActionMap().put("undoCancelsEntry", new EntryKeyAction(entryOpen, cancel));
+        component.getActionMap().put("redoInEntry", new EntryKeyAction(entryOpen, () -> { }));
+    }
+
+    private static final class EntryKeyAction extends AbstractAction {
+        private final BooleanSupplier entryOpen;
+        private final Runnable run;
+
+        EntryKeyAction(BooleanSupplier entryOpen, Runnable run) {
+            this.entryOpen = entryOpen;
+            this.run = run;
+        }
+
+        @Override
+        public boolean isEnabled() {
+            return entryOpen.getAsBoolean();
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            if (isEnabled()) {
+                run.run();
+            }
+        }
+    }
+
+    /**
+     * [tag:tune_undo_keys] Ctrl+Z / Ctrl+Y press the tune's Undo / Redo while {@code host} is on screen in the
+     * focused window: the Tuning toolbar and its Gauges copy. A key with nothing to do is passed on, so a
+     * focused editor with its own undo keeps it. Not while a table cell is being typed in: its text would be
+     * left over the replaced tune and written back when the edit ends.
+     */
+    /** [tag:tune_undo_keys] The same keys for another window that edits this tune, e.g. a detached page. */
+    public void installUndoKeys(JComponent host) {
+        installUndoKeys(host, () -> true);
+    }
+
+    private void installUndoKeys(JComponent host, BooleanSupplier active) {
+        InputMap keys = host.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        UNDO_KEYS.forEach(key -> keys.put(key, UNDO_KEY_ACTION));
+        REDO_KEYS.forEach(key -> keys.put(key, REDO_KEY_ACTION));
+        host.getActionMap().put(UNDO_KEY_ACTION, new UndoKeyAction(true, active));
+        host.getActionMap().put(REDO_KEY_ACTION, new UndoKeyAction(false, active));
+    }
+
+    private final class UndoKeyAction extends AbstractAction {
+        private final boolean undo;
+        private final BooleanSupplier active;
+
+        UndoKeyAction(boolean undo, BooleanSupplier active) {
+            this.undo = undo;
+            this.active = active;
+        }
+
+        /** Swing passes the key on when this is false. */
+        @Override
+        public boolean isEnabled() {
+            if (!active.getAsBoolean() || isTableCellBeingEdited()
+                || !uiContext.getLinkManager().canEditRemoteTune()) {
+                return false;
+            }
+            return (undo ? undoButton : redoButton).isEnabled();
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            if (!isEnabled()) {
+                return;
+            }
+            (undo ? undoButton : redoButton).doClick(0);
+        }
+    }
+
+    private boolean isTableCellBeingEdited() {
+        Component owner = focusOwner.get();
+        JTable table = owner instanceof JTable ? (JTable) owner
+            : (JTable) SwingUtilities.getAncestorOfClass(JTable.class, owner);
+        return table != null && table.isEditing();
     }
 
     private static JButton mirrorOf(JButton original) {
@@ -1565,6 +1742,11 @@ public class TuningToolbarWidget {
         return restorePoints;
     }
 
+    /** Headless tests have no focus owner; this stands in for it ([tag:tune_undo_keys]). */
+    public void setFocusOwnerForTests(java.util.function.Supplier<Component> focusOwner) {
+        this.focusOwner = focusOwner;
+    }
+
     public void setRestorePointStoreForTests(RestorePointStore store) {
         restorePoints = store;
     }
@@ -1821,8 +2003,18 @@ public class TuningToolbarWidget {
      */
     public void onEdit(ConfigurationImage previousSessionImage) {
         editGeneration++;
+        // [tag:tune_undo_keys] typing in a setting field makes one step, apart from edits before it
+        Component field = CalibrationFieldFactory.isSettingTextEntry(focusOwner.get()) ? focusOwner.get() : null;
+        if (field != typingField) {
+            flushBeforeNavigate();
+            if (field != null) {
+                typingField = field;
+                field.addFocusListener(typingFieldLeft);
+            }
+        }
         undoBaseline.compareAndSet(null, previousSessionImage);
         undoCommitTimer.restart();
+        updateUndoButtons();
         if (!loadInProgress) {
             uploadTimer.restart();
         }
@@ -1843,16 +2035,17 @@ public class TuningToolbarWidget {
      * in-progress edit becomes its own undo point.
      */
     public void flushBeforeNavigate() {
-        if (undoCommitTimer.isRunning()) {
-            undoCommitTimer.stop();
-            ConfigurationImage baseline = undoBaseline.getAndSet(null);
-            if (baseline != null) {
-                undoStack.push(new TuneSnapshot(baseline, workingSecondary()));
-                if (undoStack.size() > MAX_UNDO) undoStack.removeLast();
-                redoStack.clear();
-                undoButton.setEnabled(!undoStack.isEmpty());
-                redoButton.setEnabled(!redoStack.isEmpty());
-            }
+        undoCommitTimer.stop();
+        if (typingField != null) {
+            typingField.removeFocusListener(typingFieldLeft);
+            typingField = null;
+        }
+        ConfigurationImage baseline = undoBaseline.getAndSet(null);
+        if (baseline != null) {
+            undoStack.push(new TuneSnapshot(baseline, workingSecondary()));
+            if (undoStack.size() > MAX_UNDO) undoStack.removeLast();
+            redoStack.clear();
+            updateUndoButtons();
         }
     }
 

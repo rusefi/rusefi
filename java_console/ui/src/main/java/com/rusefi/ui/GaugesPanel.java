@@ -565,6 +565,11 @@ public class GaugesPanel {
         tuneControls.repaint();
     }
 
+    /** True while gauges are being arranged, when Ctrl+Z / Ctrl+Y undo the layout, not the tune. */
+    public boolean isArrangingGauges() {
+        return freeArea.isEditing();
+    }
+
     JComponent getTuneControlsForTests() {
         return tuneControls;
     }

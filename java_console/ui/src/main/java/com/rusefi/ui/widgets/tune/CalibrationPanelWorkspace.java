@@ -44,6 +44,8 @@ public final class CalibrationPanelWorkspace {
     private final Supplier<List<Rectangle>> screens;
     private Consumer<ConfigurationImage> onConfigChange = image -> { };
     private Runnable undoBoundary = () -> { };
+    /** [tag:tune_undo_keys] Gives each page window the tune's Ctrl+Z / Ctrl+Y. */
+    private Consumer<JComponent> undoKeys = host -> { };
     private Supplier<ConfigurationImage> burnedImage = () -> null;
     private PinoutLink onShowInPinout = value -> { };
     /** Passes show and preview on to whichever link is set when the button is used. */
@@ -142,6 +144,11 @@ public final class CalibrationPanelWorkspace {
     }
 
     /** [tag:undo_boundary] Ends the current undo step, for the main page and every detached panel. */
+    /** [tag:tune_undo_keys] Installs the tune's undo keys on the content of each page window opened from now on. */
+    public void setUndoKeys(Consumer<JComponent> undoKeys) {
+        this.undoKeys = undoKeys == null ? host -> { } : undoKeys;
+    }
+
     public void setOnUndoBoundary(Runnable undoBoundary) {
         this.undoBoundary = undoBoundary == null ? () -> { } : undoBoundary;
     }
@@ -425,6 +432,8 @@ public final class CalibrationPanelWorkspace {
     private void openPanel(DetachedPanel panel, Point position, Rectangle screen) {
         panel.widget = new CalibrationDialogWidget(uiContext, tableOrientationConfig);
         panel.scroll = new JScrollPane(panel.widget.getViewportPane());
+        // its own window, out of reach of the Tuning toolbar's keys
+        undoKeys.accept(panel.scroll);
         panel.widget.setOnConfigChange(changed -> edited(panel.widget, changed));
         panel.widget.setOnUndoBoundary(() -> undoBoundary.run());
         CalibrationDialogWidget widget = panel.widget;
