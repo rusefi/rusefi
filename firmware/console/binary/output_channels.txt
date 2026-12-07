@@ -338,12 +338,14 @@ bit vvtChannel3;bank 2 intake cam input
 ! bit 29
 bit vvtChannel4;bank 2 exhaust cam input
 bit isMapPredictionActive;AE: Map Prediction Active
-! bit 31 - last one!
-bit isFlexError;Error: Flex
+
 
 uint32_t outputRequestPeriod
 float mapFast
 	float[LUA_GAUGE_COUNT iterate] luaGauges;Lua: Gauge;"value",1, 0, 0, 50000, 3
+
+! bit 31 - last one!
+bit isFlexError;Error: Flex
 
 	uint16_t autoscale mafMeasured2;@@GAUGE_NAME_AIR_FLOW_MEASURED_2@@;"kg/h",{1/@@PACK_MULT_MASS_FLOW@@}, 0, 0, 0, 1
 

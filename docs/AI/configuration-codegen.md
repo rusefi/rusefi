@@ -22,6 +22,12 @@ use the module makefile for compiler include paths and source files.
 
 #### Generated configuration layout
 
+Bit 31 (zero-based, the last bit of each 32-bit word) is reserved for
+`unusedBit_` padding while frontend handling of that bit is under investigation.
+The shared parser rejects active fields there, including LiveData definitions.
+Keep padding in the old slot when relocating a field so later fields retain their
+layout; consider tune migration for the relocated setting.
+
 **Custom gauge lists and shared templates:** `TUNING_SECTION_FILE` overrides the inherited `[Tuning]` layout independently of `GAUGES_DECLARATIONS_FILE`. Hiding menu entries does not remove their page definitions. Guard optional shared gauge references with the matching `ts_show_*` flag in every include (boost curves and secondary panels included); keep `IniReferenceValidator` strict. Adding a declaration cannot repair a reference when `ignore_gauges.txt` subsequently removes that declaration.
 
 For resizable TunerStudio table dialogs using `border` layout, place the main

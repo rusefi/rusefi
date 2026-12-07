@@ -125,6 +125,13 @@ public class ConfigStructureImpl implements ConfigStructure {
     }
 
     public void addBitField(ConfigFieldImpl bitField) {
+        // Reserve the high bit for padding while frontend handling of bit 31 is suspect.
+        if (readingBitState.get() == BitState.WORD_SIZE_BITS - 1
+                && !bitField.getName().startsWith(UNUSED_BIT_PREFIX)) {
+            throw new IllegalStateException("Field '" + bitField.getName() + "' in structure '" + name
+                    + "' uses reserved bit 31 (the last bit of a 32-bit word). "
+                    + "Use an unusedBit_ padding field at this position and move the active field.");
+        }
         bitField.setBitPositionInWord(this.readingBitState.get());
         addBoth(bitField);
         this.readingBitState.incrementBitIndex(bitField);
