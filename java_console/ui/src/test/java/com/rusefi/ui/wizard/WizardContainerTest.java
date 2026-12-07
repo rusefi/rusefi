@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import javax.swing.*;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
-import java.nio.BufferUnderflowException;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -211,18 +210,28 @@ public class WizardContainerTest {
     }
 
     @Test
-    public void incompleteFlagsControlAutoLaunchEligibility() {
+    public void incompleteFlagsControlAutoLaunchEligibility() throws Exception {
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[4]);
+        SwingUtilities.invokeAndWait(() -> assertWizardFlagControlsAutoLaunch(FieldType.INT, image, 0));
+    }
+
+    @Test
+    public void gpec2aWizardReadsPackedByteFlagOnConnect() throws Exception {
+        ConfigurationImage image = new ConfigurationImage(new byte[]{0x7f}, ByteOrder.BIG_ENDIAN);
+        SwingUtilities.invokeAndWait(() -> assertWizardFlagControlsAutoLaunch(FieldType.UINT8, image, 7));
+    }
+
+    private void assertWizardFlagControlsAutoLaunch(FieldType type, ConfigurationImage image, int bitPosition) {
         Map<Integer, String> flagValues = new TreeMap<>();
         flagValues.put(0, "no");
         flagValues.put(1, "yes");
         EnumIniField flag = new EnumIniField(
-            "wizardNumberOfCylinders", 0, FieldType.INT, new EnumKeyValueMap(flagValues), 0, 0);
+            "wizardNumberOfCylinders", 0, type, new EnumKeyValueMap(flagValues), bitPosition, 0);
 
         IniFileModel ini = mock(IniFileModel.class);
         when(ini.findIniField(anyString())).thenReturn(Optional.empty());
         when(ini.findIniField("wizardNumberOfCylinders")).thenReturn(Optional.of(flag));
 
-        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[4]);
         BinaryProtocol binaryProtocol = mock(BinaryProtocol.class);
         when(binaryProtocol.getControllerConfiguration()).thenReturn(image);
 
@@ -235,17 +244,15 @@ public class WizardContainerTest {
         image.setBitValue(flag, 1);
 
         assertFalse(container.hasIncompleteSteps());
+        container.startSingleStep(new StubStep());
     }
 
     /**
-     * TDB coverage of the current defect: wizard progress flags are read as a four-byte int
-     * regardless of the INI field width, so a one-byte packed flag (GPEC2A style: big-endian image,
-     * U08 bit field) cannot be read at all.
-     * The fix flips these expectations to: incomplete while the bit is clear, complete once it is set,
-     * and the single step opening without an exception.
+     * Wizard progress flags are read at their INI field width: a one-byte packed flag
+     * (GPEC2A style: big-endian image, U08 bit field) agrees with {@link ConfigurationImage#readNumericValue}.
      */
     @Test
-    public void wizardFailsToReadPackedByteFlag() throws Exception {
+    public void wizardReadsPackedByteFlag() throws Exception {
         Map<Integer, String> flagValues = new TreeMap<>();
         flagValues.put(0, "no");
         flagValues.put(1, "yes");
@@ -267,16 +274,14 @@ public class WizardContainerTest {
 
         SwingUtilities.invokeAndWait(() -> {
             WizardContainer container = new WizardContainer(context);
-            // the INI-width reader sees the flag correctly...
             assertEquals(0, image.readNumericValue(flag));
-            // ...while the wizard blows up instead of reporting an incomplete step
-            assertThrows(BufferUnderflowException.class, container::hasIncompleteSteps);
+            assertTrue(container.hasIncompleteSteps());
 
             image.setBitValue(flag, 1);
             assertEquals(1, image.readNumericValue(flag));
-            assertThrows(BufferUnderflowException.class, container::hasIncompleteSteps);
-            // debug flag labels use the same four-byte read
-            assertThrows(BufferUnderflowException.class, () -> container.startSingleStep(new StubStep()));
+            assertFalse(container.hasIncompleteSteps());
+            // debug flag labels use the same reader
+            assertDoesNotThrow(() -> container.startSingleStep(new StubStep()));
         });
     }
 
