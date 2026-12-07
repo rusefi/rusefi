@@ -912,6 +912,11 @@ public class TuningTableView {
         };
         bindKey(table, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, "ESCAPE", "cancelValue", cancel);
         bindKey(field, JComponent.WHEN_FOCUSED, "ESCAPE", "cancelValue", cancel);
+        // [tag:tune_undo_keys] Ctrl+Z first drops the typed value; the next one undoes the tune
+        TuningToolbarWidget.bindUndoCancelsEntry(table, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
+            table::isEditing, () -> cancel.actionPerformed(null));
+        TuningToolbarWidget.bindUndoCancelsEntry(field, JComponent.WHEN_FOCUSED,
+            table::isEditing, () -> cancel.actionPerformed(null));
         // Replaces JTable's own copy, which also copied the axis column and pasted nothing.
         Action copyCells = new AbstractAction() {
             @Override
@@ -1200,13 +1205,17 @@ public class TuningTableView {
                 }
             }
         });
-        bindKey(xAxisEditor, JComponent.WHEN_FOCUSED, "ESCAPE", "cancelAxis", new AbstractAction() {
+        Action cancelAxis = new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 finishXAxisEdit(false);
                 table.requestFocusInWindow();
             }
-        });
+        };
+        bindKey(xAxisEditor, JComponent.WHEN_FOCUSED, "ESCAPE", "cancelAxis", cancelAxis);
+        // [tag:tune_undo_keys]
+        TuningToolbarWidget.bindUndoCancelsEntry(xAxisEditor, JComponent.WHEN_FOCUSED,
+            () -> xAxisEditingColumn >= 0, () -> cancelAxis.actionPerformed(null));
         for (boolean backwards : new boolean[]{false, true}) {
             String key = backwards ? "shift TAB" : "TAB";
             bindKey(xAxisEditor, JComponent.WHEN_FOCUSED, key, key, new AbstractAction() {

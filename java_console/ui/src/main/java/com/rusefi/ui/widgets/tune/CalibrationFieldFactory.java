@@ -670,10 +670,23 @@ public class CalibrationFieldFactory {
         return PinoutLookup.pinChoice(comboBox.getSelectedItem());
     }
 
+    /** [tag:tune_undo_keys] Marks a setting field that writes each keystroke into the tune. */
+    private static final String SETTING_TEXT_ENTRY = "rusefi.settingTextEntry";
+
+    /**
+     * [tag:tune_undo_keys] True for a setting's text field, whose keystrokes go into the tune as typed; the
+     * Tuning toolbar keeps its typing as one undo step until it loses focus.
+     */
+    static boolean isSettingTextEntry(Component component) {
+        return component instanceof JComponent
+            && Boolean.TRUE.equals(((JComponent) component).getClientProperty(SETTING_TEXT_ENTRY));
+    }
+
     private static JTextField createTextField(IniField iniField, String currentValue,
                                               ConfigurationImage workingImage, Runnable onChange,
                                               int fieldEditorWidth) {
         CalibrationTextField textField = createTextFieldComponent(iniField, currentValue);
+        textField.putClientProperty(SETTING_TEXT_ENTRY, Boolean.TRUE);
         if (fieldEditorWidth > 0) {
             textField.setFieldEditorWidth(Math.min(fieldEditorWidth, MAX_FIELD_EDITOR_WIDTH));
             Dimension size = textField.getPreferredSize();

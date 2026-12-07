@@ -657,9 +657,12 @@ console live data tab is broken #8402
                         tp.requestExit(mainFrame, exit,
                             deviceSessionManager.getState() == SessionState.FLASHING));
                 mainFrame.setTuneActions(tp.getLoadTuneAction(), tp.getSaveTuneAction(), tp.getSaveTuneAsAction());
+                mainFrame.setEditActions(tp.createUndoMenuAction(), tp.createRedoMenuAction());
                 mainFrame.setRestorePointActions(tp.getCreateRestorePointAction(), tp.getRestorePointsAction());
                 if (gaugesPanel != null) {
-                    gaugesPanel.setTuneControls(tp.createMirrorTuneControls());
+                    // [tag:tune_undo_keys] while gauges are arranged, Ctrl+Z belongs to the layout
+                    GaugesPanel gauges = gaugesPanel;
+                    gaugesPanel.setTuneControls(tp.createMirrorTuneControls(() -> !gauges.isArrangingGauges()));
                 }
                 if (UiProperties.isPinoutEnabled()) {
                     tp.setNavigateToPinout(new PinoutLink() {

@@ -56,7 +56,9 @@ public class CurveWidget {
         protected boolean processKeyBinding(KeyStroke stroke, KeyEvent event, int condition, boolean pressed) {
             if (condition == WHEN_ANCESTOR_OF_FOCUSED_COMPONENT && event != null
                 && event.getID() == KeyEvent.KEY_PRESSED && !isEditing()
-                && DeltaControls.isDeltaKey(event.getKeyChar())) {
+                && (DeltaControls.isDeltaKey(event.getKeyChar())
+                    // [tag:tune_undo_keys] reaches the tune's Undo / Redo instead of opening an editor
+                    || TuningToolbarWidget.isUndoRedoKey(event))) {
                 return false;
             }
             return super.processKeyBinding(stroke, event, condition, pressed);
@@ -132,6 +134,18 @@ public class CurveWidget {
                 return editor;
             }
         });
+        // [tag:tune_undo_keys] Ctrl+Z first drops the typed value; the next one undoes the tune
+        Runnable cancelEntry = () -> {
+            if (table.isEditing()) {
+                table.getCellEditor().cancelCellEditing();
+            }
+            table.requestFocusInWindow();
+        };
+        TuningToolbarWidget.bindUndoCancelsEntry(table, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
+            table::isEditing, cancelEntry);
+        TuningToolbarWidget.bindUndoCancelsEntry(
+            (JComponent) ((DefaultCellEditor) table.getDefaultEditor(Object.class)).getComponent(),
+            JComponent.WHEN_FOCUSED, table::isEditing, cancelEntry);
         table.setCellSelectionEnabled(true);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.setToolTipText(readOnly ? "ECU page values are read-only" :

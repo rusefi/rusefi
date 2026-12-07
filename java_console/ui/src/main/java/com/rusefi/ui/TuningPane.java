@@ -192,6 +192,7 @@ public class TuningPane {
         // Text fields fire per-keystroke; the toolbar widget coalesces them into one undo point.
         // [tag:undo_boundary] one-shot table operations end the current undo step before and after
         workspace.setOnUndoBoundary(toolbar::flushBeforeNavigate);
+        workspace.setUndoKeys(toolbar::installUndoKeys);
         workspace.setOnConfigChange(image -> {
             if (!uiContext.getLinkManager().canEditRemoteTune() || toolbar.isReviewInProgress()) {
                 SwingUtilities.invokeLater(() -> {
@@ -669,6 +670,15 @@ public class TuningPane {
         return right;
     }
 
+    /** Edit › Undo / Redo of the main window ([tag:tune_undo_keys]). */
+    public Action createUndoMenuAction() {
+        return toolbar.createUndoMenuAction();
+    }
+
+    public Action createRedoMenuAction() {
+        return toolbar.createRedoMenuAction();
+    }
+
     public Action getLoadTuneAction() {
         return toolbar.getLoadTuneAction();
     }
@@ -733,13 +743,20 @@ public class TuningPane {
         return restorePointsWindow;
     }
 
+    void setFocusOwnerForTests(java.util.function.Supplier<java.awt.Component> focusOwner) {
+        toolbar.setFocusOwnerForTests(focusOwner);
+    }
+
     void setRestorePointStoreForTests(com.rusefi.util.RestorePointStore store) {
         toolbar.setRestorePointStoreForTests(store);
     }
 
-    /** Burn / Discard / Undo / Redo bound to this tune, for screens that open its settings windows. */
-    public JComponent createMirrorTuneControls() {
-        return toolbar.createMirrorControls();
+    /**
+     * Burn / Discard / Undo / Redo bound to this tune, for screens that open its settings windows; their
+     * undo keys work while {@code undoKeysActive} holds ([tag:tune_undo_keys]).
+     */
+    public JComponent createMirrorTuneControls(java.util.function.BooleanSupplier undoKeysActive) {
+        return toolbar.createMirrorControls(undoKeysActive);
     }
 
     public void setErrorHandler(Consumer<String> errorHandler) {

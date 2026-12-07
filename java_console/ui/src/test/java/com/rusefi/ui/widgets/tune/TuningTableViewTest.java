@@ -461,6 +461,45 @@ public class TuningTableViewTest {
         });
     }
 
+    /** [tag:tune_undo_keys] Ctrl+Z in a cell being typed in drops the typing; otherwise the key is passed on. */
+    @Test
+    public void testUndoKeyCancelsTypedValue() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            JTable table = findTable(editableView(false, image).getContent());
+            table.changeSelection(0, 1, false, false);
+            assertFalse(undoKeyEnabled(table, "ctrl Z"), "no typing: Ctrl+Z goes on to the tune's Undo");
+
+            pressKey(table, "typed 6");
+            assertTrue(table.isEditing());
+            JTextField editor = (JTextField) table.getEditorComponent();
+            assertTrue(undoKeyEnabled(editor, "ctrl Y"), "Ctrl+Y is kept from the tune's Redo while typing");
+            pressKey(editor, "ctrl Y");
+            assertTrue(table.isEditing(), "and does nothing");
+            assertEquals("6", editor.getText());
+            pressKey(editor, "ctrl Z");
+            assertFalse(table.isEditing(), "Ctrl+Z drops the typed value");
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent());
+
+            pressKey(table, "typed 7");
+            pressKey(table, "meta Z");
+            assertFalse(table.isEditing(), "so does Cmd+Z, also with focus left on the table");
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent());
+            assertFalse(undoKeyEnabled(table, "ctrl Z"));
+        });
+    }
+
+    /** Whether the component's own binding takes the key; Swing passes a disabled action's key on. */
+    private static boolean undoKeyEnabled(JComponent component, String key) {
+        KeyStroke stroke = KeyStroke.getKeyStroke(key);
+        Object name = component.getInputMap(JComponent.WHEN_FOCUSED).get(stroke);
+        if (name == null) {
+            name = component.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(stroke);
+        }
+        Action action = name == null ? null : component.getActionMap().get(name);
+        return action != null && action.isEnabled();
+    }
+
     @Test
     public void testReplacementCommitsWithArrowsAndRetainsCellOnEnter() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
