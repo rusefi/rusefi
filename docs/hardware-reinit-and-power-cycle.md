@@ -117,6 +117,15 @@ all-stops-before-any-starts invariant:
   BOTH ECU start and configuration change. Claim board-owned configurable pins here
   from `engineConfiguration`.
 
+Engine modules get `onConfigurationChange()` after `applyNewHardwareSettings()` returns,
+with output pins already re-registered. The alternator uses that hook
+(`AlternatorController::startOrUpdatePwm()`, also the boot entry through
+`initAlternatorCtrl()`): the PWM driver starts the first time `alternatorControlPin` and
+a frequency of at least 1 Hz are both configured, and is then kept for the ECU lifetime.
+It drives `enginePins.alternatorPin`, so later pin moves follow the registered output;
+`alternatorPwmFrequency` changes go through `SimplePwm::setFrequency()`, below 1 Hz
+pauses the output, and clearing the pin forces duty to zero.
+
 Boards that only claim fixed pins (not user-adjustable, e.g. the Hellen CAN terminator
 output) do not need these and can keep one-time setup in `custom_board_InitHardware`.
 
@@ -157,7 +166,6 @@ conservative in a few places (marked below).
 | `canWriteEnabled`, `canReadEnabled`, `can1ListenMode`, `can2ListenMode` | `initCan()` is boot-only: RX/TX threads are created once (ChibiOS threads cannot be torn down here), and listen-only mode is baked into the controller registers at `canStart()` (`hw_layer/drivers/can/can_hw.cpp`). Only CAN *pin* start/stop is dynamic. |
 | `enableAemXSeries`, `enableAemXSeriesEgt` | CAN wideband/EGT sensor objects are registered once at boot (`initCanSensors()`, `initLambda()`, `initEgt()`); the sensor registry has no unregister. The analog-vs-CAN AFR conflict check also runs at init only. |
 | `etb_use_two_wires`, `etbFreq`, `etbFunctions1`, `etbFunctions2` | DC-motor hardware wiring mode, PWM frequency and function-to-motor assignment are fixed in `initElectronicThrottle()` -> `initDcMotor()` at boot (`actuators/dc_motors.cpp`). The runtime ETB callback (`onConfigurationChangeElectronicThrottleCallback`) refreshes control parameters (PID etc.) only. |
-| `alternatorPwmFrequency` | `initAlternatorCtrl()` starts the alternator PWM once from `initEngineController()`; there is no alternator entry in `applyNewHardwareSettings()`. |
 | `auxAnalogInputs1` .. `auxAnalogInputs8` | Slow-ADC channel/pad setup for these raw inputs happens during boot-time ADC init; the burn path only recalculates *fast* ADC indexes (`calcFastAdcIndexes()`). |
 | `cylinderBore`, `knockFrequency`, `enableSoftwareKnock` | `initSoftwareKnock()` is boot-only: it derives the target frequency (explicit `knockFrequency`, else bore-based via `bore2frequency(cylinderBore)`), computes bandpass filter coefficients, claims the fixed knock ADC pads and starts the knock DSP thread (`controllers/sensors/impl/software_knock.cpp`). |
 | `injectorCompensationMode` | Changes the *interpretation* of the injector flow / rail-pressure settings used by the fueling math; declared reboot-only so the mode and the values it reinterprets are guaranteed to be applied as one coherent set from stored config. |
@@ -185,6 +193,12 @@ only re-inits their chip-select pins (`startSmartCsPins()`, workaround for issue
 #2107). The chips themselves are configured once at boot; changing a chip's CS pin or
 per-chip settings on the fly does not work (see the TODO comment in `hardware.cpp`),
 and these fields are not currently in the `requiresPowerCycle` list.
+
+Alternator output on a gpio chip with its own PWM channel: `startSimplePwm()` binds the
+channel to the chip pad and there is no release path. Moving `alternatorControlPin`
+away from that pad holds the output off with an "alternator pin change needs ECU
+restart" warning until reboot; moving it back resumes control. `alternatorControlPin`
+is not in the `requiresPowerCycle` list because every other pin change applies live.
 
 ## Adding a new setting - decide which bucket it goes in
 
