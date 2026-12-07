@@ -96,7 +96,8 @@ public class ConnectionStatusIcon extends JButton {
             final Object offlineMode = tabbedPane == null ? null : tabbedPane.getClientProperty("offlineMode");
             if (bootloaderMode != null) {
                 setText(bootloaderMode + " bootloader");
-                setToolTipText(bootloaderMode + " bootloader — use the Device tab to update firmware.");
+                setToolTipText("ECU waiting for firmware (" + bootloaderMode + " bootloader). Use the "
+                    + com.rusefi.ui.basic.EcuFirmwareTab.TITLE + " tab to update firmware.");
             } else if (offlineMode != null && !ConnectionStatusLogic.INSTANCE.isConnected()) {
                 setText("Offline");
                 setToolTipText("Offline tune loaded. Connect ECU to burn or compare.");

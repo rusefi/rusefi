@@ -1,6 +1,5 @@
 package com.rusefi;
 
-import com.rusefi.core.preferences.storage.PersistentConfiguration;
 import com.rusefi.autoupdate.FirmwareRollbackResolver;
 import com.rusefi.maintenance.DfuFlasher;
 import com.rusefi.maintenance.ProgramSelector;
@@ -9,15 +8,13 @@ import com.rusefi.ui.basic.FirmwareRollbackController;
 import com.rusefi.ui.basic.FirmwareBranchSwitchController;
 import com.rusefi.ui.basic.FirmwareStatusSummaryPanel;
 import com.rusefi.ui.basic.FirmwareUpdateCard;
+import com.rusefi.ui.basic.EcuFirmwareTab;
 import com.rusefi.ui.basic.StartupUpdateActions;
 import com.rusefi.ui.basic.MigrateSettingsCheckboxState;
 import com.rusefi.ui.basic.SingleAsyncJobExecutor;
 import com.rusefi.ui.basic.StatusPanelWithProgressBar;
 import com.rusefi.ui.basic.UpdateFirmwareResult;
 import com.rusefi.ui.widgets.CommandIcon;
-import com.rusefi.ui.widgets.JoinedButtons;
-import com.formdev.flatlaf.util.UIScale;
-import com.rusefi.ui.widgets.ToolbarStrip;
 import com.rusefi.io.LinkManager;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
@@ -31,7 +28,8 @@ import java.util.function.Consumer;
 import java.util.function.BiFunction;
 
 /**
- * The live console's "Device" tab — a single-session device manager [tag:better_ux_for_flashing].
+ * The live console's ECU Firmware tab ({@link EcuFirmwareTab}) — a single-session device manager
+ * [tag:better_ux_for_flashing].
  * <p>
  * Instead of being frozen with the port/type it was opened with, this tab subscribes to
  * {@link DeviceSessionManager} and re-renders on every hardware/state change, so one running console
@@ -41,8 +39,8 @@ import java.util.function.BiFunction;
  * this tab only offers firmware updates and locks the live tabs while the board isn't a usable ECU.
  */
 public class DevicePane {
-    static final String ACTIVITY = "Activity";
-    static final String COPY_LOG = "Copy log";
+    static final String ACTIVITY = EcuFirmwareTab.ACTIVITY;
+    static final String COPY_LOG = EcuFirmwareTab.COPY_LOG;
 
     private final JPanel content = new JPanel();
     private final ConnectivityContext connectivityContext;
@@ -57,10 +55,9 @@ public class DevicePane {
     private final FirmwareBranchSwitchController branchSwitchController;
     private final FirmwareStatusSummaryPanel firmwareSummary;
     private final StatusPanelWithProgressBar statusPanel;
-    private final JCheckBox autoUpdateBundle = new JCheckBox("Auto-update Software", AutoupdateProperty.get());
     private final JCheckBox migrateSettings = StartupUpdateActions.createMigrateSettingsCheckBox();
     // Previous state rendered on the EDT — used to detect the *transition* into a bootloader state so we
-    // pull focus to the Device tab only once, not on every scan cycle [tag:better_ux_for_flashing].
+    // pull focus to the ECU Firmware tab only once, not on every scan cycle [tag:better_ux_for_flashing].
     private SessionState lastRenderedState;
 
     public DevicePane(final UIContext uiContext, final ConnectivityContext connectivityContext,
@@ -117,11 +114,6 @@ public class DevicePane {
         // kept only as a populated model feeding ProgramSelector's flash target. [tag:better_ux_for_flashing]
         content.setLayout(new BorderLayout());
 
-        autoUpdateBundle.setToolTipText("Update this console software automatically when a newer version is available");
-        autoUpdateBundle.setOpaque(false);
-        autoUpdateBundle.addActionListener(e -> PersistentConfiguration.setBoolProperty(
-            AutoupdateProperty.AUTO_UPDATE_BUNDLE_PROPERTY, autoUpdateBundle.isSelected()));
-
         migrateSettings.setText("Keep my current tune");
         migrateSettings.setToolTipText("A tune backup is attempted before updating, but can fail. If it succeeds, this option controls restoring it afterwards. Check settings before using the ECU.");
         migrateSettings.setOpaque(false);
@@ -129,56 +121,12 @@ public class DevicePane {
         migrateSettings.addActionListener(e -> MigrateSettingsCheckboxState.isMigrationNeeded = migrateSettings.isSelected());
         MigrateSettingsCheckboxState.isMigrationNeeded = migrateSettings.isSelected();
 
-        // Keep ECU identity, update actions, computer-software settings and operation feedback together
-        // in one responsive card; the progress/log area must not look like a separate full-width task.
+        // [tag:ecu_firmware_card] the same card as the startup window's ECU Firmware tab
         selector.useProminentCardStyle(CommandIcon.UPLOAD);
-        FirmwareUpdateCard card = FirmwareUpdateCard.create("ECU firmware");
-        JPanel softwareOptions = new JPanel() {
-            @Override
-            public void doLayout() {
-                String text = autoUpdateBundle.getFontMetrics(autoUpdateBundle.getFont())
-                    .stringWidth("Auto-update console software") + UIScale.scale(36) > getWidth()
-                    ? "<html>Auto-update console<br>software</html>" : "Auto-update console software";
-                if (!text.equals(autoUpdateBundle.getText())) {
-                    autoUpdateBundle.setText(text);
-                    revalidate();
-                    if (getParent() != null) {
-                        getParent().revalidate();
-                    }
-                }
-                super.doLayout();
-            }
-        };
-        softwareOptions.setLayout(new BoxLayout(softwareOptions, BoxLayout.Y_AXIS));
-        softwareOptions.setOpaque(false);
-        softwareOptions.setAlignmentX(Component.LEFT_ALIGNMENT);
-        softwareOptions.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        autoUpdateBundle.setText("Auto-update console software");
-        autoUpdateBundle.setAlignmentX(Component.LEFT_ALIGNMENT);
         migrateSettings.setAlignmentX(Component.LEFT_ALIGNMENT);
-        softwareOptions.add(autoUpdateBundle);
         firmwareSummary.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.add(firmwareSummary);
-        card.add(Box.createVerticalStrut(24));
-        card.add(softwareOptions);
-        card.add(Box.createVerticalStrut(28));
-
-        // Status log fills the middle under its own header; the StatusPanelWithProgressBar keeps its
-        // progress bar at the very bottom of the pane.
-        JButton copyLog = new JButton(COPY_LOG);
-        copyLog.setToolTipText("Copy the whole log, e.g. to paste into a support request");
-        copyLog.addActionListener(e -> statusPanel.copyLogToClipboard());
-        JPanel logPanel = new JPanel(new BorderLayout(0, 10));
-        logPanel.setOpaque(false);
-        logPanel.add(ToolbarStrip.header(ACTIVITY, new JoinedButtons(copyLog)), BorderLayout.NORTH);
-        logPanel.add(statusPanel.getContent(), BorderLayout.CENTER);
-        logPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        statusPanel.setActivityVisibilityListener(visible -> {
-            logPanel.setVisible(visible);
-            card.revalidate();
-        });
-        logPanel.setVisible(statusPanel.isActivityVisible());
-        card.add(logPanel);
+        // The tuner's own update and its auto-update setting live in the rusEFI Tuner window, not here.
+        FirmwareUpdateCard card = EcuFirmwareTab.createCard(firmwareSummary, statusPanel);
         JPanel firmwareViews = FirmwareUpdateCard.createFirmwareTabContent(
             FirmwareUpdateCard.inResponsiveViewport(card), selector, tabbedPane, content);
         content.add(firmwareViews, BorderLayout.CENTER);
@@ -211,13 +159,12 @@ public class DevicePane {
         selector.apply(effectiveHardware);
         firmwareSummary.refresh();
         final boolean flashing = state == SessionState.FLASHING;
-        autoUpdateBundle.setEnabled(!flashing);
         migrateSettings.setEnabled(!flashing && firmwareSummary.isTunePreservationAvailable());
         comboPorts.setEnabled(!flashing);
 
         // The board is a usable live ECU only in CONNECTED. While it is being flashed or sits in a
         // DFU/OpenBLT bootloader, the live tabs show frozen/stale data — lock them and (on entry) pull
-        // the user to the Device tab so the only offered action is a firmware update. [tag:better_ux_for_flashing]
+        // the user to the ECU Firmware tab so the only offered action is a firmware update. [tag:better_ux_for_flashing]
         lockConsoleForState(state);
 
         lastRenderedState = state;
@@ -278,7 +225,8 @@ public class DevicePane {
                 ? "Your ECU is in recovery mode. Use Recover ECU to choose its board and firmware."
                 : "Your ECU is in recovery mode. Recovery is not supported on this platform.";
         }
-        return "OpenBLT bootloader detected — click Manual OpenBLT Update to continue.";
+        return "Your ECU is waiting for new firmware. Click " + ProgramSelector.INSTALL_FIRMWARE
+            + " to get it running again.";
     }
 
     static boolean isBootloaderState(final SessionState state) {
@@ -294,7 +242,7 @@ public class DevicePane {
             return;
         }
         for (int i = 0; i < tabbedPane.getTabCount(); i++) {
-            if ("Device".equals(tabbedPane.getTitleAt(i))) {
+            if (EcuFirmwareTab.TITLE.equals(tabbedPane.getTitleAt(i))) {
                 tabbedPane.setSelectedIndex(i);
                 return;
             }
@@ -354,17 +302,17 @@ public class DevicePane {
         return sessionManager.getState() == SessionState.CONNECTED && selector.startRemoteFirmwareUpdate(ecu, progress);
     }
 
-    // Tabs usable without a live ECU: the Device tab (hosts the update controls), offline tune editing
+    // Tabs usable without a live ECU: the ECU Firmware tab (hosts the update controls), offline tune editing
     // ("Tuning") and the pinout reference. Active flashing is stricter: Tuning can write if the old
-    // BinaryProtocol is still reachable, so only Device progress and Pinout remain available.
+    // BinaryProtocol is still reachable, so only ECU Firmware progress and Pinout remain available.
     static boolean isOfflineCapableTab(final String title) {
-        return "Device".equals(title) || "Tuning".equals(title) || "Pinout".equals(title)
+        return EcuFirmwareTab.TITLE.equals(title) || "Tuning".equals(title) || "Pinout".equals(title)
             || "Manage Tunes".equals(title);
     }
 
     static boolean isTabEnabled(final String title, final SessionState state) {
         if (state == SessionState.FLASHING) {
-            return "Device".equals(title) || "Pinout".equals(title);
+            return EcuFirmwareTab.TITLE.equals(title) || "Pinout".equals(title);
         }
         if (isBootloaderState(state)) {
             return isOfflineCapableTab(title);

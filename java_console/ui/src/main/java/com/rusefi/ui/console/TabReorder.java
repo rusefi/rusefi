@@ -231,7 +231,8 @@ final class TabReorder {
         JTabbedPane pane = tabs.tabbedPane;
         int position = 0;
         for (String title : order) {
-            int index = pane.indexOfTab(title);
+            // a tab renamed since the order was saved keeps its place
+            int index = pane.indexOfTab(com.rusefi.ui.basic.EcuFirmwareTab.currentTitle(title));
             if (index >= 0) {
                 if (index != position) {
                     tabs.moveTab(index, position);

@@ -5,6 +5,7 @@ import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
+import com.rusefi.ui.basic.EcuFirmwareTab;
 import com.rusefi.autodetect.PortDetector;
 import com.rusefi.autoupdate.Autoupdate;
 import com.rusefi.binaryprotocol.BinaryProtocol;
@@ -769,16 +770,16 @@ console live data tab is broken #8402
                     uiContext, connectivityContext, deviceSessionManager, tabbedPane.tabbedPane,
                     consoleJobExecutor, deviceStatusPanel,
                     showFullScreenPanel, closeFullScreenPanel);
-                tabbedPane.addTab("Device", devicePane.getContent());
+                tabbedPane.addTab(EcuFirmwareTab.TITLE, devicePane.getContent());
                 if (devicePane.getContent() instanceof JComponent) {
                     installTextZoom((JComponent) devicePane.getContent(), "device", deviceStatusPanel.getLogTextArea());
                 }
                 mainFrame.setUpdateEcuAction(() -> {
-                    tabbedPane.selectTab("Device");
+                    tabbedPane.selectTab(EcuFirmwareTab.TITLE);
                     devicePane.triggerAutoUpdate();
                 });
                 mainFrame.setRemoteFirmwareUpdateAction((ecu, progress) -> {
-                    tabbedPane.selectTab("Device");
+                    tabbedPane.selectTab(EcuFirmwareTab.TITLE);
                     return devicePane.startRemoteFirmwareUpdate(ecu, progress);
                 });
             }

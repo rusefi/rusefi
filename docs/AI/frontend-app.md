@@ -418,8 +418,15 @@ data logs, and the third displays ECU composite events.
 
 ## Device maintenance and software updates
 
-The [`DevicePane`](../../java_console/ui/src/main/java/com/rusefi/DevicePane.java)
-renders the shared session state and available hardware. Its
+Both windows show ECU firmware under one tab title, **ECU Firmware**, and one
+card built by
+[`EcuFirmwareTab.createCard`](../../java_console/ui/src/main/java/com/rusefi/ui/basic/EcuFirmwareTab.java)
+(`[tag:ecu_firmware_card]`): the startup window from `StartupFrame`, the main
+window from [`DevicePane`](../../java_console/ui/src/main/java/com/rusefi/DevicePane.java).
+Change the card layout there, not in either window. Saved tab selections and
+tab orders written under the old titles ("Device", "Update ECU firmware") map
+to the new title through `EcuFirmwareTab.currentTitle`. In the main window,
+`DevicePane` renders the shared session state and available hardware. Its
 [`ProgramSelector`](../../java_console/ui/src/main/java/com/rusefi/maintenance/ProgramSelector.java)
 offers firmware actions appropriate to the detected live ECU, DFU device,
 or OpenBLT bootloader. The exact flash route depends on the board, bundle,
@@ -434,7 +441,7 @@ which supplies progress and ensures exclusive job ownership. Before a
 startup-window job opens the ECU port, the splash connection is released.
 During a main-window firmware job, the session becomes `FLASHING`, the
 watchdog is paused, the scanner is suspended, and live tabs are disabled.
-When a device is seen only in DFU or OpenBLT, the Console keeps Device and
+When a device is seen only in DFU or OpenBLT, the Console keeps ECU Firmware and
 other offline-capable tabs available while avoiding frozen live views.
 After the job, scanning and connection recovery resume.
 
@@ -446,9 +453,13 @@ among multiple candidate ECUs. See
 for related device transition details.
 
 [`Autoupdate`](../../java_console/autoupdate/src/main/java/com/rusefi/autoupdate/Autoupdate.java)
-updates the **Console application** itself. It checks in the background
-when enabled; a downloaded replacement JAR is finalized on the next
-launch. That path is separate from flashing ECU firmware through Device.
+updates the **rusEFI Tuner** (the Console program) itself. It checks in the
+background when enabled; a downloaded replacement JAR is finalized on the next
+launch. That path is separate from flashing ECU firmware through the ECU
+Firmware tab: its state, action and auto-update setting appear only in the
+`TunerUpdateButton` (the product name in the title bar), the Help menu and
+the `TunerUpdateWindow` they open, in both
+windows, never in the ECU Firmware card (`[tag:tuner_vs_ecu_update_wording]`).
 
 ### Console channel and ECU firmware branch
 
@@ -487,7 +498,7 @@ This has several consequences when reading the source:
 
 - Offline mode exposes tune and other offline-capable work, but no live
   sensor values or ECU commands.
-- The Device tab changes controls with `CONNECTED`, `FLASHING`, and
+- The ECU Firmware tab (`DevicePane`) changes controls with `CONNECTED`, `FLASHING`, and
   bootloader states. It does not own the link watchdog or hardware scanner.
 - Manage Tunes depends on bundle tune-management metadata being available.
 - Some tabs are supplied by `ServiceLoader` providers, so they may not be

@@ -48,6 +48,8 @@ import static com.rusefi.maintenance.UpdateMode.*;
 public class ProgramSelector {
     private static final Logging log = getLogging(ProgramSelector.class);
     private final JPanel content = new JPanel(new BorderLayout());
+    /** [tag:tuner_vs_ecu_update_wording] Main button while the ECU sits in OpenBLT waiting for firmware. */
+    public static final String INSTALL_FIRMWARE = "Install firmware";
     private final JLabel noHardware = new JLabel("Nothing detected");
     private final JPanel updateModeAndButton = new JPanel(new FlowLayout(FlowLayout.CENTER, 5, 5));
     private final JPanel primaryActionRow = new ResponsiveActionRow();
@@ -289,7 +291,7 @@ public class ProgramSelector {
         final UpdateMode mode = mainButtonModeFor(
             resolveFlashPort(), isLiveConnection(), capabilityProvider.get().canUseDfu(),
             isMatchingNoIniFailure(resolveFlashPort()));
-        splitButton.setText(recoveryDefault ? "Recover ECU" : mode == OPENBLT_MANUAL ? OPENBLT_MANUAL.displayText
+        splitButton.setText(recoveryDefault ? "Recover ECU" : mode == OPENBLT_MANUAL ? INSTALL_FIRMWARE
             : mode == OPENBLT_NO_INI ? OPENBLT_NO_INI.displayText
             : confirmedUpToDate ? "Reflash anyway"
             : confirmedNewerBuild ? "Update firmware" : primaryActionBranch == null

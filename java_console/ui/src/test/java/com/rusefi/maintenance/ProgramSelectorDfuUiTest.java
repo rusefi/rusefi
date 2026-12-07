@@ -72,20 +72,20 @@ class ProgramSelectorDfuUiTest {
             assertEquals(1, countFirmwareActionButtons(selector.getControl()));
             ports.setSelectedItem(openBlt);
             assertTrue(mainButton.isEnabled(), "a currently detected OpenBLT device remains a normal update target");
-            assertEquals(UpdateMode.OPENBLT_MANUAL.displayText,
-                findButton(selector.getControl(), UpdateMode.OPENBLT_MANUAL.displayText).getText());
+            assertEquals(ProgramSelector.INSTALL_FIRMWARE,
+                findButton(selector.getControl(), ProgramSelector.INSTALL_FIRMWARE).getText());
             selector.setPrimaryActionBranch("lts-26lima");
-            assertEquals(UpdateMode.OPENBLT_MANUAL.displayText,
-                findButton(selector.getControl(), UpdateMode.OPENBLT_MANUAL.displayText).getText());
+            assertEquals(ProgramSelector.INSTALL_FIRMWARE,
+                findButton(selector.getControl(), ProgramSelector.INSTALL_FIRMWARE).getText());
             selector.setPrimaryActionStatus(true, false);
-            assertEquals(UpdateMode.OPENBLT_MANUAL.displayText,
-                findButton(selector.getControl(), UpdateMode.OPENBLT_MANUAL.displayText).getText());
+            assertEquals(ProgramSelector.INSTALL_FIRMWARE,
+                findButton(selector.getControl(), ProgramSelector.INSTALL_FIRMWARE).getText());
             selector.setPrimaryActionStatus(false, true);
-            assertEquals(UpdateMode.OPENBLT_MANUAL.displayText,
-                findButton(selector.getControl(), UpdateMode.OPENBLT_MANUAL.displayText).getText());
+            assertEquals(ProgramSelector.INSTALL_FIRMWARE,
+                findButton(selector.getControl(), ProgramSelector.INSTALL_FIRMWARE).getText());
             selector.setPrimaryActionStatus(false, false);
-            assertEquals(UpdateMode.OPENBLT_MANUAL.displayText,
-                findButton(selector.getControl(), UpdateMode.OPENBLT_MANUAL.displayText).getText(),
+            assertEquals(ProgramSelector.INSTALL_FIRMWARE,
+                findButton(selector.getControl(), ProgramSelector.INSTALL_FIRMWARE).getText(),
                 "bootloader mode must keep the explicit manual action label");
             assertNull(findButton(selector.getControl(), "Recover ECU"), "there is no separate recovery control");
             ports.setSelectedItem(dfu);
@@ -420,7 +420,7 @@ class ProgramSelectorDfuUiTest {
                 Harness h = new Harness(new PortResult("ECU", type), new PortResult("DFU", SerialPortType.Dfu));
                 JPopupMenu menu = h.selector.apply(h.hardware.get(), true, false, "proteus_f7", "proteus_f7");
                 String primaryText = type == SerialPortType.OpenBlt
-                    ? UpdateMode.OPENBLT_MANUAL.displayText : "Update ECU firmware";
+                    ? ProgramSelector.INSTALL_FIRMWARE : "Update ECU firmware";
                 JButton primary = findButton(h.selector.getControl(), primaryText);
                 assertNotNull(primary);
                 assertTrue(primary.isEnabled());
@@ -490,7 +490,7 @@ class ProgramSelectorDfuUiTest {
 
             primary.doClick();
 
-            assertEquals(UpdateMode.OPENBLT_MANUAL.displayText, primary.getText());
+            assertEquals(ProgramSelector.INSTALL_FIRMWARE, primary.getText());
             verify(h.executor, never()).startJob(any(), any());
         });
     }
@@ -1386,7 +1386,7 @@ class ProgramSelectorDfuUiTest {
         h.selector.apply(h.hardware.get());
         PortResult selected = (PortResult) h.ports.getSelectedItem();
         String primaryText = selected != null && selected.type == SerialPortType.OpenBlt
-            ? UpdateMode.OPENBLT_MANUAL.displayText : "Update ECU firmware";
+            ? ProgramSelector.INSTALL_FIRMWARE : "Update ECU firmware";
         JButton primary = findButton(h.selector.getControl(), primaryText);
         assertNotNull(primary);
         assertTrue(primary.isEnabled());
@@ -1495,7 +1495,7 @@ class ProgramSelectorDfuUiTest {
         int count = 0;
         for (Component component : container.getComponents()) {
             if (component instanceof JButton && ("Update ECU firmware".equals(((JButton) component).getText())
-                || UpdateMode.OPENBLT_MANUAL.displayText.equals(((JButton) component).getText())
+                || ProgramSelector.INSTALL_FIRMWARE.equals(((JButton) component).getText())
                 || ((JButton) component).getText().startsWith("Update ECU · ")
                 || "Recover ECU".equals(((JButton) component).getText()))) {
                 count++;

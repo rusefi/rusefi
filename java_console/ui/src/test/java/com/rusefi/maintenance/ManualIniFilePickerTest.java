@@ -101,7 +101,7 @@ class ManualIniFilePickerTest {
             assertEquals(content.getParent().getHeight() / 2.0,
                 content.getY() + content.getHeight() / 2.0, 1.0);
             assertFalse(rootPane.getGlassPane().isVisible());
-            assertNotNull(findButton(tabs.getComponentAt(1), "Go to Update ECU firmware"));
+            assertNotNull(findButton(tabs.getComponentAt(1), "Go to " + com.rusefi.ui.basic.EcuFirmwareTab.TITLE));
         });
     }
 
@@ -193,7 +193,7 @@ class ManualIniFilePickerTest {
         assertEquals(1, tabs.getSelectedIndex());
         Component picker = tabs.getComponentAt(1);
         assertNotSame(connect, picker);
-        assertNotNull(findButton(picker, "Go to Update ECU firmware"));
+        assertNotNull(findButton(picker, "Go to " + com.rusefi.ui.basic.EcuFirmwareTab.TITLE));
 
         clickCancel(picker);
         assertSame(connect, tabs.getComponentAt(1));
@@ -212,7 +212,7 @@ class ManualIniFilePickerTest {
         ManualIniFilePicker.registerStartupHost(rootPane, tabs, connect, () -> {});
 
         ManualIniFilePicker.showPicker(rootPane, rootPane, "test-signature");
-        findButton(tabs.getComponentAt(1), "Go to Update ECU firmware").doClick();
+        findButton(tabs.getComponentAt(1), "Go to " + com.rusefi.ui.basic.EcuFirmwareTab.TITLE).doClick();
 
         assertEquals(0, tabs.getSelectedIndex());
         assertSame(firmware, tabs.getComponentAt(0));
