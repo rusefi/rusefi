@@ -40,17 +40,19 @@ import com.rusefi.maintenance.jobs.ImportTuneJob;
 import com.rusefi.maintenance.jobs.OpenBltAutoJob;
 import com.rusefi.maintenance.jobs.OpenBltSwitchJob;
 import com.rusefi.ui.basic.StartupUpdateActions;
+import com.rusefi.ui.basic.TunerUpdateButton;
+import com.rusefi.ui.console.TitleBarPanel;
+import com.rusefi.ui.basic.TunerUpdateWindow;
 import com.rusefi.ui.basic.SoftwareUpdateCoordinator;
 import com.rusefi.ui.basic.FirmwareBranchSwitchController;
 import com.rusefi.ui.basic.StartupFirmwareOperationLifecycle;
 import com.rusefi.ui.basic.SingleAsyncJobExecutor;
 import com.rusefi.ui.basic.StatusPanelWithProgressBar;
 import com.rusefi.ui.basic.FirmwareUpdateCard;
+import com.rusefi.ui.basic.EcuFirmwareTab;
 import com.rusefi.ui.basic.TuneManagementTab;
 import com.rusefi.ui.basic.UpdateFirmwareResult;
 import com.rusefi.ui.widgets.StatusPanel;
-import com.rusefi.ui.widgets.JoinedButtons;
-import com.rusefi.ui.widgets.ToolbarStrip;
 import com.rusefi.ui.widgets.ToolButtons;
 import com.rusefi.ui.widgets.QuickAssist;
 import com.rusefi.ui.widgets.CommandIcon;
@@ -201,6 +203,7 @@ public class StartupFrame {
         job -> job instanceof ImportTuneJob ? tuneStatusPanel : firmwareStatusPanel);
     private final AtomicReference<Optional<PortResult>> ecuPortToUse = new AtomicReference<>(Optional.empty());
     private StartupUpdateActions startupUpdateActions;
+    private TunerUpdateButton tunerUpdateButton;
     private JTabbedPane outerTabs;
 
     private final UIContext uiContext;
@@ -277,6 +280,13 @@ public class StartupFrame {
             remoteMenu.add(attachRemote);
             startupMenuBar.add(remoteMenu);
         }
+        tunerUpdateButton = new TunerUpdateButton(softwareUpdateCoordinator, new TunerUpdateWindow(
+            softwareUpdateCoordinator, String.valueOf(Launcher.CONSOLE_VERSION),
+            com.rusefi.core.io.BundleUtil.readBundleFullNameNotNull().getBranchName(), this::restartApplication,
+            () -> startupUpdateActions == null || startupUpdateActions.isTunerUpdateAllowed()),
+            UiProperties.getDisplayName());
+        startupMenuBar.add(tunerUpdateButton.createHelpMenu());
+        installTitle(frame, startupMenuBar, tunerUpdateButton);
         frame.setJMenuBar(startupMenuBar);
         frame.addWindowListener(new WindowAdapter() {
             @Override
@@ -316,6 +326,26 @@ public class StartupFrame {
     }
 
     /** Application-level settings that must remain available before an ECU is connected. */
+    /**
+     * The same centred title as the main window (MainFrame): the rusEFI Tuner button as the product name, then the
+     * version. FlatLaf embeds the menu bar in the title bar everywhere except macOS, where the button goes to the
+     * right end of the menu bar. [tag:tuner_vs_ecu_update_wording]
+     */
+    static void installTitle(JFrame frame, JMenuBar menuBar, TunerUpdateButton button) {
+        if (com.formdev.flatlaf.util.SystemInfo.isMacOS) {
+            TunerUpdateButton.addToMenuBar(menuBar, button);
+            return;
+        }
+        TitleBarPanel title = new TitleBarPanel(button);
+        title.update(Launcher.CONSOLE_VERSION + " · console "
+                + com.rusefi.core.io.BundleUtil.readBundleFullNameNotNull().getBranchName(),
+            java.util.Collections.emptyList(), frame.getTitle());
+        menuBar.add(Box.createHorizontalGlue());
+        menuBar.add(title);
+        menuBar.add(Box.createHorizontalGlue());
+        frame.getRootPane().putClientProperty(com.formdev.flatlaf.FlatClientProperties.TITLE_BAR_SHOW_TITLE, false);
+    }
+
     static JMenuBar createStartupMenuBar(Component parent) {
         JMenuBar menuBar = new JMenuBar();
         JMenu fileMenu = new JMenu("File");
@@ -571,6 +601,7 @@ public class StartupFrame {
             this::restartApplication);
         // [tag:update_restart_prompt] once handed over, the main console asks instead and restarts its own way
         startupUpdateActions.setRestartPromptAllowed(() -> !isProceeding);
+        startupUpdateActions.setTunerActionsChangedListener(() -> tunerUpdateButton.getWindow().refreshActions());
         startupUpdateActions.configureFirmwareSelector(selector);
 
         JPanel firmwareTabPanel = new JPanel(new BorderLayout());
@@ -579,7 +610,7 @@ public class StartupFrame {
                 createFirmwareUpdateCard(startupUpdateActions, selector, firmwareStatusPanel)),
             selector, outerTabs, firmwareTabPanel);
         firmwareTabPanel.add(firmwareViews, BorderLayout.CENTER);
-        outerTabs.addTab("Update ECU firmware", firmwareTabPanel);
+        outerTabs.addTab(EcuFirmwareTab.TITLE, firmwareTabPanel);
         final TuneManagementTab tuneManagementTab = new TuneManagementTab(
             connectivityContext,
             uiContext,
@@ -617,8 +648,6 @@ public class StartupFrame {
 
         wizardContainer = new WizardContainer(uiContext, /*compact=*/true);
         JPanel startupContent = new JPanel(new BorderLayout());
-        JPanel applicationUpdateOffer = startupUpdateActions.getSoftwareUpdateOffer();
-        startupContent.add(applicationUpdateOffer, BorderLayout.NORTH);
         startupTabs = new JPanel(new BorderLayout());
         startupTabs.add(outerTabs, BorderLayout.CENTER);
         startupContent.add(startupTabs, BorderLayout.CENTER);
@@ -667,82 +696,13 @@ public class StartupFrame {
         }
     }
 
-    static JPanel createFirmwareTopPanel(StartupUpdateActions startupUpdateActions, ProgramSelector selector) {
-        selector.useProminentCardStyle(CommandIcon.UPLOAD);
-        JPanel firmwareTopPanel = new JPanel();
-        firmwareTopPanel.setLayout(new BoxLayout(firmwareTopPanel, BoxLayout.Y_AXIS));
-        firmwareTopPanel.setOpaque(false);
-        firmwareTopPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        firmwareTopPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        JComponent firmwareSummary = startupUpdateActions.getFirmwareSummary();
-        firmwareSummary.setAlignmentX(Component.LEFT_ALIGNMENT);
-        firmwareTopPanel.add(firmwareSummary);
-        firmwareTopPanel.add(Box.createVerticalStrut(24));
-        JLabel applicationStatus = startupUpdateActions.getUpdateSoftwareStatus();
-        applicationStatus.setToolTipText("Application update status; this does not describe ECU firmware.");
-        JPanel applicationButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        applicationButtons.setOpaque(false);
-        applicationButtons.add(startupUpdateActions.getUpdateLaterButton());
-        applicationButtons.add(startupUpdateActions.getUpdateSoftwareButton());
-        JPanel applicationUpdateRow = new JPanel(new BorderLayout(12, 0));
-        applicationUpdateRow.setOpaque(false);
-        applicationUpdateRow.add(applicationStatus, BorderLayout.CENTER);
-        applicationUpdateRow.add(applicationButtons, BorderLayout.EAST);
-        applicationUpdateRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        applicationUpdateRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        Runnable refreshApplicationRow = () -> applicationUpdateRow.setVisible(
-            applicationStatus.isVisible()
-                || startupUpdateActions.getUpdateLaterButton().isVisible()
-                || startupUpdateActions.getUpdateSoftwareButton().isVisible());
-        for (JComponent component : new JComponent[]{applicationStatus,
-            startupUpdateActions.getUpdateLaterButton(), startupUpdateActions.getUpdateSoftwareButton()}) {
-            addVisibilityListener(component, refreshApplicationRow);
-        }
-        refreshApplicationRow.run();
-        firmwareTopPanel.add(applicationUpdateRow);
-
-        JLabel firmwareOptionsLabel = new JLabel("Firmware options:");
-        JPanel firmwareActions = stackControls(firmwareOptionsLabel,
-            startupUpdateActions.getRollbackFirmwareButton());
-        firmwareActions.setAlignmentX(Component.LEFT_ALIGNMENT);
-        firmwareActions.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        Runnable refreshFirmwareActions = () -> {
-            boolean visible = startupUpdateActions.getRollbackFirmwareButton().isVisible();
-            firmwareOptionsLabel.setVisible(visible);
-            firmwareActions.setVisible(visible);
-        };
-        refreshFirmwareActions.run();
-        addVisibilityListener(startupUpdateActions.getRollbackFirmwareButton(), refreshFirmwareActions);
-        Component sectionGap = Box.createVerticalStrut(8);
-        Runnable refreshSectionGap = () ->
-            sectionGap.setVisible(applicationUpdateRow.isVisible() && firmwareActions.isVisible());
-        addVisibilityListener(applicationUpdateRow, refreshSectionGap);
-        addVisibilityListener(firmwareActions, refreshSectionGap);
-        refreshSectionGap.run();
-        firmwareTopPanel.add(sectionGap);
-        firmwareTopPanel.add(firmwareActions);
-        return firmwareTopPanel;
-    }
-
     static FirmwareUpdateCard createFirmwareUpdateCard(StartupUpdateActions actions, ProgramSelector selector,
                                                         StatusPanelWithProgressBar statusPanel) {
-        FirmwareUpdateCard card = FirmwareUpdateCard.create("ECU firmware");
-        card.add(createFirmwareTopPanel(actions, selector));
-        card.add(Box.createVerticalStrut(28));
-        JButton copyLog = new JButton(DevicePane.COPY_LOG);
-        copyLog.setToolTipText("Copy the whole log, e.g. to paste into a support request");
-        copyLog.addActionListener(e -> statusPanel.copyLogToClipboard());
-        JPanel activity = new JPanel(new BorderLayout(0, 10));
-        activity.setOpaque(false);
-        activity.add(ToolbarStrip.header(DevicePane.ACTIVITY, new JoinedButtons(copyLog)), BorderLayout.NORTH);
-        activity.add(statusPanel.getContent(), BorderLayout.CENTER);
-        statusPanel.setActivityVisibilityListener(visible -> {
-            activity.setVisible(visible);
-            card.revalidate();
-        });
-        activity.setVisible(statusPanel.isActivityVisible());
-        card.add(activity);
-        return card;
+        selector.useProminentCardStyle(CommandIcon.UPLOAD);
+        // [tag:ecu_firmware_card] the same card as the main console's ECU Firmware tab (DevicePane).
+        // [tag:tuner_vs_ecu_update_wording] The rusEFI Tuner's own update is the top-bar TunerUpdateButton; inside this
+        // card it read as a step of the ECU update.
+        return EcuFirmwareTab.createCard(actions.getFirmwareSummary(), statusPanel);
     }
 
     static JPanel stackControls(Component... components) {
@@ -758,19 +718,6 @@ public class StartupFrame {
         return panel;
     }
 
-    private static void addVisibilityListener(Component component, Runnable refresh) {
-        component.addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentShown(ComponentEvent event) {
-                refresh.run();
-            }
-
-            @Override
-            public void componentHidden(ComponentEvent event) {
-                refresh.run();
-            }
-        });
-    }
 
     // Package-private so service discovery can be tested without creating a frame or scanning hardware.
     static void addCustomTabs(JTabbedPane tabs, UIContext uiContext) {
@@ -1107,8 +1054,8 @@ public class StartupFrame {
             // A board sitting in the OpenBLT bootloader has no running firmware to auto-connect to —
             // mirror the auto-connect status line and point the user at the firmware-update flow.
             noPortsMessage.setForeground(STATUS_INFO);
-            noPortsMessage.setText("Bootloader detected on " + openBltPort.port
-                + " — use the Update ECU firmware tab");
+            noPortsMessage.setText("ECU waiting for firmware on " + openBltPort.port
+                + " — use the " + EcuFirmwareTab.TITLE + " tab");
         } else {
             noPortsMessage.setForeground(STATUS_ERROR);
             noPortsMessage.setText("Make sure you are disconnected from TunerStudio");

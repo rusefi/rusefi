@@ -5,7 +5,7 @@ import java.awt.Component;
 
 /** Session-once application update prompts, independent of ECU firmware controls. */
 public final class ApplicationUpdatePrompt {
-    /** Asks whether to restart now; true for Restart now. */
+    /** Asks whether to restart now; true for Restart tuner. */
     public interface RestartQuestion {
         boolean restartNow(Component parent);
     }
@@ -20,13 +20,13 @@ public final class ApplicationUpdatePrompt {
             || !coordinator.claimAvailablePrompt()) {
             return;
         }
-        Object[] options = {"Later", "Update now"};
+        Object[] options = {TunerUpdateText.LATER, TunerUpdateText.DOWNLOAD};
         int selected = JOptionPane.showOptionDialog(
             parent,
-            "<html><b>A new version of rusEFI tuner is available.</b><br><br>"
-                + "This updates the desktop application, not your ECU firmware.<br>"
-                + "Nothing will restart until you choose to restart.</html>",
-            "Application update available",
+            "<html><b>A new rusEFI Tuner version is available.</b><br><br>"
+                + "This updates the tuner on this computer. It doesn't change your ECU.<br>"
+                + "Nothing restarts until you choose to.</html>",
+            TunerUpdateText.AVAILABLE_TITLE,
             JOptionPane.DEFAULT_OPTION,
             JOptionPane.INFORMATION_MESSAGE,
             null,
@@ -60,12 +60,12 @@ public final class ApplicationUpdatePrompt {
     }
 
     private static boolean askToRestart(Component parent) {
-        Object[] options = {"Later", "Restart now"};
+        Object[] options = {TunerUpdateText.LATER, TunerUpdateText.RESTART};
         int selected = JOptionPane.showOptionDialog(
             parent,
-            "<html><b>The rusEFI tuner update is ready.</b><br><br>"
-                + "Restart the application to finish updating.</html>",
-            "Application update ready",
+            "<html><b>rusEFI Tuner update installed.</b><br><br>"
+                + "Restart the tuner to finish. Your ECU isn't affected.</html>",
+            TunerUpdateText.INSTALLED_TITLE,
             JOptionPane.DEFAULT_OPTION,
             JOptionPane.INFORMATION_MESSAGE,
             null,

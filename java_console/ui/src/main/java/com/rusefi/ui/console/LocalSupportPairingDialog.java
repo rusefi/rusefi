@@ -1,5 +1,6 @@
 package com.rusefi.ui.console;
 
+import com.rusefi.ui.basic.EcuFirmwareTab;
 import com.opensr5.ConfigurationImage;
 import com.rusefi.ConsoleUI;
 import com.rusefi.Timeouts;
@@ -238,7 +239,7 @@ final class LocalSupportPairingDialog {
                     firmwareUpdateEcu = ecu;
                     firmwareMaintenance = true;
                     firmwareProgressFinished = false;
-                    pauseForReconnect("Firmware update in progress. See the Device tab.");
+                    pauseForReconnect("Firmware update in progress. See the " + EcuFirmwareTab.TITLE + " tab.");
                     startFirmwareUpdateAfterHandoff();
                 }
             } else if (message.contains("\"peerConnected\":true") && !operatorAttached) {
@@ -622,8 +623,8 @@ final class LocalSupportPairingDialog {
         if (!started) {
             publishFirmwareProgress(new FirmwareProgress("FAILED", 0));
         }
-        bannerStatus.setText(started ? "Firmware update handed off to this Console. See the Device tab for progress."
-            : "The firmware update didn’t start. Check the connected ECU and the Device tab.");
+        bannerStatus.setText(started ? "Firmware update handed off to this Console. See the " + EcuFirmwareTab.TITLE + " tab for progress."
+            : "The firmware update didn’t start. Check the connected ECU and the " + EcuFirmwareTab.TITLE + " tab.");
     }
 
     private void publishFirmwareProgress(FirmwareProgress progress) {
@@ -639,7 +640,7 @@ final class LocalSupportPairingDialog {
                     showConnectedBanner("Firmware update ended. Waiting for the ECU connection…");
                     checkReconnect();
                 } else {
-                    endSession("Firmware update ended. See the Device tab for the result.");
+                    endSession("Firmware update ended. See the " + EcuFirmwareTab.TITLE + " tab for the result.");
                 }
             });
         }

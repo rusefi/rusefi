@@ -91,20 +91,21 @@ import static com.rusefi.core.FindFileHelper.findFirmwareFile;
  *   <li>{@link #startConsoleAsANewProcess} launches the freshly unpacked console.</li>
  * </ol>
  *
- * <h3>4. In-console UX: the two "Actions" menu items</h3>
- * Wiring lives in {@code MainFrame}:
+ * <h3>4. In-console UX: tuner update vs ECU update</h3>
+ * Wiring lives in {@code MainFrame} and {@code StartupFrame}:
  * <ul>
- *   <li><b>"Update Software" ({@code updateSoftwareItem})</b> — updates the bundle
+ *   <li><b>The rusEFI Tuner window ({@code TunerUpdateWindow}, opened from the product name in the
+ *       title bar and the Help menu)</b> — updates the bundle
  *       (console + firmware files) from within a running console, without needing to
  *       restart via the autoupdate exe. {@code SoftwareUpdateCoordinator} shares one update
  *       state between the startup screen and {@code MainFrame}.
  *       <ul>
  *         <li>At launch {@code Launcher} runs {@link #checkForUpdate} in the background. The
- *             item is enabled only when a newer bundle exists, or when a staged update waits
- *             for a restart. When {@link #isAutoUpdateEnabled} is true the user is also asked
- *             once per session; otherwise the update is only offered by a banner and the menu
- *             item (#9775).</li>
- *         <li>Clicking runs {@link #runManualUpdate} which — bypassing the
+ *             window offers Download only when a newer bundle exists, and Restart tuner when a
+ *             staged update waits for a restart. When {@link #isAutoUpdateEnabled} is true the user is also asked
+ *             once per session; otherwise the update is only offered by the title-bar badge and the
+ *             window (#9775).</li>
+ *         <li>Download runs {@link #runManualUpdate} which — bypassing the
  *             {@link #isAutoUpdateEnabled} gate — calls {@link #performUpdate} to
  *             download+unpack the bundle and stage {@code rusefi_console.jar} as
  *             {@link #PENDING_CONSOLE_JAR} (the running JAR cannot overwrite itself).
@@ -128,8 +129,8 @@ import static com.rusefi.core.FindFileHelper.findFirmwareFile;
  *   <li>{@link #checkForUpdate} / {@link #isNewerAvailable} — read-only, network-only,
  *       safe to call from a background thread; checks server metadata without downloading
  *       or installing anything, whatever {@link #isAutoUpdateEnabled} says.</li>
- *   <li>{@link #runManualUpdate} — ignores the gate; used by the "Update Software"
- *       menu item because reaching that item already implies explicit user intent.</li>
+ *   <li>{@link #runManualUpdate} — ignores the gate; used by the rusEFI Tuner window's Download
+ *       button because reaching that button already implies explicit user intent.</li>
  *   <li>{@link #performUpdate} — the shared apply path used by both silent and manual.</li>
  * </ul>
  *

@@ -87,8 +87,8 @@ Lifecycle after the user explicitly starts installation:
 The launch-time availability check runs whatever the auto-update setting. It reads server metadata
 but does not download or extract the update. When `AutoupdateProperty` and the
 `autoupdate_bundle=true` configuration flag both enable auto-update, an available update is offered
-once per session in a dialog; otherwise it is offered only by a banner and the update button or menu
-item. Holding Caps Lock skips a download started through the manual installation path
+once per session in a dialog; otherwise it is offered only by the badge next to the **rusEFI tuner** name in the title bar and
+the Help menu. Holding Caps Lock skips a download started through the manual installation path
 (`isSkipUpdater()`).
 
 ## JFrame sequence: auto-update bundle + auto-connect to ECU
@@ -135,23 +135,33 @@ auto-connects to a single attached ECU.
    already-visible splash JFrame through `FrameHelper`. `mainFrame.getFrame().showFrame(rootPanel)`
    replaces its content with the main console UI.
 
-8. **Update available** — the first active window claims and shows one application-level popup with
-   **Update now** and **Later** actions. Its copy explicitly distinguishes the
-   desktop application from ECU firmware, and the startup status strip sits above every tab instead
-   of inside **Update ECU firmware**. Nothing is installed until the user chooses **Update now**.
-   Closing the popup behaves like **Later**, which replaces the popup with a compact, actionable
-   full-width warning strip for the current session instead of making the known update disappear.
-   The strip uses the same prominent banner treatment in the startup and main windows. The application
-   continues offering the latest available release until it is installed. The manual installation
-   path stages the update without closing the application. When
-   staging completes, the startup screen offers **Restart now** and **Restart later**; the main
-   console shows the same choices in a persistent banner and changes the Actions menu entry to
-   **Restart Application**. Restarting from the main console passes through the normal unsaved-tune
-   and active ECU-operation guards before launching the staged console.
+8. **Update available** — the first active window claims and shows one popup with **Download** and
+   **Later** actions. All wording for this update comes from `TunerUpdateText`: it names the
+   **rusEFI Tuner** (never "application", which users read as either program) and says the ECU is
+   not changed. In both windows the product name in the centre of the title bar is the
+   `TunerUpdateButton`: it reads like the plain title when there is nothing to do and gets a coloured
+   badge right after the name otherwise (**● Update available**, **Downloading update…**, **↻ Restart
+   to update**, **! Update failed**); next to the name the badge cannot be read as an ECU update. On
+   macOS, which has no custom title, the button sits at the right end of the menu bar. A click or Help >
+   **About rusEFI Tuner…**, the Help menu's only item, opens the `TunerUpdateWindow`. Its **Check for
+   updates** button runs the launch-time check again (`SoftwareUpdateCoordinator.checkAgain`, only
+   when nothing else is going on; a version found this way gets the badge but no pop-up). The window
+   shows the installed version, channel, the current state, the one action it
+   allows (**Check for updates**, **Download**, **Restart tuner** or **Try again**) and the **Update the rusEFI Tuner automatically when it starts** setting
+   (`AutoupdateProperty`). The button never downloads or restarts by itself, and nothing about the
+   tuner's update appears in the **ECU Firmware** card. Closing the popup behaves like **Later**; the
+   badge then stays for the session, and the tuner keeps offering the latest release until it is
+   installed. The window's action waits while an ECU operation runs. The manual installation path
+   stages the update without closing the tuner; when staging completes, the window offers **Restart
+   tuner**, the badge reads **↻ Restart to update**, and the window in use asks once
+   (`[tag:update_restart_prompt]`). Restarting from the main console passes through the normal
+   unsaved-tune and active ECU-operation guards before launching the staged console. The ECU firmware
+   files of the new release are unpacked before the restart, so flashing the ECU does not depend on
+   restarting the tuner first.
 
 On a later launch, `Autoupdate.hasPendingUpdate()` checks for a readable
 `rusefi_console_pending.jar` containing the console launcher class next to the normal console JAR
-before any network request. A valid pending artifact restores the same restart-required controls on
+before any network request. A valid pending artifact restores the same restart-required badge and window action on
 both the startup screen and the main console; empty, partial or invalid files are ignored. A process
 already running from `rusefi_console_pending.jar` does not show the reminder: that process has
 already applied the staged update, even if Windows could not delete the file.

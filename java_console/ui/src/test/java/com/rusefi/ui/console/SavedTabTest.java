@@ -35,6 +35,19 @@ class SavedTabTest {
     }
 
     @Test
+    void renamedDeviceTabIsStillSelected() {
+        // [tag:ecu_firmware_card] "Device" became "ECU Firmware"; a selection saved before the rename survives
+        Node root = new Node();
+        JTabbedPane before = tabs("Gauges", "Device");
+        before.setSelectedIndex(1);
+        SavedTab.save(root, before);
+        JTabbedPane after = tabs("Gauges", "Tuning", com.rusefi.ui.basic.EcuFirmwareTab.TITLE);
+        SavedTab saved = SavedTab.read(root);
+        saved.select(after);
+        assertEquals(com.rusefi.ui.basic.EcuFirmwareTab.TITLE, after.getTitleAt(after.getSelectedIndex()));
+    }
+
+    @Test
     void legacyIndexSkipsTheInsertedLogViewer() {
         Node root = new Node();
         // a config from before titles were saved: Tuning was index 2 of Gauges, Messages, Tuning

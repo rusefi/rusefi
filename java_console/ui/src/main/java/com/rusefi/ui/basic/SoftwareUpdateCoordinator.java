@@ -10,6 +10,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Owns one application-update state across the startup screen and main console. */
 public final class SoftwareUpdateCoordinator {
@@ -28,6 +29,7 @@ public final class SoftwareUpdateCoordinator {
     private final Executor backgroundExecutor;
     private final Executor eventExecutor;
     private final BooleanSupplier promptForAvailableUpdate;
+    private final Supplier<Autoupdate.UpdateOutcome> checker;
     private final AtomicBoolean availablePromptClaimed = new AtomicBoolean();
     private final AtomicBoolean restartPromptClaimed = new AtomicBoolean();
     private volatile State state = State.CHECKING;
@@ -37,24 +39,35 @@ public final class SoftwareUpdateCoordinator {
             Thread thread = new Thread(command, "manual-update");
             thread.setDaemon(true);
             thread.start();
-        }, SwingUtilities::invokeLater, Autoupdate::isAutoUpdateEnabled);
+        }, SwingUtilities::invokeLater, Autoupdate::isAutoUpdateEnabled, Autoupdate::checkForUpdate);
     }
 
     SoftwareUpdateCoordinator(CompletableFuture<Autoupdate.UpdateOutcome> checkOutcome,
                               Consumer<Consumer<Autoupdate.UpdateOutcome>> installer,
                               Executor backgroundExecutor, Executor eventExecutor) {
-        this(checkOutcome, installer, backgroundExecutor, eventExecutor, () -> true);
+        this(checkOutcome, installer, backgroundExecutor, eventExecutor, () -> true, Autoupdate::checkForUpdate);
+    }
+
+    SoftwareUpdateCoordinator(CompletableFuture<Autoupdate.UpdateOutcome> checkOutcome,
+                              Consumer<Consumer<Autoupdate.UpdateOutcome>> installer,
+                              Executor backgroundExecutor, Executor eventExecutor,
+                              BooleanSupplier promptForAvailableUpdate) {
+        this(checkOutcome, installer, backgroundExecutor, eventExecutor, promptForAvailableUpdate,
+            Autoupdate::checkForUpdate);
     }
 
     /**
+     * @param checker                  the same read-only check as at launch, for {@link #checkAgain}
      * @param promptForAvailableUpdate false when the user or bundle turned auto-update off: an
      *                                 available update is then offered without the session pop-up
      */
     SoftwareUpdateCoordinator(CompletableFuture<Autoupdate.UpdateOutcome> checkOutcome,
                               Consumer<Consumer<Autoupdate.UpdateOutcome>> installer,
                               Executor backgroundExecutor, Executor eventExecutor,
-                              BooleanSupplier promptForAvailableUpdate) {
+                              BooleanSupplier promptForAvailableUpdate,
+                              Supplier<Autoupdate.UpdateOutcome> checker) {
         this.installer = installer;
+        this.checker = checker;
         this.backgroundExecutor = backgroundExecutor;
         this.eventExecutor = eventExecutor;
         this.promptForAvailableUpdate = promptForAvailableUpdate;
@@ -91,6 +104,22 @@ public final class SoftwareUpdateCoordinator {
         }
         publish(State.INSTALLING);
         backgroundExecutor.execute(() -> installer.accept(outcome -> publish(mapInstall(outcome))));
+    }
+
+    /**
+     * Checks for a new rusEFI Tuner version again, as asked from the Help menu or the rusEFI Tuner window. Only when
+     * there is nothing else to do: not while checking, offering, installing or waiting for a restart. A version found
+     * this way is offered without the session pop-up, since the user is already looking at the window.
+     */
+    public void checkAgain() {
+        if (state != State.IDLE && state != State.FAILED) {
+            return;
+        }
+        publish(State.CHECKING);
+        backgroundExecutor.execute(() -> {
+            State found = map(checker.get());
+            publish(found == State.AVAILABLE ? State.AVAILABLE_DEFERRED : found);
+        });
     }
 
     public void later() {

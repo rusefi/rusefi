@@ -683,7 +683,7 @@ public class ManualIniFilePicker {
             host.previousIndex = host.tabs.getSelectedIndex();
             host.revealControls.run();
         }
-        JButton updateFirmware = new JButton("Go to Update ECU firmware");
+        JButton updateFirmware = new JButton("Go to " + com.rusefi.ui.basic.EcuFirmwareTab.TITLE);
         updateFirmware.addActionListener(e -> host.tabs.setSelectedIndex(0));
         content.add(Box.createVerticalStrut(12));
         content.add(updateFirmware);

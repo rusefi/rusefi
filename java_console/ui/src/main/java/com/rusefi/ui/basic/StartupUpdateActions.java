@@ -2,7 +2,6 @@ package com.rusefi.ui.basic;
 
 import com.devexperts.logging.Logging;
 import com.rusefi.*;
-import com.rusefi.autoupdate.Autoupdate;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
@@ -27,17 +26,14 @@ import static com.devexperts.logging.Logging.getLogging;
 public class StartupUpdateActions implements BasicButtonCoordinator {
     private static final Logging log = getLogging(StartupUpdateActions.class);
 
-    private final JLabel updateSoftwareStatus = new JLabel();
     private final JCheckBox migrateSettings = createMigrateSettingsCheckBox();
     private final JCheckBox verboseMessages = new JCheckBox("Verbose Status");
 
-    private final JButton updateSoftwareButton = new JButton("Update application");
-    private final JButton updateLaterButton = new JButton("Later");
-    private final JPanel softwareUpdateOffer = new JPanel(new BorderLayout(12, 0));
     private final SoftwareUpdateCoordinator softwareUpdateCoordinator;
     private final Supplier<Component> updateDialogParent;
     private final Runnable restartApplication;
     private volatile BooleanSupplier restartPromptAllowed = () -> true;
+    private Runnable tunerActionsChanged = () -> {};
     // todo: this control lives on a different parent TODO fix this mess!
     private final ImportTuneControl importTuneButton;
 
@@ -45,9 +41,7 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
     private final SingleAsyncJobExecutor singleAsyncJobExecutor;
     private final UpdateOperationCallbacks updateOperationCallbacks;
 //    private final UpdateCalibrations updateCalibrations;
-    private boolean softwareUpdateAvailable;
     private boolean softwareUpdateInProgress;
-    private boolean softwareRestartRequired;
     private final AtomicReference<Optional<PortResult>> ecuPortToUse;
     private final FirmwareRollbackController rollbackController;
     private final FirmwareBranchSwitchController branchSwitchController;
@@ -89,45 +83,6 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
         importTuneButton = new ImportTuneControl(singleAsyncJobExecutor, this, connectivityContext);
 //        updateCalibrations = new UpdateCalibrations(singleAsyncJobExecutor);
 
-        // Hidden until the launch-time check reports an update (applySoftwareUpdateState).
-        softwareUpdateAvailable = false;
-        updateSoftwareButton.setToolTipText("Update the application on this computer, not the ECU firmware.");
-        updateSoftwareButton.setVisible(softwareUpdateAvailable);
-        updateSoftwareButton.setEnabled(softwareUpdateAvailable);
-        updateSoftwareButton.addActionListener(e -> {
-            if (softwareRestartRequired) {
-                restartApplication.run();
-            } else {
-                softwareUpdateCoordinator.install();
-            }
-        });
-        updateLaterButton.setVisible(false);
-        updateLaterButton.addActionListener(e -> {
-            if (softwareRestartRequired) {
-                showDeferredRestartReminder();
-            } else {
-                softwareUpdateCoordinator.later();
-            }
-        });
-        Color error = UIManager.getColor("Console.ErrorText.foreground");
-        updateSoftwareStatus.setForeground(error != null ? error : Color.red);
-        updateSoftwareStatus.setVisible(false);
-        softwareUpdateOffer.setOpaque(true);
-        softwareUpdateOffer.setBackground(themed("Console.InstallerBanner.background", new Color(255, 243, 205)));
-        softwareUpdateOffer.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 1, 0, themed("Console.InstallerBanner.borderColor", new Color(180, 140, 50))),
-            BorderFactory.createEmptyBorder(6, 12, 6, 6)
-        ));
-        updateSoftwareStatus.setFont(updateSoftwareStatus.getFont().deriveFont(Font.BOLD));
-        softwareUpdateOffer.add(updateSoftwareStatus, BorderLayout.CENTER);
-        JPanel softwareUpdateActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        softwareUpdateActions.setOpaque(false);
-        softwareUpdateActions.add(updateLaterButton);
-        softwareUpdateActions.add(Box.createHorizontalStrut(5));
-        softwareUpdateActions.add(updateSoftwareButton);
-        softwareUpdateOffer.add(softwareUpdateActions, BorderLayout.EAST);
-        softwareUpdateOffer.setVisible(softwareUpdateAvailable);
-
         softwareUpdateCoordinator.addListener(this::applySoftwareUpdateState);
 
         importTuneButton.setEnabled(false);
@@ -142,11 +97,6 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
 
         updateMigrateSettingState();
 
-    }
-
-    private static Color themed(String key, Color fallback) {
-        Color color = UIManager.getColor(key);
-        return color != null ? color : fallback;
     }
 
     public ImportTuneControl getImportTuneButton() {
@@ -180,6 +130,8 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
     }
 
     public void configureFirmwareSelector(ProgramSelector selector) {
+        // [tag:ecu_firmware_card] next to the main button, as in the main console's ECU Firmware tab
+        selector.addFirmwareControl(rollbackController.getRollbackButton());
         firmwareSummary = new FirmwareStatusSummaryPanel(
             rollbackController, selector, branchSwitchController.getButton(), migrateSettings,
             connectivityContext, selector::getSelectedDetectedPort,
@@ -199,14 +151,6 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
         }));
     }
 
-    public JButton getUpdateSoftwareButton() {
-        return updateSoftwareButton;
-    }
-
-    public JButton getUpdateLaterButton() {
-        return updateLaterButton;
-    }
-
     public JComponent getFirmwareSummary() {
         return firmwareSummary;
     }
@@ -216,12 +160,16 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
         rollbackController.setDevMetadataProviderForTests(provider);
     }
 
-    public JLabel getUpdateSoftwareStatus() {
-        return updateSoftwareStatus;
+    /**
+     * Whether the rusEFI Tuner may download or restart now: not while an ECU job or a firmware download runs.
+     * {@link TunerUpdateWindow} reads it; {@link #setTunerActionsChangedListener} says when it may have changed.
+     */
+    public boolean isTunerUpdateAllowed() {
+        return singleAsyncJobExecutor.isNotInProgress() && !rollbackController.isDownloadInProgress();
     }
 
-    public JPanel getSoftwareUpdateOffer() {
-        return softwareUpdateOffer;
+    public void setTunerActionsChangedListener(Runnable listener) {
+        tunerActionsChanged = listener;
     }
 
     private void updateMigrateSettingState() {
@@ -229,68 +177,19 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
         MigrateSettingsCheckboxState.isVerboseMessages = verboseMessages.isSelected();
     }
 
+    /**
+     * The tuner's own update is shown by {@link TunerUpdateButton} and {@link TunerUpdateWindow}; here it only blocks
+     * ECU actions while the tuner downloads, and asks once when an update is found or installed.
+     */
     private void applySoftwareUpdateState(SoftwareUpdateCoordinator.State state) {
-        switch (state) {
-            case CHECKING:
-                return;
-            case AVAILABLE:
-                softwareUpdateAvailable = true;
-                softwareUpdateInProgress = false;
-                softwareRestartRequired = false;
-                applySoftwareUpdateOutcome(Autoupdate.UpdateOutcome.AVAILABLE, updateSoftwareButton,
-                    updateSoftwareStatus, updateLaterButton);
-                softwareUpdateOffer.setVisible(false);
-                scheduleApplicationUpdateDialog();
-                break;
-            case AVAILABLE_DEFERRED:
-                softwareUpdateAvailable = true;
-                softwareUpdateInProgress = false;
-                softwareRestartRequired = false;
-                updateSoftwareStatus.setText("Application update available.");
-                updateSoftwareStatus.setVisible(true);
-                updateSoftwareButton.setText("Update now");
-                updateSoftwareButton.setVisible(true);
-                updateLaterButton.setVisible(false);
-                softwareUpdateOffer.setVisible(true);
-                break;
-            case INSTALLING:
-                softwareUpdateAvailable = false;
-                softwareUpdateInProgress = true;
-                softwareRestartRequired = false;
-                updateSoftwareStatus.setText("Downloading application update…");
-                updateSoftwareStatus.setVisible(true);
-                updateSoftwareButton.setVisible(true);
-                updateLaterButton.setVisible(false);
-                softwareUpdateOffer.setVisible(true);
-                break;
-            case RESTART_REQUIRED:
-                softwareUpdateAvailable = true;
-                softwareUpdateInProgress = false;
-                softwareRestartRequired = true;
-                applySoftwareRestartRequired(updateSoftwareButton, updateSoftwareStatus,
-                    updateLaterButton);
-                softwareUpdateOffer.setVisible(true);
-                scheduleRestartPrompt();
-                break;
-            case FAILED:
-                softwareUpdateAvailable = true;
-                softwareUpdateInProgress = false;
-                softwareRestartRequired = false;
-                applySoftwareUpdateOutcome(Autoupdate.UpdateOutcome.FAILED, updateSoftwareButton,
-                    updateSoftwareStatus, updateLaterButton);
-                softwareUpdateOffer.setVisible(true);
-                break;
-            default:
-                softwareUpdateInProgress = false;
-                softwareRestartRequired = false;
-                // The check runs whatever the auto-update setting, so idle means nothing to offer.
-                softwareUpdateAvailable = false;
-                updateSoftwareButton.setText("Update application");
-                updateSoftwareButton.setVisible(softwareUpdateAvailable);
-                updateSoftwareStatus.setVisible(false);
-                updateLaterButton.setVisible(false);
-                softwareUpdateOffer.setVisible(softwareUpdateAvailable);
-                break;
+        if (state == SoftwareUpdateCoordinator.State.CHECKING) {
+            return;
+        }
+        softwareUpdateInProgress = state == SoftwareUpdateCoordinator.State.INSTALLING;
+        if (state == SoftwareUpdateCoordinator.State.AVAILABLE) {
+            scheduleApplicationUpdateDialog();
+        } else if (state == SoftwareUpdateCoordinator.State.RESTART_REQUIRED) {
+            scheduleRestartPrompt();
         }
         refreshButtons();
     }
@@ -301,8 +200,8 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
     }
 
     /**
-     * [tag:update_restart_prompt] The banner above sits in the startup window's main view only; the window may be
-     * showing "Scanning for ECU…" or another view, so ask over the window while it is the one in use.
+     * [tag:update_restart_prompt] The badge in the title is easy to miss while the window shows "Scanning for ECU…" or another
+     * view, so ask over the window while it is the one in use.
      */
     private void scheduleRestartPrompt() {
         SwingUtilities.invokeLater(() -> {
@@ -319,54 +218,6 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
      */
     public void setRestartPromptAllowed(BooleanSupplier allowed) {
         restartPromptAllowed = allowed;
-    }
-
-    private void showDeferredRestartReminder() {
-        updateSoftwareStatus.setText("Update ready. Restart to finish updating.");
-        updateSoftwareStatus.setVisible(true);
-        updateSoftwareButton.setVisible(true);
-        updateLaterButton.setVisible(false);
-        softwareUpdateOffer.setVisible(true);
-        refreshButtons();
-    }
-
-    static void applySoftwareUpdateOutcome(Autoupdate.UpdateOutcome outcome, JButton button, JLabel status,
-                                           JButton laterButton) {
-        if (outcome == Autoupdate.UpdateOutcome.UPDATED) {
-            applySoftwareRestartRequired(button, status, laterButton);
-            return;
-        }
-        if (outcome == Autoupdate.UpdateOutcome.AVAILABLE || outcome == Autoupdate.UpdateOutcome.FAILED) {
-            boolean available = outcome == Autoupdate.UpdateOutcome.AVAILABLE;
-            button.setText(available ? "Update now" : "Update application");
-            Color statusColor = UIManager.getColor(available
-                ? "Label.foreground"
-                : "Console.ErrorText.foreground");
-            if (statusColor != null) {
-                status.setForeground(statusColor);
-            }
-            status.setText(outcome == Autoupdate.UpdateOutcome.AVAILABLE
-                ? "Application update available."
-                : "Automatic software update check failed. You can retry.");
-            status.setVisible(true);
-            button.setVisible(true);
-            button.setEnabled(true);
-            laterButton.setVisible(available);
-        }
-    }
-
-    static void applySoftwareRestartRequired(JButton button, JLabel status,
-                                             JButton laterButton) {
-        Color normal = UIManager.getColor("Label.foreground");
-        if (normal != null) {
-            status.setForeground(normal);
-        }
-        button.setText("Restart now");
-        button.setVisible(true);
-        status.setText("Update ready. Restart the application to finish updating.");
-        status.setVisible(true);
-        laterButton.setText("Restart later");
-        laterButton.setVisible(true);
     }
 
     public void onHardwareUpdated() {
@@ -450,11 +301,9 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
             && !rollbackController.isDownloadInProgress();
         final boolean isEcuPortJobPossible = ecuPort.isPresent() && noUpdateInProgress;
         importTuneButton.setEnabled(isEcuPortJobPossible);
-        updateSoftwareButton.setEnabled(
-            updateSoftwareButton.isVisible() && softwareUpdateAvailable && noUpdateInProgress);
-        updateLaterButton.setEnabled(updateLaterButton.isVisible() && noUpdateInProgress);
         rollbackController.refreshButton();
         branchSwitchController.refreshButton();
+        tunerActionsChanged.run();
     }
 
     private void refreshFirmwareSummary() {
@@ -479,8 +328,6 @@ public class StartupUpdateActions implements BasicButtonCoordinator {
     public void disableButtons() {
         rollbackController.getRollbackButton().setEnabled(false);
         branchSwitchController.getButton().setEnabled(false);
-        updateSoftwareButton.setEnabled(false);
-        updateLaterButton.setEnabled(false);
         importTuneButton.setEnabled(false);
     }
 }

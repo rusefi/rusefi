@@ -28,17 +28,6 @@ public class MainFrameUpdateCheckTest {
     );
 
     @Test
-    public void installedApplicationUpdateBecomesExplicitRestartAction() {
-        JMenuItem updateItem = new JMenuItem("Update Software");
-        updateItem.setEnabled(false);
-
-        MainFrame.applySoftwareRestartRequired(updateItem);
-
-        assertEquals("Restart Application", updateItem.getText());
-        assertTrue(updateItem.isEnabled());
-    }
-
-    @Test
     public void nullEcuSigReturnsFalse() {
         assertFalse(MainFrame.needsFirmwareUpdate(null, "rusefi_development_2026-05-09_uaefi_pro_4226383888_8849742d4267db6407b1400ae917a1ed39795d32_update.srec"));
     }
