@@ -434,6 +434,26 @@ static constexpr uint16_t packScatterEntry(uint16_t type, uint16_t offset) {
 	return static_cast<uint16_t>((type << 13) | (offset & 0x1FFF));
 }
 
+TEST(TunerstudioCommands, scatteredReadRefreshesUptime) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	BufferTsChannel channel;
+	channel.page2 = page2_s{};
+	channel.page2.highSpeedOffsets[0] = packScatterEntry(3, offsetof(output_channels_s, seconds));
+
+	updateTunerStudioState();
+	uint32_t previousSeconds = engine->outputChannels.seconds;
+	advanceTimeUs(2000000);
+
+	TunerStudio ts;
+	ts.handleScatteredReadCommand(&channel);
+	EXPECT_TRUE(engine->outputChannels.supportsFreshScatter);
+	uint32_t receivedSeconds;
+	ASSERT_EQ(channel.writeIdx, 2 + 1 + sizeof(receivedSeconds) + 4);
+	ASSERT_EQ(st5TestBuffer[2], TS_RESPONSE_OK);
+	memcpy(&receivedSeconds, &st5TestBuffer[3], sizeof(receivedSeconds));
+	EXPECT_EQ(previousSeconds + 2, receivedSeconds);
+}
+
 // #10155: a host-writable type 5..7 entry used to decode to 16/32/64 bytes and
 // overflow the 8-byte stack buffer in handleScatteredReadCommand()
 TEST(TunerstudioCommands, scatteredReadRejectsOversizedEntryType) {

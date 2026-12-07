@@ -501,6 +501,8 @@ void TunerStudio::handleScatteredReadCommand(TsChannelBase* tsChannel) {
 //	printf("totalResponseSize %d\n", totalResponseSize);
 #endif /* EFI_SIMULATOR */
 
+	updateTunerStudioState();
+
 	// Command part of CRC
 	uint32_t crc = tsChannel->writePacketHeader(TS_RESPONSE_OK, totalResponseSize);
 
