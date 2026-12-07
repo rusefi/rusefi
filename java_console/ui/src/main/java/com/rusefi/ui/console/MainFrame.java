@@ -315,6 +315,7 @@ public class MainFrame {
     private ShortcutsDialog shortcutsDialog;
     private TitleBarPanel titleBarPanel;
     private Runnable updateEcuAction;
+    private Consumer<Autoupdate.FirmwareArtifacts> checkedFirmwareListener = ignored -> {};
     private BiPredicate<BinaryProtocol, Consumer<FirmwareProgress>> remoteFirmwareUpdateAction;
     private Consumer<Runnable> exitRequestHandler;
     private LogViewerHost logViewerHost;
@@ -622,6 +623,10 @@ public class MainFrame {
         this.updateEcuAction = action;
     }
 
+    public void setCheckedFirmwareListener(Consumer<Autoupdate.FirmwareArtifacts> listener) {
+        checkedFirmwareListener = listener;
+    }
+
     public void setRemoteFirmwareUpdateAction(
             BiPredicate<BinaryProtocol, Consumer<FirmwareProgress>> action) {
         this.remoteFirmwareUpdateAction = action;
@@ -760,26 +765,16 @@ public class MainFrame {
         return status == ConnectionStatusValue.CONNECTED;
     }
 
-    private FirmwareUpdateCheckResult checkFirmwareUpdate(String firmwareVersion) {
+    private Autoupdate.FirmwareArtifacts checkFirmwareUpdate(String firmwareVersion) {
         log.info("checkFirmwareUpdate: " + firmwareVersion);
         RusEfiSignature ecuSig = SignatureHelper.parse(firmwareVersion);
         if (ecuSig == null) {
             log.info("checkFirmwareUpdate: could not parse ECU signature");
-            return FirmwareUpdateCheckResult.UNABLE_TO_CHECK;
+            return null;
         }
         // ECU firmware follows the live ECU channel, not this console's software channel.
-        Autoupdate.FirmwareArtifacts artifacts = Autoupdate.downloadFirmwareForBranch(
+        return Autoupdate.downloadFirmwareForBranch(
             ecuSig.asBundleInfo(), percent -> {}, log::info);
-        String srecPath = artifacts.getSrecPath().orElse(artifacts.getBinPath().orElse(null));
-        if (srecPath == null) {
-            log.info("checkFirmwareUpdate: no identifiable firmware artifact found");
-            return FirmwareUpdateCheckResult.UNABLE_TO_CHECK;
-        }
-        String srecName = new File(srecPath).getName();
-        log.info("checkFirmwareUpdate: srec=" + srecName);
-        FirmwareUpdateCheckResult result = firmwareUpdateCheckResult(ecuSig, srecName);
-        log.info("checkFirmwareUpdate: result=" + result);
-        return result;
     }
 
     private void requestFirmwareUpdateCheck(boolean userInitiated) {
@@ -810,23 +805,23 @@ public class MainFrame {
         }
 
         Thread checkThread = new Thread(() -> {
-            FirmwareUpdateCheckResult result;
+            Autoupdate.FirmwareArtifacts artifacts;
             try {
-                result = checkFirmwareUpdate(firmwareVersion);
+                artifacts = checkFirmwareUpdate(firmwareVersion);
             } catch (RuntimeException e) {
                 log.error("checkFirmwareUpdate failed", e);
-                result = FirmwareUpdateCheckResult.UNABLE_TO_CHECK;
+                artifacts = null;
             }
-            FirmwareUpdateCheckResult completedResult = result;
+            Autoupdate.FirmwareArtifacts completed = artifacts;
             SwingUtilities.invokeLater(() -> completeFirmwareUpdateCheck(
-                generation, firmwareVersion, completedResult, userInitiated));
+                generation, firmwareVersion, completed, userInitiated));
         }, "firmware-update-check");
         checkThread.setDaemon(true);
         checkThread.start();
     }
 
     private void completeFirmwareUpdateCheck(int generation, String firmwareVersion,
-                                             FirmwareUpdateCheckResult result, boolean userInitiated) {
+                                             Autoupdate.FirmwareArtifacts artifacts, boolean userInitiated) {
         if (generation != firmwareUpdateCheckGeneration) {
             return;
         }
@@ -840,6 +835,11 @@ public class MainFrame {
             return;
         }
 
+        String path = artifacts == null ? null : artifacts.getSrecPath().orElse(artifacts.getBinPath().orElse(null));
+        String name = path == null ? null : new File(path).getName();
+        FirmwareUpdateCheckResult result = firmwareUpdateCheckResult(SignatureHelper.parse(firmwareVersion), name);
+        log.info("checkFirmwareUpdate: srec=" + name + " result=" + result);
+        checkedFirmwareListener.accept(result == FirmwareUpdateCheckResult.UNABLE_TO_CHECK ? null : artifacts);
         applyFirmwareUpdateCheckResult(result);
         if (userInitiated && firmwareUpdateCheckOverlay != null) {
             showFirmwareUpdateCheckResult(result);

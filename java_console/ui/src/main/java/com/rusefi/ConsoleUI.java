@@ -771,6 +771,7 @@ console live data tab is broken #8402
                     consoleJobExecutor, deviceStatusPanel,
                     showFullScreenPanel, closeFullScreenPanel);
                 tabbedPane.addTab(EcuFirmwareTab.TITLE, devicePane.getContent());
+                mainFrame.setCheckedFirmwareListener(devicePane::setCheckedFirmware);
                 if (devicePane.getContent() instanceof JComponent) {
                     installTextZoom((JComponent) devicePane.getContent(), "device", deviceStatusPanel.getLogTextArea());
                 }

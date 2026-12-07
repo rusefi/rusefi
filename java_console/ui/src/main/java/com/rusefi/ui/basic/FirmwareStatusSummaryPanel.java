@@ -71,7 +71,6 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
 
         status.setAlignmentX(LEFT_ALIGNMENT);
         status.setToolTipText(RELEASE_STATUS_HINT);
-        branchSwitch.setText("Switch firmware branch");
         branchSwitch.setToolTipText("Switch this connected ECU to another supported firmware branch");
         Font buttonFont = branchSwitch.getFont();
         branchSwitch.setFont(buttonFont);
@@ -190,13 +189,13 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
             RusEfiSignature signature = missingIni.signature;
             ecu = signature.getBundleTarget() + " (" + displayPort(missingIni.port.port) + ")";
             branch = FirmwareBranchSwitchController.label(signature.getBranch());
+            BundleInfo fallbackFirmware = signature.asBundleInfo();
             headlineText = MISSING_INI_HEADLINE;
             statusText = "Your tune can't be saved before updating, and after the update the ECU starts with "
-                + "default settings. " + release.status;
+                + "default settings. " + branchStatus(release.status, fallbackFirmware, branch);
             detailsText = "Details: no matching INI file for this firmware's signature";
             showKeepTune = false;
             installedText = format(FirmwareRollbackController.parseSignatureDate(signature));
-            BundleInfo fallbackFirmware = signature.asBundleInfo();
             latestText = release.latestDate != null ? format(release.latestDate)
                 : FirmwareRollbackController.isLtsBundle(fallbackFirmware)
                     || FirmwareRollbackController.isDevelopmentBundle(fallbackFirmware)
@@ -210,7 +209,7 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
                 ecu += " (" + port + ")";
             }
             branch = firmware == null ? "—" : FirmwareBranchSwitchController.label(firmware.getBranchName());
-            statusText = release.status;
+            statusText = branchStatus(release.status, firmware, branch);
             installedText = format(release.installedDate);
             latestText = format(release.latestDate);
             keepTune.setEnabled(isTunePreservationAvailable());
@@ -232,6 +231,10 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
         headline.setText(headlineText);
         headline.setVisible(!headlineText.isEmpty());
         headlineGap.setVisible(!headlineText.isEmpty());
+        if (isLts && release.latestDate == null
+            && (isUpToDateReleaseStatus(release.status) || isUpdateAvailableReleaseStatus(release.status))) {
+            latestText = "Build date unavailable";
+        }
         status.setText(statusText);
         installedValue.setText(installedText);
         latestValue.setText(latestText);
@@ -257,6 +260,18 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
 
     static boolean isUpdateAvailableReleaseStatus(String releaseStatus) {
         return "Update available".equals(releaseStatus);
+    }
+
+    private static String branchStatus(String status, @Nullable BundleInfo firmware, String branch) {
+        if (FirmwareRollbackController.isLtsBundle(firmware)) {
+            if (isUpToDateReleaseStatus(status)) {
+                return "Up to date on " + branch + ".";
+            }
+            if (isUpdateAvailableReleaseStatus(status)) {
+                return "Update available on " + branch + ".";
+            }
+        }
+        return status;
     }
 
     private static boolean isUpToDateReleaseStatus(String releaseStatus) {

@@ -31,6 +31,7 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
+import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.time.DateTimeException;
@@ -103,6 +104,7 @@ public final class FirmwareRollbackController {
 
     private volatile List<FirmwareRollbackResolver.Build> builds = Collections.emptyList();
     private volatile String catalogKey;
+    private volatile @Nullable Autoupdate.FirmwareArtifacts checkedArtifacts;
     private volatile String discoveryKey;
     private volatile long discoveryGeneration;
     private volatile boolean discoveryInProgress;
@@ -232,7 +234,8 @@ public final class FirmwareRollbackController {
         if (!key.equals(catalogKey) || builds.isEmpty()) {
             return releaseStatus(firmware.getBranchName(), true, false, false, false, false, false);
         }
-        Optional<String> observedSha = Optional.ofNullable(selectedPort).flatMap(PortResult::getFirmwareHash);
+        Optional<String> observedSha = Optional.ofNullable(selectedPort).flatMap(PortResult::getFirmwareHash)
+            .map(String::trim).filter(hash -> !hash.isEmpty());
         if (!observedSha.isPresent()) {
             return signatureMatchedReleaseStatus(firmware, signature);
         }
@@ -273,6 +276,8 @@ public final class FirmwareRollbackController {
                     signature.getBundleTarget(), signature.getBranch()) && date != null
                     && !date.isAfter(LocalDate.now(ZoneOffset.UTC))) {
                     latestDate = date;
+                } else if (latest.getFirmwareSignature() == null) {
+                    latestDate = checkedArtifactDate(latest, checkedArtifacts);
                 }
             }
         } else if (firmware != null && isDevelopmentBundle(firmware)) {
@@ -326,9 +331,20 @@ public final class FirmwareRollbackController {
                 scopedBuilds.add(build);
             }
         }
+        FirmwareRollbackResolver.Build latest = resolver.latest(scopedBuilds).orElse(null);
+        Autoupdate.FirmwareArtifacts artifacts = checkedArtifacts;
         List<FirmwareRollbackResolver.Build> matches = new ArrayList<>();
         for (FirmwareRollbackResolver.Build build : scopedBuilds) {
-            if (connectedSignature.equals(build.getFirmwareSignature())) {
+            String buildSignature = build.getFirmwareSignature();
+            if (buildSignature == null && build == latest && artifacts != null
+                && connectedSignature.equals(artifacts.getFirmwareSignature())) {
+                // A hash-only catalog can still identify its latest build via the INI in its checked SREC bundle.
+                LocalDate date = checkedArtifactDate(build, artifacts);
+                if (date != null && date.equals(parseSignatureDate(SignatureHelper.parse(connectedSignature)))) {
+                    buildSignature = artifacts.getFirmwareSignature();
+                }
+            }
+            if (connectedSignature.equals(buildSignature)) {
                 matches.add(build);
             }
         }
@@ -336,7 +352,6 @@ public final class FirmwareRollbackController {
             return "Couldn't check for updates. Try again later.";
         }
         FirmwareRollbackResolver.Build installed = matches.get(0);
-        FirmwareRollbackResolver.Build latest = resolver.latest(scopedBuilds).orElse(null);
         if (latest == null || scopedBuilds.stream()
             .filter(build -> build.getLastModified() == latest.getLastModified()).count() != 1) {
             return "Couldn't compare firmware versions.";
@@ -450,6 +465,7 @@ public final class FirmwareRollbackController {
         synchronized (this) {
             builds = Collections.emptyList();
             catalogKey = null;
+            checkedArtifacts = null;
             sessionInstalledSha = null;
             discoveryKey = null;
             discoveryGeneration++;
@@ -1237,6 +1253,34 @@ public final class FirmwareRollbackController {
 
     void setFirmwareDownloaderForTests(FirmwareDownloader downloader) {
         firmwareDownloader = downloader;
+    }
+
+    public void setCheckedArtifacts(@Nullable Autoupdate.FirmwareArtifacts artifacts) {
+        checkedArtifacts = artifacts;
+        notifyStateChanged();
+    }
+
+    private static @Nullable LocalDate checkedArtifactDate(FirmwareRollbackResolver.Build latest,
+            @Nullable Autoupdate.FirmwareArtifacts artifacts) {
+        if (artifacts == null || artifacts.getBundleInfo() == null || !artifacts.getSrecPath().isPresent()
+            || !sameReleaseIdentity(latest.getBoard(), latest.getBranch(),
+                artifacts.getBundleInfo().getTarget(), artifacts.getBundleInfo().getBranchName())) {
+            return null;
+        }
+        String srecName = new File(artifacts.getSrecPath().get()).getName();
+        String stem = srecName.replaceFirst("(_obfuscated|_update)?\\.srec$", "");
+        if (!stem.endsWith("_" + latest.getSha())) {
+            return null;
+        }
+        RusEfiSignature signature = SignatureHelper.parseSrec(srecName);
+        if (signature == null || !FirmwareBranch.isSameBranch(latest.getBranch(), signature.getBranch())
+            || (Boolean.TRUE.equals(signature.getIsLegacyFormat())
+                ? !"lts-25kansas".equals(FirmwareBranch.normalize(latest.getBranch()))
+                : !latest.getBoard().equalsIgnoreCase(signature.getBundleTarget()))) {
+            return null;
+        }
+        LocalDate date = parseSignatureDate(signature);
+        return date == null || date.isAfter(LocalDate.now(ZoneOffset.UTC)) ? null : date;
     }
 
     /** Cross-package seam for exercising a live Device card with deterministic LTS history. */
