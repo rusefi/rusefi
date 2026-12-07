@@ -228,6 +228,8 @@ void applyNewHardwareSettings() {
 	if (isIdleHardwareRestartNeeded()) {
 		 initIdleHardware();
 	}
+	// cheap and repeatable, unlike the stepper restart above: also covers isDoubleSolenoidIdle
+	startIdleSolenoidPwm();
 #endif
 
 #if EFI_BOOST_CONTROL

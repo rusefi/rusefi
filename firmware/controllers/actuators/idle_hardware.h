@@ -21,7 +21,9 @@
  */
 constexpr uint16_t IDLE_SOLENOID_HOLD_TIMEOUT_SEC = 60;
 
+// stepper hardware, plus startIdleSolenoidPwm()
 void initIdleHardware();
+void startIdleSolenoidPwm();
 bool isIdleHardwareRestartNeeded();
 bool isIdleMotorBusy();
 
@@ -31,5 +33,8 @@ float getIdleSolenoidCloseDutyForUnitTest();
 
 class StepperMotorBase;
 StepperMotorBase& getIacMotorForUnitTest();
+class ConfigurablePwm;
+ConfigurablePwm& getIdleSolenoidOpenPwmForUnitTest();
+ConfigurablePwm& getIdleSolenoidClosePwmForUnitTest();
 void resetIdleHardwareForUnitTest();
 #endif // EFI_UNIT_TEST

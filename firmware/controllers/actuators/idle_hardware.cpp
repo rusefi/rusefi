@@ -23,8 +23,8 @@ static StepDirectionStepper iacStepperHw /*CCM_OPTIONAL*/;
 static DualHBridgeStepper iacHbridgeHw /*CCM_OPTIONAL*/;
 StepperMotor iacMotor CCM_OPTIONAL;
 
-static SimplePwm idleSolenoidOpen("idle open");
-static SimplePwm idleSolenoidClose("idle close");
+static ConfigurablePwm idleSolenoidOpen("idle open");
+static ConfigurablePwm idleSolenoidClose("idle close");
 
 #if EFI_UNIT_TEST
 static float getEffectiveDuty(const SimplePwm& pwm) {
@@ -102,18 +102,56 @@ bool isIdleHardwareRestartNeeded() {
 		return false;
 	}
 
+	// stepper hardware only: solenoid settings are applied by startIdleSolenoidPwm() on every burn
 	return  isConfigurationChanged(stepperEnablePin) ||
 			isConfigurationChanged(stepperEnablePinMode) ||
 			isConfigurationChanged(idle.stepperStepPin) ||
-			isConfigurationChanged(idle.solenoidFrequency) ||
 			isConfigurationChanged(useStepperIdle) ||
-			isConfigurationChanged(idle.solenoidPin) ||
-			isConfigurationChanged(secondSolenoidPin) ||
 			isConfigurationChanged(useRawOutputToDriveIdleStepper) ||
 			isConfigurationChanged(stepper_raw_output[0])  ||
 			isConfigurationChanged(stepper_raw_output[1])  ||
 			isConfigurationChanged(stepper_raw_output[2])  ||
 			isConfigurationChanged(stepper_raw_output[3]);
+}
+
+/**
+ * Runs on ECU start and on every configuration change, after output pins are registered.
+ * Both PWM drivers start the first time they are needed and are never restarted; a solenoid which
+ * is not in use (stepper idle, single solenoid mode, no pin) is held off.
+ */
+void startIdleSolenoidPwm() {
+	bool useSolenoid = !engineConfiguration->useStepperIdle && isBrainPinValid(engineConfiguration->idle.solenoidPin);
+	bool useSecondSolenoid = useSolenoid && engineConfiguration->isDoubleSolenoidIdle;
+
+	if (useSecondSolenoid && !isBrainPinValid(engineConfiguration->secondSolenoidPin)) {
+		criticalError("Second idle pin should be configured for double solenoid mode.");
+		return;
+	}
+
+	float frequency = engineConfiguration->idle.solenoidFrequency;
+	// the idle controller is about to take over, meanwhile this is where a just started valve rests
+	float initialDuty = PERCENT_TO_DUTY(config->cltIdleCorrTable[0][0]);
+
+	// todo: even for double-solenoid mode we can probably use same single SimplePWM
+	bool wasStarted = idleSolenoidOpen.isStarted();
+	idleSolenoidOpen.startOrUpdate("Idle Valve Open",
+		&engine->scheduler,
+		&enginePins.idleSolenoidPin,
+		useSolenoid ? engineConfiguration->idle.solenoidPin : Gpio::Unassigned,
+		frequency);
+	if (!wasStarted && idleSolenoidOpen.isStarted()) {
+		idleSolenoidOpen.setSimplePwmDutyCycle(initialDuty);
+	}
+
+	wasStarted = idleSolenoidClose.isStarted();
+	idleSolenoidClose.startOrUpdate("Idle Valve Close",
+		&engine->scheduler,
+		&enginePins.secondIdleSolenoidPin,
+		useSecondSolenoid ? engineConfiguration->secondSolenoidPin : Gpio::Unassigned,
+		frequency);
+	if (!wasStarted && idleSolenoidClose.isStarted()) {
+		idleSolenoidClose.setSimplePwmDutyCycle(initialDuty);
+	}
 }
 
 bool isIdleMotorBusy() {
@@ -170,30 +208,9 @@ void initIdleHardware() {
 		}
 
 		iacMotor.initialize(hw, engineConfiguration->idleStepperTotalSteps);
-	} else if (isBrainPinValid(engineConfiguration->idle.solenoidPin)) {
-		// we are here for single or double solenoid idle
-
-		/**
-		 * Start PWM for idleValvePin
-		 */
-		// todo: even for double-solenoid mode we can probably use same single SimplePWM
-		startSimplePwm(&idleSolenoidOpen, "Idle Valve Open",
-			&engine->scheduler,
-			&enginePins.idleSolenoidPin,
-			engineConfiguration->idle.solenoidFrequency, PERCENT_TO_DUTY(config->cltIdleCorrTable[0][0]));
-
-		if (engineConfiguration->isDoubleSolenoidIdle) {
-			if (!isBrainPinValid(engineConfiguration->secondSolenoidPin)) {
-				criticalError("Second idle pin should be configured for double solenoid mode.");
-				return;
-			}
-
-			startSimplePwm(&idleSolenoidClose, "Idle Valve Close",
-				&engine->scheduler,
-				&enginePins.secondIdleSolenoidPin,
-				engineConfiguration->idle.solenoidFrequency, PERCENT_TO_DUTY(config->cltIdleCorrTable[0][0]));
-		}
 	}
+
+	startIdleSolenoidPwm();
 }
 
 #if EFI_UNIT_TEST
@@ -203,7 +220,17 @@ StepperMotorBase& getIacMotorForUnitTest() {
 	return iacMotor;
 }
 
+ConfigurablePwm& getIdleSolenoidOpenPwmForUnitTest() {
+	return idleSolenoidOpen;
+}
+
+ConfigurablePwm& getIdleSolenoidClosePwmForUnitTest() {
+	return idleSolenoidClose;
+}
+
 void resetIdleHardwareForUnitTest() {
+	idleSolenoidOpen.resetForUnitTest();
+	idleSolenoidClose.resetForUnitTest();
 	// these objects are file-scope statics: reconstruct them so every test starts from scratch
 	new (&iacStepperHw) StepDirectionStepper();
 	new (&iacHbridgeHw) DualHBridgeStepper();

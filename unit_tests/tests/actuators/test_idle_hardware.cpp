@@ -266,3 +266,65 @@ TEST(Actuators, IdleSingleSolenoidHeldWhileEngineStopped) {
 	applyIACposition(70);
 	EXPECT_EQ(0, getIdleSolenoidOpenDutyForUnitTest());
 }
+
+// Same order as a burn: pins are re-registered first, then applyNewHardwareSettings() reaches idle hardware
+static void burnIdleSolenoidConfiguration() {
+	enginePins.unregisterPins();
+	enginePins.idleSolenoidPin.init();
+	enginePins.secondIdleSolenoidPin.init();
+	startIdleSolenoidPwm();
+	activeConfiguration = *engineConfiguration;
+}
+
+TEST(Actuators, IdleSolenoidSettingsApplyWithoutRestart) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->useStepperIdle = false;
+	engineConfiguration->isDoubleSolenoidIdle = false;
+	engineConfiguration->idle.solenoidFrequency = 200;
+	engine->timeToStopIdleTest = getTimeNowUs() + MS2US(3000);
+	auto& open = getIdleSolenoidOpenPwmForUnitTest();
+	auto& close = getIdleSolenoidClosePwmForUnitTest();
+
+	// ECU start without an idle pin
+	initIdleHardware();
+	EXPECT_FALSE(open.isStarted());
+
+	// first assignment
+	engineConfiguration->idle.solenoidPin = Gpio::A7;
+	burnIdleSolenoidConfiguration();
+	ASSERT_TRUE(open.isStarted());
+	EXPECT_FALSE(close.isStarted());
+	EXPECT_NEAR(200, open.getFrequencyHz(), 0.5f);
+	applyIACposition(100);
+	EXPECT_TRUE(efiReadPin(Gpio::A7));
+
+	// frequency change does not restart the PWM cycle
+	int iteration = open.safe.iteration;
+	engineConfiguration->idle.solenoidFrequency = 300;
+	burnIdleSolenoidConfiguration();
+	EXPECT_NEAR(300, open.getFrequencyHz(), 0.5f);
+	EXPECT_EQ(iteration, open.safe.iteration);
+
+	// double solenoid enabled later
+	engineConfiguration->isDoubleSolenoidIdle = true;
+	engineConfiguration->secondSolenoidPin = Gpio::B0;
+	burnIdleSolenoidConfiguration();
+	ASSERT_TRUE(close.isStarted());
+	applyIACposition(0);
+	EXPECT_FALSE(efiReadPin(Gpio::A7));
+	EXPECT_TRUE(efiReadPin(Gpio::B0));
+
+	// back to single: second coil goes off and stays off
+	engineConfiguration->isDoubleSolenoidIdle = false;
+	burnIdleSolenoidConfiguration();
+	EXPECT_FALSE(efiReadPin(Gpio::B0));
+	EXPECT_TRUE(close.isHeldOff());
+	applyIACposition(100);
+	EXPECT_TRUE(efiReadPin(Gpio::A7));
+
+	// pin move
+	engineConfiguration->idle.solenoidPin = Gpio::A6;
+	burnIdleSolenoidConfiguration();
+	applyIACposition(100);
+	EXPECT_TRUE(efiReadPin(Gpio::A6));
+}
