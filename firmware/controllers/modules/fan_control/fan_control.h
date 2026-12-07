@@ -23,18 +23,23 @@ struct FanController : public EngineModule, public fan_control_s {
 	void onSlowCallback() override;
 	void setDefaultConfiguration() override;
 
+	bool isPwmStarted() const { return m_pwm.isStarted(); }
+	float getAppliedPwmFrequencyHz() const { return m_pwm.getFrequencyHz(); }
+
 private:
 	void updateConditions(bool acActive);
 	bool getState(bool lastState);
 	bool isHardInhibited();
-	void initPwm();
+	void updatePwmHardware();
 	void onSlowCallbackPwm(bool acActive);
 
 	bool enabledForAcByPressure(bool lastState);
 	float getAcPressureDemand() const;
 
-	SimplePwm m_pwm;
-	bool m_pwmInitialized = false;
+	ConfigurablePwm m_pwm;
+	// what updatePwmHardware() applied last
+	brain_pin_e m_appliedPwmPin = Gpio::Unassigned;
+	float m_appliedPwmFrequency = 0;
 	// Slew-limited speed demand, 0..100 (0 = off, 100 = full speed). Slewing happens in demand
 	// space rather than raw duty so soft-start behaves the same whether fan1MinPwm/fan1MaxPwm
 	// describe a "normal" (min < max) or hardware-inverted (min > max) PWM signal.

@@ -130,35 +130,37 @@ float FanController::getAcPressureDemand() const {
 	return clampF(0, 100.0f * (pressure.Value - off) / (on - off), 100);
 }
 
-void FanController::initPwm() {
-	if (m_pwmInitialized) {
-		return;
-	}
-#if !EFI_UNIT_TEST
-	if (!isBrainPinValid(getConfigPin())) {
-		return;
-	}
+/**
+ * Applies PWM enable, pin and frequency settings, on ECU start and whenever they change. In relay
+ * mode a PWM started earlier is held off and leaves the pin to the on/off logic.
+ */
+void FanController::updatePwmHardware() {
+	// An edited pin is not usable until burn registers it: hold the output off meanwhile, this also
+	// lets the PWM driver see the real pin when it decides between software and gpio chip PWM.
+	bool isPinRegistered = getPin().brainPin == getConfigPin();
+	brain_pin_e pin = isPwmEnabled() && isPinRegistered ? getConfigPin() : Gpio::Unassigned;
 	float frequency = getPwmFrequency();
-	if (frequency < 1) {
+	if (pin == m_appliedPwmPin && frequency == m_appliedPwmFrequency) {
+		return;
+	}
+	m_appliedPwmPin = pin;
+	m_appliedPwmFrequency = frequency;
+
+	if (isBrainPinValid(pin) && frequency < 1) {
 		// Guard against a corrupt/zero frequency (e.g. stale tune data after a config layout
-		// change, or a bad manual edit): startSimplePwm() silently refuses to start below 1 Hz,
-		// and without this guard initPwm() would still mark itself initialized, permanently
-		// freezing the fan output pin at its resting level with no further diagnostic once the
-		// one-time low-frequency warning scrolls by.
+		// change, or a bad manual edit): without a fallback the fan output would stay at its
+		// resting level with no further diagnostic once the low-frequency warning scrolls by.
 		warning(ObdCode::CUSTOM_OBD_LOW_FREQUENCY, "Fan PWM: invalid frequency %.0f, using 250Hz fallback", frequency);
 		frequency = 250;
 	}
 	// getPin() (enginePins.fanRelay/fanRelay2) is already initialized under the "Fan Relay" name by
-	// the generic RegisteredOutputPin::init() registration pass at boot - do NOT re-initPin() it
+	// the generic RegisteredOutputPin::init() registration pass - do NOT re-initPin() it
 	// here under a different name ("Fan PWM"), that trips the pin repository's duplicate-ownership
 	// check (CUSTOM_OBD_PIN_CONFLICT) since it looks like two features are fighting over the pin.
-	startSimplePwm(&m_pwm, "Fan PWM", &engine->scheduler, &getPin(), frequency, 0);
-	m_pwmInitialized = true;
-#endif
+	m_pwm.startOrUpdate("Fan PWM", &engine->scheduler, &getPin(), pin, frequency);
 }
 
 void FanController::onSlowCallbackPwm(bool acActive) {
-	initPwm();
 
 	auto clt = Sensor::get(SensorType::Clt);
 	auto acMode = getAcMode();
@@ -224,11 +226,9 @@ void FanController::onSlowCallbackPwm(bool acActive) {
 	float maxPwm = getMaxPwm();
 	pwmAppliedPwm = minPwm + (m_currentDemand / 100.0f) * (maxPwm - minPwm);
 
-#if !EFI_UNIT_TEST
-	if (m_pwmInitialized) {
+	if (m_pwm.isStarted()) {
 		m_pwm.setSimplePwmDutyCycle(pwmAppliedPwm / 100.0f);
 	}
-#endif
 }
 
 void FanController::onSlowCallback() {
@@ -241,6 +241,8 @@ void FanController::onSlowCallback() {
 
 	bool acActive = engine->module<AcController>()->isAcEnabled();
 	updateConditions(acActive);
+
+	updatePwmHardware();
 
 	pwmActive = isPwmEnabled();
 	if (isPwmEnabled()) {

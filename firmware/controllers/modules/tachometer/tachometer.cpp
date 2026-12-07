@@ -12,7 +12,6 @@
 
 #include "tachometer.h"
 
-static SimplePwm tachControl("tach");
 static float tachFreq;
 static float duty;
 
@@ -60,22 +59,25 @@ void TachometerModule::onFastCallback() {
 		tachFreq = NAN;
 	}
 
-	tachControl.setSimplePwmDutyCycle(duty);
-	tachControl.setFrequency(tachFreq);
+	m_pwm.setSimplePwmDutyCycle(duty);
+	m_pwm.setFrequency(tachFreq);
 }
 
-void TachometerModule::init(){
-	tachHasInit = false;
-
-	if (!isBrainPinValid(engineConfiguration->tachOutputPin)) {
-		return;
-	}
-
-	startSimplePwm(&tachControl,
-				"Tachometer",
+void TachometerModule::startOrUpdatePwm() {
+	// NAN: the PWM starts paused, onFastCallback() owns frequency and duty cycle
+	m_pwm.startOrUpdate("Tachometer",
 				&engine->scheduler,
 				&enginePins.tachOut,
-				NAN, 0.1f);
+				engineConfiguration->tachOutputPin,
+				NAN);
 
-	tachHasInit = true;
+	tachHasInit = m_pwm.isStarted() && !m_pwm.isHeldOff();
+}
+
+void TachometerModule::init() {
+	startOrUpdatePwm();
+}
+
+void TachometerModule::onConfigurationChange(engine_configuration_s const* /*previousConfiguration*/) {
+	startOrUpdatePwm();
 }

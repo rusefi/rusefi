@@ -153,6 +153,37 @@ public:
 };
 
 /**
+ * SimplePwm for an output whose pin and frequency are tune settings which apply on burn.
+ * The driver cannot be torn down, so it is started the first time a pin and a usable frequency are
+ * both configured and then kept for the ECU lifetime. It drives a RegisteredOutputPin style output
+ * which follows the configured pin on its own.
+ *
+ * While held off (no pin, or a gpio chip channel bound to another pad) the output is driven
+ * inactive once and then left alone, so the owner may drive the same pin as a plain on/off output.
+ */
+class ConfigurablePwm : public SimplePwm {
+public:
+	using SimplePwm::SimplePwm;
+
+	/**
+	 * Invoke on ECU start and on every configuration change, after output pins are registered.
+	 * @param pin currently configured pin, Gpio::Unassigned to hold the output off
+	 * @param frequency below 1 Hz keeps the driver not started, or pauses a running one.
+	 * NAN starts the driver paused and leaves frequency to the owner, see SimplePwm::setFrequency.
+	 */
+	void startOrUpdate(const char *msg, Scheduler *executor, OutputPin *output, brain_pin_e pin, float frequency);
+	bool isStarted() const;
+	bool isHeldOff() const { return m_holdOff; }
+	// forced to zero while held off
+	void setSimplePwmDutyCycle(float dutyCycle) override;
+private:
+	bool m_holdOff = false;
+	// both meaningful once isStarted()
+	brain_pin_e m_startPin = Gpio::Unassigned;
+	float m_frequency = 0;
+};
+
+/**
  * default implementation of pwm_gen_callback which simply toggles the pins
  *
  */

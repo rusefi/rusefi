@@ -404,6 +404,72 @@ void startSimplePwm(SimplePwm *state, const char *msg,
 	state->weComplexInit(executor, &state->seq, nullptr, callback);
 }
 
+bool ConfigurablePwm::isStarted() const {
+	// hardware PWM never gets an executor, software PWM never gets a hardware channel
+	return hardPwm != nullptr || m_executor != nullptr;
+}
+
+void ConfigurablePwm::setSimplePwmDutyCycle(float dutyCycle) {
+	if (m_holdOff) {
+		// nothing to apply: the output went inactive when the hold began
+		return;
+	}
+	SimplePwm::setSimplePwmDutyCycle(dutyCycle);
+}
+
+// software PWM keeps ticking while held off, but must not fight another owner of the pin
+static void applyConfigurablePwmPinState(int stateIndex, PwmConfig *state) /* pwm_gen_callback */ {
+	if (static_cast<ConfigurablePwm*>(state)->isHeldOff()) {
+		return;
+	}
+	applyPinState(stateIndex, state);
+}
+
+void ConfigurablePwm::startOrUpdate(const char *msg, Scheduler *executor, OutputPin *output, brain_pin_e pin, float frequency) {
+	bool hasPin = isBrainPinValid(pin);
+	// NAN is not "too low": the owner sets the real frequency later
+	bool isFrequencyTooLow = frequency < 1;
+
+	if (!isStarted()) {
+		// startSimplePwm() rejects anything below 1 Hz with a warning, wait for a usable frequency
+		if (hasPin && !isFrequencyTooLow) {
+			m_startPin = pin;
+			m_frequency = frequency;
+			// no callback argument: that is what lets startSimplePwm() try a gpio chip PWM channel
+			startSimplePwm(this, msg, executor, output, frequency, 0);
+			if (hardPwm == nullptr) {
+				m_stateChangeCallback = applyConfigurablePwmPinState;
+			}
+		}
+		return;
+	}
+
+	// a gpio chip PWM channel stays bound to the pad it was started on: it cannot be released or moved
+	bool isBoundToOtherPin = hardPwm != nullptr && hasPin && pin != m_startPin;
+	if (isBoundToOtherPin) {
+		warning(ObdCode::CUSTOM_ERR_PWM_STATE_ASSERT, "%s pin change needs ECU restart", msg);
+	}
+
+	bool holdOff = !hasPin || isBoundToOtherPin;
+	if (holdOff && !m_holdOff) {
+		// the owner usually stops updating duty cycle now: do not leave the last one behind
+		SimplePwm::setSimplePwmDutyCycle(0);
+	}
+	m_holdOff = holdOff;
+	if (holdOff) {
+		return;
+	}
+
+	if (!std::isnan(frequency) && frequency != m_frequency) {
+		// software PWM pauses on NAN, see PwmConfig::setFrequency
+		if (setFrequency(isFrequencyTooLow ? NAN : frequency)) {
+			m_frequency = frequency;
+		} else {
+			warning(ObdCode::CUSTOM_OBD_LOW_FREQUENCY, "%s cannot do %.0f Hz", msg, frequency);
+		}
+	}
+}
+
 void startSimplePwmExt(SimplePwm *state, const char *msg,
 		Scheduler *executor,
 		brain_pin_e brainPin, OutputPin *output, float frequency,

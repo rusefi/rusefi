@@ -7,13 +7,21 @@
 
 #pragma once
 
+#include "pwm_generator_logic.h"
+
 
 class TachometerModule : public EngineModule {
 public:
     void init();
     void onFastCallback() override;
+    void onConfigurationChange(engine_configuration_s const* previousConfiguration) override;
+    bool isPwmStarted() const { return m_pwm.isStarted(); }
 private:
-    // onFastCallback() gates everything on this flag while only init() writes it, so it has to
-    // start false rather than depend on the instance being zero initialized at file scope
+    // starts the PWM once a pin is configured; runs on ECU start and on every configuration change
+    void startOrUpdatePwm();
+
+    // onFastCallback() gates everything on this flag, so it has to start false rather than
+    // depend on the instance being zero initialized at file scope
     bool tachHasInit = false;
+    ConfigurablePwm m_pwm{"tach"};
 };

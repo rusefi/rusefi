@@ -825,3 +825,98 @@ TEST(Actuators, FanAcModesIndependent) {
 	EXPECT_FALSE(fan2.m_state);
 	EXPECT_FALSE(fan2.enabledForAcPressure);
 }
+
+// Same as a burn: output pins are re-registered with the configured pins
+static void burnFanPins() {
+	enginePins.unregisterPins();
+	enginePins.fanRelay.init();
+	enginePins.fanRelay2.init();
+}
+
+static void setFanClt(float clt) {
+	Sensor::setMockValue(SensorType::Clt, clt);
+	engine->module<FanControl1>()->onSlowCallback();
+	engine->module<FanControl2>()->onSlowCallback();
+}
+
+TEST(Actuators, FanPwm_HardwareAppliesWithoutRestart) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	MockAcOff acOff;
+	engine->module<AcController>().set(&acOff);
+	engineConfiguration->fan1PwmFrequency = 250;
+	setFanClt(120);
+	EXPECT_FALSE(engine->module<FanControl1>()->isPwmStarted());
+
+	// PWM mode and pin both arrive after boot
+	setupFan1Pwm(eth);
+	engineConfiguration->fanPin = Gpio::A0;
+	setFanClt(120);
+	// not before burn has registered the pin
+	EXPECT_FALSE(engine->module<FanControl1>()->isPwmStarted());
+	burnFanPins();
+	setFanClt(120);
+	ASSERT_TRUE(engine->module<FanControl1>()->isPwmStarted());
+	EXPECT_NEAR(250, engine->module<FanControl1>()->getAppliedPwmFrequencyHz(), 0.5f);
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+	setFanClt(60);
+	EXPECT_FALSE(efiReadPin(Gpio::A0));
+
+	engineConfiguration->fan1PwmFrequency = 100;
+	setFanClt(120);
+	EXPECT_NEAR(100, engine->module<FanControl1>()->getAppliedPwmFrequencyHz(), 0.5f);
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+
+	// pin move
+	engineConfiguration->fanPin = Gpio::B0;
+	burnFanPins();
+	setFanClt(120);
+	EXPECT_TRUE(efiReadPin(Gpio::B0));
+}
+
+TEST(Actuators, FanPwm_RelayModeOwnsPinAfterPwmWasRunning) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	MockAcOff acOff;
+	engine->module<AcController>().set(&acOff);
+	engineConfiguration->fan1PwmFrequency = 250;
+	engineConfiguration->fanPin = Gpio::A0;
+	setupFan1Pwm(eth);
+	burnFanPins();
+	setFanClt(120);
+	ASSERT_TRUE(efiReadPin(Gpio::A0));
+
+	// back to relay mode: on/off logic drives the pin, and the PWM timer must not undo it
+	engineConfiguration->fan1PwmEnabled = false;
+	engineConfiguration->fanOnTemperature = 90;
+	engineConfiguration->fanOffTemperature = 85;
+	setFanClt(95);
+	ASSERT_TRUE(efiReadPin(Gpio::A0));
+	// several 250 Hz periods
+	eth.moveTimeForwardAndInvokeEventsUs(50000);
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+
+	setFanClt(60);
+	EXPECT_FALSE(efiReadPin(Gpio::A0));
+
+	// and PWM again
+	engineConfiguration->fan1PwmEnabled = true;
+	setFanClt(120);
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+}
+
+TEST(Actuators, FanPwm_SecondFanStartsAfterBoot) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	MockAcOff acOff;
+	engine->module<AcController>().set(&acOff);
+	engineConfiguration->fan2PwmEnabled = true;
+	engineConfiguration->fan2PwmFrequency = 250;
+	setLinearCurve(engineConfiguration->fan2TempBins, 80, 110);
+	setLinearCurve(engineConfiguration->fan2PwmValues, 0, 100);
+	engineConfiguration->fan2MinPwm = 0;
+	engineConfiguration->fan2MaxPwm = 100;
+	engineConfiguration->fan2SoftStartSec = 0;
+	engineConfiguration->fan2Pin = Gpio::B0;
+	burnFanPins();
+	setFanClt(120);
+	ASSERT_TRUE(engine->module<FanControl2>()->isPwmStarted());
+	EXPECT_TRUE(efiReadPin(Gpio::B0));
+}

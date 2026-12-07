@@ -120,18 +120,25 @@ all-stops-before-any-starts invariant:
 Engine modules get `onConfigurationChange()` after `applyNewHardwareSettings()` returns,
 with output pins already re-registered.
 
-Alternator and boost solenoid outputs use `ConfigurablePwm`
-(`controllers/system/timer/pwm_generator_logic.h`), a `SimplePwm` that is never
-restarted. `startOrUpdate()` is the single entry for boot and burn
-(`AlternatorController::startOrUpdatePwm()` from the module `onConfigurationChange`,
-`startBoostPin()` from the start phase above):
+Alternator, boost solenoid, tachometer and both radiator fan outputs use
+`ConfigurablePwm` (`controllers/system/timer/pwm_generator_logic.h`), a `SimplePwm`
+that is never restarted. `startOrUpdate()` is the single entry for boot and burn:
 
 - the driver starts the first time a pin and a frequency of at least 1 Hz are both
   configured, and is kept for the ECU lifetime;
 - it drives the `RegisteredOutputPin`, so later pin moves follow the registered output;
-- a changed frequency goes through `SimplePwm::setFrequency()`, below 1 Hz pauses output;
-- without a pin (or with boost control disabled) duty is held at zero, including
-  duty requests made while held.
+- a changed frequency goes through `SimplePwm::setFrequency()`, below 1 Hz pauses
+  output; passing NAN starts the driver paused and leaves frequency to the owner;
+- while held off (no pin) the output is driven inactive once, duty requests are ignored
+  and the software PWM timer stops writing the pin, so the owner can drive the same pin
+  as a plain on/off output.
+
+| Output | Entry | Notes |
+|---|---|---|
+| Alternator | `AlternatorController::startOrUpdatePwm()` from module `onConfigurationChange` | |
+| Boost solenoid | `startBoostPin()` from the start phase above | held off while `isBoostControlEnabled` is off |
+| Tachometer | `TachometerModule::startOrUpdatePwm()` from module `onConfigurationChange` | NAN frequency: `onFastCallback()` sets frequency and duty from RPM |
+| Radiator fans | `FanController::updatePwmHardware()` from `onSlowCallback()` whenever PWM enable, pin or frequency differ from what was applied | held off in relay mode and until burn registers an edited pin; relay logic then owns the pin |
 
 Prefer this class over calling `startSimplePwm()` again on a running PWM: a repeated
 start resets the cycle and, on a gpio chip, claims another chip PWM device.
@@ -203,7 +210,7 @@ only re-inits their chip-select pins (`startSmartCsPins()`, workaround for issue
 per-chip settings on the fly does not work (see the TODO comment in `hardware.cpp`),
 and these fields are not currently in the `requiresPowerCycle` list.
 
-`ConfigurablePwm` outputs (alternator, boost solenoid) on a gpio chip with its own PWM
+`ConfigurablePwm` outputs on a gpio chip with its own PWM
 channel: `startSimplePwm()` binds the channel to the chip pad and there is no release
 path. Moving the pin away from that pad holds the output off with a "pin change needs
 ECU restart" warning until reboot; moving it back resumes control. These pins are not

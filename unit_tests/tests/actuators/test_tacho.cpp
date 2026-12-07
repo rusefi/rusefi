@@ -39,3 +39,44 @@ TEST(Actuators, Tachometer) {
     ASSERT_EQ(100, getTachFreq());
     ASSERT_EQ(0.5, getTachDuty());
 }
+
+// Same order as a burn: pins are re-registered first, then modules see the configuration change
+static void burnTachConfiguration() {
+	enginePins.unregisterPins();
+	enginePins.tachOut.init();
+	engine->module<TachometerModule>()->onConfigurationChange(&activeConfiguration);
+	activeConfiguration = *engineConfiguration;
+}
+
+TEST(Actuators, TachometerPinAppliesWithoutRestart) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->tachPulsePerRev = 1;
+	engineConfiguration->tachPulseDuractionMs = 1;
+	engineConfiguration->tachPulseDurationAsDutyCycle = true;
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+	EXPECT_FALSE(engine->module<TachometerModule>()->isPwmStarted());
+
+	// first assignment after boot: 100% duty shows up on the pin
+	engineConfiguration->tachOutputPin = Gpio::A0;
+	burnTachConfiguration();
+	ASSERT_TRUE(engine->module<TachometerModule>()->isPwmStarted());
+	engine->module<TachometerModule>()->onFastCallback();
+	EXPECT_EQ(50, getTachFreq());
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+
+	// move
+	engineConfiguration->tachOutputPin = Gpio::B0;
+	burnTachConfiguration();
+	engine->module<TachometerModule>()->onFastCallback();
+	EXPECT_TRUE(efiReadPin(Gpio::B0));
+
+	// remove and assign again
+	engineConfiguration->tachOutputPin = Gpio::Unassigned;
+	burnTachConfiguration();
+	engine->module<TachometerModule>()->onFastCallback();
+	engineConfiguration->tachOutputPin = Gpio::A0;
+	burnTachConfiguration();
+	EXPECT_FALSE(efiReadPin(Gpio::A0));
+	engine->module<TachometerModule>()->onFastCallback();
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+}
