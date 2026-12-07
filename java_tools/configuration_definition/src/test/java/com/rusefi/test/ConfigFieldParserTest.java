@@ -809,8 +809,8 @@ public class ConfigFieldParserTest {
         state.readBufferedReader(test, tsProjectConsumer);
         assertEquals("pid_afr_type = scalar, F32, 0, \"ms\", 1, 0, 0, 3000, 0\n" +
                 "pid_afr_typet = scalar, F32, 4, \"\", 1, 0, 0, 100, 0\n" +
-                "pid_isForcedInduction = bits, U32, 8, [0:0], \"false\", \"true\"\n" +
-                "pid_enableFan1WithAc = bits, U32, 8, [1:1], \"false\", \"true\"\n" +
+                "pid_isForcedInduction = bits, U08, 8, [0:0], \"false\", \"true\"\n" +
+                "pid_enableFan1WithAc = bits, U08, 8, [1:1], \"false\", \"true\"\n" +
                 "; total TS size = 12\n", tsProjectConsumer.getContent());
         assertEquals(
                 "\tpid_afr_type = \"PID dTime\"\n" +

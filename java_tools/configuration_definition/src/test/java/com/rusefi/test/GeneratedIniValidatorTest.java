@@ -52,7 +52,7 @@ public class GeneratedIniValidatorTest {
         String[] existing = {"boardUseTempPullUp", "boardUse2stepPullDown", "boardUseD2PullDown",
                 "boardUseD3PullDown", "boardUseTachPullUp"};
         for (int i = 0; i < existing.length; i++) {
-            assertTrue(constants.contains(existing[i] + " = bits, U32, 0, [" + i + ":" + i + "]"), constants);
+            assertTrue(constants.contains(existing[i] + " = bits, U08, 0, [" + i + ":" + i + "]"), constants);
         }
         String ini = "[Constants]\n" + constants + "[UserDefined]\n" + Files.readString(board.resolve("board_options.ini"));
         validate(directory, ini);

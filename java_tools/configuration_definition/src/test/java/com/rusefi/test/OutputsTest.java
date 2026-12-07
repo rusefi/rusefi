@@ -30,8 +30,8 @@ public class OutputsTest {
 
         String expectedLegacy = "afr_type = scalar, F32, 0, \"ms\", 1, 0\n" +
                 "afr_typet = scalar, U08, 4, \"ms\", 1, 0\n" +
-                "isForcedInduction = bits, U32, 8, [0:0]\n" +
-                "enableFan1WithAc = bits, U32, 8, [1:1]\n" +
+                "isForcedInduction = bits, U08, 8, [0:0]\n" +
+                "enableFan1WithAc = bits, U08, 8, [1:1]\n" +
                 "m_requested_pump = scalar, F32, 12, \"\", 1, 0\n" +
                 "tCharge = scalar, F32, 16, \"\", 1, 0\n" +
                 "; total TS size = 20\n";
@@ -47,12 +47,39 @@ public class OutputsTest {
             sb +
             "end_struct\n";
 
-        // bits roll over into a new 32-bit word after [31:31], the second word is padded to 32 bits
+        // Firmware words still hold 32 bits; INI addresses advance one byte per eight flags.
         StringBuilder expected = new StringBuilder();
         for (int i = 0; i < 40; i++)
-            expected.append("b" + i + " = bits, U32, " + (i / 32) * 4 + ", [" + (i % 32) + ":" + (i % 32) + "]\n");
+            expected.append("b" + i + " = bits, U08, " + (i / 8) + ", [" + (i % 8) + ":" + (i % 8) + "]\n");
         expected.append("; total TS size = 8\n");
         assertEquals(expected.toString(), runOriginalImplementation(test).getContent());
+    }
+
+    @Test
+    public void byteBitAddressesPreserveWordLayoutForBothEndiannesses() {
+        for (String endian : new String[]{"little", "big"}) {
+            ReaderStateImpl state = new ReaderStateImpl();
+            state.getVariableRegistry().put("TS_INI_ENDIANNESS", endian);
+            StringBuilder input = new StringBuilder("struct total\nuint32_t before\n");
+            for (int i = 0; i < 64; i++) {
+                input.append("bit b").append(i).append("\n");
+            }
+            input.append("uint32_t after\nend_struct\n");
+            String result = runOriginalImplementation(input.toString(), state).getContent();
+            StringBuilder expected = new StringBuilder("before = scalar, U32, 0, \"\", 1, 0\n");
+            // Each successive group of eight fields occupies the next byte in memory.
+            for (int byteOffset = 4; byteOffset < 12; byteOffset++) {
+                for (int bit = 0; bit < 8; bit++) {
+                    int field = (byteOffset - 4) * 8 + bit;
+                    int byteBit = "big".equals(endian) ? 7 - bit : bit;
+                    expected.append("b").append(field).append(" = bits, U08, ")
+                            .append(byteOffset).append(", [").append(byteBit).append(":")
+                            .append(byteBit).append("]\n");
+                }
+            }
+            expected.append("after = scalar, U32, 12, \"\", 1, 0\n; total TS size = 16\n");
+            assertEquals(expected.toString(), result);
+        }
     }
 
     private static OutputsSectionConsumer runOriginalImplementation(String test) {

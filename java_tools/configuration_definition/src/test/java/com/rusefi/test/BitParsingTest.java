@@ -62,11 +62,11 @@ public class BitParsingTest {
         String result = sw.toString();
         System.out.println(result);
 
-        // bits roll over into a new 32-bit word after [31:31]
-        assertTrue(result.contains("fieldName0 = bits, U32, 0, [0:0], \"false\", \"true\""));
-        assertTrue(result.contains("fieldName31 = bits, U32, 0, [31:31], \"false\", \"true\""));
-        assertTrue(result.contains("fieldName32 = bits, U32, 4, [0:0], \"false\", \"true\""));
-        assertTrue(result.contains("fieldName34 = bits, U32, 4, [2:2], \"false\", \"true\""));
+        // The last flag in a firmware word uses bit 7 of its fourth byte.
+        assertTrue(result.contains("fieldName0 = bits, U08, 0, [0:0], \"false\", \"true\""));
+        assertTrue(result.contains("fieldName31 = bits, U08, 3, [7:7], \"false\", \"true\""));
+        assertTrue(result.contains("fieldName32 = bits, U08, 4, [0:0], \"false\", \"true\""));
+        assertTrue(result.contains("fieldName34 = bits, U08, 4, [2:2], \"false\", \"true\""));
         assertTrue(result.contains("maxValue = scalar, S16, 8, \"\", 1, 0, -30000, 30000, 0"));
     }
 

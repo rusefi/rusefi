@@ -217,9 +217,11 @@ public class TsOutput {
 
                 if (configField.isBit()) {
                     if (!configField.getName().startsWith(ConfigStructureImpl.UNUSED_BIT_PREFIX)) {
-                        tsHeader.append(temporaryLineComment + nameWithPrefix + " = bits, U32,");
-                        tsHeader.append(" " + tsPosition + ", [");
-                        int tsBit = isBigEndianBitOrder(state) ? 31 - bitIndex : bitIndex;
+                        // Keep the firmware's 32-bit packing, but address individual bytes in the INI.
+                        // Big-endian C bitfields start at the high bit of the first byte.
+                        tsHeader.append(temporaryLineComment + nameWithPrefix + " = bits, U08,");
+                        tsHeader.append(" " + (tsPosition + bitIndex / 8) + ", [");
+                        int tsBit = isBigEndianBitOrder(state) ? 7 - bitIndex % 8 : bitIndex % 8;
                         tsHeader.append(tsBit + ":" + tsBit);
                         tsHeader.append("]");
                         if (isConstantsSection)

@@ -161,22 +161,22 @@ public class LiveDataProcessorTest {
         assertEquals(14, captor.fileCapture.size());
 
         captor.assertOutput("wb1tempC = scalar, U16, 0, \"C\", 1, 0\n" +
-            "wb1bitName1 = bits, U32, 4, [0:0]\n" +
-            "wb1bitName2 = bits, U32, 4, [1:1]\n" +
+            "wb1bitName1 = bits, U08, 4, [0:0]\n" +
+            "wb1bitName2 = bits, U08, 4, [1:1]\n" +
             "wb1esr = scalar, U16, 8, \"ohm\", 1, 0\n" +
             "; total TS size = 12\n" +
             "wb2tempC = scalar, U16, 12, \"C\", 1, 0\n" +
-            "wb2bitName1 = bits, U32, 16, [0:0]\n" +
-            "wb2bitName2 = bits, U32, 16, [1:1]\n" +
+            "wb2bitName1 = bits, U08, 16, [0:0]\n" +
+            "wb2bitName2 = bits, U08, 16, [1:1]\n" +
             "wb2esr = scalar, U16, 20, \"ohm\", 1, 0\n" +
             "; total TS size = 24\n" +
             "oootempC = scalar, U16, 24, \"C\", 1, 0\n" +
             "oooesr = scalar, U16, 26, \"ohm\", 1, 0\n" +
             "lua_fuelMult = scalar, F32, 28, \"\", 1, 0\n" +
-            "lua_clutchUpState = bits, U32, 32, [0:0]\n" +
-            "lua_brakePedalState = bits, U32, 32, [1:1]\n" +
-            "lua_disableDecelerationFuelCutOff = bits, U32, 32, [2:2]\n" +
-            "lua_torqueReductionState = bits, U32, 32, [3:3]\n" +
+            "lua_clutchUpState = bits, U08, 32, [0:0]\n" +
+            "lua_brakePedalState = bits, U08, 32, [1:1]\n" +
+            "lua_disableDecelerationFuelCutOff = bits, U08, 32, [2:2]\n" +
+            "lua_torqueReductionState = bits, U08, 32, [3:3]\n" +
             "; total TS size = 36\n" +
             "zoooTC = scalar, U16, 36, \"C\", 1, 0\n" +
             "; total TS size = 40\n", liveDataProcessor.getOutputsSectionFileName());
