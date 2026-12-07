@@ -59,6 +59,7 @@ public class CanBusToTcpSandbox {
     /** ARPHRD_CAN in linux/if_arp.h */
     private static final String ARPHRD_CAN = "280";
     private static final int RESCAN_PERIOD_MS = 2000;
+    private static final int PROGRESS_STEP_PERCENT = 5;
 
     public static void main(String[] args) throws Exception {
         while (true) {
@@ -249,6 +250,30 @@ public class CanBusToTcpSandbox {
         }
     }
 
+    /** Prints one line per {@link #PROGRESS_STEP_PERCENT} of the FS image; called on the communication thread. */
+    private static final class ConsoleProgress implements FsImageReader.ProgressListener {
+        private final long start = System.currentTimeMillis();
+        private int lastStep = -1;
+
+        @Override
+        public void onProgress(int bytesRead, int totalBytes) {
+            int step = (int) (100L * bytesRead / totalBytes) / PROGRESS_STEP_PERCENT;
+            // a smaller step means the read restarted with the fallback chunk size
+            if (step == lastStep) {
+                return;
+            }
+            lastStep = step;
+            long elapsedMs = System.currentTimeMillis() - start;
+            String rate = bytesRead == 0 || elapsedMs == 0 ? "" : ", " + (bytesRead * 1000L / elapsedMs) + " bytes/s";
+            status(".ini download: " + step * PROGRESS_STEP_PERCENT + "% " + bytesRead + "/" + totalBytes + " bytes" + rate);
+        }
+
+        @Override
+        public void onVerifying() {
+            status(".ini download: verifying CRC");
+        }
+    }
+
     /** @return console cache file, or null if the signature cannot be turned into a cache entry */
     private static String downloadIniFromEcu(Connection connection) throws Exception {
         status("Downloading the .ini from the ECU via " + connection.port + ", this takes a while");
@@ -257,7 +282,7 @@ public class CanBusToTcpSandbox {
             BinaryProtocol bp = new BinaryProtocol(linkManager, connection.stream);
             long start = System.currentTimeMillis();
             image = (byte[]) linkManager.COMMUNICATION_EXECUTOR
-                .submit(() -> FsImageReader.readImage(bp))
+                .submit(() -> FsImageReader.readImage(bp, new ConsoleProgress()))
                 .get(5, TimeUnit.MINUTES);
             status("Got CRC-validated FS image, " + image.length + " bytes in " + (System.currentTimeMillis() - start) + "ms");
         }
