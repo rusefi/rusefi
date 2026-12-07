@@ -16,6 +16,7 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.util.*;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * A self-contained panel that displays a group of {@link IndicatorModel} labels.
@@ -41,6 +42,14 @@ public class IndicatorPanel {
     /** A second tooltip line on every chip, or null. */
     private String hint;
     private ConfigurationImage currentImage;
+    /** Last on/off state applied to each chip; null until the chip has had a state. */
+    private final Boolean[] lastActive;
+    /** Called with the indices of the chips whose on/off state changed since the previous refresh. */
+    private Consumer<int[]> stateChangeListener;
+    /** Wrapping layout for the full strip; null for a grid panel. */
+    private WrapLayout wrapLayout;
+    /** One-row layout for the transient pop-in; null for a grid panel. */
+    private SingleRowLayout singleRowLayout;
 
     /**
      * @param indicators models to display
@@ -53,6 +62,7 @@ public class IndicatorPanel {
         this.ini = ini;
         notes = new String[this.indicators.size()];
         titles = new String[this.indicators.size()];
+        lastActive = new Boolean[this.indicators.size()];
 
         if (columns > 0) {
             panel = new JPanel(new GridLayout(0, columns, 4, 4)) {
@@ -65,7 +75,9 @@ public class IndicatorPanel {
             panel.setAlignmentX(Component.LEFT_ALIGNMENT);
         } else {
             // chips wrap onto further rows instead of running off the right edge of a narrow window
-            panel = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4));
+            wrapLayout = new WrapLayout(FlowLayout.LEFT, 6, 4);
+            singleRowLayout = new SingleRowLayout(FlowLayout.LEFT, 6, 4);
+            panel = new JPanel(wrapLayout);
             panel.addComponentListener(new ComponentAdapter() {
                 @Override
                 public void componentResized(ComponentEvent e) {
@@ -132,6 +144,22 @@ public class IndicatorPanel {
         listenerToken.setActive(active && hasDemand);
     }
 
+    /**
+     * Chooses the one-row layout used by the transient indicator pop-in, or the usual wrapping
+     * layout that shows the full strip. Does nothing for a fixed-column grid panel.
+     */
+    public void setSingleRow(boolean singleRow) {
+        if (wrapLayout == null || singleRowLayout == null) {
+            return;
+        }
+        LayoutManager target = singleRow ? singleRowLayout : wrapLayout;
+        if (panel.getLayout() != target) {
+            panel.setLayout(target);
+            panel.revalidate();
+            panel.repaint();
+        }
+    }
+
     public void destroy() {
         listenerToken.remove();
     }
@@ -147,10 +175,19 @@ public class IndicatorPanel {
 
     private void applyAll(ConfigurationImage image) {
         Component[] children = panel.getComponents();
+        List<Integer> changed = new ArrayList<>();
         for (int i = 0; i < indicators.size() && i < children.length; i++) {
             if (children[i] instanceof JLabel) {
                 JLabel label = (JLabel) children[i];
-                applyState(label, indicators.get(i), ini, image);
+                ChipState state = resolveState(indicators.get(i), ini, image);
+                if (lastActive[i] != null && state.active != null && !lastActive[i].equals(state.active)) {
+                    changed.add(i);
+                }
+                if (state.active != null) {
+                    // a missing value is unknown, not a state change; keep the last known state
+                    lastActive[i] = state.active;
+                }
+                applyState(label, indicators.get(i), ini, state);
                 String tooltip = label.getText().trim();
                 if (titles[i] != null) {
                     tooltip = titles[i] + ": " + tooltip;
@@ -164,6 +201,21 @@ public class IndicatorPanel {
                 label.setToolTipText(tooltip);
             }
         }
+        if (stateChangeListener != null && !changed.isEmpty()) {
+            int[] indices = new int[changed.size()];
+            for (int i = 0; i < changed.size(); i++) {
+                indices[i] = changed.get(i);
+            }
+            stateChangeListener.accept(indices);
+        }
+    }
+
+    /**
+     * Reports which chips changed their on/off state, by index, after {@link #refresh} or sensor data
+     * changes them. The first state a chip takes is a baseline, not a change.
+     */
+    public void setStateChangeListener(Consumer<int[]> listener) {
+        this.stateChangeListener = listener;
     }
 
 
@@ -209,6 +261,44 @@ public class IndicatorPanel {
     }
 
     static void applyState(JLabel label, IndicatorModel indicator, IniFileModel ini, ConfigurationImage ci) {
+        applyState(label, indicator, ini, resolveState(indicator, ini, ci));
+    }
+
+    private static void applyState(JLabel label, IndicatorModel indicator, IniFileModel ini, ChipState state) {
+        final String text;
+        final String iniBg, iniFg;
+        if (Boolean.TRUE.equals(state.active)) {
+            text = resolveLabel(indicator.getOnLabel(), ini, state.context);
+            iniBg = indicator.getOnBg();
+            iniFg = indicator.getOnFg();
+        } else {
+            String off = resolveLabel(indicator.getOffLabel(), ini, state.context);
+            text = off.isEmpty() ? " " : off;
+            iniBg = indicator.getOffBg();
+            iniFg = indicator.getOffFg();
+        }
+        Color[] colors = TuningStyle.indicatorColors(iniBg, iniFg);
+        if (label instanceof TuningStyle.Chip) {
+            ((TuningStyle.Chip) label).setSolid(TuningStyle.isSolidTone(TuningStyle.indicatorTone(iniBg, iniFg)));
+        }
+        label.setText(text);
+        label.setToolTipText(text);
+        label.setBackground(colors[0]);
+        label.setForeground(colors[1]);
+    }
+
+    /** The values one chip reads and whether its expression is true. */
+    private static final class ChipState {
+        final Map<String, Double> context;
+        final Boolean active;
+
+        ChipState(Map<String, Double> context, Boolean active) {
+            this.context = context;
+            this.active = active;
+        }
+    }
+
+    private static ChipState resolveState(IndicatorModel indicator, IniFileModel ini, ConfigurationImage ci) {
         Set<String> vars = new HashSet<>();
         vars.addAll(ExpressionEvaluator.extractVariables(indicator.getExpression()));
         addLabelVariables(vars, indicator.getOnLabel());
@@ -224,27 +314,8 @@ public class IndicatorPanel {
             double sensorVal = SensorCentral.getInstance().getValue(var);
             if (!Double.isNaN(sensorVal)) context.put(var, sensorVal);
         }
-        Boolean active = ExpressionEvaluator.evaluateBooleanExpression(indicator.getExpression(), context);
-        final String text;
-        final String iniBg, iniFg;
-        if (Boolean.TRUE.equals(active)) {
-            text = resolveLabel(indicator.getOnLabel(), ini, context);
-            iniBg = indicator.getOnBg();
-            iniFg = indicator.getOnFg();
-        } else {
-            String off = resolveLabel(indicator.getOffLabel(), ini, context);
-            text = off.isEmpty() ? " " : off;
-            iniBg = indicator.getOffBg();
-            iniFg = indicator.getOffFg();
-        }
-        Color[] colors = TuningStyle.indicatorColors(iniBg, iniFg);
-        if (label instanceof TuningStyle.Chip) {
-            ((TuningStyle.Chip) label).setSolid(TuningStyle.isSolidTone(TuningStyle.indicatorTone(iniBg, iniFg)));
-        }
-        label.setText(text);
-        label.setToolTipText(text);
-        label.setBackground(colors[0]);
-        label.setForeground(colors[1]);
+        return new ChipState(context,
+            ExpressionEvaluator.evaluateBooleanExpression(indicator.getExpression(), context));
     }
 
     private static void addLabelVariables(Set<String> variables, String label) {
@@ -278,6 +349,59 @@ public class IndicatorPanel {
             case "green":  return Color.GREEN; // [tag:fixed_color] INI colour
             case "blue":   return Color.BLUE; // [tag:fixed_color] INI colour
             default:       return Color.LIGHT_GRAY; // [tag:fixed_color] INI colour
+        }
+    }
+
+    /**
+     * Lays the visible chips out in one row and clips anything past the right edge. Used only while
+     * the strip is peeking; the full view switches back to {@link WrapLayout}.
+     */
+    private static final class SingleRowLayout extends FlowLayout {
+        SingleRowLayout(int align, int hgap, int vgap) {
+            super(align, hgap, vgap);
+        }
+
+        @Override
+        public void layoutContainer(Container target) {
+            synchronized (target.getTreeLock()) {
+                Insets insets = target.getInsets();
+                int x = insets.left;
+                int y = insets.top;
+                for (Component component : target.getComponents()) {
+                    if (!component.isVisible()) {
+                        continue;
+                    }
+                    Dimension size = component.getPreferredSize();
+                    component.setBounds(x, y, size.width, size.height);
+                    x += size.width + getHgap();
+                }
+            }
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            synchronized (target.getTreeLock()) {
+                Insets insets = target.getInsets();
+                int width = 0;
+                int height = 0;
+                boolean first = true;
+                for (Component component : target.getComponents()) {
+                    if (!component.isVisible()) {
+                        continue;
+                    }
+                    Dimension size = component.getPreferredSize();
+                    width += (first ? 0 : getHgap()) + size.width;
+                    height = Math.max(height, size.height);
+                    first = false;
+                }
+                return new Dimension(width + insets.left + insets.right,
+                    height + insets.top + insets.bottom);
+            }
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container target) {
+            return preferredLayoutSize(target);
         }
     }
 }

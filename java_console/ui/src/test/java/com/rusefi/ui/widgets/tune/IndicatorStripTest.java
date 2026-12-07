@@ -4,6 +4,7 @@ import com.opensr5.ini.FrontPageModel;
 import com.opensr5.ini.IndicatorModel;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.IniFileModelMocks;
+import com.rusefi.core.SensorCentral;
 import com.rusefi.core.preferences.storage.Node;
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +56,8 @@ class IndicatorStripTest {
                 strip.refresh();
                 assertTrue(strip.getContent().isVisible());
                 IndicatorPanel first = strip.getIndicatorPanel();
+                assertFalse(first.getPanel().isVisible(), "the chips start folded away");
+                assertTrue(strip.getToggleButton().isVisible(), "the corner arrow is always available");
                 assertEquals(2, first.getPanel().getComponentCount());
                 String tooltip = ((JLabel) first.getPanel().getComponent(0)).getToolTipText();
                 assertTrue(tooltip.contains("fanOn off") && tooltip.contains(IndicatorStrip.CHIP_HINT),
@@ -73,6 +76,43 @@ class IndicatorStripTest {
                 strip.refresh();
                 assertFalse(strip.getContent().isVisible(), "an INI without indicators hides the strip");
                 assertEquals(0, strip.getContent().getComponentCount());
+            } finally {
+                strip.destroy();
+            }
+        });
+    }
+
+    /** Folded by default; a state change pops open only the changed chips, the arrow pins them all. */
+    @Test
+    void startsFoldedAndPeeksOnlyChangedChips() throws Exception {
+        onEdt(() -> {
+            String a = "peekFanChannelA";
+            String b = "peekFanChannelB";
+            SensorCentral.getInstance().setValue(0, a);
+            SensorCentral.getInstance().setValue(0, b);
+            IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators(a, b),
+                new IndicatorStripSettings(new Node()));
+            try {
+                IndicatorPanel panel = strip.getIndicatorPanel();
+                assertFalse(panel.getPanel().isVisible(), "folded away by default");
+                assertTrue(strip.getToggleButton().isVisible(), "the corner arrow stays available");
+
+                SensorCentral.getInstance().setValue(1, a);
+                panel.refresh(null);
+                assertTrue(panel.getPanel().isVisible(), "a state change pops the strip in");
+                assertTrue(panel.getPanel().getComponent(0).isVisible(), "the changed chip");
+                assertFalse(panel.getPanel().getComponent(1).isVisible(), "the unchanged chip stays hidden");
+
+                strip.endPeek();
+                assertFalse(panel.getPanel().isVisible(), "the peek folds away again");
+
+                ((JButton) strip.getToggleButton()).doClick();
+                assertTrue(panel.getPanel().isVisible(), "the arrow pins the whole strip open");
+                assertTrue(panel.getPanel().getComponent(0).isVisible());
+                assertTrue(panel.getPanel().getComponent(1).isVisible());
+
+                ((JButton) strip.getToggleButton()).doClick();
+                assertFalse(panel.getPanel().isVisible(), "the arrow folds it away again");
             } finally {
                 strip.destroy();
             }
@@ -156,6 +196,8 @@ class IndicatorStripTest {
             IndicatorStripSettings settings = new IndicatorStripSettings(new Node());
             IndicatorStrip strip = new IndicatorStrip(() -> iniWithIndicators("a", "b", "c"), settings);
             try {
+                // expand so every chip is laid out (the strip starts folded)
+                ((JButton) strip.getToggleButton()).doClick();
                 JPanel panel = strip.getIndicatorPanel().getPanel();
                 panel.setSize(1000, 100);
                 panel.doLayout();

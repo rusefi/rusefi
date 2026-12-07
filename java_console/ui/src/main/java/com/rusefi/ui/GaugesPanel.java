@@ -263,6 +263,8 @@ public class GaugesPanel {
         editDashboardButton.addActionListener(e ->
             editMenu.show(editDashboardButton, 0, editDashboardButton.getHeight()));
         rightUpperPanel.add(new JoinedButtons(editDashboardButton));
+        // corner arrow: expands the indicator strip, which is folded away by default
+        rightUpperPanel.add(indicatorStrip.getToggleButton());
 
         return rightUpperPanel;
     }

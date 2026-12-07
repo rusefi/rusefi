@@ -23,6 +23,10 @@ import java.util.function.Supplier;
  * when an ECU with different firmware connects, so the chips always match the connected ECU.
  * The strip is hidden while the INI has no indicators.
  * <p>
+ * It starts folded: only the toolbar's corner chevron is visible. A chip whose on/off state changes
+ * pops back in with the other changed chips, as one row, for {@link #PEEK_MS}; the chevron pins the
+ * full wrapping strip open instead.
+ * <p>
  * Chips are dragged into another order like the main tabs, and hidden from their right-click menu;
  * both are kept in the shared {@link IndicatorStripSettings}, so every strip follows.
  * <p>
@@ -42,6 +46,9 @@ public class IndicatorStrip {
     /** Larger than a twitch during a click, so a click never moves a chip (as for the main tabs). */
     static final int START_DISTANCE = Math.max(5, DragSource.getDragThreshold());
     private static final int LINE_WIDTH = 3;
+    /** How long the chips stay on screen after a state change when the strip is collapsed. */
+    static final int PEEK_MS = 3000;
+    private static final int TOGGLE_SIZE = 22;
 
     private final Supplier<IniFileModel> iniSupplier;
     private final IndicatorStripSettings settings;
@@ -52,6 +59,10 @@ public class IndicatorStrip {
             paintInsertionLine(g);
         }
     };
+    /** Always in the owning toolbar's corner: expands the full strip, or folds it away again. */
+    private final JButton toggle = createToggleButton();
+    /** Shows the changed chips for a moment when the strip is collapsed. */
+    private final javax.swing.Timer peekTimer = new javax.swing.Timer(PEEK_MS, e -> endPeek());
     // status changes arrive off the EDT; the INI may only be known from the second one (LOADING, then CONNECTED)
     private final ConnectionStatusLogic.Listener connectionListener =
         isConnected -> SwingUtilities.invokeLater(this::refresh);
@@ -76,11 +87,20 @@ public class IndicatorStrip {
     /** Where the dragged chip would go, counted before it is removed; -1 when no line is shown. */
     private int insertBefore = -1;
     private Rectangle line;
+    /** Expanded: every chip stays on screen until the user folds the strip again. */
+    private boolean pinned;
+    /** Collapsed: the changed chips are on screen until {@link #peekTimer} fires. */
+    private boolean peeking;
+    /** Indices of the chips that changed in the current peek. */
+    private final Set<Integer> changedIndices = new LinkedHashSet<>();
 
     public IndicatorStrip(Supplier<IniFileModel> iniSupplier, IndicatorStripSettings settings) {
         this.iniSupplier = iniSupplier;
         this.settings = settings;
         content.setOpaque(false);
+        peekTimer.setRepeats(false);
+        toggle.addActionListener(e -> togglePinned());
+        toggle.setVisible(false);
         allHiddenLabel.setForeground(UIManager.getColor("Label.disabledForeground"));
         allHiddenLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         content.addMouseListener(new MouseAdapter() {
@@ -101,6 +121,14 @@ public class IndicatorStrip {
 
     public JComponent getContent() {
         return content;
+    }
+
+    /**
+     * The corner control the owning toolbar places: a down arrow that expands the full strip and keeps
+     * it open, or an up arrow that folds it away again. It stays available while the chips are hidden.
+     */
+    public JComponent getToggleButton() {
+        return toggle;
     }
 
     /** Rebuilds the chips if the INI changed since they were built. */
@@ -157,6 +185,7 @@ public class IndicatorStrip {
             indicators = null;
         }
         content.removeAll();
+        changedIndices.clear();
         entries = new ArrayList<>(iniEntries);
         for (CustomIndicator indicator : settings.getCustomIndicators()) {
             entries.add(customEntry(indicator));
@@ -173,6 +202,7 @@ public class IndicatorStrip {
                 models.add(entry.model);
             }
             indicators = new IndicatorPanel(models, ini, 0);
+            indicators.setStateChangeListener(this::showChangedChips);
             JPanel panel = indicators.getPanel();
             panel.setOpaque(false);
             Component[] chips = panel.getComponents();
@@ -193,8 +223,135 @@ public class IndicatorStrip {
             content.add(allHiddenLabel, BorderLayout.CENTER);
         }
         content.setVisible(!entries.isEmpty());
+        updateToggle();
+        applyStripVisibility();
+        revalidateStrip();
+    }
+
+    /**
+     * Collapsed: shows only the chips whose state just changed, as one row, until the peek timer fires.
+     * Expanded: the whole strip is already on screen.
+     */
+    private void showChangedChips(int[] indices) {
+        if (destroyed || pinned || indicators == null) {
+            return;
+        }
+        if (!peeking) {
+            changedIndices.clear();
+        }
+        for (int index : indices) {
+            changedIndices.add(index);
+        }
+        peeking = true;
+        applyStripVisibility();
+        revalidateStrip();
+        peekTimer.restart();
+    }
+
+    /** Ends the transient pop-in early; also called by the timer after {@link #PEEK_MS}. */
+    void endPeek() {
+        if (!peeking) {
+            return;
+        }
+        peeking = false;
+        changedIndices.clear();
+        applyStripVisibility();
+        revalidateStrip();
+    }
+
+    private void togglePinned() {
+        pinned = !pinned;
+        peekTimer.stop();
+        peeking = false;
+        changedIndices.clear();
+        updateToggle();
+        applyStripVisibility();
+        revalidateStrip();
+    }
+
+    /** Shows every chip when expanded, only the changed ones while peeking, and nothing when folded. */
+    private void applyStripVisibility() {
+        boolean showChips = pinned || peeking;
+        if (indicators != null) {
+            // the transient pop-in is one row; the full view wraps as before
+            indicators.setSingleRow(peeking && !pinned);
+            Component[] chips = indicators.getPanel().getComponents();
+            for (int i = 0; i < chips.length; i++) {
+                chips[i].setVisible(showChips && (pinned || changedIndices.contains(i)));
+            }
+            indicators.getPanel().setVisible(showChips);
+        }
+        allHiddenLabel.setVisible(showChips);
+        showChips |= !entries.isEmpty(); // keep the strip itself in the toolbar while it has chips
+        content.setVisible(showChips);
+    }
+
+    private void updateToggle() {
+        toggle.setVisible(!entries.isEmpty());
+        toggle.setIcon(new ChevronIcon(!pinned));
+        toggle.setToolTipText(pinned ? "Hide indicators" : "Show all indicators");
+    }
+
+    private void revalidateStrip() {
         content.revalidate();
         content.repaint();
+        Container parent = content.getParent();
+        if (parent != null) {
+            parent.revalidate();
+            parent.repaint();
+        }
+        if (toggle.getParent() != null) {
+            toggle.getParent().revalidate();
+            toggle.getParent().repaint();
+        }
+    }
+
+    private static JButton createToggleButton() {
+        JButton button = new JButton();
+        button.setFocusable(false);
+        button.setContentAreaFilled(false);
+        button.setBorderPainted(false);
+        button.setOpaque(false);
+        button.setMargin(new Insets(0, 0, 0, 0));
+        button.setPreferredSize(new Dimension(TOGGLE_SIZE, TOGGLE_SIZE));
+        button.setToolTipText("Show all indicators");
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return button;
+    }
+
+    /** A corner chevron: down to expand the strip, up to fold it away. */
+    private static final class ChevronIcon implements Icon {
+        private final boolean down;
+
+        ChevronIcon(boolean down) {
+            this.down = down;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 12;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 12;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(c.isEnabled() ? c.getForeground() : UIManager.getColor("Label.disabledForeground"));
+                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                int midY = y + getIconHeight() / 2;
+                int offset = down ? 2 : -2;
+                g2.drawLine(x + 2, midY - offset, x + getIconWidth() / 2, midY + offset);
+                g2.drawLine(x + getIconWidth() / 2, midY + offset, x + getIconWidth() - 2, midY - offset);
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 
     private void installDrag(Component chip, int index) {
@@ -429,6 +586,12 @@ public class IndicatorStrip {
         this.active = active;
         if (active) {
             refresh();
+        } else {
+            peekTimer.stop();
+            peeking = false;
+            changedIndices.clear();
+            applyStripVisibility();
+            revalidateStrip();
         }
         if (indicators != null) {
             indicators.setActive(active);
@@ -437,6 +600,7 @@ public class IndicatorStrip {
 
     public void destroy() {
         destroyed = true;
+        peekTimer.stop();
         settings.removeListener(settingsListener);
         ConnectionStatusLogic.INSTANCE.removeListener(connectionListener);
         if (indicators != null) {

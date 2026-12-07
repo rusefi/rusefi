@@ -371,9 +371,18 @@ public class TuningPane {
         northPanel.setBorder(BorderFactory.createCompoundBorder(northPanel.getBorder(),
             // [tag:tune_controls_position] the 4 px left inset is part of TuningToolbarWidget.CONTROLS_LEFT
             BorderFactory.createEmptyBorder(0, 4, 6, 4)));
-        northPanel.add(withHelpChoices(toolbar.getPanel(), config, workspace::rebuildViews));
         indicatorStrip = new IndicatorStrip(() -> uiContext.iniFileState.getIniFileModel(),
             uiContext.indicatorStripSettings);
+        JComponent toolbarRow = withHelpChoices(toolbar.getPanel(), config, workspace::rebuildViews);
+        // the strip is folded away by default; its corner arrow sits at the end of the toolbar row
+        JPanel indicatorCorner = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        indicatorCorner.setOpaque(false);
+        indicatorCorner.add(indicatorStrip.getToggleButton());
+        JPanel toolbarWithIndicators = new JPanel(new BorderLayout());
+        toolbarWithIndicators.setOpaque(false);
+        toolbarWithIndicators.add(toolbarRow, BorderLayout.CENTER);
+        toolbarWithIndicators.add(indicatorCorner, BorderLayout.EAST);
+        northPanel.add(toolbarWithIndicators);
         northPanel.add(indicatorStrip.getContent());
         if (gaugeStrip != null) {
             northPanel.add(gaugeStrip.getContent());
