@@ -37,6 +37,7 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->outputChannels), 0, 28, "isTuningNow", ""},
 	{MLG_SOURCE(engine->outputChannels), 0, 29, "SD: formating is in progress", ""},
 	{MLG_SOURCE(engine->outputChannels), 0, 30, "isMapAveraging", ""},
+	{MLG_SOURCE(engine->outputChannels), 0, 31, "supportsFreshScatter", ""},
 	{MLG_SOURCE(engine->outputChannels.RPMValue), "RPM", "RPM", 0},
 	{MLG_SOURCE(engine->outputChannels.rpmAcceleration), "dRPM", "RPM acceleration/Rate of Change/ROC", 2},
 	{MLG_SOURCE(engine->outputChannels.speedToRpmRatio), "Gearbox Ratio", "value", 2},

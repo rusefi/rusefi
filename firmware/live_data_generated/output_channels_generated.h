@@ -151,7 +151,7 @@ struct output_channels_s {
 	bool isMapAveraging : 1 {};
 	/**
 	offset 0 bit 31 */
-	bool unusedBit_31_31 : 1 {};
+	bool supportsFreshScatter : 1 {};
 	/**
 	 * @@GAUGE_NAME_RPM@@
 	 * units: RPM

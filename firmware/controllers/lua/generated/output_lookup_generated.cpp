@@ -100,6 +100,9 @@ float getOutputValueByHash(const int hash) {
 // isMapAveraging
 		case -1626840525:
 			return engine->outputChannels.isMapAveraging;
+// supportsFreshScatter
+		case 1734661443:
+			return engine->outputChannels.supportsFreshScatter;
 // RPMValue
 		case 1699696209:
 			return engine->outputChannels.RPMValue;
