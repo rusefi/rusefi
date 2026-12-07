@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import javax.swing.*;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.nio.BufferUnderflowException;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -233,6 +235,49 @@ public class WizardContainerTest {
         image.setBitValue(flag, 1);
 
         assertFalse(container.hasIncompleteSteps());
+    }
+
+    /**
+     * TDB coverage of the current defect: wizard progress flags are read as a four-byte int
+     * regardless of the INI field width, so a one-byte packed flag (GPEC2A style: big-endian image,
+     * U08 bit field) cannot be read at all.
+     * The fix flips these expectations to: incomplete while the bit is clear, complete once it is set,
+     * and the single step opening without an exception.
+     */
+    @Test
+    public void wizardFailsToReadPackedByteFlag() throws Exception {
+        Map<Integer, String> flagValues = new TreeMap<>();
+        flagValues.put(0, "no");
+        flagValues.put(1, "yes");
+        EnumIniField flag = new EnumIniField(
+            "wizardNumberOfCylinders", 0, FieldType.UINT8, new EnumKeyValueMap(flagValues), 7, 0);
+
+        IniFileModel ini = mock(IniFileModel.class);
+        when(ini.findIniField(anyString())).thenReturn(Optional.empty());
+        when(ini.findIniField("wizardNumberOfCylinders")).thenReturn(Optional.of(flag));
+
+        // every other bit of the byte is set: only bit 7 is the wizard flag
+        ConfigurationImage image = new ConfigurationImage(new byte[]{0x7f}, ByteOrder.BIG_ENDIAN);
+        BinaryProtocol binaryProtocol = mock(BinaryProtocol.class);
+        when(binaryProtocol.getControllerConfiguration()).thenReturn(image);
+
+        UIContext context = new UIContext();
+        context.iniFileState.setIniFileModelForTest(ini);
+        context.getLinkManager().setBinaryProtocolForTests(binaryProtocol);
+
+        SwingUtilities.invokeAndWait(() -> {
+            WizardContainer container = new WizardContainer(context);
+            // the INI-width reader sees the flag correctly...
+            assertEquals(0, image.readNumericValue(flag));
+            // ...while the wizard blows up instead of reporting an incomplete step
+            assertThrows(BufferUnderflowException.class, container::hasIncompleteSteps);
+
+            image.setBitValue(flag, 1);
+            assertEquals(1, image.readNumericValue(flag));
+            assertThrows(BufferUnderflowException.class, container::hasIncompleteSteps);
+            // debug flag labels use the same four-byte read
+            assertThrows(BufferUnderflowException.class, () -> container.startSingleStep(new StubStep()));
+        });
     }
 
     @Test
