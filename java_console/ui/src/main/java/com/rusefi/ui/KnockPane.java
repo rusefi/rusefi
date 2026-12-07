@@ -442,7 +442,7 @@ public class KnockPane {
 
     // ---- ECU init (called on connect) ----------------------------------------
 
-    private void initFromEcu() {
+    void initFromEcu() {
         BinaryProtocol bp = uiContext.getBinaryProtocol();
         if (bp == null) return;
         IniFileModel ini = uiContext.iniFileState.getIniFileModel();
