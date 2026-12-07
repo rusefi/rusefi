@@ -11,13 +11,12 @@ import com.rusefi.ui.util.UiUtils;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
-import java.nio.BufferUnderflowException;
 import java.nio.ByteOrder;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -51,14 +50,11 @@ class KnockPaneViewSwitchTest {
     }
 
     /**
-     * TDB coverage of the current defect: the capture flag is read as a four-byte int regardless of
-     * the INI field width, so a one-byte packed flag (GPEC2A style: big-endian image, U08 bit field)
-     * cannot be read on connect and the capture button stays disabled.
-     * The fix flips these expectations to: the button is enabled and reads Stop for 0x20, then Start
-     * for 0x10.
+     * The capture flag is read at its INI field width on connect: a one-byte packed flag
+     * (GPEC2A style: big-endian image, U08 bit field) agrees with {@link ConfigurationImage#readNumericValue}.
      */
     @Test
-    void failsToReadPackedCaptureFlagOnConnect() throws Exception {
+    void readsPackedCaptureFlagOnConnect() throws Exception {
         EnumIniField enabled = new EnumIniField("enableKnockSpectrogram", 0, FieldType.UINT8,
             new EnumIniField.EnumKeyValueMap(Collections.emptyMap()), 5, 0);
         // bit 5 is the capture flag: set in the first image, clear in the second
@@ -69,18 +65,18 @@ class KnockPaneViewSwitchTest {
         UIContext context = contextWithCaptureFlag(enabled, bp);
 
         SwingUtilities.invokeAndWait(() -> {
-            // the INI-width reader sees the flag correctly...
             assertEquals(1, captureOn.readNumericValue(enabled));
             assertEquals(0, captureOff.readNumericValue(enabled));
 
             KnockPane pane = new KnockPane(context);
             AbstractButton captureButton = find(pane, KnockPane.START_CAPTURE);
-            // ...while connect handling blows up before the capture button is updated
-            assertThrows(BufferUnderflowException.class, pane::initFromEcu);
+            assertFalse(captureButton.isEnabled());
+            pane.initFromEcu();
+            assertEquals(KnockPane.STOP_CAPTURE, captureButton.getText());
+            assertTrue(captureButton.isEnabled());
+            pane.initFromEcu();
             assertEquals(KnockPane.START_CAPTURE, captureButton.getText());
-            assertFalse(captureButton.isEnabled());
-            assertThrows(BufferUnderflowException.class, pane::initFromEcu);
-            assertFalse(captureButton.isEnabled());
+            assertTrue(captureButton.isEnabled());
         });
     }
 

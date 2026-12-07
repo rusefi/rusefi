@@ -478,12 +478,7 @@ public class KnockPane {
 
     private boolean readKnockEnabled(IniFileModel ini, ConfigurationImage image) {
         IniField field = ini.getIniField("enableKnockSpectrogram");
-        if (!(field instanceof EnumIniField)) return false;
-        EnumIniField ef = (EnumIniField) field;
-        int raw = image.getByteBuffer(ef).getInt();
-        int ordinal = ConfigurationImage.getBitRange(raw, ef.getBitPosition(), ef.getBitSize0() + 1);
-        // ordinal 0 = "no" (disabled), 1 = "yes" (enabled)
-        return ordinal == 1;
+        return field instanceof EnumIniField && image.readNumericValue(field) == 1;
     }
 
     private void toggleStartStop() {
