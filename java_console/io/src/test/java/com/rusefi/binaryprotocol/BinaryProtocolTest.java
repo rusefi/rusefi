@@ -53,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -794,6 +795,167 @@ public class BinaryProtocolTest {
             doReturn(new byte[]{(byte) Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND}).when(protocol).executeCommand(
                 eq(Integration.TS_GET_TEXT), anyString());
             assertArrayEquals(new byte[]{0, 5, 6}, protocol.readRemoteOutputBatch(range, true, () -> true));
+        }
+    }
+
+    @Test
+    void ordinaryOutputPlanCacheUsesIniIdentityAndCompleteDemand() {
+        try (LinkManager link = new LinkManager(); TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = new BinaryProtocol(link, stream);
+            IniFileModel firstIni = IniFileModelMocks.empty();
+            IniFileModel secondIni = IniFileModelMocks.empty();
+            IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+            doReturn(meta).when(firstIni).getMetaInfo();
+            doReturn(meta).when(secondIni).getMetaInfo();
+            doReturn(2).when(meta).getOchBlockSize();
+            protocol.setIniFileForUnitTest(firstIni);
+
+            OutputChannelDemand a = OutputChannelDemand.selective(Set.of("a"), 7);
+            OutputChannelDemand b = OutputChannelDemand.selective(Set.of("b"), 7);
+            OutputChannelPollPlan first = protocol.getOutputChannelPollPlanForTests(a);
+            assertSame(first, protocol.getOutputChannelPollPlanForTests(a));
+            assertNotSame(first, protocol.getOutputChannelPollPlanForTests(b));
+            assertNotSame(first, protocol.getOutputChannelPollPlanForTests(OutputChannelDemand.full(7)));
+            assertNotSame(first, protocol.getOutputChannelPollPlanForTests(
+                OutputChannelDemand.selective(Set.of("a"), 8)), "lease/demand generation changes invalidate the plan");
+
+            protocol.setIniFileForUnitTest(secondIni);
+            assertNotSame(first, protocol.getOutputChannelPollPlanForTests(a),
+                "a new INI identity represents a new output layout");
+        }
+    }
+
+    @Test
+    void packedOverrunWaitsForCompletionThenStartsNextPollWithoutAnotherTick() throws Exception {
+        try (LinkManager link = new LinkManager().setNeedPullData(true); TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = spy(new BinaryProtocol(link, stream));
+            protocol.setOutputPollPeriodForUnitTest(150);
+            CountDownLatch firstStarted = new CountDownLatch(1);
+            CountDownLatch releaseFirst = new CountDownLatch(1);
+            CountDownLatch secondStarted = new CountDownLatch(1);
+            AtomicInteger polls = new AtomicInteger();
+            doAnswer(invocation -> {
+                if (polls.incrementAndGet() == 1) {
+                    protocol.markOutputPollPacked();
+                    firstStarted.countDown();
+                    releaseFirst.await();
+                } else {
+                    secondStarted.countDown();
+                }
+                return null;
+            }).when(protocol).pollOutputsAndText(any(DataListener.class));
+
+            Thread scheduler = protocol.startPullThread(mock(DataListener.class));
+            try {
+                assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
+                assertFalse(releaseFirst.await(200, TimeUnit.MILLISECONDS), "the first packed poll stays in flight past its deadline");
+                releaseFirst.countDown();
+                assertTrue(secondStarted.await(100, TimeUnit.MILLISECONDS),
+                    "an overrun is followed immediately after completion, with no extra timer tick");
+            } finally {
+                stream.close();
+                releaseFirst.countDown();
+                scheduler.join(2000);
+            }
+            assertFalse(scheduler.isAlive(), "stream close stops the scheduler");
+        }
+    }
+
+    @Test
+    void packedDeadlineStartsAtExecutorStartRatherThanSubmission() throws Exception {
+        try (LinkManager link = new LinkManager().setNeedPullData(true); TestStream stream = new TestStream()) {
+            CountDownLatch workerBlocked = new CountDownLatch(1);
+            CountDownLatch releaseWorker = new CountDownLatch(1);
+            link.submit(() -> {
+                workerBlocked.countDown();
+                try {
+                    releaseWorker.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(workerBlocked.await(2, TimeUnit.SECONDS));
+
+            BinaryProtocol protocol = spy(new BinaryProtocol(link, stream));
+            protocol.setOutputPollPeriodForUnitTest(150);
+            CountDownLatch firstStarted = new CountDownLatch(1);
+            CountDownLatch secondStarted = new CountDownLatch(1);
+            AtomicInteger polls = new AtomicInteger();
+            doAnswer(invocation -> {
+                if (polls.incrementAndGet() == 1) {
+                    protocol.markOutputPollPacked();
+                    firstStarted.countDown();
+                } else {
+                    secondStarted.countDown();
+                }
+                return null;
+            }).when(protocol).pollOutputsAndText(any(DataListener.class));
+
+            Thread scheduler = protocol.startPullThread(mock(DataListener.class));
+            try {
+                long queueDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+                while (link.COMMUNICATION_QUEUE.isEmpty() && System.nanoTime() < queueDeadline) {
+                    Thread.yield();
+                }
+                assertFalse(link.COMMUNICATION_QUEUE.isEmpty(), "the poll is queued behind the active worker");
+                assertFalse(releaseWorker.await(200, TimeUnit.MILLISECONDS),
+                    "the communication executor delays the submitted poll past its nominal interval");
+                releaseWorker.countDown();
+                assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
+                assertFalse(secondStarted.await(50, TimeUnit.MILLISECONDS),
+                    "time spent queued does not count against the start-to-start interval");
+                assertTrue(secondStarted.await(1, TimeUnit.SECONDS));
+            } finally {
+                releaseWorker.countDown();
+                stream.close();
+                scheduler.join(2000);
+            }
+            assertFalse(scheduler.isAlive());
+        }
+    }
+
+    @Test
+    void queuedEditRunsBeforeTheNextPollAndCloseCancelsPendingWork() throws Exception {
+        try (LinkManager link = new LinkManager().setNeedPullData(true); TestStream stream = new TestStream()) {
+            CountDownLatch workerBlocked = new CountDownLatch(1);
+            CountDownLatch releaseWorker = new CountDownLatch(1);
+            CountDownLatch editRan = new CountDownLatch(1);
+            link.submit(() -> {
+                workerBlocked.countDown();
+                try {
+                    releaseWorker.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(workerBlocked.await(2, TimeUnit.SECONDS));
+            link.submit(editRan::countDown);
+
+            BinaryProtocol protocol = spy(new BinaryProtocol(link, stream));
+            protocol.setOutputPollPeriodForUnitTest(10);
+            CountDownLatch pollStarted = new CountDownLatch(1);
+            CountDownLatch releasePoll = new CountDownLatch(1);
+            doAnswer(invocation -> {
+                pollStarted.countDown();
+                protocol.markOutputPollPacked();
+                releasePoll.await();
+                return null;
+            }).when(protocol).pollOutputsAndText(any(DataListener.class));
+
+            Thread scheduler = protocol.startPullThread(mock(DataListener.class));
+            try {
+                assertFalse(pollStarted.await(50, TimeUnit.MILLISECONDS),
+                    "queued communication work delays output polling");
+                releaseWorker.countDown();
+                assertTrue(editRan.await(2, TimeUnit.SECONDS));
+                assertTrue(pollStarted.await(2, TimeUnit.SECONDS));
+            } finally {
+                releaseWorker.countDown();
+                stream.close();
+                scheduler.join(2000);
+                releasePoll.countDown();
+            }
+            assertFalse(scheduler.isAlive(), "closing the stream cancels the scheduler wait");
         }
     }
 

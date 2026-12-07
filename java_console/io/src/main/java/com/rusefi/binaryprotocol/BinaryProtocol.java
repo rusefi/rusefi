@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
+import java.util.concurrent.locks.LockSupport;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.binaryprotocol.IoHelper.*;
@@ -105,11 +106,14 @@ public class BinaryProtocol {
     private volatile OwnerOutputStream ownerOutputStream;
     private volatile OutputChannelSnapshot latestStreamSnapshot;
     private volatile OutputChannelPollPlan operatorStreamPlan;
-    private OutputChannelDemand plannedStreamDemand;
-    private OutputChannelPollPlan cachedStreamPlan;
+    private IniFileModel cachedPlanIni;
+    private OutputChannelDemand cachedPlanDemand;
+    private OutputChannelPollPlan cachedOutputPlan;
+    private OutputChannelPollPlan cachedStreamRequestPlan;
     private byte[] cachedStreamRequest;
     private long lastOutputFallbackGeneration = Long.MIN_VALUE;
     private volatile int outputPollPeriodMillis = Timeouts.FULL_OUTPUT_CHANNEL_PULL_PERIOD;
+    private volatile boolean lastOutputPollPacked;
     private long lastTextPullNanos = System.nanoTime()
         - TimeUnit.MILLISECONDS.toNanos(Timeouts.REMOTE_BACKGROUND_TEXT_PULL_PERIOD);
     private long nextConfigErrorReadNanos;
@@ -460,36 +464,87 @@ public class BinaryProtocol {
         iniFileProvider.reportProgress(signature, port, connectionGeneration, connectionCurrent, stage, completed, total);
     }
 
-    private void startPullThread(final DataListener textListener) {
+    Thread startPullThread(final DataListener textListener) {
         if (!linkManager.COMMUNICATION_QUEUE.isEmpty()) {
             log.info("Current queue size: " + linkManager.COMMUNICATION_QUEUE.size());
         }
-        Runnable textPull = new Runnable() {
-            @Override
-            public void run() {
-                Future<?> pendingPoll = null;
+        Thread tr = THREAD_FACTORY.newThread(() -> {
+            Thread schedulerThread = Thread.currentThread();
+            stream.addCloseListener(schedulerThread::interrupt);
+            Future<?> pendingPoll = null;
+            AtomicLong nextPollDeadline = new AtomicLong();
+            try {
                 while (!stream.isClosed()) {
-                    if ((pendingPoll == null || pendingPoll.isDone())
-                            && linkManager.COMMUNICATION_QUEUE.isEmpty() && linkManager.getNeedPullData()) {
-                        pendingPoll = linkManager.submit(new Runnable() {
-                            @Override
-                            public void run() {
-                                pollOutputsAndText(textListener);
-
-                                if (linkManager.isNeedPullLiveData()) {
-                                    LiveDocsRegistry.LiveDataProvider liveDataProvider = LiveDocsRegistry.getLiveDataProvider();
-                                    LiveDocsRegistry.INSTANCE.refresh(liveDataProvider);
-                                }
-                            }
-                        });
+                    if (!linkManager.getNeedPullData() || !linkManager.COMMUNICATION_QUEUE.isEmpty()) {
+                        TimeUnit.MILLISECONDS.sleep(Math.max(1, getOutputPollPeriodMillis()));
+                        continue;
                     }
-                    sleep(getOutputPollPeriodMillis());
+                    long submitted = System.nanoTime();
+                    pendingPoll = linkManager.submit(() -> {
+                        lastOutputPollPacked = false;
+                        long started = System.nanoTime();
+                        try {
+                            pollOutputsAndText(textListener);
+                            if (linkManager.isNeedPullLiveData()) {
+                                LiveDocsRegistry.INSTANCE.refresh(LiveDocsRegistry.getLiveDataProvider());
+                            }
+                        } finally {
+                            long now = System.nanoTime();
+                            long period = TimeUnit.MILLISECONDS.toNanos(getOutputPollPeriodMillis());
+                            // Ordinary polls stay on period ticks. Packed polls never wait for a missed tick.
+                            long deadline = started + period;
+                            if (!lastOutputPollPacked && period > 0) {
+                                deadline = now + period - (now - submitted) % period;
+                            }
+                            nextPollDeadline.set(deadline);
+                        }
+                    });
+                    observePollCompletion(pendingPoll);
+                    pendingPoll = null;
+                    parkUntil(nextPollDeadline.get());
                 }
-                log.info("Port shutdown: Stopping text pull");
+            } catch (InterruptedException ignored) {
+                // Disconnect interrupts scheduler waits, including while the communication worker is stuck.
+            } finally {
+                if (pendingPoll != null && !pendingPoll.isDone()) {
+                    pendingPoll.cancel(true);
+                }
             }
-        };
-        Thread tr = THREAD_FACTORY.newThread(textPull);
+            log.info("Port shutdown: Stopping text pull");
+        });
         tr.start();
+        return tr;
+    }
+
+    void setOutputPollPeriodForUnitTest(int millis) {
+        outputPollPeriodMillis = millis;
+    }
+
+    void markOutputPollPacked() {
+        lastOutputPollPacked = true;
+    }
+
+    private void observePollCompletion(Future<?> poll) throws InterruptedException {
+        try {
+            poll.get();
+        } catch (ExecutionException e) {
+            log.error("Output poll failed", e.getCause());
+        } catch (CancellationException ignored) {
+            // Closing the stream may cancel a queued poll.
+        }
+    }
+
+    private void parkUntil(long deadlineNanos) throws InterruptedException {
+        while (!stream.isClosed()) {
+            long remaining = deadlineNanos - System.nanoTime();
+            if (remaining <= 0) {
+                return;
+            }
+            LockSupport.parkNanos(this, remaining);
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+        }
     }
 
     int getOutputPollPeriodMillis() {
@@ -1297,18 +1352,34 @@ public class BinaryProtocol {
         return demand;
     }
 
+    private OutputChannelPollPlan outputPlan(OutputChannelDemand demand) {
+        if (cachedPlanIni != iniFile || cachedPlanDemand == null
+                || cachedPlanDemand.getGeneration() != demand.getGeneration()
+                || cachedPlanDemand.isFull() != demand.isFull()
+                || !cachedPlanDemand.getChannels().equals(demand.getChannels())) {
+            cachedPlanIni = iniFile;
+            cachedPlanDemand = demand;
+            cachedOutputPlan = OutputChannelPollPlan.create(iniFile, demand);
+            cachedStreamRequestPlan = null;
+            cachedStreamRequest = null;
+        }
+        return cachedOutputPlan;
+    }
+
+    OutputChannelPollPlan getOutputChannelPollPlanForTests(OutputChannelDemand demand) {
+        return outputPlan(demand);
+    }
+
     /** Accessed only by the communication executor; resolving gauge expressions is unnecessary on every tick. */
     private OutputChannelPollPlan streamPlan(OutputChannelDemand demand) {
-        if (plannedStreamDemand == null || plannedStreamDemand.getGeneration() != demand.getGeneration()
-                || plannedStreamDemand.isFull() != demand.isFull()
-                || !plannedStreamDemand.getChannels().equals(demand.getChannels())) {
-            plannedStreamDemand = demand;
-            cachedStreamPlan = OutputChannelPollPlan.create(iniFile, demand);
-            List<OutputChannelPollPlan.Range> ranges = cachedStreamPlan.getRanges();
+        OutputChannelPollPlan plan = outputPlan(demand);
+        if (cachedStreamRequestPlan != plan) {
+            List<OutputChannelPollPlan.Range> ranges = plan.getRanges();
             cachedStreamRequest = RemoteSupportOutputBatch.dataSize(ranges) <= RemoteSupportOutputBatch.MAX_STREAM_DATA_BYTES
                 ? RemoteSupportOutputBatch.encode(ranges) : null;
+            cachedStreamRequestPlan = plan;
         }
-        return cachedStreamPlan;
+        return plan;
     }
 
     private boolean pollingWithStream(OutputChannelDemand demand) {
@@ -1582,7 +1653,7 @@ public class BinaryProtocol {
         if (stream.isClosed())
             return false;
 
-        OutputChannelPollPlan plan = OutputChannelPollPlan.create(iniFile, demand);
+        OutputChannelPollPlan plan = outputPlan(demand);
         if (plan.isFull() && !demand.isFull() && !demand.getChannels().isEmpty()
                 && demand.getGeneration() != lastOutputFallbackGeneration) {
             lastOutputFallbackGeneration = demand.getGeneration();
@@ -1602,6 +1673,9 @@ public class BinaryProtocol {
         BitSet validBytes = new BitSet(ochBlockSize);
 
         boolean readPacked = batch == null && readScatter(plan, reassemblyBuffer, validBytes);
+        if (readPacked) {
+            markOutputPollPacked();
+        }
         outputPollPeriodMillis = readPacked ? Timeouts.SCATTER_OUTPUT_CHANNEL_PULL_PERIOD : normalPollPeriodMillis(plan);
         if (batch != null) {
             int outputSize = RemoteSupportOutputBatch.dataSize(plan.getRanges());
