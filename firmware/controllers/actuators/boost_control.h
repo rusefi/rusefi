@@ -12,7 +12,7 @@
 
 #include "Map2D.h"
 
-struct IPwm;
+#include "pwm_generator_logic.h"
 
 class BoostController : public EngineModule, public boost_control_s, public ClosedLoopController<float, percent_t>  {
 public:
@@ -44,6 +44,10 @@ public:
 
 	void setOutput(expected<percent_t> outputValue) override;
 
+	// solenoid PWM: starts once pin and frequency allow it, later applies pin and frequency changes
+	void startOrUpdateSolenoidPwm();
+	ConfigurablePwm& getSolenoidPwm() { return m_solenoidPwm; }
+
 private:
 	percent_t getClosedLoopImpl(float target, float manifoldPressure);
 
@@ -63,6 +67,7 @@ private:
     const ValueProvider2D* m_cltBoostAdderMap = nullptr;
     const ValueProvider2D* m_iatBoostAdderMap = nullptr;
 	IPwm* m_pwm = nullptr;
+	ConfigurablePwm m_solenoidPwm{"boost"};
 };
 
 void startBoostPin();

@@ -92,7 +92,7 @@ Start phase:
 
 Two styles coexist inside this flow, both quoted from the code comment in
 `applyNewHardwareSettings`: some hardware is restarted *unconditionally* on any burn
-(e.g. VVT pins, boost pin), while for other systems extra effort is made to restart
+(e.g. VVT pins), while for other systems extra effort is made to restart
 *only if* the relevant settings changed (SPI buses, idle hardware, clutch pin) using
 `isConfigurationChanged`.
 
@@ -118,13 +118,23 @@ all-stops-before-any-starts invariant:
   from `engineConfiguration`.
 
 Engine modules get `onConfigurationChange()` after `applyNewHardwareSettings()` returns,
-with output pins already re-registered. The alternator uses that hook
-(`AlternatorController::startOrUpdatePwm()`, also the boot entry through
-`initAlternatorCtrl()`): the PWM driver starts the first time `alternatorControlPin` and
-a frequency of at least 1 Hz are both configured, and is then kept for the ECU lifetime.
-It drives `enginePins.alternatorPin`, so later pin moves follow the registered output;
-`alternatorPwmFrequency` changes go through `SimplePwm::setFrequency()`, below 1 Hz
-pauses the output, and clearing the pin forces duty to zero.
+with output pins already re-registered.
+
+Alternator and boost solenoid outputs use `ConfigurablePwm`
+(`controllers/system/timer/pwm_generator_logic.h`), a `SimplePwm` that is never
+restarted. `startOrUpdate()` is the single entry for boot and burn
+(`AlternatorController::startOrUpdatePwm()` from the module `onConfigurationChange`,
+`startBoostPin()` from the start phase above):
+
+- the driver starts the first time a pin and a frequency of at least 1 Hz are both
+  configured, and is kept for the ECU lifetime;
+- it drives the `RegisteredOutputPin`, so later pin moves follow the registered output;
+- a changed frequency goes through `SimplePwm::setFrequency()`, below 1 Hz pauses output;
+- without a pin (or with boost control disabled) duty is held at zero, including
+  duty requests made while held.
+
+Prefer this class over calling `startSimplePwm()` again on a running PWM: a repeated
+start resets the cycle and, on a gpio chip, claims another chip PWM device.
 
 Boards that only claim fixed pins (not user-adjustable, e.g. the Hellen CAN terminator
 output) do not need these and can keep one-time setup in `custom_board_InitHardware`.
@@ -181,7 +191,6 @@ dynamic, remove the ini entry in the same change.
 | Setting(s) | Current firmware behavior |
 |---|---|
 | `idle_solenoidFrequency` | `isIdleHardwareRestartNeeded()` explicitly checks `idle.solenoidFrequency` and re-runs `initIdleHardware()` on burn (`actuators/idle_hardware.cpp`). |
-| `boostPwmFrequency` | `startBoostPin()` is called unconditionally on every burn and re-applies the frequency (`actuators/boost_control.cpp`). |
 | `vvtPins1` .. `vvtPins4`, `vvtOutputFrequency` | `stopVvtControlPins()` / `startVvtControlPins()` run on every burn and restart the PWM with current pins and frequency (`actuators/vvt.cpp`). |
 | `startStopButtonPin`, `startStopButtonMode` | The button is a `ButtonDebounce`; the debounce configuration list is stopped/restarted on burn and `initStartStopButton()` is part of `startHardware()`. |
 | `etbSplit` | TPS redundancy split threshold is re-applied by `initTps()` which runs inside `reconfigureSensors()` on every burn (`init/sensor/init_tps.cpp`). |
@@ -194,11 +203,11 @@ only re-inits their chip-select pins (`startSmartCsPins()`, workaround for issue
 per-chip settings on the fly does not work (see the TODO comment in `hardware.cpp`),
 and these fields are not currently in the `requiresPowerCycle` list.
 
-Alternator output on a gpio chip with its own PWM channel: `startSimplePwm()` binds the
-channel to the chip pad and there is no release path. Moving `alternatorControlPin`
-away from that pad holds the output off with an "alternator pin change needs ECU
-restart" warning until reboot; moving it back resumes control. `alternatorControlPin`
-is not in the `requiresPowerCycle` list because every other pin change applies live.
+`ConfigurablePwm` outputs (alternator, boost solenoid) on a gpio chip with its own PWM
+channel: `startSimplePwm()` binds the channel to the chip pad and there is no release
+path. Moving the pin away from that pad holds the output off with a "pin change needs
+ECU restart" warning until reboot; moving it back resumes control. These pins are not
+in the `requiresPowerCycle` list because every other pin change applies live.
 
 ## Adding a new setting - decide which bucket it goes in
 

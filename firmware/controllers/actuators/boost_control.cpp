@@ -23,7 +23,6 @@ namespace {
     Map2D<BOOST_CURVE_SIZE, float, float> boostIatCorr { "iat" };
     Map2D<BOOST_CURVE_SIZE, float, float> boostCltAdder { "clt (adder)" };
     Map2D<BOOST_CURVE_SIZE, float, float> boostIatAdder { "iat (adder)" };
-    SimplePwm boostPwmControl("boost");
 }
 
 void BoostController::init(
@@ -320,22 +319,22 @@ void setDefaultBoostParameters() {
 	engineConfiguration->etbWastegatePid.maxValue = 60;
 }
 
-void startBoostPin() {
-#if !EFI_UNIT_TEST
-	// Only init if a pin is set, no need to start PWM without a pin
-	if (!engineConfiguration->isBoostControlEnabled || !isBrainPinValid(engineConfiguration->boostControlPin)) {
-		return;
-	}
+void BoostController::startOrUpdateSolenoidPwm() {
+	// a disabled boost control keeps the solenoid off just like a missing pin does
+	brain_pin_e pin = engineConfiguration->isBoostControlEnabled ? engineConfiguration->boostControlPin : Gpio::Unassigned;
 
-	startSimplePwm(
-		&boostPwmControl,
-		"Boost",
+	m_solenoidPwm.startOrUpdate("Boost",
 		&engine->scheduler,
 		&enginePins.boostPin,
-		engineConfiguration->boostPwmFrequency,
-		/*dutyCycle*/0
-	);
-#endif /* EFI_UNIT_TEST */
+		pin,
+		engineConfiguration->boostPwmFrequency);
+}
+
+/**
+ * Runs on ECU start and on every configuration change, after output pins are registered
+ */
+void startBoostPin() {
+	engine->module<BoostController>().unmock().startOrUpdateSolenoidPwm();
 }
 
 void initBoostCtrl() {
@@ -372,7 +371,7 @@ void initBoostCtrl() {
 
 	// Set up boost controller instance
 	engine->module<BoostController>().unmock().init(
-        &boostPwmControl,
+        &engine->module<BoostController>().unmock().getSolenoidPwm(),
         &boostMapOpen,
         &boostMapClosed,
         boostCltCorr,
@@ -382,9 +381,7 @@ void initBoostCtrl() {
         &engineConfiguration->boostPid
     );
 
-#if !EFI_UNIT_TEST
 	startBoostPin();
-#endif
 }
 
 void BoostController::setDefaultConfiguration(){

@@ -32,12 +32,10 @@ public:
 	void setOutput(expected<percent_t> outputValue) override;
 
 	// starts the PWM once pin and frequency allow it, later applies frequency changes
-	void startOrUpdatePwm(bool isFrequencyChanged);
-	bool isPwmStarted() const;
+	void startOrUpdatePwm();
+	bool isPwmStarted() const { return m_pwm.isStarted(); }
 	float getPwmFrequencyHz() const { return m_pwm.getFrequencyHz(); }
 private:
 	Pid alternatorPid;
-	SimplePwm m_pwm;
-	// pin the PWM driver was started on, meaningful once isPwmStarted()
-	brain_pin_e m_pwmStartPin = Gpio::Unassigned;
+	ConfigurablePwm m_pwm;
 };

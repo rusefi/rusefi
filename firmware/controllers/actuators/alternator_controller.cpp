@@ -69,10 +69,7 @@ expected<percent_t> AlternatorController::getClosedLoop(float setpoint, float ob
 }
 
 void AlternatorController::setOutput(expected<percent_t> outputValue) {
-	// a gpio chip PWM channel stays bound to the pad it was started on, see startOrUpdatePwm()
-	bool isBoundToOtherPin = m_pwm.hardPwm != nullptr && engineConfiguration->alternatorControlPin != m_pwmStartPin;
-
-	if (outputValue && !isBoundToOtherPin) {
+	if (outputValue) {
 		m_pwm.setSimplePwmDutyCycle(PERCENT_TO_DUTY(outputValue.Value));
 	} else {
 		// Shut off output if not needed
@@ -81,54 +78,18 @@ void AlternatorController::setOutput(expected<percent_t> outputValue) {
 	}
 }
 
-bool AlternatorController::isPwmStarted() const {
-	// hardware PWM never gets an executor, software PWM never gets a hardware channel
-	return m_pwm.hardPwm != nullptr || m_pwm.m_executor != nullptr;
-}
-
 /**
  * Runs on ECU start and on every configuration change, after output pins are registered.
- * The PWM driver cannot be torn down, so it is started the first time a pin and a usable frequency
- * are both configured and then kept: it drives enginePins.alternatorPin, which follows the
- * configured pin on its own.
  */
-void AlternatorController::startOrUpdatePwm(bool isFrequencyChanged) {
-	bool hasPin = isBrainPinValid(engineConfiguration->alternatorControlPin);
-	float frequency = engineConfiguration->alternatorPwmFrequency;
-
-	if (!isPwmStarted()) {
-		// startSimplePwm() rejects anything below 1 Hz with a warning, wait for a usable frequency
-		if (hasPin && frequency >= 1) {
-			m_pwmStartPin = engineConfiguration->alternatorControlPin;
-			startSimplePwm(&m_pwm,
-					"Alternator control",
-					&engine->scheduler,
-					&enginePins.alternatorPin,
-					frequency, 0);
-		}
-		return;
-	}
-
-	if (!hasPin) {
-		// onFastCallback() no longer updates the output: do not leave the last duty cycle behind,
-		// which matters for an external gpio chip channel that keeps running without the pin
+void AlternatorController::startOrUpdatePwm() {
+	m_pwm.startOrUpdate("Alternator control",
+			&engine->scheduler,
+			&enginePins.alternatorPin,
+			engineConfiguration->alternatorControlPin,
+			engineConfiguration->alternatorPwmFrequency);
+	if (!isBrainPinValid(engineConfiguration->alternatorControlPin)) {
+		// onFastCallback() no longer runs the control loop
 		alternatorPid.reset();
-		m_pwm.setSimplePwmDutyCycle(0);
-		return;
-	}
-
-	if (m_pwm.hardPwm != nullptr && engineConfiguration->alternatorControlPin != m_pwmStartPin) {
-		// the chip channel cannot be released or moved: setOutput() holds it off until restart
-		warning(ObdCode::CUSTOM_ERR_PWM_STATE_ASSERT, "alternator pin change needs ECU restart");
-		m_pwm.setSimplePwmDutyCycle(0);
-		return;
-	}
-
-	if (isFrequencyChanged) {
-		// software PWM pauses on NAN, see PwmConfig::setFrequency
-		if (!m_pwm.setFrequency(frequency >= 1 ? frequency : NAN)) {
-			warning(ObdCode::CUSTOM_OBD_LOW_FREQUENCY, "alternator PWM cannot do %.0f Hz", frequency);
-		}
 	}
 }
 
@@ -136,11 +97,11 @@ void AlternatorController::onConfigurationChange(engine_configuration_s const * 
 	if(!alternatorPid.isSame(&previousConfiguration->alternatorControl)) {
 		alternatorPid.reset();
 	}
-	startOrUpdatePwm(previousConfiguration->alternatorPwmFrequency != engineConfiguration->alternatorPwmFrequency);
+	startOrUpdatePwm();
 }
 
 void initAlternatorCtrl() {
-	engine->module<AlternatorController>()->startOrUpdatePwm(false);
+	engine->module<AlternatorController>()->startOrUpdatePwm();
 }
 
 #endif /* EFI_ALTERNATOR_CONTROL */

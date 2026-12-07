@@ -409,3 +409,89 @@ TEST(BoostControl, SetOutputETB) {
 
 	bc.setOutput(25.0f);
 }
+
+// Same order as a burn: pins are re-registered first, then applyNewHardwareSettings() reaches startBoostPin()
+static void burnBoostConfiguration() {
+	enginePins.unregisterPins();
+	enginePins.boostPin.init();
+	startBoostPin();
+	activeConfiguration = *engineConfiguration;
+}
+
+static ConfigurablePwm& boostSolenoidPwm() {
+	return engine->module<BoostController>().unmock().getSolenoidPwm();
+}
+
+static void requestBoostDuty(float percent) {
+	engine->module<BoostController>().unmock().setOutput(percent);
+}
+
+TEST(BoostControl, solenoidPinAssignedAfterBootStartsPwm) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_FALSE(boostSolenoidPwm().isStarted());
+
+	engineConfiguration->isBoostControlEnabled = true;
+	engineConfiguration->boostPwmFrequency = 33;
+	engineConfiguration->boostControlPin = Gpio::A0;
+	burnBoostConfiguration();
+
+	ASSERT_TRUE(boostSolenoidPwm().isStarted());
+	EXPECT_NEAR(33, boostSolenoidPwm().getFrequencyHz(), 0.1f);
+	EXPECT_FALSE(efiReadPin(Gpio::A0));
+
+	requestBoostDuty(100);
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+}
+
+TEST(BoostControl, burnKeepsRunningSolenoidPwm) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isBoostControlEnabled = true;
+	engineConfiguration->boostPwmFrequency = 33;
+	engineConfiguration->boostControlPin = Gpio::A0;
+	burnBoostConfiguration();
+	requestBoostDuty(100);
+	ASSERT_TRUE(efiReadPin(Gpio::A0));
+	int iteration = boostSolenoidPwm().safe.iteration;
+
+	// an unrelated burn does not restart the PWM cycle
+	burnBoostConfiguration();
+	EXPECT_EQ(iteration, boostSolenoidPwm().safe.iteration);
+
+	engineConfiguration->boostPwmFrequency = 20;
+	burnBoostConfiguration();
+	EXPECT_NEAR(20, boostSolenoidPwm().getFrequencyHz(), 0.1f);
+	EXPECT_EQ(iteration, boostSolenoidPwm().safe.iteration);
+
+	// pin moves with the registered output
+	engineConfiguration->boostControlPin = Gpio::B0;
+	burnBoostConfiguration();
+	requestBoostDuty(100);
+	EXPECT_TRUE(efiReadPin(Gpio::B0));
+}
+
+TEST(BoostControl, solenoidOffWhenDisabledOrPinRemoved) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isBoostControlEnabled = true;
+	engineConfiguration->boostPwmFrequency = 33;
+	engineConfiguration->boostControlPin = Gpio::A0;
+	burnBoostConfiguration();
+	requestBoostDuty(100);
+	ASSERT_TRUE(efiReadPin(Gpio::A0));
+
+	engineConfiguration->isBoostControlEnabled = false;
+	burnBoostConfiguration();
+	EXPECT_FALSE(efiReadPin(Gpio::A0));
+	// direct duty requests stay off while held
+	boostSolenoidPwm().setSimplePwmDutyCycle(1);
+	EXPECT_FALSE(efiReadPin(Gpio::A0));
+
+	engineConfiguration->isBoostControlEnabled = true;
+	burnBoostConfiguration();
+	requestBoostDuty(100);
+	EXPECT_TRUE(efiReadPin(Gpio::A0));
+
+	engineConfiguration->boostControlPin = Gpio::Unassigned;
+	burnBoostConfiguration();
+	boostSolenoidPwm().setSimplePwmDutyCycle(1);
+	EXPECT_EQ(PM_ZERO, boostSolenoidPwm().mode);
+}
