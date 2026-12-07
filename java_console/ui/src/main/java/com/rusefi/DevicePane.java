@@ -1,6 +1,7 @@
 package com.rusefi;
 
 import com.rusefi.autoupdate.FirmwareRollbackResolver;
+import com.rusefi.autoupdate.Autoupdate;
 import com.rusefi.maintenance.DfuFlasher;
 import com.rusefi.maintenance.ProgramSelector;
 import com.rusefi.ui.UIContext;
@@ -41,6 +42,10 @@ import java.util.function.BiFunction;
 public class DevicePane {
     static final String ACTIVITY = EcuFirmwareTab.ACTIVITY;
     static final String COPY_LOG = EcuFirmwareTab.COPY_LOG;
+
+    void setCheckedFirmware(Autoupdate.FirmwareArtifacts artifacts) {
+        rollbackController.setCheckedArtifacts(artifacts);
+    }
 
     private final JPanel content = new JPanel();
     private final ConnectivityContext connectivityContext;

@@ -11,6 +11,7 @@ import com.rusefi.core.io.ConnectedEcuTarget;
 import com.rusefi.core.io.BundleUtil;
 import com.rusefi.core.net.ConnectionAndMeta;
 import com.rusefi.core.FileUtil;
+import com.rusefi.core.IniTokenUtil;
 import com.rusefi.core.OsUtil;
 import com.rusefi.core.SignatureHelper;
 import com.rusefi.core.net.PropertiesHolder;
@@ -33,8 +34,10 @@ import java.nio.file.InvalidPathException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -1062,6 +1065,8 @@ public class Autoupdate {
         boolean metadataSeen = false;
         String srec = null;
         String bin = null;
+        String firmwareSignature = null;
+        boolean boardIniSeen = false;
         try (ZipInputStream input = new ZipInputStream(Files.newInputStream(zip))) {
             ZipEntry entry;
             while ((entry = input.getNextEntry()) != null) {
@@ -1090,6 +1095,17 @@ public class Autoupdate {
                     }
                     release = properties.getProperty("release");
                     platform = properties.getProperty("platform");
+                    continue;
+                }
+                if (!entry.isDirectory() && !name.contains("/")
+                    && name.equalsIgnoreCase("rusefi_" + wanted.getTarget() + ".ini")) {
+                    String candidate = readBoardIniSignature(input, wanted);
+                    if (boardIniSeen) {
+                        firmwareSignature = null;
+                    } else {
+                        firmwareSignature = candidate;
+                    }
+                    boardIniSeen = true;
                     continue;
                 }
                 if (entry.isDirectory() || name.contains("/")) {
@@ -1131,7 +1147,61 @@ public class Autoupdate {
         if (srecPath == null && binPath == null) {
             return FirmwareArtifacts.empty();
         }
-        return new FirmwareArtifacts(srecPath, binPath, wanted);
+        return new FirmwareArtifacts(srecPath, binPath, wanted, firmwareSignature);
+    }
+
+    private static String readBoardIniSignature(InputStream input, BundleInfo wanted) throws IOException {
+        final int maxIniBytes = 4 * 1024 * 1024;
+        ByteArrayOutputStream contents = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            total += count;
+            if (total > maxIniBytes) {
+                return null;
+            }
+            contents.write(buffer, 0, count);
+        }
+
+        String text = new String(contents.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        String section = "";
+        Set<String> signatures = new HashSet<>();
+        boolean malformed = false;
+        try (BufferedReader reader = new BufferedReader(new StringReader(text))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                    section = trimmed.substring(1, trimmed.length() - 1).trim();
+                } else if ("MegaTune".equalsIgnoreCase(section) || "TunerStudio".equalsIgnoreCase(section)) {
+                    try {
+                        String[] tokens = IniTokenUtil.splitTokens(line);
+                        if (tokens.length > 0 && "signature".equalsIgnoreCase(tokens[0])) {
+                            if (tokens.length < 2) {
+                                malformed = true;
+                            } else {
+                                signatures.add(tokens[1]);
+                            }
+                        }
+                    } catch (IllegalArgumentException malformedLine) {
+                        malformed = true;
+                    }
+                }
+            }
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        if (malformed || signatures.size() != 1) {
+            return null;
+        }
+        String value = signatures.iterator().next();
+        com.rusefi.core.RusEfiSignature parsed = SignatureHelper.parse(value);
+        if (parsed == null || !wanted.getTarget().equalsIgnoreCase(parsed.getBundleTarget())
+            || !FirmwareBranch.isSameBranch(wanted.getBranchName(), parsed.getBranch())) {
+            return null;
+        }
+        return value;
     }
 
     private static boolean isArtifactIdentityValid(com.rusefi.core.RusEfiSignature signature,
@@ -1251,11 +1321,17 @@ public class Autoupdate {
         private final Optional<String> srecPath;
         private final Optional<String> binPath;
         private final BundleInfo bundleInfo;
+        private final String firmwareSignature;
 
         private FirmwareArtifacts(String srecPath, String binPath, BundleInfo bundleInfo) {
+            this(srecPath, binPath, bundleInfo, null);
+        }
+
+        FirmwareArtifacts(String srecPath, String binPath, BundleInfo bundleInfo, String firmwareSignature) {
             this.srecPath = Optional.ofNullable(srecPath);
             this.binPath = Optional.ofNullable(binPath);
             this.bundleInfo = bundleInfo;
+            this.firmwareSignature = firmwareSignature;
         }
 
         private static FirmwareArtifacts empty() {
@@ -1272,6 +1348,10 @@ public class Autoupdate {
 
         public BundleInfo getBundleInfo() {
             return bundleInfo;
+        }
+
+        public String getFirmwareSignature() {
+            return firmwareSignature;
         }
     }
 

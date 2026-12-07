@@ -28,6 +28,12 @@ therefore never beat the heartbeat or call `ConnectionStatusLogic.markConnected(
 If they do, the watchdog never fires and the console stays at "Connecting…".
 The rule is marked `[tag:probe_heartbeat_isolation]`.
 
+After an in-session flash, the application can return on the same serial port
+with a different firmware signature. The live handshake can reuse the scanner’s
+bootloader classification only for that port and the exact returned signature.
+The session needs the matching detection even when port name and type did not
+change and the scanner emitted no inventory change.
+
 ### CAN adapter discovery
 
 SocketCAN and PCAN availability means the corresponding `IoStream` opened

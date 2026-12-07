@@ -469,7 +469,19 @@ Lima or Lima-Dev ECU. Ordinary ECU updates resolve firmware for the live ECU's
 board and branch, not the firmware shipped with the Console. Downloads are
 isolated from the installed Console and checked against their release metadata
 before use. Unknown identities and mismatched artifacts block automatic updates.
+The firmware card names the LTS branch when it confirms a newer build or a
+current build. A catalog can identify a build by its SHA without publishing
+its build date; the missing date does not invalidate that comparison. In the
+connected Device tab, the normal firmware check can supply the date from the
+downloaded application filename when its release metadata and SHA match the
+unique latest catalog build. The archive directory timestamp is not a build date.
+If the ECU reports no build SHA, an exact match to the firmware signature in
+that build’s bundled INI can also confirm it is current. Matching dates alone
+cannot establish that, and a conflicting ECU SHA takes precedence.
 
+A board integration can offer **Upgrade to Lima (stable)** on a connected Kansas
+ECU. This is a separate confirmed migration; **Update firmware** on Kansas
+still selects Kansas. The board policy checks the source before handoff.
 A connected Lima ECU offers separate **Switch to Lima-dev** and
 **Switch to dev** actions. A Lima-Dev ECU offers only **Switch to dev**.
 All branch switches require a warning confirmation; cancelling does not start
