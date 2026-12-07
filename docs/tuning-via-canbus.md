@@ -89,9 +89,11 @@ bit before it configures packed gauge reads on direct CAN. A set bit means that
 command `9` refreshes the output data on each request. An ECU can expose the
 `highSpeedOffsets` table without providing that guarantee.
 
-For an eligible gauge layout, a successful packed read selects a 10 ms polling
-interval. No per-board tuner property is required. Older firmware and firmware
-with the bit clear continue to use ordinary `O` reads. These default to 50 ms
+For an eligible gauge layout, a successful packed read selects a 10 ms minimum
+interval between poll starts. If the previous poll takes longer, the tuner can
+start the next one as soon as the communication queue is free. Only one gauge
+poll runs at a time. No per-board tuner property is required. Older firmware
+and firmware with the bit clear continue to use ordinary `O` reads. These default to 50 ms
 for selected ranges and 100 ms for the full output block. The displayed rate
 depends on how long a complete set of replies takes.
 
