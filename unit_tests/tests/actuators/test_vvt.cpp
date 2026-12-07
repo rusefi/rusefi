@@ -615,3 +615,92 @@ TEST(Vvt, StopsDrivingAfterCamPulsesStop) {
 	dut.onFastCallback();
 	EXPECT_FLOAT_EQ(0, dut.vvtOutput);
 }
+
+// VVT outputs and PWMs are file-scope statics, see also VvtBenchTest
+class VvtPins : public ::testing::Test {
+protected:
+	EngineTestHelper eth{engine_type_e::TEST_ENGINE};
+
+	void SetUp() override {
+		stopVvtControlPins();
+		for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
+			getVvtPwmForUnitTest(i)->resetForUnitTest();
+		}
+		engineConfiguration->vvtOutputFrequency = 100;
+		// ECU start without any VVT pin
+		startVvtControlPins();
+	}
+
+	void TearDown() override {
+		engine->scheduler.clear();
+		for (int i = 0; i < CAM_INPUTS_COUNT; i++) {
+			engineConfiguration->vvtPins[i] = Gpio::Unassigned;
+		}
+		stopVvtControlPins();
+	}
+
+	// same order as applyNewHardwareSettings()
+	void burn() {
+		stopVvtControlPins();
+		startVvtControlPins();
+	}
+};
+
+TEST_F(VvtPins, pinAssignedAfterBootStartsPwm) {
+	EXPECT_FALSE(getVvtPwmForUnitTest(0)->isStarted());
+
+	engineConfiguration->vvtPins[0] = Gpio::D0;
+	burn();
+
+	ASSERT_TRUE(getVvtPwmForUnitTest(0)->isStarted());
+	EXPECT_FALSE(getVvtPwmForUnitTest(1)->isStarted());
+	EXPECT_NEAR(100, getVvtPwmForUnitTest(0)->getFrequencyHz(), 0.1f);
+	EXPECT_FALSE(efiReadPin(Gpio::D0));
+
+	getVvtPwmForUnitTest(0)->setSimplePwmDutyCycle(1);
+	EXPECT_TRUE(efiReadPin(Gpio::D0));
+}
+
+TEST_F(VvtPins, unrelatedBurnKeepsPinAndPwmCycle) {
+	engineConfiguration->vvtPins[0] = Gpio::D0;
+	burn();
+	getVvtPwmForUnitTest(0)->setSimplePwmDutyCycle(0.5f);
+	eth.moveTimeForwardAndInvokeEventsUs(25000);
+	int iteration = getVvtPwmForUnitTest(0)->safe.iteration;
+	int toggles = getVvtOutputPin(0)->pinToggleCounter;
+
+	burn();
+
+	EXPECT_EQ(iteration, getVvtPwmForUnitTest(0)->safe.iteration);
+	EXPECT_EQ(toggles, getVvtOutputPin(0)->pinToggleCounter);
+	EXPECT_EQ(PM_NORMAL, getVvtPwmForUnitTest(0)->mode);
+}
+
+TEST_F(VvtPins, frequencyAndPinChangesApply) {
+	engineConfiguration->vvtPins[0] = Gpio::D0;
+	burn();
+
+	engineConfiguration->vvtOutputFrequency = 300;
+	burn();
+	EXPECT_NEAR(300, getVvtPwmForUnitTest(0)->getFrequencyHz(), 0.5f);
+
+	// move
+	engineConfiguration->vvtPins[0] = Gpio::D1;
+	burn();
+	getVvtPwmForUnitTest(0)->setSimplePwmDutyCycle(1);
+	EXPECT_TRUE(efiReadPin(Gpio::D1));
+	EXPECT_EQ(Gpio::D1, getVvtOutputPin(0)->brainPin);
+
+	// remove: released and held off
+	engineConfiguration->vvtPins[0] = Gpio::Unassigned;
+	burn();
+	EXPECT_EQ(Gpio::Unassigned, getVvtOutputPin(0)->brainPin);
+	EXPECT_TRUE(getVvtPwmForUnitTest(0)->isHeldOff());
+
+	// and assign again
+	engineConfiguration->vvtPins[0] = Gpio::D0;
+	burn();
+	EXPECT_FALSE(efiReadPin(Gpio::D0));
+	getVvtPwmForUnitTest(0)->setSimplePwmDutyCycle(1);
+	EXPECT_TRUE(efiReadPin(Gpio::D0));
+}

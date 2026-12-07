@@ -204,9 +204,17 @@ protected:
 		stopVvtControlPins();
 		for (size_t i = 0; i < efi::size(pins); i++) {
 			engineConfiguration->vvtPins[i] = pins[i];
+			// the PWMs are file-scope statics started against the scheduler of an earlier test
+			getVvtPwmForUnitTest(i)->resetForUnitTest();
 		}
 		engineConfiguration->vvtOutputFrequency = 100;
 		startVvtControlPins();
+		for (size_t i = 0; i < efi::size(pins); i++) {
+			// something for the PWM to toggle, the VVT controllers are not part of this build
+			getVvtPwmForUnitTest(i)->setSimplePwmDutyCycle(0.1f);
+		}
+		// the PWMs start at zero duty: the first pulse comes with the next cycle
+		eth.moveTimeForwardAndInvokeEventsUs(pwmPeriodUs);
 	}
 
 	void TearDown() override {
@@ -215,6 +223,10 @@ protected:
 		setOutputOnTheBenchTestForUnitTest(nullptr);
 		takePendingBenchRequestForUnitTest();
 		engine->scheduler.clear();
+		// pins are only released once they are no longer configured
+		for (size_t i = 0; i < efi::size(pins); i++) {
+			engineConfiguration->vvtPins[i] = Gpio::Unassigned;
+		}
 		stopVvtControlPins();
 	}
 };
@@ -246,7 +258,7 @@ TEST_F(VvtBenchTest, eachBenchPulseOwnsOnlyItsPinAndPwmResumesAfterRelease) {
 	for (size_t i = 0; i < efi::size(pins); i++) {
 		EXPECT_TRUE(getVvtOutputPin(i)->getLogicValue());
 	}
-	eth.moveTimeForwardAndInvokeEventsUs(1000); // initial duty = 10% at 100 Hz
+	eth.moveTimeForwardAndInvokeEventsUs(1000); // 10% duty at 100 Hz
 	for (size_t i = 0; i < efi::size(pins); i++) {
 		EXPECT_FALSE(getVvtOutputPin(i)->getLogicValue());
 	}

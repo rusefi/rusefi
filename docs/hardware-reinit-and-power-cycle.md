@@ -92,7 +92,7 @@ Start phase:
 
 Two styles coexist inside this flow, both quoted from the code comment in
 `applyNewHardwareSettings`: some hardware is restarted *unconditionally* on any burn
-(e.g. VVT pins), while for other systems extra effort is made to restart
+(e.g. trigger emulator pins), while for other systems extra effort is made to restart
 *only if* the relevant settings changed (SPI buses, idle hardware, clutch pin) using
 `isConfigurationChanged`.
 
@@ -120,7 +120,7 @@ all-stops-before-any-starts invariant:
 Engine modules get `onConfigurationChange()` after `applyNewHardwareSettings()` returns,
 with output pins already re-registered.
 
-Alternator, boost solenoid, tachometer and both radiator fan outputs use
+Alternator, boost solenoid, tachometer, VVT solenoid and both radiator fan outputs use
 `ConfigurablePwm` (`controllers/system/timer/pwm_generator_logic.h`), a `SimplePwm`
 that is never restarted. `startOrUpdate()` is the single entry for boot and burn:
 
@@ -138,6 +138,7 @@ that is never restarted. `startOrUpdate()` is the single entry for boot and burn
 | Alternator | `AlternatorController::startOrUpdatePwm()` from module `onConfigurationChange` | |
 | Boost solenoid | `startBoostPin()` from the start phase above | held off while `isBoostControlEnabled` is off |
 | Tachometer | `TachometerModule::startOrUpdatePwm()` from module `onConfigurationChange` | NAN frequency: `onFastCallback()` sets frequency and duty from RPM |
+| VVT solenoids | `stopVvtControlPins()` / `startVvtControlPins()` from the stop and start phases above | plain `OutputPin` per cam, released and re-claimed only when its `vvtPins` entry changes; bench-test aware pin callback, so no gpio chip PWM |
 | Radiator fans | `FanController::updatePwmHardware()` from `onSlowCallback()` whenever PWM enable, pin or frequency differ from what was applied | held off in relay mode and until burn registers an edited pin; relay logic then owns the pin |
 
 Prefer this class over calling `startSimplePwm()` again on a running PWM: a repeated
@@ -198,7 +199,6 @@ dynamic, remove the ini entry in the same change.
 | Setting(s) | Current firmware behavior |
 |---|---|
 | `idle_solenoidFrequency` | `isIdleHardwareRestartNeeded()` explicitly checks `idle.solenoidFrequency` and re-runs `initIdleHardware()` on burn (`actuators/idle_hardware.cpp`). |
-| `vvtPins1` .. `vvtPins4`, `vvtOutputFrequency` | `stopVvtControlPins()` / `startVvtControlPins()` run on every burn and restart the PWM with current pins and frequency (`actuators/vvt.cpp`). |
 | `startStopButtonPin`, `startStopButtonMode` | The button is a `ButtonDebounce`; the debounce configuration list is stopped/restarted on burn and `initStartStopButton()` is part of `startHardware()`. |
 | `etbSplit` | TPS redundancy split threshold is re-applied by `initTps()` which runs inside `reconfigureSensors()` on every burn (`init/sensor/init_tps.cpp`). |
 

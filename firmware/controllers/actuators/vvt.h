@@ -18,6 +18,9 @@ void initVvtActuators();
 void startVvtControlPins();
 void stopVvtControlPins();
 OutputPin* getVvtOutputPin(int index);
+#if EFI_UNIT_TEST
+ConfigurablePwm* getVvtPwmForUnitTest(int index);
+#endif // EFI_UNIT_TEST
 
 #define BANK_BY_INDEX(index) (index / CAMS_PER_BANK)
 #define CAM_BY_INDEX(index) (index % CAMS_PER_BANK)

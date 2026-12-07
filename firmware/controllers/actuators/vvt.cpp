@@ -209,11 +209,17 @@ static const char *vvtOutputNames[CAM_INPUTS_COUNT] = {
  };
 
 static OutputPin vvtPins[CAM_INPUTS_COUNT];
-static SimplePwm vvtPwms[CAM_INPUTS_COUNT] = { "VVT1", "VVT2", "VVT3", "VVT4" };
+static ConfigurablePwm vvtPwms[CAM_INPUTS_COUNT] = { "VVT1", "VVT2", "VVT3", "VVT4" };
 
 OutputPin* getVvtOutputPin(int index) {
     return &vvtPins[index];
 }
+
+#if EFI_UNIT_TEST
+ConfigurablePwm* getVvtPwmForUnitTest(int index) {
+	return &vvtPwms[index];
+}
+#endif // EFI_UNIT_TEST
 
 static void applyVvtPinState(int stateIndex, PwmConfig *state) /* pwm_gen_callback */ {
     OutputPin *output = state->outputPins[0];
@@ -223,28 +229,36 @@ static void applyVvtPinState(int stateIndex, PwmConfig *state) /* pwm_gen_callba
     state->applyPwmValue(output, stateIndex);
 }
 
-static void turnVvtPidOn(int index) {
-	if (!isBrainPinValid(engineConfiguration->vvtPins[index])) {
-		return;
-	}
-
-	startSimplePwmExt(&vvtPwms[index], vvtOutputNames[index],
-			&engine->scheduler,
-			engineConfiguration->vvtPins[index],
-			getVvtOutputPin(index),
-			engineConfiguration->vvtOutputFrequency, 0.1f,
-			applyVvtPinState);
-}
-
+/**
+ * Runs on ECU start and on every configuration change. The PWM driver of a channel starts the first
+ * time its pin is configured and is never restarted: a burn which does not touch VVT hardware
+ * settings leaves pins and running PWM cycles alone.
+ */
 void startVvtControlPins() {
 	for (int i = 0;i <CAM_INPUTS_COUNT;i++) {
-		turnVvtPidOn(i);
+		brain_pin_e pin = engineConfiguration->vvtPins[i];
+		OutputPin *output = getVvtOutputPin(i);
+
+		// stopVvtControlPins() has released the pin object if the pin setting has changed
+		if (isBrainPinValid(pin) && output->brainPin != pin) {
+			output->initPin(vvtOutputNames[i], pin);
+		}
+
+		vvtPwms[i].startOrUpdate(vvtOutputNames[i],
+				&engine->scheduler,
+				output,
+				pin,
+				engineConfiguration->vvtOutputFrequency,
+				applyVvtPinState);
 	}
 }
 
 void stopVvtControlPins() {
 	for (int i = 0;i < CAM_INPUTS_COUNT;i++) {
-		getVvtOutputPin(i)->deInit();
+		OutputPin *output = getVvtOutputPin(i);
+		if (output->brainPin != engineConfiguration->vvtPins[i]) {
+			output->deInit();
+		}
 	}
 }
 

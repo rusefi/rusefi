@@ -419,13 +419,22 @@ void ConfigurablePwm::setSimplePwmDutyCycle(float dutyCycle) {
 
 // software PWM keeps ticking while held off, but must not fight another owner of the pin
 static void applyConfigurablePwmPinState(int stateIndex, PwmConfig *state) /* pwm_gen_callback */ {
-	if (static_cast<ConfigurablePwm*>(state)->isHeldOff()) {
-		return;
-	}
-	applyPinState(stateIndex, state);
+	static_cast<ConfigurablePwm*>(state)->applyPinStateUnlessHeldOff(stateIndex);
 }
 
-void ConfigurablePwm::startOrUpdate(const char *msg, Scheduler *executor, OutputPin *output, brain_pin_e pin, float frequency) {
+void ConfigurablePwm::applyPinStateUnlessHeldOff(int stateIndex) {
+	if (m_holdOff) {
+		return;
+	}
+	if (m_pinStateCallback) {
+		m_pinStateCallback(stateIndex, this);
+	} else {
+		applyPinState(stateIndex, this);
+	}
+}
+
+void ConfigurablePwm::startOrUpdate(const char *msg, Scheduler *executor, OutputPin *output, brain_pin_e pin, float frequency,
+		pwm_gen_callback *callback) {
 	bool hasPin = isBrainPinValid(pin);
 	// NAN is not "too low": the owner sets the real frequency later
 	bool isFrequencyTooLow = frequency < 1;
@@ -435,8 +444,9 @@ void ConfigurablePwm::startOrUpdate(const char *msg, Scheduler *executor, Output
 		if (hasPin && !isFrequencyTooLow) {
 			m_startPin = pin;
 			m_frequency = frequency;
-			// no callback argument: that is what lets startSimplePwm() try a gpio chip PWM channel
-			startSimplePwm(this, msg, executor, output, frequency, 0);
+			m_pinStateCallback = callback;
+			// without a callback argument startSimplePwm() tries a gpio chip PWM channel first
+			startSimplePwm(this, msg, executor, output, frequency, 0, callback);
 			if (hardPwm == nullptr) {
 				m_stateChangeCallback = applyConfigurablePwmPinState;
 			}

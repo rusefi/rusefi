@@ -170,14 +170,27 @@ public:
 	 * @param pin currently configured pin, Gpio::Unassigned to hold the output off
 	 * @param frequency below 1 Hz keeps the driver not started, or pauses a running one.
 	 * NAN starts the driver paused and leaves frequency to the owner, see SimplePwm::setFrequency.
+	 * @param callback optional replacement for applyPinState(), only the first call matters.
+	 * Like with startSimplePwm() a custom callback rules out gpio chip PWM.
 	 */
-	void startOrUpdate(const char *msg, Scheduler *executor, OutputPin *output, brain_pin_e pin, float frequency);
+	void startOrUpdate(const char *msg, Scheduler *executor, OutputPin *output, brain_pin_e pin, float frequency,
+			pwm_gen_callback *callback = nullptr);
+	void applyPinStateUnlessHeldOff(int stateIndex);
+#if EFI_UNIT_TEST
+	// file-scope instances outlive the engine and its scheduler: back to "never started"
+	void resetForUnitTest() {
+		m_executor = nullptr;
+		hardPwm = nullptr;
+		m_holdOff = false;
+	}
+#endif // EFI_UNIT_TEST
 	bool isStarted() const;
 	bool isHeldOff() const { return m_holdOff; }
 	// forced to zero while held off
 	void setSimplePwmDutyCycle(float dutyCycle) override;
 private:
 	bool m_holdOff = false;
+	pwm_gen_callback *m_pinStateCallback = nullptr;
 	// both meaningful once isStarted()
 	brain_pin_e m_startPin = Gpio::Unassigned;
 	float m_frequency = 0;
