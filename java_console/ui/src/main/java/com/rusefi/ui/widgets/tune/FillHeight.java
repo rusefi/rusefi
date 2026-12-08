@@ -256,9 +256,9 @@ final class FillHeight {
     /**
      * [tag:row_short_of_room] A row narrower than its panels want: tables, curves and trigger
      * wheels first give up width down to their minimum, then the settings panels down to theirs,
-     * each in proportion to what it can spare, so nothing is pushed past the right edge while
-     * any panel can still narrow. {@code sizes} holds the settings' widths and the growers'
-     * preferred widths.
+     * each in proportion to what it can spare. Still short, they all narrow further in proportion
+     * to their widths, so nothing is pushed past the right edge. {@code sizes} holds the
+     * settings' widths and the growers' preferred widths.
      */
     private static int[] shareShortWidth(List<Component> children, int available, int[] sizes) {
         int count = children.size();
@@ -294,6 +294,20 @@ final class FillHeight {
                 }
             }
             lacking -= take;
+        }
+        if (lacking > 0) {
+            int width = 0;
+            for (int size : sizes) {
+                width += size;
+            }
+            int taken = 0;
+            int seen = 0;
+            for (int i = 0; i < count && width > 0; i++) {
+                seen += sizes[i];
+                int until = (int) ((long) lacking * seen / width);
+                sizes[i] = Math.max(0, sizes[i] - (until - taken));
+                taken = until;
+            }
         }
         return sizes;
     }

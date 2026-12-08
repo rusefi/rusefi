@@ -10,6 +10,7 @@ import com.opensr5.ini.TsStringFunction;
 import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.PcVariableArrayIniField;
+import com.rusefi.ui.util.WrapLayout;
 import com.rusefi.ui.widgets.JoinedButtons;
 
 import javax.swing.*;
@@ -102,7 +103,14 @@ public class CurveWidget {
     /** Plots the whole range the values may take, from the field limits, instead of the INI's suggested range. */
     private final JToggleButton fitToLimitsButton = new JToggleButton("Fit to limits");
     /** The row above the plot: Δ and its operators, then the toggle; hidden for read-only curves. */
-    private final JPanel toolbar = new JPanel();
+    private final JPanel toolbar = new JPanel() {
+        @Override
+        public Dimension getMinimumSize() {
+            // A narrow curve lays out at minimum sizes: the toolbar still needs every wrapped line.
+            Dimension preferred = getPreferredSize();
+            return new Dimension(Math.min(super.getMinimumSize().width, preferred.width), preferred.height);
+        }
+    };
     private final JoinedButtons fitToLimitsGroup = new JoinedButtons(fitToLimitsButton);
     /** Δ with + − × ÷ =, as in tables; applies to the selected Y values. */
     private final DeltaControls delta = new DeltaControls(this::applyDeltaOperation);
@@ -201,9 +209,11 @@ public class CurveWidget {
             canvas.repaint();
             table.repaint();
         });
-        toolbar.setLayout(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 0));
+        // A narrow curve, such as beside a VE blend table, wraps its buttons onto more lines; a
+        // FlowLayout stayed one line tall and cut off the buttons that wrapped.
+        toolbar.setLayout(new WrapLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, JoinedButtons.ROW_GAP).gapsBetweenOnly());
         toolbar.setOpaque(false);
-        toolbar.setBorder(BorderFactory.createEmptyBorder(0, -JoinedButtons.ROW_GAP, JoinedButtons.ROW_GAP, 0));
+        toolbar.setBorder(BorderFactory.createEmptyBorder(0, 0, JoinedButtons.ROW_GAP, 0));
         if (!readOnly) {
             for (JComponent part : delta.toolbarParts()) {
                 toolbar.add(part);

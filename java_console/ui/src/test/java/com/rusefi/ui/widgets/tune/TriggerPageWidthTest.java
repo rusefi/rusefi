@@ -51,11 +51,11 @@ class TriggerPageWidthTest {
     }
 
     @Test
-    void narrowWindowScrollsSidewaysInsteadOfCuttingAPanelOff() throws Throwable {
+    void narrowWindowNarrowsBothPanelsInsteadOfCuttingOneOff() throws Throwable {
         IniFileModel ini = realIni();
         SwingUtilities.invokeAndWait(() -> {
             Page page = new Page(ini, 600);
-            assertTrue(page.scroll.getHorizontalScrollBar().isVisible());
+            assertFalse(page.scroll.getHorizontalScrollBar().isVisible(), "no sideways scrolling");
             page.assertAllInView();
         });
     }

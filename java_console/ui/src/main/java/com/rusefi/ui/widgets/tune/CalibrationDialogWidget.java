@@ -1881,26 +1881,7 @@ public class CalibrationDialogWidget {
         @Override
         public Dimension getPreferredSize() {
             Dimension size = frame.getPreferredSize();
-            int width = size.width + 2 * MARGIN;
-            if (!getScrollableTracksViewportWidth()) {
-                // [tag:row_short_of_room] scrolled sideways at the narrowest the panels go
-                width = minimumWidth();
-            }
-            return new Dimension(width, size.height + 2 * MARGIN);
-        }
-
-        private int minimumWidth() {
-            return frame.getMinimumSize().width + 2 * MARGIN;
-        }
-
-        /**
-         * [tag:row_short_of_room] On a page whose panels share the window's width, a window too
-         * narrow even for their minimum widths scrolls the page sideways instead of cutting off
-         * the panels on the right.
-         */
-        @Override
-        public boolean getScrollableTracksViewportWidth() {
-            return !fillWidth || !(getParent() instanceof JViewport) || getParent().getWidth() >= minimumWidth();
+            return new Dimension(size.width + 2 * MARGIN, size.height + 2 * MARGIN);
         }
 
         @Override
