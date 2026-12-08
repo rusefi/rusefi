@@ -277,7 +277,7 @@ public class CalibrationDialogWidgetTest {
                 byte[] expected = image.getContent().clone();
                 for (int i = 0; i < 7; i++) {
                     JTextField editor = getTextFieldFromRow((JPanel) content.getComponent(i));
-                    editor.setText("4.125");
+                    SettingFieldInput.type(editor, "4.125");
                     ConfigurationImageTestHelper.newLittleEndian(expected).getByteBuffer(4 + 2 * i, 2).putShort((short) 4125);
                     assertArrayEquals(expected, widget.getWorkingImage().getContent());
                 }

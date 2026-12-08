@@ -63,17 +63,6 @@ public class TuningTableView {
         }
 
         @Override
-        protected boolean processKeyBinding(KeyStroke stroke, KeyEvent event, int condition, boolean pressed) {
-            if (pressed && !Character.isDigit(event.getKeyChar())
-                && event.getKeyCode() != KeyEvent.VK_PERIOD && event.getKeyCode() != KeyEvent.VK_DECIMAL
-                && event.getKeyCode() != KeyEvent.VK_COMMA
-                && event.getKeyCode() != KeyEvent.VK_BACK_SPACE) {
-                selectionInput = "";
-            }
-            return super.processKeyBinding(stroke, event, condition, pressed);
-        }
-
-        @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
             paintLiveMarker(g);
@@ -95,6 +84,8 @@ public class TuningTableView {
 
         @Override
         public void changeSelection(int row, int column, boolean toggle, boolean extend) {
+            // [tag:pending_selection_entry] a click or key that moves the selection accepts the typed number first
+            commitPendingEntry();
             super.changeSelection(row, column, toggle, extend);
             // JTable scrolls to the cell without its gap, which leaves the first row 1 px under the top.
             if (getAutoscrolls() && row >= 0 && column >= 0) {
@@ -182,6 +173,11 @@ public class TuningTableView {
     private int xAxisEditingColumn = -1;
     private Runnable onEdit;
     private Runnable onOrientationChange = () -> { };
+    /**
+     * [tag:pending_selection_entry] The number typed into several selected cells. It is only shown
+     * until accepted, like a single cell's editor: nothing reaches the tune (or the ECU, or Undo)
+     * until Enter, Tab, an arrow, a click elsewhere or focus loss accepts it; Esc or Ctrl+Z drops it.
+     */
     private String selectionInput = "";
     /** Whether the wheel edits the grid rather than scrolling the page; see {@link TableMouse}. */
     private boolean wheelEditing;
@@ -709,7 +705,7 @@ public class TuningTableView {
     private void addOrientationOption(JPopupMenu menu, String label, String key, boolean selected) {
         JCheckBoxMenuItem option = new JCheckBoxMenuItem(label, selected);
         option.addActionListener(event -> {
-            if (!finishXAxisEdit(true) || (table.isEditing() && !table.getCellEditor().stopCellEditing())) {
+            if (!finishXAxisEdit(true) || !finishCellEdit(false)) {
                 option.setSelected(!option.isSelected());
                 return;
             }
@@ -942,7 +938,6 @@ public class TuningTableView {
         Action accept = new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                selectionInput = "";
                 if (finishCellEdit(false)) {
                     table.requestFocusInWindow();
                 }
@@ -955,14 +950,14 @@ public class TuningTableView {
         bindKey(table, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, "F2", "editValue", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                selectionInput = "";
+                commitPendingEntry();
                 startCellEdit(true);
             }
         });
         Action cancel = new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                selectionInput = "";
+                dropPendingEntry();
                 if (table.isEditing()) {
                     table.getCellEditor().cancelCellEditing();
                 }
@@ -973,9 +968,9 @@ public class TuningTableView {
         bindKey(field, JComponent.WHEN_FOCUSED, "ESCAPE", "cancelValue", cancel);
         // [tag:tune_undo_keys] Ctrl+Z first drops the typed value; the next one undoes the tune
         TuningToolbarWidget.bindUndoCancelsEntry(table, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
-            table::isEditing, () -> cancel.actionPerformed(null));
+            this::isEntryPending, () -> cancel.actionPerformed(null));
         TuningToolbarWidget.bindUndoCancelsEntry(field, JComponent.WHEN_FOCUSED,
-            table::isEditing, () -> cancel.actionPerformed(null));
+            this::isEntryPending, () -> cancel.actionPerformed(null));
         // Replaces JTable's own copy, which also copied the axis column and pasted nothing.
         Action copyCells = new AbstractAction() {
             @Override
@@ -1016,7 +1011,6 @@ public class TuningTableView {
                 // Replacement entry keeps focus on the grid; F2 transfers it into the editor.
                 if (e.getOppositeComponent() != table.getEditorComponent()) {
                     finishCellEdit(true);
-                    selectionInput = "";
                 }
             }
         };
@@ -1040,7 +1034,6 @@ public class TuningTableView {
                 @Override
                 public void actionPerformed(ActionEvent e) {
                     finishCellEdit(true);
-                    selectionInput = "";
                     if (backwards) {
                         table.transferFocusBackward();
                     } else {
@@ -1054,9 +1047,68 @@ public class TuningTableView {
         installCellNavigation(field);
     }
 
+    /**
+     * [tag:pending_selection_entry] A selection changed other than by {@link JTable#changeSelection}
+     * (Ctrl+A, a reload, code) drops the typed number rather than write it into cells it wasn't typed for.
+     */
     private void resetSelectionInput() {
         if (!applyingSelectionInput) {
+            dropPendingEntry();
+        }
+    }
+
+    private boolean isEntryPending() {
+        return table.isEditing() || !selectionInput.isEmpty();
+    }
+
+    private void dropPendingEntry() {
+        if (!selectionInput.isEmpty()) {
             selectionInput = "";
+            table.repaint();
+        }
+    }
+
+    /** Writes the number typed into the selected cells as one undo step; nothing when none is typed. */
+    private void commitPendingEntry() {
+        String text = selectionInput;
+        if (text.isEmpty()) {
+            return;
+        }
+        selectionInput = "";
+        table.repaint();
+        if (viewMode || !(table.getModel() instanceof TuningTableModel)) {
+            return;
+        }
+        double value;
+        try {
+            value = DecimalInput.parse(text);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        if (!Double.isFinite(value)) {
+            return;
+        }
+        TuningTableModel model = (TuningTableModel) table.getModel();
+        int[] rows = table.getSelectedRows();
+        boolean changed = false;
+        for (int selectedRow : rows) {
+            int row = model.data.length - 1 - selectedRow;
+            for (int selectedColumn : getSelectedDataColumns()) {
+                Double old = model.data[row][selectedColumn - 1];
+                if (old == null || Double.compare(old, value) != 0) {
+                    model.data[row][selectedColumn - 1] = value;
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        applyingSelectionInput = true;
+        try {
+            commitDiscreteEdit(model, rows, table.getSelectedColumns());
+        } finally {
+            applyingSelectionInput = false;
         }
     }
 
@@ -1079,6 +1131,7 @@ public class TuningTableView {
     }
 
     private boolean finishCellEdit(boolean cancelInvalid) {
+        commitPendingEntry();
         if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
             if (!cancelInvalid) {
                 return false;
@@ -1107,7 +1160,7 @@ public class TuningTableView {
                         return;
                     }
                     // the typed digits are kept with "." whichever separator was typed
-                    applySelectionInput(selectionInput + (DecimalInput.isSeparator(character) ? '.' : character));
+                    typeIntoSelection(selectionInput + (DecimalInput.isSeparator(character) ? '.' : character));
                 } else if (startCellEdit(false)) {
                     ((JTextField) table.getEditorComponent()).setText(Character.toString(character));
                 }
@@ -1156,26 +1209,22 @@ public class TuningTableView {
         }
     }
 
-    private void applySelectionInput(String text) {
+    /** [tag:pending_selection_entry] Shows {@code text} in the selected cells; the tune is unchanged. */
+    private void typeIntoSelection(String text) {
         if (viewMode || getSelectedDataColumns().length == 0) {
             return;
         }
-        double value;
-        try {
-            value = text.isEmpty() ? 0 : DecimalInput.parse(text);
-        } catch (NumberFormatException e) {
-            return;
-        }
-        if (!Double.isFinite(value)) {
-            return;
+        if (!text.isEmpty()) {
+            try {
+                if (!Double.isFinite(DecimalInput.parse(text))) {
+                    return;
+                }
+            } catch (NumberFormatException e) {
+                return;
+            }
         }
         selectionInput = text;
-        applyingSelectionInput = true;
-        try {
-            setValue(value, table.getSelectedRows(), table.getSelectedColumns());
-        } finally {
-            applyingSelectionInput = false;
-        }
+        table.repaint();
     }
 
     private void deleteFromCell(boolean backwards) {
@@ -1187,7 +1236,7 @@ public class TuningTableView {
             String action = backwards ? DefaultEditorKit.deletePrevCharAction : DefaultEditorKit.deleteNextCharAction;
             field.getActionMap().get(action).actionPerformed(new ActionEvent(field, ActionEvent.ACTION_PERFORMED, action));
         } else if (backwards && !selectionInput.isEmpty()) {
-            applySelectionInput(selectionInput.substring(0, selectionInput.length() - 1));
+            typeIntoSelection(selectionInput.substring(0, selectionInput.length() - 1));
         } else if (startCellEdit(false)) {
             ((JTextField) table.getEditorComponent()).setText("");
         }
@@ -1212,7 +1261,6 @@ public class TuningTableView {
     }
 
     private void navigateCell(String key, boolean extend) {
-        selectionInput = "";
         if (!finishCellEdit(false) || table.getRowCount() == 0 || table.getColumnCount() <= 1) {
             return;
         }
@@ -1303,7 +1351,7 @@ public class TuningTableView {
         }
         TuningTableModel model = (TuningTableModel) table.getModel();
         if (model.xBins == null || column - 1 >= model.xBins.length || !finishXAxisEdit(true, true)
-            || (table.isEditing() && !table.getCellEditor().stopCellEditing())) {
+            || !finishCellEdit(false)) {
             return;
         }
         xAxisEditingColumn = column;
@@ -1382,7 +1430,7 @@ public class TuningTableView {
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (!full3D && !table.isEditing() && xAxisEditingColumn < 0) {
-                    selectionInput = "";
+                    commitPendingEntry();
                     action.actionPerformed(e);
                 }
             }
@@ -1390,10 +1438,9 @@ public class TuningTableView {
     }
 
     private void moveValueCell(boolean backwards) {
-        selectionInput = "";
         int row = activeRow();
         int column = activeColumn();
-        if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+        if (!finishCellEdit(false)) {
             return;
         }
         int columns = table.getColumnCount() - 1;
@@ -1424,7 +1471,7 @@ public class TuningTableView {
         @Override
         public void mousePressed(MouseEvent e) {
             wheelEditing = true;
-            selectionInput = "";
+            commitPendingEntry();
             int row = table.rowAtPoint(e.getPoint());
             int col = table.columnAtPoint(e.getPoint());
             if (row != -1 && col != -1) {
@@ -1453,7 +1500,7 @@ public class TuningTableView {
         if (table.isEditing() || xAxisEditingColumn >= 0 || event.getWheelRotation() == 0) {
             return;
         }
-        selectionInput = "";
+        commitPendingEntry();
         if (!event.isControlDown()) {
             adjustValuesWithWheel(event);
             return;
@@ -2914,6 +2961,11 @@ public class TuningTableView {
             Component c = renderCell(table, value, isSelected, hasFocus, row, column);
             // [tag:unburned_marks] after the renderer set its own border for this cell
             UnburnedCellMark.apply(c, String.valueOf(value), burnedCellText(row, column), unburnedWording.get());
+            if (isSelected && column > 0 && !selectionInput.isEmpty()) {
+                // [tag:pending_selection_entry] the typed number, in italics until it is accepted
+                setText(selectionInput);
+                setFont(table.getFont().deriveFont(Font.ITALIC));
+            }
             return c;
         }
 

@@ -172,6 +172,8 @@ public class TuningPane {
                 return;
             }
 
+            // [tag:setting_entry_accept] a click on the menu can rebuild the page before the field's focus-lost
+            toolbar.acceptTypedSetting();
             // Flush any in-progress debounce window before loading a new section.
             toolbar.flushBeforeNavigate();
 
@@ -192,7 +194,7 @@ public class TuningPane {
         left.setOnSelectField(fieldKey -> SwingUtilities.invokeLater(() -> right.highlightField(fieldKey)));
 
         // All edit events (dialog fields, table cells, curve drags) flow through onConfigChange.
-        // Text fields fire per-keystroke; the toolbar widget coalesces them into one undo point.
+        // A text field fires once its value is accepted ([tag:setting_entry_accept]).
         // [tag:undo_boundary] one-shot table operations end the current undo step before and after
         workspace.setOnUndoBoundary(toolbar::flushBeforeNavigate);
         workspace.setUndoKeys(toolbar::installUndoKeys);
@@ -822,6 +824,8 @@ public class TuningPane {
         if (toolbar.isReviewInProgress()) {
             return;
         }
+        // [tag:setting_entry_accept] a value still being typed counts as a change to burn or save
+        toolbar.acceptTypedSetting();
         boolean live = !uiContext.isOfflineMode() && ConnectionStatusLogic.INSTANCE.isConnected()
             && uiContext.getBinaryProtocol() != null && !firmwareUpdateInProgress;
         ExitPrompt prompt = live && toolbar.hasUnsavedChanges(sessionImage.get()) ? ExitPrompt.BURN

@@ -142,20 +142,6 @@ public class TuningToolbarWidget {
     private final JFileChooser saveTuneChooser = createMsqFileChooser();
 
     private final Timer undoCommitTimer;
-    /**
-     * [tag:tune_undo_keys] The setting text field being typed in: its edits make one undo step, which ends
-     * when it loses focus, so the first Ctrl+Z takes back all the typing and the next one the change before.
-     */
-    private Component typingField;
-    private final java.awt.event.FocusListener typingFieldLeft = new java.awt.event.FocusAdapter() {
-        @Override
-        public void focusLost(java.awt.event.FocusEvent e) {
-            // not when just another window is activated
-            if (!e.isTemporary()) {
-                flushBeforeNavigate();
-            }
-        }
-    };
     private java.util.function.Supplier<Component> focusOwner =
         () -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getPermanentFocusOwner();
     private final Timer uploadTimer;
@@ -228,12 +214,7 @@ public class TuningToolbarWidget {
 
         Runnable updateButtons = this::updateUndoButtons;
 
-        undoCommitTimer = new Timer(IDLE_TIMEOUT_MS, e -> {
-            // [tag:tune_undo_keys] typing in one setting field stays one step until focus leaves it
-            if (typingField == null || typingField != focusOwner.get()) {
-                flushBeforeNavigate();
-            }
-        });
+        undoCommitTimer = new Timer(IDLE_TIMEOUT_MS, e -> flushBeforeNavigate());
         undoCommitTimer.setRepeats(false);
 
         uploadTimer = new Timer(UPLOAD_DELAY_MS, e -> uploadPendingChanges());
@@ -616,6 +597,7 @@ public class TuningToolbarWidget {
     }
 
     public void burnToEcuAndThen(CalibrationDialogWidget right, Runnable onSuccess) {
+        acceptTypedSetting();
         if (!uiContext.getLinkManager().canEditRemoteTune()) {
             showNote(tuneEditingPausedMessage());
             return;
@@ -1495,6 +1477,7 @@ public class TuningToolbarWidget {
      * by hand, it is saved even when the newest point holds the same tune. Says so in the toolbar when done.
      */
     void createRestorePoint(CalibrationDialogWidget right, String note) {
+        acceptTypedSetting();
         IniFileModel ini = uiContext.iniFileState.getIniFileModel();
         BinaryProtocol bp = uiContext.getBinaryProtocol();
         ConfigurationImage image = imageToSave(
@@ -1571,6 +1554,7 @@ public class TuningToolbarWidget {
 
     /** Saves to the current tune file without asking; asks for a file when there is none yet. */
     public void saveTuneAndThen(CalibrationDialogWidget right, Runnable onSuccess) {
+        acceptTypedSetting();
         String current = uiContext.getTuneFilePath();
         if (current != null) {
             saveTuneToPathAndThen(right, current, onSuccess);
@@ -1581,6 +1565,7 @@ public class TuningToolbarWidget {
 
     /** Asks for a file, starting at the current tune file, and makes the chosen file the current one. */
     public void saveTuneAsAndThen(CalibrationDialogWidget right, Runnable onSuccess) {
+        acceptTypedSetting();
         if (loadInProgress || saveInProgress || firmwareUpdateInProgress) {
             return;
         }
@@ -2003,15 +1988,6 @@ public class TuningToolbarWidget {
      */
     public void onEdit(ConfigurationImage previousSessionImage) {
         editGeneration++;
-        // [tag:tune_undo_keys] typing in a setting field makes one step, apart from edits before it
-        Component field = CalibrationFieldFactory.isSettingTextEntry(focusOwner.get()) ? focusOwner.get() : null;
-        if (field != typingField) {
-            flushBeforeNavigate();
-            if (field != null) {
-                typingField = field;
-                field.addFocusListener(typingFieldLeft);
-            }
-        }
         undoBaseline.compareAndSet(null, previousSessionImage);
         undoCommitTimer.restart();
         updateUndoButtons();
@@ -2025,6 +2001,14 @@ public class TuningToolbarWidget {
      * Returns true when a debounce window is open (i.e., the user is mid-edit).
      * Call {@link #flushBeforeNavigate()} before loading a new section.
      */
+    /**
+     * [tag:setting_entry_accept] A value still being typed in a setting field is accepted, as Enter would,
+     * before an action that uses the tune without taking focus from the field (a menu, the exit prompt).
+     */
+    public void acceptTypedSetting() {
+        CalibrationFieldFactory.acceptTyping(focusOwner.get());
+    }
+
     public boolean isUndoTimerRunning() {
         return undoCommitTimer.isRunning();
     }
@@ -2036,10 +2020,6 @@ public class TuningToolbarWidget {
      */
     public void flushBeforeNavigate() {
         undoCommitTimer.stop();
-        if (typingField != null) {
-            typingField.removeFocusListener(typingFieldLeft);
-            typingField = null;
-        }
         ConfigurationImage baseline = undoBaseline.getAndSet(null);
         if (baseline != null) {
             undoStack.push(new TuneSnapshot(baseline, workingSecondary()));

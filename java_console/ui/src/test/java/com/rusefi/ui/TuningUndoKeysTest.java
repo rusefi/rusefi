@@ -7,6 +7,7 @@ import com.opensr5.ini.IniFileMetaInfoImpl;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.RawIniFile;
 import com.rusefi.ini.reader.IniFileReaderUtil;
+import com.rusefi.ui.widgets.tune.SettingFieldInput;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.Action;
@@ -16,12 +17,9 @@ import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
-import javax.swing.text.BadLocationException;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.ActionEvent;
-import java.awt.event.FocusEvent;
-import java.awt.event.FocusListener;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.ByteArrayInputStream;
@@ -121,111 +119,57 @@ class TuningUndoKeysTest {
     }
 
     /**
-     * Typing in a setting field is one step while the field keeps focus, however slowly it is typed: the
-     * first Ctrl+Z takes back all of it, the next the change before.
+     * [tag:setting_entry_accept] Ctrl+Z in a setting field still being typed in puts back the shown value; once
+     * accepted, each value is an undo step of its own, however quickly the next edit follows.
      */
     @Test
-    void typingInASettingFieldIsOneStep() throws Throwable {
-        IniFileModel ini = readIni();
-        UIContext context = new UIContext();
-        AtomicReference<TuningPane> tuningRef = new AtomicReference<>();
-        AtomicReference<Component> focus = new AtomicReference<>();
-        try {
-            SwingUtilities.invokeAndWait(() -> {
-                context.setOfflineMode(true);
-                context.setIniFileModelForOffline(ini);
-                TuningPane tuning = new TuningPane(context);
-                tuningRef.set(tuning);
-                tuning.setFocusOwnerForTests(focus::get);
-                tuning.seedOfflineImage(ConfigurationImageTestHelper.newLittleEndian(new byte[]{2, 90}), "fanSettings");
-                pickFan(tuning, B6);
-            });
-            Thread.sleep(PAST_GROUPING_MS);
-            SwingUtilities.invokeAndWait(() -> {
-                JTextField field = settingField(tuningRef.get());
-                focus.set(field);
-                field.setText("4");
-            });
-            // slower than the 300 ms that groups other edits into one step
-            Thread.sleep(PAST_GROUPING_MS);
-            SwingUtilities.invokeAndWait(() -> append(settingField(tuningRef.get()), "2"));
-            Thread.sleep(PAST_GROUPING_MS);
-            SwingUtilities.invokeAndWait(() -> {
-                TuningPane tuning = tuningRef.get();
-                JComponent keys = keyHost(tuning.getContent());
-                assertEquals(42, idle(ini, tuning));
-                assertTrue(button(tuning.getContent(), "Undo").isEnabled());
-                assertFalse(button(tuning.getContent(), "Redo").isEnabled());
-
-                assertTrue(press(keys, CTRL_Z));
-                assertEquals(90, idle(ini, tuning), "the first Ctrl+Z takes back all the typing");
-                assertEquals(B6, fan(ini, tuning));
-                assertTrue(press(keys, CTRL_Z));
-                assertEquals(B7, fan(ini, tuning), "the next one the change before");
-                assertTrue(press(keys, CTRL_Y));
-                assertTrue(press(keys, CTRL_Y));
-                assertEquals(42, idle(ini, tuning), "redo brings the typing back in one go");
-            });
-        } finally {
-            SwingUtilities.invokeAndWait(() -> {
-                if (tuningRef.get() != null) {
-                    tuningRef.get().destroy();
-                }
-                context.getLinkManager().close();
-            });
-        }
-    }
-
-    /** The step ends when the field loses focus or another setting is changed. */
-    @Test
-    void leavingTheFieldEndsItsStep() throws Throwable {
+    void ctrlZWhileTypingPutsTheValueBackAndEachAcceptedValueIsOneStep() throws Throwable {
         withTuning((tuning, ini) -> {
-            AtomicReference<Component> focus = new AtomicReference<>();
-            tuning.setFocusOwnerForTests(focus::get);
             JComponent keys = keyHost(tuning.getContent());
-
             JTextField field = settingField(tuning);
-            focus.set(field);
-            field.setText("4");
-            focus.set(null);
-            for (FocusListener listener : field.getFocusListeners()) {
-                listener.focusLost(new FocusEvent(field, FocusEvent.FOCUS_LOST, false, null));
-            }
-            focus.set(field);
-            append(field, "2");
-            assertTrue(press(keys, CTRL_Z));
-            assertEquals(4, idle(ini, tuning), "typing after focus came back is a step of its own");
+            tuning.setFocusOwnerForTests(() -> field);
 
-            field = settingField(tuning);
-            focus.set(field);
-            field.setText("7");
-            focus.set(null);
+            field.setText("4");
+            assertTrue(pressInField(field, CTRL_Z), "Ctrl+Z while typing is taken by the field");
+            assertEquals("90", field.getText(), "and puts the shown value back");
+            assertEquals(90, idle(ini, tuning));
+            assertFalse(button(tuning.getContent(), "Undo").isEnabled(), "nothing reached the tune");
+            assertFalse(pressInField(field, CTRL_Z), "with nothing typed, the key goes on to the tune");
+
+            // well within the toolbar's idle window, which would merge other edits
+            SettingFieldInput.type(field, "4");
+            SettingFieldInput.type(settingField(tuning), "42");
             pickFan(tuning, B6);
+            assertEquals(42, idle(ini, tuning));
+
             assertTrue(press(keys, CTRL_Z));
             assertEquals(B7, fan(ini, tuning), "picking another setting is a step of its own");
-            assertEquals(7, idle(ini, tuning));
+            assertEquals(42, idle(ini, tuning));
             assertTrue(press(keys, CTRL_Z));
-            assertEquals(4, idle(ini, tuning));
+            assertEquals(4, idle(ini, tuning), "each accepted value is one step");
             assertTrue(press(keys, CTRL_Z));
             assertEquals(90, idle(ini, tuning));
+            assertTrue(press(keys, CTRL_Y));
+            assertEquals(4, idle(ini, tuning));
         });
     }
 
-    private static final int PAST_GROUPING_MS = 450;
+    /** As Swing does for a key bound on the focused field: true when the field's action ran. */
+    private static boolean pressInField(JTextField field, KeyStroke key) {
+        Object name = field.getInputMap(JComponent.WHEN_FOCUSED).get(key);
+        Action action = name == null ? null : field.getActionMap().get(name);
+        if (action == null || !action.isEnabled()) {
+            return false;
+        }
+        action.actionPerformed(new ActionEvent(field, ActionEvent.ACTION_PERFORMED, null));
+        return true;
+    }
 
     private static JTextField settingField(TuningPane tuning) {
         return components(tuning.getContent(), JTextField.class).stream()
             .filter(field -> Boolean.TRUE.equals(field.getClientProperty("rusefi.settingTextEntry")))
             .findFirst()
             .orElseThrow(() -> new AssertionError("the Fan page shows the Idle duty field"));
-    }
-
-    private static void append(JTextField field, String text) {
-        try {
-            field.getDocument().insertString(field.getDocument().getLength(), text, null);
-        } catch (BadLocationException e) {
-            throw new AssertionError(e);
-        }
     }
 
     private static int idle(IniFileModel ini, TuningPane tuning) {
