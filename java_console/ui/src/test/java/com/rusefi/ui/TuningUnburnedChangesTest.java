@@ -1,5 +1,6 @@
 package com.rusefi.ui;
 
+import com.rusefi.ui.widgets.tune.SettingFieldInput;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageTestHelper;
 import com.opensr5.ini.IniFileMetaInfoImpl;
@@ -58,7 +59,7 @@ public class TuningUnburnedChangesTest {
                 TuningPane pane = tuning.get();
                 assertEquals("Offline tune", stateLabel(pane).getText());
 
-                field(pane, "injectorFlow", JTextField.class).setText("470");
+                SettingFieldInput.type(field(pane, "injectorFlow", JTextField.class), "470");
                 assertEquals("Local changes not burned to ECU (1 value)", stateLabel(pane).getText(),
                     "the label counts the edit just made, not the one before");
                 assertEquals(Collections.singletonList("injectorFlow"),
@@ -71,7 +72,7 @@ public class TuningUnburnedChangesTest {
                 assertEquals(Arrays.asList("injectorFlow", "enableB"),
                     pane.getDialogForTests().getUnburnedFieldKeysForTests());
 
-                field(pane, "injectorFlow", JTextField.class).setText("440");
+                SettingFieldInput.type(field(pane, "injectorFlow", JTextField.class), "440");
                 assertEquals("Local changes not burned to ECU (1 value)", stateLabel(pane).getText(),
                     "a value typed back to the loaded one is no longer counted");
 

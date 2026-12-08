@@ -235,9 +235,12 @@ class TuningTableDeltaTest {
             assertEquals("|e|", events.toString(), "paste");
 
             events.setLength(0);
+            // [tag:pending_selection_entry]
             pressKey(table, "typed 7");
             pressKey(table, "typed 5");
-            assertEquals("ee", events.toString(), "Typed digits stay grouped by the toolbar's idle timer");
+            assertEquals("", events.toString(), "Typed digits wait for Enter");
+            pressKey(table, "ENTER");
+            assertEquals("|e|", events.toString(), "and are then one step");
         });
     }
 
@@ -267,6 +270,9 @@ class TuningTableDeltaTest {
     private static void pressKey(JComponent component, String key) {
         KeyStroke stroke = KeyStroke.getKeyStroke(key);
         Object actionKey = component.getInputMap(JComponent.WHEN_FOCUSED).get(stroke);
+        if (actionKey == null) {
+            actionKey = component.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(stroke);
+        }
         Action action = component.getActionMap().get(actionKey);
         assertNotNull(action, "Missing action for " + key);
         action.actionPerformed(new ActionEvent(component, ActionEvent.ACTION_PERFORMED, key));

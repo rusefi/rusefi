@@ -335,12 +335,12 @@ public class TuningTableViewTest {
             pressKey(table, "typed 3");
             pressKey(table, "typed ,");
             pressKey(table, "typed 5");
+            pressKey(table, "typed ,");
+            assertEquals("3.5", cellText(table, 0, 1), "a second separator is ignored");
+            pressKey(table, "ENTER");
             Double[][] typed = ConfigurationImageGetterSetter.getArrayValues(z, image);
             assertEquals(3.5, typed[1][0], 0.001, "comma key");
             assertEquals(3.5, typed[1][1], 0.001, "comma key");
-            pressKey(table, "typed ,");
-            assertEquals(3.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[1][0], 0.001,
-                "a second separator is ignored");
 
             table.getTableHeader().setSize(300, 30);
             Rectangle header = table.getTableHeader().getHeaderRect(2);
@@ -597,8 +597,9 @@ public class TuningTableViewTest {
         });
     }
 
+    /** [tag:pending_selection_entry] */
     @Test
-    public void testSelectedCellsAcceptDigitsImmediatelyAndEscapeDoesNotUndo() throws Exception {
+    public void testSelectedCellsWaitForEnterAndEscapeDropsTypedNumber() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
             TuningTableView view = editableView(false, image);
@@ -610,23 +611,48 @@ public class TuningTableViewTest {
             Object axis = table.getValueAt(0, 0);
             pressKey(table, "typed 6");
             assertFalse(table.isEditing());
-            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
             pressKey(table, "typed 4");
-            assertArrayEquals(new byte[]{64, 64, 64, 64}, image.getContent());
-            assertEquals(2, edits.get(), "Notify once per key, not once per cell");
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent(), "Typed digits are not yet applied");
+            assertEquals(0, edits.get());
+            assertEquals("64", cellText(table, 0, 1), "The selected cells show the typed number");
+            pressKey(table, "BACK_SPACE");
+            assertEquals("6", cellText(table, 1, 2));
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
+            assertEquals(1, edits.get(), "One write for the accepted number, not per key or cell");
             assertEquals(axis, table.getValueAt(0, 0), "Bulk numeric entry excludes the axis column");
             assertArrayEquals(new int[]{0, 1}, table.getSelectedRows());
             assertArrayEquals(new int[]{0, 1, 2}, table.getSelectedColumns());
-            pressKey(table, "BACK_SPACE");
-            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
-            pressKey(table, "ESCAPE");
-            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
+
             pressKey(table, "typed 2");
-            assertArrayEquals(new byte[]{2, 2, 2, 2}, image.getContent(), "Escape resets the entry buffer");
-            table.setRowSelectionInterval(0, 0);
+            pressKey(table, "ESCAPE");
+            assertEquals("6", cellText(table, 0, 1), "Escape drops the typed number");
             pressKey(table, "typed 3");
-            assertArrayEquals(new byte[]{2, 2, 3, 3}, image.getContent(), "A new selection starts a new number");
+            pressKey(table, "ctrl Z");
+            assertEquals("6", cellText(table, 0, 1), "so does Ctrl+Z");
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
+            assertEquals(1, edits.get());
+
+            pressKey(table, "typed 2");
+            table.setRowSelectionInterval(0, 0);
+            assertEquals("6", cellText(table, 0, 1), "A selection changed by code drops the typed number");
+            pressKey(table, "typed 3");
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{6, 6, 3, 3}, image.getContent(), "A new selection starts a new number");
+
+            pressKey(table, "typed 7");
+            table.changeSelection(1, 1, false, false);
+            assertArrayEquals(new byte[]{6, 6, 7, 7}, image.getContent(),
+                "Moving the selection, as a click does, accepts the typed number first");
+            assertEquals(3, edits.get());
         });
+    }
+
+    /** The text a cell is painted with, selected. */
+    private static String cellText(JTable table, int row, int column) {
+        return ((JLabel) table.getCellRenderer(row, column).getTableCellRendererComponent(
+            table, table.getValueAt(row, column), true, false, row, column)).getText();
     }
 
     @Test
@@ -682,13 +708,17 @@ public class TuningTableViewTest {
             assertArrayEquals(new int[]{0, 1}, table.getSelectedRows());
             assertArrayEquals(new int[]{0, 1, 2}, table.getSelectedColumns());
 
-            for (String key : new String[]{"typed +", "typed -"}) {
-                pressKey(table, "typed 6");
-                pressKey(table, key);
-                pressKey(table, "typed 2");
-                assertArrayEquals(new byte[]{2, 2, 2, 2}, image.getContent(),
-                    "Adjustment ends the previous bulk number entry");
-            }
+            pressKey(table, "typed 6");
+            pressKey(table, "typed +");
+            assertArrayEquals(new byte[]{7, 7, 7, 7}, image.getContent(),
+                "Adjustment accepts the typed number, then adjusts it");
+            pressKey(table, "typed 2");
+            assertArrayEquals(new byte[]{7, 7, 7, 7}, image.getContent(), "A digit after it starts a new number");
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{2, 2, 2, 2}, image.getContent());
+            pressKey(table, "typed 6");
+            pressKey(table, "typed -");
+            assertArrayEquals(new byte[]{5, 5, 5, 5}, image.getContent());
         });
     }
 
@@ -734,6 +764,9 @@ public class TuningTableViewTest {
             pressKey(table, "typed .");
             pressKey(table, "typed .");
             pressKey(table, "typed 5");
+            assertEquals(6.4, ConfigurationImageGetterSetter.getArrayValues(field, image)[1][0], 0.00001,
+                "pending until Enter");
+            pressKey(table, "ENTER");
             Double[][] values = ConfigurationImageGetterSetter.getArrayValues(field, image);
             assertEquals(7.5, values[1][0], 0.00001);
             assertEquals(7.5, values[1][1], 0.00001);
@@ -818,6 +851,7 @@ public class TuningTableViewTest {
             table.setRowSelectionInterval(0, 0);
             table.setColumnSelectionInterval(1, 2);
             pressKey(table, "typed 2");
+            pressKey(table, "ENTER");
             assertArrayEquals(new byte[]{10, 20, 2, 2}, next.getContent());
         });
     }

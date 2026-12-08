@@ -74,7 +74,7 @@ class CalibrationPanelWorkspaceTest {
                 assertTrue(sense.canSplit, "Sense has its own controls and a nested cylinder-mapping panel");
                 assertFalse(response.canSplit);
                 find(sense.content, JCheckBox.class).doClick();
-                find(sense.content, JTextField.class).setText("92");
+                SettingFieldInput.type(find(sense.content, JTextField.class), "92");
                 assertEquals("92.0", ConfigurationImageGetterSetter.getStringValue(
                     ini.findIniField("cylinderBore").get(), fixture.primary.getWorkingImage()));
             }
@@ -159,7 +159,7 @@ class CalibrationPanelWorkspaceTest {
                 assertFalse(hasVisibleUnburnedMark(first.content));
 
                 fixture.select("second");
-                find(fixture.primary.getContentPane(), JTextField.class).setText("44");
+                SettingFieldInput.type(find(fixture.primary.getContentPane(), JTextField.class), "44");
                 assertEquals("44", find(first.content, JTextField.class).getText());
                 assertTrue(hasVisibleUnburnedMark(first.content), "the detached copy of the setting is marked");
                 assertTrue(hasVisibleUnburnedMark(fixture.primary.getContentPane()));
@@ -250,7 +250,7 @@ class CalibrationPanelWorkspaceTest {
                 assertEquals("Combined — General", general.title);
                 assertFalse(general.canSplit);
                 assertNull(find(general.content, JTable.class), "General excludes the child curve");
-                find(general.content, JTextField.class).setText("44");
+                SettingFieldInput.type(find(general.content, JTextField.class), "44");
                 assertEquals("44", find(first.content, JTextField.class).getText());
                 assertEquals("44", find(fixture.primary.getContentPane(), JTextField.class).getText());
                 assertTrue(config.getChild("panel1").getBoolProperty("ownContent"));
@@ -444,7 +444,7 @@ class CalibrationPanelWorkspaceTest {
                 }
                 JDialog general = (JDialog) Arrays.stream(children)
                     .filter(child -> "Combined — General".equals(((JDialog) child).getTitle())).findFirst().get();
-                find(general, JTextField.class).setText("48");
+                SettingFieldInput.type(find(general, JTextField.class), "48");
                 assertEquals("48", find(workspace[0].getPrimary().getContentPane(), JTextField.class).getText());
                 general.toFront();
                 JButton close = namedButton(general, "Close");
@@ -568,7 +568,7 @@ class CalibrationPanelWorkspaceTest {
                 JScrollPane scroll = find(detached, JScrollPane.class);
                 assertEquals(scroll.getPreferredSize(), ((JDialog) detached).getContentPane().getSize(),
                     "Pack around the form, with native window decorations outside the preferred content size");
-                find(detached, JTextField.class).setText("58");
+                SettingFieldInput.type(find(detached, JTextField.class), "58");
                 assertEquals("58", find(workspace[0].getPrimary().getContentPane(), JTextField.class).getText());
                 packedHeight[0] = detached.getHeight();
                 detached.setBounds(savedBounds);
@@ -634,7 +634,7 @@ class CalibrationPanelWorkspaceTest {
                 fixture.workspace.setOnConfigChange(image -> edits.incrementAndGet());
 
                 JTextField source = find(first.content, JTextField.class);
-                source.setText("37");
+                SettingFieldInput.type(source, "37");
                 assertSame(source, find(first.content, JTextField.class));
                 assertEquals("37", find(second.content, JTextField.class).getText());
                 assertEquals("37", find(fixture.primary.getContentPane(), JTextField.class).getText());
@@ -648,8 +648,8 @@ class CalibrationPanelWorkspaceTest {
                 assertEquals("Gamma", find(fixture.primary.getContentPane(), JComboBox.class).getSelectedItem());
 
                 fixture.select("other");
-                find(fixture.primary.getContentPane(), JTextField.class).setText("62");
-                find(first.content, JTextField.class).setText("41");
+                SettingFieldInput.type(find(fixture.primary.getContentPane(), JTextField.class), "62");
+                SettingFieldInput.type(find(first.content, JTextField.class), "41");
                 assertEquals("62", find(fixture.primary.getContentPane(), JTextField.class).getText());
                 assertEquals(62, fixture.primary.getWorkingImage().getContent()[3]);
                 fixture.select("first");
@@ -720,7 +720,7 @@ class CalibrationPanelWorkspaceTest {
                 fixture.select("first");
                 fixture.workspace.detachCurrentPanel();
                 JTextField edited = find(fixture.windows.get(0).content, JTextField.class);
-                edited.setText("38");
+                SettingFieldInput.type(edited, "38");
 
                 fixture.select("second");
 
@@ -772,7 +772,7 @@ class CalibrationPanelWorkspaceTest {
                     session.set(image.clone());
                 });
                 try {
-                    find(detached.content, JTextField.class).setText("45");
+                    SettingFieldInput.type(find(detached.content, JTextField.class), "45");
                     toolbar.flushBeforeNavigate();
                     button(toolbar.getPanel(), "Undo").doClick();
                     assertEquals("10", find(detached.content, JTextField.class).getText());
@@ -788,7 +788,7 @@ class CalibrationPanelWorkspaceTest {
                     // Restored detached windows also work before a primary menu page is selected.
                     key.set(null);
                     fixture.primary.update((String) null, ini, session.get());
-                    find(detached.content, JTextField.class).setText("29");
+                    SettingFieldInput.type(find(detached.content, JTextField.class), "29");
                     toolbar.flushBeforeNavigate();
                     button(toolbar.getPanel(), "Undo").doClick();
                     assertEquals("10", find(detached.content, JTextField.class).getText());

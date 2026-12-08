@@ -51,9 +51,26 @@ public class CalibrationFieldFactory {
 
     private static class CalibrationTextField extends JTextField {
         private int fieldEditorWidth;
+        /** [tag:setting_entry_accept] What the field showed when its value last matched the tune. */
+        private String acceptedText;
 
         CalibrationTextField(String text, int columns) {
             super(text, columns);
+            acceptedText = text;
+        }
+
+        /** Shows a value the tune already holds; nothing is written. */
+        void showStored(String text) {
+            acceptedText = text;
+            setText(text);
+        }
+
+        boolean isTyping() {
+            return !getText().equals(acceptedText);
+        }
+
+        void restoreAccepted() {
+            setText(acceptedText);
         }
 
         void setFieldEditorWidth(int fieldEditorWidth) {
@@ -162,11 +179,11 @@ public class CalibrationFieldFactory {
             }
         } else {
             String currentValue = ci == null ? "" : ConfigurationImageGetterSetter.getStringValue(iniField, ci);
-            JTextField textField = createTextField(
+            CalibrationTextField textField = createTextField(
                 iniField, currentValue, workingImage, onChange, fieldEditorWidth);
             row.add(textField);
             value = textField::getText;
-            showStoredValue = textField::setText;
+            showStoredValue = textField::showStored;
         }
         JPanel unburnedSlot = UnburnedRowMark.createSlot();
         row.add(unburnedSlot);
@@ -701,21 +718,33 @@ public class CalibrationFieldFactory {
         return PinoutLookup.pinChoice(comboBox.getSelectedItem());
     }
 
-    /** [tag:tune_undo_keys] Marks a setting field that writes each keystroke into the tune. */
+    /** [tag:setting_entry_accept] Marks a setting's text field; see {@link #createTextField}. */
     private static final String SETTING_TEXT_ENTRY = "rusefi.settingTextEntry";
 
-    /**
-     * [tag:tune_undo_keys] True for a setting's text field, whose keystrokes go into the tune as typed; the
-     * Tuning toolbar keeps its typing as one undo step until it loses focus.
-     */
+    /** [tag:setting_entry_accept] True for a setting's text field. */
     static boolean isSettingTextEntry(Component component) {
         return component instanceof JComponent
             && Boolean.TRUE.equals(((JComponent) component).getClientProperty(SETTING_TEXT_ENTRY));
     }
 
-    private static JTextField createTextField(IniField iniField, String currentValue,
-                                              ConfigurationImage workingImage, Runnable onChange,
-                                              int fieldEditorWidth) {
+    /**
+     * [tag:setting_entry_accept] Accepts what is typed in {@code component}, as Enter does, when it is a
+     * setting's text field; for actions that use the tune without taking focus from the field (menus).
+     */
+    static void acceptTyping(Component component) {
+        if (isSettingTextEntry(component)) {
+            ((JTextField) component).postActionEvent();
+        }
+    }
+
+    /**
+     * [tag:setting_entry_accept] A setting's text field. What is typed reaches the tune (and the ECU) only when
+     * accepted, by Enter or by leaving the field; Esc or Ctrl+Z puts back the value shown before. A value that
+     * does not fit the setting is outlined in red while typed and put back when accepted.
+     */
+    private static CalibrationTextField createTextField(IniField iniField, String currentValue,
+                                                        ConfigurationImage workingImage, Runnable onChange,
+                                                        int fieldEditorWidth) {
         CalibrationTextField textField = createTextFieldComponent(iniField, currentValue);
         textField.putClientProperty(SETTING_TEXT_ENTRY, Boolean.TRUE);
         if (fieldEditorWidth > 0) {
@@ -725,32 +754,82 @@ public class CalibrationFieldFactory {
         }
         textField.setMaximumSize(textField.getPreferredSize());
         textField.getDocument().addDocumentListener(new DocumentListener() {
-            private void sync() {
-                if (workingImage == null) return;
-                try {
-                    ConfigurationImageGetterSetter.setValue2(iniField, workingImage, iniField.getName(), textField.getText());
-                    if (onChange != null) onChange.run();
-                } catch (Exception ignored) {
-                    // invalid input while typing
-                }
+            private void validate() {
+                boolean valid = workingImage == null || !textField.isTyping()
+                    || fits(iniField, workingImage, textField.getText());
+                textField.putClientProperty("JComponent.outline", valid ? null : "error");
             }
 
             @Override
             public void insertUpdate(DocumentEvent e) {
-                sync();
+                validate();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
-                sync();
+                validate();
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
-                sync();
+                validate();
             }
         });
+        textField.addActionListener(e -> accept(textField, iniField, workingImage, onChange));
+        textField.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusLost(java.awt.event.FocusEvent e) {
+                accept(textField, iniField, workingImage, onChange);
+            }
+        });
+        Runnable restore = textField::restoreAccepted;
+        textField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ESCAPE"), "restoreSetting");
+        textField.getActionMap().put("restoreSetting", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                // otherwise Esc is passed on
+                return textField.isTyping();
+            }
+
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                restore.run();
+            }
+        });
+        // [tag:tune_undo_keys] Ctrl+Z while typing puts the value back; otherwise it undoes the tune
+        TuningToolbarWidget.bindUndoCancelsEntry(textField, JComponent.WHEN_FOCUSED, textField::isTyping, restore);
         return textField;
+    }
+
+    /** Whether {@code text} can be written into the setting, tried on a copy of the tune. */
+    private static boolean fits(IniField iniField, ConfigurationImage workingImage, String text) {
+        try {
+            ConfigurationImageGetterSetter.setValue2(iniField, workingImage.clone(), iniField.getName(), text);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** [tag:setting_entry_accept] Writes the typed value; one that does not fit puts the shown value back. */
+    private static void accept(CalibrationTextField textField, IniField iniField, ConfigurationImage workingImage,
+                               Runnable onChange) {
+        if (workingImage == null || !textField.isTyping()) {
+            return;
+        }
+        String before = ConfigurationImageGetterSetter.getStringValue(iniField, workingImage);
+        try {
+            ConfigurationImageGetterSetter.setValue2(iniField, workingImage, iniField.getName(), textField.getText());
+        } catch (Exception e) {
+            textField.restoreAccepted();
+            return;
+        }
+        String after = ConfigurationImageGetterSetter.getStringValue(iniField, workingImage);
+        // shown as stored, which can be rounded to the setting's digits
+        textField.showStored(after);
+        if (!after.equals(before) && onChange != null) {
+            onChange.run();
+        }
     }
 
     private static CalibrationTextField createTextFieldComponent(IniField iniField, String currentValue) {

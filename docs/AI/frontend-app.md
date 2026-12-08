@@ -222,13 +222,20 @@ owns Undo, Redo, Discard, Load, Save, and Burn controls. Edits are grouped
 into undo steps after a short idle period (`IDLE_TIMEOUT_MS`). One-shot edits
 end the current step before and after themselves (`flushBeforeNavigate`,
 `[tag:undo_boundary]`), so each one is its own step even when it follows
-another quickly. Typing in a setting's text field writes every keystroke into
-the tune, so it stays one step until that field loses focus or another setting
-changes; Undo commits an open step before taking it back. Ctrl+Z / Ctrl+Y and
+another quickly. Undo commits an open step before taking it back.
+A setting's text field writes nothing while it is typed in
+(`[tag:setting_entry_accept]`). Enter or leaving the field accepts the value as
+one step, through the same undo boundary. Text that doesn't fit the setting
+gets a red outline and is put back on accept, and Esc puts the shown value
+back. Burn, Save, Save As, restore points, page navigation and the exit
+prompt accept the value first (`TuningToolbarWidget.acceptTypedSetting`),
+because a menu or a click on the tree can act before the field's focus-lost
+event. The INI's min and max are not enforced on accept. Ctrl+Z / Ctrl+Y and
 Edit › Undo / Redo press the same buttons (`[tag:tune_undo_keys]`): the keys are
 bound on the Tuning toolbar, its Gauges copy and each detached page window, so
 they act only where the tune is on screen, and the Edit menu only shows them.
-While a cell or axis value is being typed, Ctrl+Z cancels that typing first.
+While a setting, cell or axis value is being typed, Ctrl+Z cancels that typing
+first.
 A separate short debounce sends
 a snapshot of the working image to the ECU while connected.
 `BinaryProtocol.uploadChangesWithoutBurn` compares it with the ECU image and
@@ -300,8 +307,18 @@ keys. The user-facing key list is `ShortcutsDialog`. The rules behind it:
   `setOnUndoBoundary` hook before and after the edit. The hook reaches
   `TuningPane` through `CalibrationDialogWidget` and
   `CalibrationPanelWorkspace`, for detached panels too. A new one-shot table
-  action must use it. Typed digits and wheel steps must not: their idle
-  grouping keeps a typed number or a scroll as one step.
+  action must use it. Wheel steps must not: their idle grouping keeps a
+  scroll as one step.
+- **A number typed into several selected cells stays pending**
+  (`[tag:pending_selection_entry]`). Each digit only changes what the
+  selected cells show, in italics. Enter, Tab, an arrow, a selection move
+  through `JTable.changeSelection` (clicks included), focus loss, Δ,
+  paste, the wheel and letter shortcuts accept it through
+  `finishCellEdit` or `commitPendingEntry`, as one `commitDiscreteEdit`
+  step. Esc and Ctrl+Z drop it, and so does a selection change made another
+  way (Ctrl+A, reload, code), so the number never lands in cells it wasn't
+  typed for. A single cell uses the JTable editor, which has the same accept
+  and cancel keys. Nothing reaches the ECU or Undo before acceptance.
 
 ### Loading, saving, and compatibility
 
