@@ -43,7 +43,7 @@ class PageFillsWindowTest {
             JScrollPane scroll = new JScrollPane(widget.getViewportPane());
             layout(scroll, 1000, 900);
 
-            Component card = widget.getViewportPane().getComponent(0);
+            Component card = widget.getPanelFrame();
             assertEquals(scroll.getViewport().getExtentSize().height - 2 * MARGIN, card.getHeight(),
                 "the card reaches the bottom of the window");
             JTable table = find(widget.getContentPane(), JTable.class);
@@ -61,7 +61,7 @@ class PageFillsWindowTest {
             JScrollPane scroll = new JScrollPane(widget.getViewportPane());
             layout(scroll, 1000, 120);
 
-            Component card = widget.getViewportPane().getComponent(0);
+            Component card = widget.getPanelFrame();
             assertEquals(card.getPreferredSize().height, card.getHeight(), "a short window scrolls the card");
             assertEquals(new JTable().getRowHeight(), find(widget.getContentPane(), JTable.class).getRowHeight());
         });
@@ -103,7 +103,7 @@ class PageFillsWindowTest {
             assertEquals(settings.getPreferredSize().height, settings.getHeight(), "settings do not stretch");
             JTable table = find(widget.getContentPane(), JTable.class);
             assertTrue(table.getRowHeight() > new JTable().getRowHeight(), "the table takes the spare height");
-            Component card = widget.getViewportPane().getComponent(0);
+            Component card = widget.getPanelFrame();
             assertEquals(scroll.getViewport().getExtentSize().height - 2 * MARGIN, card.getHeight());
         });
     }
@@ -126,7 +126,7 @@ class PageFillsWindowTest {
             layout(scroll, 1000, 900);
 
             // the row of panels sits at its preferred size, so an empty card would only add a blank band
-            Component card = widget.getViewportPane().getComponent(0);
+            Component card = widget.getPanelFrame();
             assertEquals(card.getPreferredSize().height, card.getHeight());
         });
     }

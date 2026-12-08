@@ -65,6 +65,8 @@ public class CalibrationDialogWidget {
 
     private final JPanel contentPane = new ScrollablePanel();
     private final DialogViewport viewportPane = new DialogViewport(contentPane);
+    /** [tag:panel_maximize] */
+    private final PanelMaximizer maximizer = new PanelMaximizer(viewportPane, contentPane);
     private final UIContext uiContext;
     private final Node tableOrientationConfig;
     /** The current page's Help row, or null when it has none; see {@link #withVeGenerator}. */
@@ -486,6 +488,16 @@ public class CalibrationDialogWidget {
             // [tag:panel_dividers]
             FillHeight.installDividers(contentPane);
             rememberPanelSizes();
+            // [tag:panel_maximize] a table or curve with a divider beside it can take the whole page
+            List<JComponent> maximizable = new ArrayList<>();
+            for (Container group : PanelSizes.groups(contentPane)) {
+                for (JComponent block : PanelSizes.blocks(group)) {
+                    if (FillHeight.grows(block)) {
+                        maximizable.add(block);
+                    }
+                }
+            }
+            maximizer.setPanels(maximizable);
         }
     }
 
@@ -546,6 +558,7 @@ public class CalibrationDialogWidget {
         JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
         tools.setName(HEADER_TOOLS);
         JPanel header = new JPanel(new BorderLayout());
+        header.putClientProperty(PanelMaximizer.KEEP, Boolean.TRUE);
         header.add(tools, BorderLayout.CENTER);
         JPanel linkCell = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 4));
         linkCell.setName(HEADER_LINK);
@@ -627,6 +640,7 @@ public class CalibrationDialogWidget {
         unburnedViewRefreshers.clear();
         tableViews.clear();
         heightGrowers.clear();
+        maximizer.clear();
         CalibrationFieldFactory.closeHelpPopup();
         clearLiveComponents();
         contentPane.removeAll();
@@ -652,6 +666,7 @@ public class CalibrationDialogWidget {
         unburnedViewRefreshers.clear();
         tableViews.clear();
         heightGrowers.clear();
+        maximizer.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
@@ -713,6 +728,7 @@ public class CalibrationDialogWidget {
         unburnedViewRefreshers.clear();
         tableViews.clear();
         heightGrowers.clear();
+        maximizer.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
@@ -1115,6 +1131,7 @@ public class CalibrationDialogWidget {
     private void showVeGeneratorPanel(IniFileModel ini) {
         if (workingImage == null) return;
         Runnable restorer = currentViewRestorer;
+        maximizer.clear();
         contentPane.removeAll();
         contentPane.setLayout(new BorderLayout());
         VeTableGeneratorPanel panel = new VeTableGeneratorPanel(
@@ -1281,6 +1298,8 @@ public class CalibrationDialogWidget {
         for (ExpressionRow exprRow : expressionRows) {
             applyExpressionState(exprRow, currentIniFileModel, workingImage);
         }
+        // [tag:panel_maximize] a setting shown by its expression stays hidden behind the maximized panel
+        maximizer.reapply();
         refreshIndicators();
         if (onConfigChange != null) {
             onConfigChange.accept(workingImage);
@@ -1516,6 +1535,10 @@ public class CalibrationDialogWidget {
     }
 
     /** The framed form excludes the unused tiled viewport background. */
+    PanelMaximizer getMaximizerForTests() {
+        return maximizer;
+    }
+
     JComponent getPanelFrame() {
         return viewportPane.frame;
     }
