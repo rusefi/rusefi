@@ -120,13 +120,19 @@ dialogs use `ConstrainedBorderLayout(SIZE, SIZE / 2)`. Command buttons one under
 `COMMAND_GAP` apart, and plain text rows right after a button are muted as its notes; plain text
 rows are transparent.
 
-`[tag:panel_header]` A titled panel with topic help has one header line. `moveHeaderIntoTitleLine`
-calls `GradientTitleBorder.setTitleLine(header)`: the border then keeps only its outline margin
-above the content and centres the painted title on the header row, which holds "About this
-section" at its right. The row's left part is padded by `titleWidth` so tools never cover the
-title. A link-only INI text line in such a panel becomes a link label left of "About" instead of
-the link the border paints on titled panels without help. Untitled panels and the page keep their
-header row.
+`[tag:panel_header]` Every titled panel, and every table or curve on a dialog page, is a card with one
+header line (`prepareTitledCard`): `GradientTitleBorder.setTitleLine(header)` makes the border keep
+only its outline margin above the content and centre the painted title on the header row. Its
+right end holds INI link lines as labels ("Fuel guide ↗"), "About this section", then the
+`PanelMaximizer.ActionsCell` (client property `PanelMaximizer.ACTIONS` on the card). Once the page is
+laid out, `PanelMaximizer.setPanels` puts the grip (movable panels) and maximize button (tables and
+curves that can take the page) into those cells: always shown, muted until hovered. An actions
+cell landing in the page's top-right corner pads itself so the detach button there stays free
+(`[tag:detach_button_corner]`). Tables and curves hide their own title (toolbar label, chart
+heading) in a card; standalone table and curve pages keep it. The card's content is
+`CalibrationDialogWidget.panelBody(card)`, not the card itself: code that looks for a panel's
+layout, east panel or first row must go through it. `TriggerImageHelper.addTriggerPanelExtras` gets
+the panel's name explicitly because the body has none.
 
 ### Button labels must never end in "..."
 

@@ -169,6 +169,7 @@ public class TuningTableView {
     };
     private final JPanel content = new JPanel();
     private final String title;
+    private final JLabel titleLabel;
     private double minValue = Double.MAX_VALUE;
     private double maxValue = -Double.MAX_VALUE;
     private ConfigurationImage imageTarget;
@@ -227,6 +228,7 @@ public class TuningTableView {
 
     public TuningTableView(String title, boolean viewMode, Node orientationConfig) {
         this.title = title;
+        this.titleLabel = new JLabel(title);
         this.viewMode = viewMode;
         this.orientationConfig = orientationConfig;
         table.setTableHeader(new JTableHeader(table.getColumnModel()) {
@@ -379,7 +381,7 @@ public class TuningTableView {
         };
         topPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         topPanel.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
-        topPanel.add(new JLabel(title));
+        topPanel.add(titleLabel);
         topPanel.add(viewSwitch);
         topPanel.add(unburnedCountLabel);
 
@@ -2780,6 +2782,11 @@ public class TuningTableView {
             column[i] = values[i][0];
         }
         return column;
+    }
+
+    /** [tag:panel_header] Hides the title in the toolbar when the panel's header shows it. */
+    public void setTitleShown(boolean shown) {
+        titleLabel.setVisible(shown);
     }
 
     public JPanel getContent() {

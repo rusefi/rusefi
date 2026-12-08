@@ -1,5 +1,6 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.rusefi.ui.laf.GradientTitleBorder;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -89,36 +90,31 @@ class PanelMaximizeTest {
     }
 
     @Test
-    void hoveringATableShowsTheButtonAndClickingItMaximizes() throws Exception {
+    void theTableHeaderHoldsAMaximizeButtonAndSettingsHaveNone() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             CalibrationDialogWidget widget = page("xAxis", "settings", null, "table1", null);
             layout(new JScrollPane(widget.getViewportPane()), WIDTH, HEIGHT);
             Container row = find(widget.getContentPane(), PanelDivider.class).getParent();
+            JComponent settings = (JComponent) row.getComponent(0);
             JComponent table = (JComponent) row.getComponent(2);
             PanelMaximizer maximizer = widget.getMaximizerForTests();
-            JPanel page = widget.getViewportPane();
 
-            Rectangle settings = SwingUtilities.convertRectangle(row, row.getComponent(0).getBounds(), page);
-            maximizer.hover(new Point(settings.x + 5, settings.y + 5));
-            assertFalse(maximizer.getButton().isVisible(), "settings panels have no maximize button");
-
-            Rectangle bounds = SwingUtilities.convertRectangle(row, table.getBounds(), page);
-            maximizer.hover(new Point(bounds.x + 5, bounds.y + 5));
-            JButton button = maximizer.getButton();
-            assertTrue(button.isVisible());
-            assertSame(page, button.getParent());
-            assertTrue(bounds.contains(button.getBounds()), "the button sits inside the table's corner");
-            assertTrue(page.getComponentZOrder(button) < page.getComponentZOrder(widget.getPanelFrame()),
-                "drawn over the card");
+            assertNull(PanelMaximizer.getMaximizeButton(settings), "settings keep their height: nothing to maximize");
+            JButton button = PanelMaximizer.getMaximizeButton(table);
+            assertNotNull(button);
+            assertTrue(button.isShowing() || button.isVisible(), "always there, not only on hover");
+            Rectangle inTable = SwingUtilities.convertRectangle(button.getParent(), button.getBounds(), table);
+            assertTrue(inTable.y < GradientTitleBorder.VERTICAL_MARGIN + GradientTitleBorder.TITLE_HEIGHT,
+                "on the title line");
+            assertTrue(inTable.x > table.getWidth() - 60, "at its right end");
+            assertEquals(TuningStyle.muted(), button.getForeground(), "muted until the mouse is over it");
 
             button.doClick();
             assertSame(table, maximizer.getMaximized());
             assertEquals("Restore panels", button.getAccessibleContext().getAccessibleName());
             button.doClick();
             assertNull(maximizer.getMaximized());
-
-            maximizer.hover(null);
-            assertFalse(button.isVisible(), "leaving the page hides the button");
+            assertEquals("Maximize panel", button.getAccessibleContext().getAccessibleName());
         });
     }
 

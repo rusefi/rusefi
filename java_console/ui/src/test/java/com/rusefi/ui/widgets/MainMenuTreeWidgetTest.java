@@ -831,9 +831,12 @@ todo: spllit into smaller tests?
         widget.update(dialog, model, null);
 
         JPanel content = widget.getContentPane();
-        // Should have two components: one for "Dummy" field and one for the CurveWidget's content panel
+        // Should have two components: one for "Dummy" field and one for the curve's panel
         assertEquals(2, content.getComponentCount());
-        JPanel curvePanel = (JPanel) content.getComponent(1);
+        // [tag:panel_header] the curve sits in a titled panel, below its title line
+        JPanel curveCard = (JPanel) content.getComponent(1);
+        assertEquals("Script Curve #1", ((com.rusefi.ui.laf.GradientTitleBorder) curveCard.getBorder()).getTitle());
+        JPanel curvePanel = (JPanel) CalibrationDialogWidget.panelBody(curveCard).getComponent(0);
 
         // CurveWidget content has GridBagLayout: Canvas (weightx=0.8), Table panel (weightx=0.2)
         // and the "Fit to limits" row above them

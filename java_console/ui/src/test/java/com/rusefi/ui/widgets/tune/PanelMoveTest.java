@@ -1,6 +1,7 @@
 package com.rusefi.ui.widgets.tune;
 
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ui.laf.GradientTitleBorder;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -171,28 +172,27 @@ class PanelMoveTest {
     }
 
     @Test
-    void hoveringShowsTheGripOnEveryMovablePanelAndMaximizeOnTablesOnly() throws Exception {
+    void everyMovablePanelHasAGripAndTablesAMaximizeButtonBesideIt() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             CalibrationDialogWidget widget = page("xAxis", "settings", null, "table1", null);
             layout(new JScrollPane(widget.getViewportPane()), WIDTH, HEIGHT);
             PanelMover mover = widget.getMoverForTests();
             PanelMaximizer corner = widget.getMaximizerForTests();
-            Rectangle settingsArea = onPage(widget, mover.getPanels().get(0));
-            Rectangle tableArea = onPage(widget, mover.getPanels().get(1));
+            JComponent settings = mover.getPanels().get(0);
+            JComponent table = mover.getPanels().get(1);
 
-            corner.hover(new Point(settingsArea.x + 5, settingsArea.y + 5));
-            assertTrue(corner.getMoveHandle().isVisible());
-            assertFalse(corner.getButton().isVisible());
-            assertTrue(settingsArea.contains(corner.getMoveHandle().getBounds()));
+            assertNotNull(PanelMaximizer.getMoveHandle(settings));
+            assertNull(PanelMaximizer.getMaximizeButton(settings));
+            JButton grip = PanelMaximizer.getMoveHandle(table);
+            JButton maximize = PanelMaximizer.getMaximizeButton(table);
+            assertNotNull(grip);
+            assertNotNull(maximize);
+            assertTrue(grip.getX() < maximize.getX(), "the grip sits left of maximize");
 
-            corner.hover(new Point(tableArea.x + 5, tableArea.y + 5));
-            assertTrue(corner.getMoveHandle().isVisible());
-            assertTrue(corner.getButton().isVisible());
-            assertTrue(corner.getMoveHandle().getX() < corner.getButton().getX(), "the grip sits left of maximize");
-
-            corner.maximize(mover.getPanels().get(1));
-            corner.hover(new Point(tableArea.x + 5, tableArea.y + 5));
-            assertFalse(corner.getMoveHandle().isVisible(), "a maximized panel has nothing to move around");
+            corner.maximize(table);
+            assertFalse(grip.isVisible(), "a maximized panel has nothing to move around");
+            corner.restore();
+            assertTrue(grip.isVisible());
         });
     }
 

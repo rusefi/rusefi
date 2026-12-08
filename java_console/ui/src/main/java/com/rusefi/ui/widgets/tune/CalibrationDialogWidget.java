@@ -292,6 +292,12 @@ public class CalibrationDialogWidget {
      * the working image would show, and on edit overwrite, main-page settings at the same offsets.
      */
     private JComponent createTableView(IniFileModel iniFileModel, TableModel table, Runnable notifyEdit, boolean show3D) {
+        return createTableView(iniFileModel, table, notifyEdit, show3D, false);
+    }
+
+    /** @param titleInHeader the panel's header shows the title, so the table's toolbar does not */
+    private JComponent createTableView(IniFileModel iniFileModel, TableModel table, Runnable notifyEdit, boolean show3D,
+                                       boolean titleInHeader) {
         Optional<IniField> valuesField = iniFileModel.findIniField(table.getZBinsConstant());
         if (!valuesField.isPresent() || valuesField.get().getPageIndex() == 0) {
             TuningTableView view = new TuningTableView(table.getTitle(), false, tableOrientationConfig);
@@ -315,6 +321,7 @@ public class CalibrationDialogWidget {
             });
             view.setOnUndoBoundary(() -> onUndoBoundary.run());
             view.show3D(show3D);
+            view.setTitleShown(!titleInHeader);
             return view.getContent();
         }
 
@@ -326,11 +333,13 @@ public class CalibrationDialogWidget {
             displaySecondaryTable(view, iniFileModel, table, field, secondaryImage, workingImage);
             view.setOnOrientationChange(onTableOrientationChange);
             view.show3D(show3D);
+            view.setTitleShown(!titleInHeader);
             return view.getContent();
         }
         TuningTableView view = new TuningTableView(table.getTitle(), true, tableOrientationConfig);
         view.setOnOrientationChange(onTableOrientationChange);
         view.show3D(show3D);
+        view.setTitleShown(!titleInHeader);
         JLabel status = new JLabel("Reading from ECU...");
         JPanel panel = new JPanel(new BorderLayout());
         panel.add(status, BorderLayout.NORTH);
@@ -383,7 +392,15 @@ public class CalibrationDialogWidget {
     }
 
     /** Curves on extra TS pages must use those page bytes, never same-offset main settings. */
+    /** The resolved title of the curve {@link #createCurveView} made last, or null while it is being read. */
+    private String curveTitle;
+
     private JComponent createCurveView(IniFileModel ini, CurveModel curve, Runnable notifyEdit) {
+        return createCurveView(ini, curve, notifyEdit, false);
+    }
+
+    /** @param titleInHeader the panel's header shows the title, so the chart does not */
+    private JComponent createCurveView(IniFileModel ini, CurveModel curve, Runnable notifyEdit, boolean titleInHeader) {
         IniField xField = ini.findIniField(curve.getxBins()).orElse(null);
         IniField yField = ini.findIniField(curve.getyBins()).orElse(null);
         if (xField == null || yField == null || xField.getPageIndex() == 0 && yField.getPageIndex() == 0) {
@@ -399,6 +416,8 @@ public class CalibrationDialogWidget {
             widget.setOnUndoBoundary(() -> onUndoBoundary.run());
             // Δ is remembered per curve, beside the tables' per-table options
             widget.setPreferences(tableOrientationConfig.getChild(curve.getCurveId()));
+            widget.setTitleShown(!titleInHeader);
+            curveTitle = widget.getTitle();
             return widget.getContentPane();
         }
         if (xField.getPageIndex() != yField.getPageIndex()) {
@@ -409,6 +428,8 @@ public class CalibrationDialogWidget {
             uiContext.getWorkingSecondaryTunePages().get(xField.getPageIndex());
         if (secondaryImage != null) {
             CurveWidget widget = new CurveWidget(curve, ini, secondaryImage, workingImage, true);
+            widget.setTitleShown(!titleInHeader);
+            curveTitle = widget.getTitle();
             return widget.getContentPane();
         }
 
@@ -439,6 +460,7 @@ public class CalibrationDialogWidget {
             System.arraycopy(data, 0, page, readOffset, data.length);
             CurveWidget widget = new CurveWidget(curve, ini,
                 new ConfigurationImage(page, pageByteOrder(configImage, ini)), configImage, true);
+            widget.setTitleShown(!titleInHeader);
             panel.remove(status);
             panel.add(widget.getContentPane(), BorderLayout.CENTER);
             panel.revalidate();
@@ -611,6 +633,11 @@ public class CalibrationDialogWidget {
         if (help == null) {
             return container;
         }
+        return prepareHeader(container, help, CalibrationFieldFactory.ABOUT_PAGE.equals(linkText));
+    }
+
+    /** A header row above a new body, which is returned; {@code help} at its right end when given. */
+    private static JPanel prepareHeader(JPanel container, JButton help, boolean isPage) {
         JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
         tools.setName(HEADER_TOOLS);
         JPanel header = new JPanel(new BorderLayout());
@@ -618,8 +645,10 @@ public class CalibrationDialogWidget {
         header.add(tools, BorderLayout.CENTER);
         JPanel linkCell = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 4));
         linkCell.setName(HEADER_LINK);
-        linkCell.add(help);
-        if (CalibrationFieldFactory.ABOUT_PAGE.equals(linkText)) {
+        if (help != null) {
+            linkCell.add(help);
+        }
+        if (isPage) {
             // [tag:detach_button_corner] the page's top-right corner is where the detach button appears on hover
             linkCell.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, HEADER_CORNER_RESERVE));
         }
@@ -667,6 +696,64 @@ public class CalibrationDialogWidget {
         return wrapper;
     }
 
+    /** Where a panel's settings, table or curve are: below its header row when it has one. */
+    public static JPanel panelBody(JPanel panel) {
+        if (panel.getLayout() instanceof BorderLayout) {
+            BorderLayout layout = (BorderLayout) panel.getLayout();
+            Component header = layout.getLayoutComponent(BorderLayout.NORTH);
+            Component body = layout.getLayoutComponent(BorderLayout.CENTER);
+            if (header instanceof JComponent && ((JComponent) header).getClientProperty(PanelMaximizer.KEEP) != null
+                && body instanceof JPanel) {
+                return (JPanel) body;
+            }
+        }
+        return panel;
+    }
+
+    /** A titled panel's parts its fields are rendered into: the body, and its title line. */
+    private static final class Card {
+        final JPanel body;
+        final GradientTitleBorder border;
+        final JPanel linkCell;
+
+        Card(JPanel body, GradientTitleBorder border, JPanel linkCell) {
+            this.body = body;
+            this.border = border;
+            this.linkCell = linkCell;
+        }
+    }
+
+    private static String displayName(DialogModel dialog) {
+        String uiName = dialog.getUiName();
+        return uiName == null || uiName.isEmpty() ? dialog.getKey() : uiName;
+    }
+
+    /**
+     * [tag:panel_header] A titled panel with one header line: the title, then links and "About this
+     * section", then the [tag:panel_maximize] [tag:panel_move] buttons the page gives it once laid out.
+     */
+    private Card prepareTitledCard(JPanel card, String title, String reference, IniFileModel ini) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_SECTION);
+        JPanel body = prepareHeader(card, help, false);
+        GradientTitleBorder border = GradientTitleBorder.installBorder(title, card);
+        JPanel linkCell = moveHeaderIntoTitleLine(card, border);
+        PanelMaximizer.ActionsCell actions = maximizer.createActionsCell();
+        linkCell.add(actions);
+        card.putClientProperty(PanelMaximizer.ACTIONS, actions);
+        return new Card(body, border, linkCell);
+    }
+
+    /** A table or curve in a titled panel like the settings around it. */
+    private JComponent titledCard(JComponent view, String title, String reference, IniFileModel ini) {
+        JPanel card = new JPanel();
+        String shown = title == null ? "" : title;
+        card.setName(shown);
+        Card parts = prepareTitledCard(card, shown, reference, ini);
+        parts.body.setLayout(new BorderLayout());
+        parts.body.add(view, BorderLayout.CENTER);
+        return card;
+    }
+
     /**
      * [tag:panel_header] One header line per titled panel: its "About this section" row moves up
      * beside the title instead of taking a line of its own under it. Returns the row's link cell.
@@ -683,17 +770,6 @@ public class CalibrationDialogWidget {
         header.add(Box.createVerticalStrut(GradientTitleBorder.TITLE_HEIGHT), BorderLayout.WEST);
         border.setTitleLine(header);
         return linkCell;
-    }
-
-    private static JComponent withTopicHelp(JComponent content, String reference, IniFileModel ini) {
-        JPanel wrapper = new JPanel();
-        JPanel body = prepareTopicHelp(wrapper, reference, ini);
-        if (body == wrapper) {
-            return content;
-        }
-        body.setLayout(new BorderLayout());
-        body.add(content, BorderLayout.CENTER);
-        return wrapper;
     }
 
     public ConfigurationImage getWorkingImage() {
@@ -1292,8 +1368,10 @@ public class CalibrationDialogWidget {
         CurveModel curve = iniFileModel.getCurves().get(panel.getPanelName());
         if (curve != null) {
             viewportPane.fillWidth = true;
-            JComponent content = growsWithWindow(
-                withTopicHelp(createCurveView(iniFileModel, curve, notifyEdit), curve.getTopicHelp(), iniFileModel));
+            curveTitle = null;
+            JComponent view = createCurveView(iniFileModel, curve, notifyEdit, true);
+            String title = curveTitle != null ? curveTitle : curve.getTitle();
+            JComponent content = growsWithWindow(titledCard(view, title, curve.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
             markPanelBlock(content);
@@ -1305,8 +1383,8 @@ public class CalibrationDialogWidget {
         if (table != null) {
             viewportPane.fillWidth = true;
             JComponent content = withVeGenerator(createTableView(iniFileModel, table, notifyEdit,
-                TablePages.isMap3d(iniFileModel, panel.getPanelName())), table, iniFileModel);
-            content = growsWithWindow(withTopicHelp(content, table.getTopicHelp(), iniFileModel));
+                TablePages.isMap3d(iniFileModel, panel.getPanelName()), true), table, iniFileModel);
+            content = growsWithWindow(titledCard(content, table.getTitle(), table.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
             markPanelBlock(content);
@@ -1319,7 +1397,11 @@ public class CalibrationDialogWidget {
         int gaugeGroupsBefore = gaugeGroupsRendered;
         DialogModel subDialog = panel.resolveDialog(iniFileModel);
         String subLayoutHint = subDialog != null ? subDialog.getLayoutHint() : null;
-        JPanel body = prepareTopicHelp(panelWidget, subDialog == null ? null : subDialog.getTopicHelp(), iniFileModel);
+        // [tag:panel_header] a titled panel's header line holds its links, About and panel buttons
+        Card card = subDialog != null && isTitled(subDialog)
+            ? prepareTitledCard(panelWidget, displayName(subDialog), subDialog.getTopicHelp(), iniFileModel) : null;
+        JPanel body = card != null ? card.body
+            : prepareTopicHelp(panelWidget, subDialog == null ? null : subDialog.getTopicHelp(), iniFileModel);
         applyLayout(body, subLayoutHint);
 
         if (subDialog != null) {
@@ -1331,12 +1413,10 @@ public class CalibrationDialogWidget {
             JPanel outerLinkGroup = headerLinkGroup;
             JPanel outerLinkCell = headerLinkCell;
             headerLinkCell = null;
-            if (isTitled(subDialog)) {
-                headerLinkBorder = GradientTitleBorder.installBorder(uiName, panelWidget);
+            if (card != null) {
+                headerLinkBorder = card.border;
                 headerLinkGroup = panelWidget;
-                if (body != panelWidget) {
-                    headerLinkCell = moveHeaderIntoTitleLine(panelWidget, headerLinkBorder);
-                }
+                headerLinkCell = card.linkCell;
             }
             // an untitled panel's link line goes to the titled group around it, if any
             try {
@@ -1453,7 +1533,8 @@ public class CalibrationDialogWidget {
 
     private void addTriggerImage(JPanel panel, String key, String uiName) {
         TriggerImageHelper helper = new TriggerImageHelper();
-        helper.addTriggerPanelExtras(panel);
+        // the panel's name: a panel with a header row passes its unnamed body
+        helper.addTriggerPanelExtras(panel, uiName == null || uiName.isEmpty() ? key : uiName);
         TriggerImageHelper.Channel channel = TriggerImageHelper.getChannel(key, uiName);
         Runnable updater = channel == TriggerImageHelper.Channel.SECONDARY
             ? () -> helper.updateVvtTriggerImage(currentIniFileModel, workingImage)

@@ -86,6 +86,7 @@ public class CurveWidget {
     private String xLabel;
     private String yLabel;
     private String curveTitle;
+    private boolean titleShown = true;
     private final boolean readOnly;
     private int xDigits;
     private int yDigits;
@@ -697,6 +698,17 @@ public class CurveWidget {
         return new Double[0];
     }
 
+    /** The curve's title with its INI expressions resolved. */
+    public String getTitle() {
+        return curveTitle;
+    }
+
+    /** [tag:panel_header] Leaves the title out of the chart when the panel's header shows it. */
+    public void setTitleShown(boolean shown) {
+        titleShown = shown;
+        canvas.repaint();
+    }
+
     public JPanel getContentPane() {
         return content;
     }
@@ -837,8 +849,10 @@ public class CurveWidget {
             g2.setFont(font.deriveFont(Font.BOLD));
             g2.setColor(TuningStyle.color("Console.Tuning.curve.title", Color.DARK_GRAY));
             String title = curveTitle;
-            int titleWidth = g2.getFontMetrics().stringWidth(title);
-            g2.drawString(title, (getWidth() - titleWidth) / 2, 15);
+            if (titleShown) {
+                int titleWidth = g2.getFontMetrics().stringWidth(title);
+                g2.drawString(title, (getWidth() - titleWidth) / 2, 15);
+            }
             g2.setFont(font);
 
             g2.setColor(labelColor());

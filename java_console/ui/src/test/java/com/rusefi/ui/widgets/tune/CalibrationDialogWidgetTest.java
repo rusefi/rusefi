@@ -479,8 +479,11 @@ public class CalibrationDialogWidgetTest {
         assertTrue(subPanel.getBorder() instanceof GradientTitleBorder);
         assertEquals("Sub Dialog UI Name", ((GradientTitleBorder) subPanel.getBorder()).getTitle());
 
-        assertTrue(subPanel.getLayout() instanceof BoxLayout);
-        assertEquals(BoxLayout.X_AXIS, ((BoxLayout) subPanel.getLayout()).getAxis(), "Sub-panel should be horizontal due to layout hint");
+        // [tag:panel_header] the layout hint applies below the panel's title line
+        JPanel body = CalibrationDialogWidget.panelBody(subPanel);
+        assertNotSame(subPanel, body);
+        assertTrue(body.getLayout() instanceof BoxLayout);
+        assertEquals(BoxLayout.X_AXIS, ((BoxLayout) body.getLayout()).getAxis(), "Sub-panel should be horizontal due to layout hint");
     }
 
     @Test
@@ -519,20 +522,13 @@ public class CalibrationDialogWidgetTest {
         assertEquals(1, content.getComponentCount());
         JPanel tablePanel = (JPanel) content.getComponent(0);
 
-        // TuningTableView content contains a topPanel which contains a JLabel
-        boolean foundLabel = false;
-        for (Component c : tablePanel.getComponents()) {
-            if (c instanceof JPanel) {
-                for (Component sub : ((JPanel) c).getComponents()) {
-                    if (sub instanceof JLabel && ((JLabel) sub).getText().equals("Table Title")) {
-                        foundLabel = true;
-                        break;
-                    }
-                }
+        // [tag:panel_header] the table's title is on its panel's title line, not again in its toolbar
+        assertEquals("Table Title", ((GradientTitleBorder) tablePanel.getBorder()).getTitle());
+        for (Component c : UiUtils.getAllComponents(tablePanel)) {
+            if (c instanceof JLabel && "Table Title".equals(((JLabel) c).getText())) {
+                assertFalse(c.isVisible(), "the toolbar's title is hidden");
             }
-            if (foundLabel) break;
         }
-        assertTrue(foundLabel, "Should find table title label");
     }
 
     @Test
@@ -1431,7 +1427,7 @@ public class CalibrationDialogWidgetTest {
         JPanel content = widget.getContentPane();
         JPanel firstRow = (JPanel) content.getComponent(0);
         JPanel nestedPanel = (JPanel) content.getComponent(1);
-        JPanel secondRow = (JPanel) nestedPanel.getComponent(0);
+        JPanel secondRow = (JPanel) CalibrationDialogWidget.panelBody(nestedPanel).getComponent(0);
         layoutTree(content);
 
         JTextField firstEditor = getTextFieldFromRow(firstRow);
@@ -1629,15 +1625,20 @@ public class CalibrationDialogWidgetTest {
         JPanel group = (JPanel) UiUtils.getAllComponents(widget.getContentPane()).stream()
             .filter(c -> "Fuel".equals(c.getName())).findFirst().orElse(null);
         assertNotNull(group);
-        GradientTitleBorder border = (GradientTitleBorder) group.getBorder();
-        assertEquals("Fuel guide ↗", border.getLinkText());
+        // [tag:panel_header] the link is a label on the group's title line
+        JLabel link = null;
         for (Component c : UiUtils.getAllComponents(group)) {
             if (c instanceof JLabel) {
                 assertFalse(((JLabel) c).getText().contains("rusefi.com"), "no row for the link line");
+                if ("Fuel guide ↗".equals(((JLabel) c).getText())) {
+                    link = (JLabel) c;
+                }
             }
         }
-        group.setSize(400, 120);
-        assertTrue(border.isOverLink(new Point(400 - 20, 14)), "the link sits at the right of the title");
-        assertFalse(border.isOverLink(new Point(20, 14)), "not over the title");
+        assertNotNull(link);
+        JPanel body = CalibrationDialogWidget.panelBody(group);
+        assertFalse(SwingUtilities.isDescendingFrom(link, body), "in the header, not among the settings");
+        assertEquals(CalibrationDialogWidget.HEADER_LINK, link.getParent().getName(),
+            "at the right of the title line");
     }
 }
