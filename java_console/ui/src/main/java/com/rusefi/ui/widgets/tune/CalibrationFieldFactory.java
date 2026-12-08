@@ -112,7 +112,7 @@ public class CalibrationFieldFactory {
         // a row with help shows its help card; tooltips that only repeat the row would compete with it
         helpText = SettingHelpCard.usefulHelp(helpText);
         boolean hasHelp = helpText != null;
-        row.add(Box.createHorizontalStrut(10));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
 
         String labelText = field.getUiName();
         JLabel label = hasHelp ? new HelpNameLabel(labelText) : new JLabel(labelText);
@@ -446,7 +446,7 @@ public class CalibrationFieldFactory {
         applyLinkLogic(label, uiName);
 
         JPanel row = createRowPanel();
-        row.add(Box.createHorizontalStrut(10));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
         row.add(label);
         fixRowHeight(row);
         row.putClientProperty(TEXT_ROW, label);
@@ -470,7 +470,7 @@ public class CalibrationFieldFactory {
         }
 
         JPanel row = createRowPanel();
-        row.add(Box.createHorizontalStrut(10));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
         row.add(button);
         // [tag:panel_gap] buttons one under the other stay COMMAND_GAP apart
         row.setBorder(BorderFactory.createEmptyBorder(COMMAND_GAP / 2, 0, COMMAND_GAP / 2, 0));
@@ -977,7 +977,7 @@ public class CalibrationFieldFactory {
     static JPanel createLinkRow(String uiName) {
         JLabel label = createLinkLabel(uiName, null);
         JPanel row = createRowPanel();
-        row.add(Box.createHorizontalStrut(10));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
         row.add(label);
         fixRowHeight(row);
         return row;
@@ -998,6 +998,11 @@ public class CalibrationFieldFactory {
         });
         return label;
     }
+
+    /** Where a setting row's name starts: the strut at the start of every row. */
+    static final int ROW_INDENT = 10;
+    /** Between two callouts one under the other. */
+    static final int CALLOUT_GAP = 8;
 
     /** Name of the callout box drawn for a '!' or '#' INI text line, for tests. */
     static final String CALLOUT_NAME = "iniCallout";
@@ -1028,7 +1033,8 @@ public class CalibrationFieldFactory {
         box.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel row = createRowPanel();
-        row.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+        // [tag:panel_gap] the box starts where the setting names do and ends as far from the right
+        row.setBorder(BorderFactory.createEmptyBorder(CALLOUT_GAP / 2, ROW_INDENT, CALLOUT_GAP / 2, ROW_INDENT));
         row.add(box);
         fixRowHeight(row);
         return row;

@@ -134,6 +134,13 @@ heading) in a card; standalone table and curve pages keep it. The card's content
 layout, east panel or first row must go through it. `TriggerImageHelper.addTriggerPanelExtras` gets
 the panel's name explicitly because the body has none.
 
+`[tag:setting_row_squeeze]` `SettingRowLayout` keeps a setting row on one line while its drop-down
+editor can give up to `SQUEEZE_SHARE` of its preferred width, and only then wraps the editor under
+the label. Without it, a pin row (drop-down plus Pinout button) in a column narrowed by a trigger
+picture wraps while its neighbours stay inline, and the editors no longer line up. Text fields
+are never squeezed. Callout rows ('!' and '#' INI lines) use `CalibrationFieldFactory.ROW_INDENT`
+on both sides, so the box starts where setting names start, with `CALLOUT_GAP` between callouts.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as

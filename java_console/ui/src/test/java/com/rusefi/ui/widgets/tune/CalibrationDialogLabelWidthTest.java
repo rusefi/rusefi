@@ -48,7 +48,9 @@ class CalibrationDialogLabelWidthTest {
             CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
             widget.update("engineChars", ini, image);
             JScrollPane scroll = new JScrollPane(widget.getViewportPane());
-            for (int width : new int[]{1200, 490, 460}) {
+            boolean squeezedSeen = false;
+            boolean wrappedSeen = false;
+            for (int width : new int[]{1200, 490, 460, 380, 320, 280}) {
                 scroll.setSize(width, 800);
                 for (int pass = 0; pass < 2; pass++) {
                     // the second pass sees the rows' heights at their new widths
@@ -61,18 +63,28 @@ class CalibrationDialogLabelWidthTest {
                 assertNotNull(combo);
                 assertTrue(combo.getX() + combo.getWidth() <= row.getWidth(), width + ": the editor is inside its row");
                 assertTrue(combo.getY() + combo.getHeight() <= row.getHeight(), width + ": the row is tall enough");
-                if (width < 1200) {
-                    assertTrue(combo.getY() >= label.getY() + label.getHeight(), "A narrow row puts the editor under the label");
+                boolean wrapped = combo.getY() >= label.getY() + label.getHeight();
+                if (width == 1200) {
+                    assertFalse(wrapped, "A wide row keeps one line");
+                    assertEquals(combo.getPreferredSize().width, combo.getWidth());
+                } else if (!wrapped) {
+                    // [tag:setting_row_squeeze] a little short of room: the drop-down gives some width first
+                    squeezedSeen = true;
+                    assertTrue(combo.getX() >= label.getX() + label.getWidth(), width + ": beside its label");
+                    assertTrue(combo.getWidth() >= combo.getPreferredSize().width * (1 - SettingRowLayout.SQUEEZE_SHARE) - 1,
+                        width + ": not narrower than the squeeze allows");
+                    assertTrue(combo.getWidth() < combo.getPreferredSize().width, width + ": narrower than it would like");
+                } else {
+                    wrappedSeen = true;
                     assertEquals(label.getX(), combo.getX(), "The editor lines up with its label");
                     // The titled panel and scroll pane can leave less than the editor's preferred width.
                     int available = row.getWidth() - row.getInsets().right - label.getX();
                     assertEquals(Math.min(combo.getPreferredSize().width, available), combo.getWidth(),
                         width + ": the wrapped editor only shrinks when necessary");
-                } else {
-                    assertEquals(combo.getPreferredSize().width, combo.getWidth());
-                    assertTrue(combo.getX() > label.getX() + label.getWidth(), "A wide row keeps one line");
                 }
             }
+            assertTrue(squeezedSeen, "some width keeps the row on one line with a narrower drop-down");
+            assertTrue(wrappedSeen, "a narrow row puts the editor under the label");
         });
     }
 
