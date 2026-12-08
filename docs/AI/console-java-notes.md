@@ -130,7 +130,10 @@ curves that can take the page) into those cells: always shown, muted until hover
 detach button is an ordinary button at the right end of the page's own header line, after "About
 this page" (`[tag:page_detach_button]`); a page without that link gets a header line for the
 button alone, hidden while the page cannot be detached. The header line is kept when a panel is
-maximized, so no panel button can end up under the detach button. In the main Tuning view the
+maximized, so no panel button can end up under the detach button. The page line's right end is
+indented by a card's `GradientTitleBorder.PADDING` plus `PanelMaximizer.ActionsCell.GAP`, so its
+buttons end on the same vertical line as the right-hand panel's buttons below
+(`[tag:header_buttons_column]`). In the main Tuning view the
 same line names the page on the left (`[tag:page_title_bar]`, `CalibrationDialogWidget.PAGE_TITLE`):
 `CalibrationPanelWorkspace.panelTitle`, the dialog's title or else its menu entry's label, as
 used for detached window titles. Detached windows leave it out, since their title bar names the

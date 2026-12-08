@@ -680,9 +680,14 @@ public class CalibrationDialogWidget {
             label.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 8));
             pageToolbar.add(label);
         }
+        JPanel links = (JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.EAST);
+        // [tag:header_buttons_column] indented like a panel's own header buttons (its border's padding
+        // and the actions cell's end gap), so the page's buttons line up above the panels' buttons
+        links.setBorder(BorderFactory.createEmptyBorder(0, 0, 0,
+            GradientTitleBorder.PADDING + PanelMaximizer.ActionsCell.GAP));
         if (detachButton != null) {
             // [tag:page_detach_button] in the header line, so no panel's buttons can end up under it
-            ((JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.EAST)).add(detachButton);
+            links.add(detachButton);
         }
         return body;
     }
