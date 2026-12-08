@@ -48,6 +48,7 @@ public class IniFileReader {
                 eventTriggers,
                 requiresPowerCycle,
                 maintainedPcVariableExpressions,
+                maintainedConstantExpressions,
                 pcVariableDefaults,
                 pcScalarVariables,
                 pcVariableNames);
@@ -66,6 +67,8 @@ public class IniFileReader {
     /** [ConstantsExtensions] {@code requiresPowerCycle = name}: settings applied only after a restart. */
     private final List<String> requiresPowerCycle = new ArrayList<>();
     private final Map<String, String> maintainedPcVariableExpressions = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    /** [tag:maintained_ecu_constant] */
+    private final Map<String, String> maintainedConstantExpressions = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, Double> pcVariableDefaults = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> pcScalarVariables = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> pcVariableNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -551,6 +554,12 @@ public class IniFileReader {
         }
         String name = list.get(1);
         if (!pcScalarVariables.contains(name)) {
+            if ("maintainConstantValue".equalsIgnoreCase(list.getFirst())) {
+                if (!(secondaryIniFields.get(name) instanceof PcVariableArrayIniField)) {
+                    maintainedConstantExpressions.put(name, list.get(2));
+                }
+                return;
+            }
             handleDefaultValue(list);
             return;
         }
@@ -652,7 +661,14 @@ public class IniFileReader {
         list.removeFirst(); // "commandButton"
         String uiName = list.removeFirst();
         String command = list.removeFirst();
-        DialogModel.Command cmd = new DialogModel.Command(uiName, command);
+        String enableExpression = null;
+        for (String token : list) {
+            if (PanelModel.isExpression(token)) {
+                enableExpression = token;
+                break;
+            }
+        }
+        DialogModel.Command cmd = new DialogModel.Command(uiName, command, enableExpression);
         commandsOfCurrentDialog.add(cmd);
         orderedEntriesOfCurrentDialog.add(new DialogModel.DialogEntry(DialogModel.DialogEntry.Kind.COMMAND, cmd));
     }

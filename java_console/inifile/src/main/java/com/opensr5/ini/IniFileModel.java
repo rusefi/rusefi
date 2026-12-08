@@ -144,6 +144,16 @@ public interface IniFileModel {
         return Collections.emptyMap();
     }
 
+    /**
+     * [tag:maintained_ecu_constant] [ConstantsExtensions] {@code maintainConstantValue} of ECU
+     * settings, keyed by setting name. The tuning software keeps each setting equal to its
+     * expression: this is how a calibration command returns its result through the
+     * {@code calibrationMode}/{@code calibrationValue} output channels.
+     */
+    default Map<String, String> getMaintainedConstantExpressions() {
+        return Collections.emptyMap();
+    }
+
     /** PC scalar defaults from [ConstantsExtensions], keyed by PC variable name. */
     default Map<String, Double> getPcVariableDefaults() {
         return Collections.emptyMap();

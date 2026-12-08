@@ -40,6 +40,7 @@ public class ImmutableIniFileModel implements IniFileModel {
     private final List<EventTriggerModel> eventTriggers;
     private final Set<String> requiresPowerCycle;
     private final Map<String, String> maintainedPcVariableExpressions;
+    private final Map<String, String> maintainedConstantExpressions;
     private final Map<String, Double> pcVariableDefaults;
     private final Set<String> pcScalarVariables;
     private final Set<String> pcVariableNames;
@@ -90,6 +91,7 @@ public class ImmutableIniFileModel implements IniFileModel {
                                   List<EventTriggerModel> eventTriggers,
                                   Collection<String> requiresPowerCycle,
                                   Map<String, String> maintainedPcVariableExpressions,
+                                  Map<String, String> maintainedConstantExpressions,
                                   Map<String, Double> pcVariableDefaults,
                                   Collection<String> pcScalarVariables,
                                   Collection<String> pcVariableNames) {
@@ -142,6 +144,7 @@ public class ImmutableIniFileModel implements IniFileModel {
         powerCycle.addAll(requiresPowerCycle);
         this.requiresPowerCycle = Collections.unmodifiableSet(powerCycle);
         this.maintainedPcVariableExpressions = copyWithCaseInsensitiveKeys(maintainedPcVariableExpressions);
+        this.maintainedConstantExpressions = copyWithCaseInsensitiveKeys(maintainedConstantExpressions);
         this.pcVariableDefaults = copyWithCaseInsensitiveKeys(pcVariableDefaults);
         TreeSet<String> pcScalars = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         pcScalars.addAll(pcScalarVariables);
@@ -445,6 +448,11 @@ public class ImmutableIniFileModel implements IniFileModel {
     @Override
     public Map<String, String> getMaintainedPcVariableExpressions() {
         return maintainedPcVariableExpressions;
+    }
+
+    @Override
+    public Map<String, String> getMaintainedConstantExpressions() {
+        return maintainedConstantExpressions;
     }
 
     @Override

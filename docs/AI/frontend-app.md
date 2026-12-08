@@ -186,6 +186,28 @@ session `ConfigurationImage`; field widgets read and write values through
 the INI's offsets, types, scales, and units. Sections can be detached into
 separate windows and restored with the window layout.
 
+Enable and visibility conditions of dialog rows, including `commandButton`
+rows, are evaluated in `CalibrationDialogWidget` against the working image
+and the latest output-channel values (`ExpressionEvaluator.resolveLiveVariables`).
+The widget subscribes to the output channels its shown conditions use, so a
+row follows live state such as `hasIgnitionVoltage` while its page is active.
+Named conditions declared under `[OutputChannels]`, such as `isPpsPrimary`,
+resolve to 1 or 0. A condition that cannot be evaluated, for example before
+any output data arrives, leaves the row enabled and visible.
+
+Calibration commands return their result through output channels
+(`[tag:maintained_ecu_constant]`). The firmware publishes `calibrationMode`
+with `calibrationValue`/`calibrationValue2` for a short time, and the INI's
+`[ConstantsExtensions]` `maintainConstantValue = setting, { expression }`
+entries say which setting takes the value. `IniFileModel.getMaintainedConstantExpressions`
+holds the entries for ECU settings; entries for `[PcVariables]` stay in
+`getMaintainedPcVariableExpressions`. An active `CalibrationDialogWidget`
+evaluates them when their output channels change, writes changed main-page
+scalar settings into its working image, redraws the page and reports one
+ordinary edit, which reaches undo and the ECU like a typed value. Nothing is
+applied while no Tuning page is active, so a result reported during that
+time is not captured.
+
 The tune image has several distinct meanings:
 
 | Image or state | What it represents |

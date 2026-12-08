@@ -30,7 +30,7 @@ import static org.mockito.Mockito.mock;
  * </pre>
  * The ECU answers such a command by publishing {@code calibrationMode} and {@code calibrationValue}
  * output channels, see {@code tunerstudio_calibration_channel.cpp}; the tuning software copies the
- * value into the setting. These tests pin how the Console handles both halves of that contract.
+ * value into the setting.
  */
 class CommandButtonCalibrationTest {
     private static final int CAL_MODE_NONE = 0;
@@ -77,12 +77,11 @@ class CommandButtonCalibrationTest {
         + "{ hasIgnitionVoltage && isEtb1Enabled && isTps1Primary && calibrationMode == " + CAL_MODE_NONE + "}\n";
 
     /**
-     * TunerStudio greys "Grab Idle/Up" out while no pedal input is assigned, and with it
+     * "Grab Idle/Up" is greyed out while no pedal input is assigned, and with it
      * {@code isPpsPrimary} false.
-     * todo: the Console drops the commandButton enable condition, so the button stays clickable
      */
     @Test
-    void commandButtonStaysEnabledWhenItsSettingConditionIsFalse() throws Throwable {
+    void commandButtonFollowsItsSettingCondition() throws Throwable {
         IniFileModel ini = parse();
         publish(ini, true, CAL_MODE_NONE, 0);
         SwingUtilities.invokeAndWait(() -> {
@@ -90,10 +89,9 @@ class CommandButtonCalibrationTest {
             try {
                 // no pedal input assigned: throttlePedalPositionAdcChannel == 0
                 widget.update("pedalSensor", ini, ConfigurationImageTestHelper.newLittleEndian(IMAGE_SIZE));
-                JButton grab = findButton(widget.getContentPane(), GRAB);
-                assertNotNull(grab);
-                // bad behavior: expected disabled
-                assertTrue(grab.isEnabled());
+                assertFalse(findButton(widget.getContentPane(), GRAB).isEnabled());
+                widget.update("pedalSensor", ini, calibratableImage());
+                assertTrue(findButton(widget.getContentPane(), GRAB).isEnabled());
             } finally {
                 widget.destroy();
             }
@@ -101,12 +99,11 @@ class CommandButtonCalibrationTest {
     }
 
     /**
-     * TunerStudio greys the calibration buttons out without ignition voltage, and "Auto Calibrate"
+     * The calibration buttons are greyed out without ignition voltage, and "Auto Calibrate"
      * also while another calibration is reported by {@code calibrationMode}.
-     * todo: the Console does not follow live output channels for commandButton either
      */
     @Test
-    void commandButtonStaysEnabledWhenItsLiveConditionIsFalse() throws Throwable {
+    void commandButtonFollowsItsLiveCondition() throws Throwable {
         IniFileModel ini = parse();
         AtomicReference<CalibrationDialogWidget> ref = new AtomicReference<>();
         try {
@@ -118,16 +115,19 @@ class CommandButtonCalibrationTest {
             });
 
             publish(ini, false, CAL_MODE_NONE, 0);
-            SwingUtilities.invokeAndWait(() -> {
-                JButton autoCalibrate = findButton(ref.get().getContentPane(), AUTO_CALIBRATE);
-                assertNotNull(autoCalibrate);
-                // bad behavior: no ignition voltage, expected disabled
-                assertTrue(autoCalibrate.isEnabled());
-            });
+            SwingUtilities.invokeAndWait(() ->
+                assertFalse(findButton(ref.get().getContentPane(), AUTO_CALIBRATE).isEnabled(), "no ignition voltage"));
+
+            publish(ini, true, CAL_MODE_NONE, 0);
+            SwingUtilities.invokeAndWait(() ->
+                assertTrue(findButton(ref.get().getContentPane(), AUTO_CALIBRATE).isEnabled()));
 
             publish(ini, true, CAL_MODE_TPS1_MAX, 870);
             SwingUtilities.invokeAndWait(() ->
-                // bad behavior: calibration in progress, expected disabled
+                assertFalse(findButton(ref.get().getContentPane(), AUTO_CALIBRATE).isEnabled(), "calibration in progress"));
+
+            publish(ini, true, CAL_MODE_NONE, 0);
+            SwingUtilities.invokeAndWait(() ->
                 assertTrue(findButton(ref.get().getContentPane(), AUTO_CALIBRATE).isEnabled()));
         } finally {
             destroy(ref);
@@ -136,11 +136,10 @@ class CommandButtonCalibrationTest {
 
     /**
      * "Grab Idle/Up" makes the ECU report {@code calibrationMode == PedalMin} with the measured
-     * voltage; TunerStudio then stores that voltage as "Up (idle) voltage".
-     * todo: the Console never applies maintainConstantValue to a setting, so the grab has no effect
+     * voltage, which is then stored as "Up (idle) voltage".
      */
     @Test
-    void grabbedPedalVoltageIsNotCopiedIntoTheSetting() throws Throwable {
+    void grabbedPedalVoltageIsCopiedIntoTheSetting() throws Throwable {
         IniFileModel ini = parse();
         AtomicReference<CalibrationDialogWidget> ref = new AtomicReference<>();
         AtomicInteger configChanges = new AtomicInteger();
@@ -153,11 +152,25 @@ class CommandButtonCalibrationTest {
                 widget.setActive(true);
             });
 
+            publish(ini, true, CAL_MODE_NONE, 0.75f);
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(0f, pedalUpVoltage(ref.get().getWorkingImage()), "nothing is grabbed without the command");
+                assertEquals(0, configChanges.get());
+            });
+
             publish(ini, true, CAL_MODE_PEDAL_MIN, 0.75f);
             SwingUtilities.invokeAndWait(() -> {
-                // bad behavior: expected 0.75
-                assertEquals(0f, pedalUpVoltage(ref.get().getWorkingImage()));
-                assertEquals(0, configChanges.get());
+                assertEquals(0.75f, pedalUpVoltage(ref.get().getWorkingImage()));
+                assertEquals(1, configChanges.get());
+                assertEquals("0.75", findTextField(ref.get().getContentPane()).getText());
+            });
+
+            // the ECU keeps reporting the grab for a while: one edit only
+            publish(ini, true, CAL_MODE_PEDAL_MIN, 0.75f);
+            publish(ini, true, CAL_MODE_NONE, 0.75f);
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(0.75f, pedalUpVoltage(ref.get().getWorkingImage()));
+                assertEquals(1, configChanges.get());
             });
         } finally {
             destroy(ref);
@@ -167,10 +180,9 @@ class CommandButtonCalibrationTest {
     /**
      * ETB auto calibration reports its results one after another through the same channels,
      * here the primary sensor "fully open" reading.
-     * todo: the Console leaves the setting untouched, so the calibration result is lost
      */
     @Test
-    void etbAutoCalibrationResultIsNotCopiedIntoTheSetting() throws Throwable {
+    void etbAutoCalibrationResultIsCopiedIntoTheSetting() throws Throwable {
         IniFileModel ini = parse();
         AtomicReference<CalibrationDialogWidget> ref = new AtomicReference<>();
         AtomicInteger configChanges = new AtomicInteger();
@@ -185,27 +197,25 @@ class CommandButtonCalibrationTest {
 
             publish(ini, true, CAL_MODE_TPS1_MAX, 870);
             SwingUtilities.invokeAndWait(() -> {
-                // bad behavior: expected 870
-                assertEquals(0, ByteBuffer.wrap(ref.get().getWorkingImage().getContent())
+                assertEquals(870, ByteBuffer.wrap(ref.get().getWorkingImage().getContent())
                     .order(ByteOrder.LITTLE_ENDIAN).getShort(TPS_MAX_OFFSET));
-                assertEquals(0, configChanges.get());
+                assertEquals(1, configChanges.get());
+                assertFalse(findButton(ref.get().getContentPane(), AUTO_CALIBRATE).isEnabled(), "calibration in progress");
             });
         } finally {
             destroy(ref);
         }
     }
 
-    /**
-     * todo: the .ini model keeps maintainConstantValue only for [PcVariables], the ECU settings
-     * that calibration commands maintain are discarded while reading
-     */
     @Test
-    void maintainConstantValueOfEcuSettingIsNotKeptByTheIniModel() throws Throwable {
+    void maintainConstantValueOfEcuSettingIsKeptByTheIniModel() throws Throwable {
         IniFileModel ini = parse();
         assertTrue(ini.findIniField("throttlePedalUpVoltage").isPresent());
-        // bad behavior: expected the expression to be available to the Console
-        assertFalse(ini.getMaintainedPcVariableExpressions().containsKey("throttlePedalUpVoltage"));
-        assertFalse(ini.getMaintainedPcVariableExpressions().containsKey("tpsMax"));
+        assertEquals("{ (calibrationMode == 12 ) ? calibrationValue  : throttlePedalUpVoltage }",
+            ini.getMaintainedConstantExpressions().get("throttlePedalUpVoltage"));
+        assertTrue(ini.getMaintainedConstantExpressions().containsKey("tpsMax"));
+        // ECU settings are not PC variables
+        assertTrue(ini.getMaintainedPcVariableExpressions().isEmpty());
     }
 
     /** Pedal, TPS and ETB all configured: only live conditions remain. */
@@ -245,6 +255,21 @@ class CommandButtonCalibrationTest {
                 ref.get().destroy();
             }
         });
+    }
+
+    private static JTextField findTextField(Container container) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JTextField) {
+                return (JTextField) component;
+            }
+            if (component instanceof Container) {
+                JTextField nested = findTextField((Container) component);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        }
+        return null;
     }
 
     private static JButton findButton(Container container, String text) {

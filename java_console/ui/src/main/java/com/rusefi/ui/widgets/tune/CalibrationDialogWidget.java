@@ -84,6 +84,12 @@ public class CalibrationDialogWidget {
     private IniFileModel currentIniFileModel;
     private int fieldRowVerticalMargin = 3;
     private final List<ExpressionRow> expressionRows = new ArrayList<>();
+    /** Output channels that the shown rows' conditions depend on. */
+    private final Set<String> liveExpressionChannels = new LinkedHashSet<>();
+    /** [tag:maintained_ecu_constant] Output channels that maintained settings are computed from. */
+    private final Set<String> maintainedConstantChannels = new LinkedHashSet<>();
+    /** Values of {@link #maintainedConstantChannels} that were last applied, null to apply again. */
+    private double[] maintainedConstantInputs;
     private final List<IndicatorPanel> indicatorPanels = new ArrayList<>();
     private final List<ReadoutLabelEntry> readoutEntries = new ArrayList<>();
     private final List<GaugeReadoutEntry> gaugeReadoutEntries = new ArrayList<>();
@@ -495,11 +501,8 @@ public class CalibrationDialogWidget {
         });
         // Refresh readouts whenever the ECU sends new output-channel data.
         // Indicator panels register their own SensorCentral listeners independently.
-        readoutListenerToken = SensorCentral.getInstance().addListener(() -> {
-            if (!readoutEntries.isEmpty() || !gaugeReadoutEntries.isEmpty()) {
-                SwingUtilities.invokeLater(this::refreshReadouts);
-            }
-        }, new SensorSubscription());
+        readoutListenerToken = SensorCentral.getInstance().addListener(
+            () -> SwingUtilities.invokeLater(this::onLiveData), new SensorSubscription());
         readoutListenerToken.setActive(false);
     }
 
@@ -1053,9 +1056,18 @@ public class CalibrationDialogWidget {
                     renderRuntimeValue(container, entry.getAs(DialogModel.Field.class), iniFileModel, ci);
                     break;
                 case COMMAND:
-                    container.add(CalibrationFieldFactory.createCommandRow(
-                        entry.getAs(DialogModel.Command.class),
-                        buildCommandExecutor(entry.getAs(DialogModel.Command.class).getCommand())));
+                    DialogModel.Command command = entry.getAs(DialogModel.Command.class);
+                    JPanel commandRow = CalibrationFieldFactory.createCommandRow(command,
+                        buildCommandExecutor(command.getCommand()));
+                    if (command.getEnableExpression() != null) {
+                        ExpressionRow exprRow = new ExpressionRow(commandRow, command.getEnableExpression(), null);
+                        expressionRows.add(exprRow);
+                        ConfigurationImage evalImage = workingImage != null ? workingImage : ci;
+                        if (evalImage != null) {
+                            applyExpressionState(exprRow, iniFileModel, evalImage);
+                        }
+                    }
+                    container.add(commandRow);
                     break;
                 case INDICATOR:
                     pendingIndicators.add(entry.getAs(IndicatorModel.class));
@@ -1346,6 +1358,108 @@ public class CalibrationDialogWidget {
         container.add(gaugePanel);
     }
 
+    /** Output channels, not settings, that an expression depends on, through named expressions as well. */
+    private void collectLiveChannels(String expression, Set<String> channels) {
+        if (expression != null) {
+            collectLiveChannels(expression, channels, new HashSet<>());
+        }
+    }
+
+    private void collectLiveChannels(String expression, Set<String> channels, Set<String> visited) {
+        IniFileModel ini = currentIniFileModel;
+        for (String name : ExpressionEvaluator.extractVariables(expression)) {
+            if (!visited.add(name.toLowerCase(Locale.ROOT)) || ini.getPcVariableNames().contains(name)
+                || ini.findIniField(name).isPresent()) {
+                continue;
+            }
+            String nested = ini.getExpressionOutputChannel(name);
+            if (nested != null) {
+                collectLiveChannels(nested, channels, visited);
+            } else {
+                channels.add(name);
+            }
+        }
+    }
+
+    /** @return the output channel value last received from the ECU, null for settings and unknown names */
+    private static Double liveValue(IniFileModel ini, String name) {
+        if (ini.findIniField(name).isPresent()) {
+            return null;
+        }
+        double value = SensorCentral.getInstance().getValue(name);
+        return Double.isNaN(value) ? null : value;
+    }
+
+    private void onLiveData() {
+        if (!active) {
+            return;
+        }
+        if (!readoutEntries.isEmpty() || !gaugeReadoutEntries.isEmpty()) {
+            refreshReadouts();
+        }
+        if (!liveExpressionChannels.isEmpty()) {
+            applyExpressions();
+        }
+        applyMaintainedConstants();
+    }
+
+    /**
+     * [tag:maintained_ecu_constant] Copies what the ECU reports into the settings the .ini maintains
+     * from output channels, such as a grabbed pedal voltage. Runs when those channels change.
+     */
+    private void applyMaintainedConstants() {
+        IniFileModel ini = currentIniFileModel;
+        if (workingImage == null || ini == null || maintainedConstantChannels.isEmpty()) {
+            return;
+        }
+        double[] inputs = new double[maintainedConstantChannels.size()];
+        int index = 0;
+        for (String channel : maintainedConstantChannels) {
+            inputs[index++] = SensorCentral.getInstance().getValue(channel);
+        }
+        if (Arrays.equals(inputs, maintainedConstantInputs)) {
+            return;
+        }
+        maintainedConstantInputs = inputs;
+        boolean changed = false;
+        for (Map.Entry<String, String> entry : ini.getMaintainedConstantExpressions().entrySet()) {
+            IniField field = ini.findIniField(entry.getKey()).orElse(null);
+            if (field == null || !ExpressionEvaluator.containsMainPageField(workingImage, field)) {
+                continue;
+            }
+            Double value = ExpressionEvaluator.tryEvaluateWithContext(entry.getValue(),
+                ExpressionEvaluator.resolveLiveVariables(entry.getValue(), ini, workingImage, name -> liveValue(ini, name)));
+            // an expression that selects the setting itself changes nothing
+            if (value == null || value.isNaN() || value.isInfinite()
+                || value.equals(workingImage.readNumericValue(field))) {
+                continue;
+            }
+            byte[] content = workingImage.getContent();
+            byte[] before = Arrays.copyOfRange(content, field.getOffset(), field.getOffset() + field.getSize());
+            try {
+                ConfigurationImageGetterSetter.setValue2(field, workingImage, field.getName(), Double.toString(value));
+            } catch (RuntimeException e) {
+                log.warn("Maintained value " + value + " not stored in " + field.getName() + ": " + e);
+                System.arraycopy(before, 0, content, field.getOffset(), before.length);
+                continue;
+            }
+            changed |= !Arrays.equals(before,
+                Arrays.copyOfRange(content, field.getOffset(), field.getOffset() + field.getSize()));
+        }
+        if (!changed) {
+            return;
+        }
+        double[] applied = maintainedConstantInputs;
+        if (currentViewRestorer != null) {
+            // show the new values; the same ECU report must not be applied again after the redraw
+            currentViewRestorer.run();
+            maintainedConstantInputs = applied;
+        }
+        if (onConfigChange != null) {
+            onConfigChange.accept(workingImage);
+        }
+    }
+
     private void clearLiveComponents() {
         for (IndicatorPanel indicatorPanel : indicatorPanels) {
             indicatorPanel.destroy();
@@ -1382,6 +1496,23 @@ public class CalibrationDialogWidget {
                 }
             }
         }
+        // conditions and maintained settings follow output channels too
+        liveExpressionChannels.clear();
+        maintainedConstantChannels.clear();
+        maintainedConstantInputs = null;
+        if (currentIniFileModel != null) {
+            for (ExpressionRow exprRow : expressionRows) {
+                collectLiveChannels(exprRow.enableExpression, liveExpressionChannels);
+                collectLiveChannels(exprRow.visibleExpression, liveExpressionChannels);
+            }
+            if (workingImage != null) {
+                for (String expression : currentIniFileModel.getMaintainedConstantExpressions().values()) {
+                    collectLiveChannels(expression, maintainedConstantChannels);
+                }
+            }
+        }
+        channels.addAll(liveExpressionChannels);
+        channels.addAll(maintainedConstantChannels);
         hasReadoutDemand = !channels.isEmpty();
         readoutListenerToken.setSubscription(new SensorSubscription(channels.toArray(new String[0])));
         readoutListenerToken.setActive(active && hasReadoutDemand);
@@ -1830,9 +1961,10 @@ public class CalibrationDialogWidget {
         }
     }
 
-    //TODO: inline
+    /** A condition may mix settings with output channels, such as "has ignition voltage". */
     private Boolean evaluateFieldExpression(String expression, IniFileModel iniFileModel, ConfigurationImage ci) {
-        return ExpressionEvaluator.evaluateBooleanExpression(expression, iniFileModel, ci);
+        return ExpressionEvaluator.evaluateBooleanExpression(expression,
+            ExpressionEvaluator.resolveLiveVariables(expression, iniFileModel, ci, name -> liveValue(iniFileModel, name)));
     }
 
     private static void setComponentsEnabled(Container container, boolean enabled) {

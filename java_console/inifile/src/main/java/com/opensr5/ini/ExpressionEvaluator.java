@@ -443,7 +443,20 @@ public class ExpressionEvaluator {
             outputValues);
     }
 
-    static boolean containsMainPageField(@Nullable ConfigurationImage image, IniField field) {
+    /**
+     * Resolve an expression against PC variables, live output channels and the main ECU
+     * configuration image, the way the tuning software evaluates a condition while connected.
+     *
+     * @param outputValue current value of an output channel by name, null when not known
+     */
+    public static Map<String, Double> resolveLiveVariables(String expression, IniFileModel ini,
+                                                           @Nullable ConfigurationImage ci,
+                                                           Function<String, Double> outputValue) {
+        return resolveVariables(expression, ini,
+            field -> containsMainPageField(ci, field) ? ci.readNumericValue(field) : null, outputValue);
+    }
+
+    public static boolean containsMainPageField(@Nullable ConfigurationImage image, IniField field) {
         return image != null && field.getPageIndex() == 0 && field.getOffset() >= 0 && field.getSize() >= 0
             && field.getOffset() <= image.getSize() - field.getSize();
     }
@@ -451,19 +464,27 @@ public class ExpressionEvaluator {
     /** Resolve an expression against PC variables and a caller's page-aware ECU value lookup. */
     public static Map<String, Double> resolveVariables(String expression, IniFileModel ini,
                                                         Function<IniField, Double> ecuValue) {
-        return resolveVariables(expression, ini, ecuValue, Collections.emptyMap());
+        return resolveVariables(expression, ini, ecuValue, name -> null);
     }
 
     private static Map<String, Double> resolveVariables(String expression, IniFileModel ini,
                                                          Function<IniField, Double> ecuValue, Map<String, Double> outputValues) {
+        return resolveVariables(expression, ini, ecuValue, outputValues::get);
+    }
+
+    private static Map<String, Double> resolveVariables(String expression, IniFileModel ini,
+                                                         Function<IniField, Double> ecuValue,
+                                                         Function<String, Double> outputValues) {
         return resolveSavedVariables(expression, ini, name -> {
             if (ini.getPcVariableNames().contains(name)) {
                 return null; // PC definitions have no ECU bytes or live output value.
             }
-            Double output = outputValues.get(name);
+            Double output = outputValues.apply(name);
             return output != null ? output : ini.findIniField(name).map(ecuValue).orElse(null);
         });
     }
+
+    private static final java.util.regex.Pattern CONDITION_OPERATOR = java.util.regex.Pattern.compile("[=!<>]|&&|\\|\\|");
 
     /** Explicit values take precedence over INI defaults, maintained PC variables and derived channels. */
     public static Map<String, Double> resolveSavedVariables(String expression, IniFileModel ini, Function<String, Double> valueByName) {
@@ -487,7 +508,15 @@ public class ExpressionEvaluator {
                 } else if (value == null && !ini.getPcVariableNames().contains(name)) {
                     String channel = ini.getExpressionOutputChannel(name);
                     if (channel != null) {
-                        value = tryEvaluateWithContext(channel, resolveVariables(channel, ini, valueByName, resolving));
+                        Map<String, Double> channelContext = resolveVariables(channel, ini, valueByName, resolving);
+                        value = tryEvaluateWithContext(channel, channelContext);
+                        if (value == null && CONDITION_OPERATOR.matcher(channel).find()) {
+                            // a named condition such as isPpsPrimary = { pedalInput != 0 }
+                            Boolean condition = evaluateBooleanExpression(channel, channelContext);
+                            if (condition != null) {
+                                value = condition ? 1.0 : 0.0;
+                            }
+                        }
                     }
                 }
                 if (value != null) {
