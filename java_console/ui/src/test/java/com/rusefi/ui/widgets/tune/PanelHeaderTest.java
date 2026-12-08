@@ -70,9 +70,13 @@ class PanelHeaderTest {
         SwingUtilities.invokeAndWait(() -> {
             CalibrationDialogWidget widget = page(null, "settings", null, "settings2", null);
             layout(new JScrollPane(widget.getViewportPane()), WIDTH, HEIGHT);
-            JComponent panel = (JComponent) find(widget.getContentPane(), "Settings");
-            assertEquals(LINE_BOTTOM, panel.getInsets().top);
+            JPanel panel = (JPanel) find(widget.getContentPane(), "Settings");
             assertNull(find(panel, "topicHelpButton"));
+            // the title line is a header row of its own height, so the settings start where they did
+            Component field = find(panel, JComboBox.class);
+            Rectangle inPanel = SwingUtilities.convertRectangle(field.getParent(), field.getBounds(), panel);
+            assertTrue(inPanel.y >= LINE_BOTTOM, "below the title line");
+            assertTrue(inPanel.y < LINE_BOTTOM + 16);
         });
     }
 

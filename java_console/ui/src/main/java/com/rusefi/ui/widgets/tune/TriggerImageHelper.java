@@ -233,7 +233,14 @@ public class TriggerImageHelper {
     }
 
     public void addTriggerPanelExtras(JPanel panel) {
-        String name = panel.getName();
+        addTriggerPanelExtras(panel, panel.getName());
+    }
+
+    /**
+     * @param name the trigger panel's name, given separately because {@code panel} may be the
+     *             unnamed body below the panel's header row
+     */
+    public void addTriggerPanelExtras(JPanel panel, String name) {
         if (!isTriggerPanel(name, name)) {
             return;
         }

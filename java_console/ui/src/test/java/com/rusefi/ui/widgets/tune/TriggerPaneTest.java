@@ -101,6 +101,7 @@ public class TriggerPaneTest {
     }
 
     private JPanel getEastPanel(JPanel panelWidget) {
+        panelWidget = CalibrationDialogWidget.panelBody(panelWidget);
         if (panelWidget.getLayout() instanceof BorderLayout) {
             Component east = ((BorderLayout) panelWidget.getLayout()).getLayoutComponent(BorderLayout.EAST);
             if (east instanceof JPanel) {
@@ -145,6 +146,52 @@ public class TriggerPaneTest {
         }
         assertNotNull(panelWidget, "Should find a sub-panel named 'Sub Panel'");
         assertTrue(hasEastPanel(panelWidget), "Should find a trigger preview beside the Primary Trigger sub-panel");
+    }
+
+    /** A trigger panel with "About this section" keeps its preview: it goes into the body below the header. */
+    @Test
+    public void triggerPanelWithTopicHelpKeepsItsPreview() throws IniParsingException {
+        String string = "[Constants]\n" +
+            "signature = \"rusEFI\"\n" +
+            "ochBlockSize = 100\n" +
+            "nPages = 1\n" +
+            "pageSize = 100\n" +
+            "pageReadCommand = \"r\"\n" +
+            "page = 1\n" +
+            "trigger_type = scalar, U08, 3, \"\", 1, 0, 0, 255, 0\n" +
+            "[SettingContextHelp]\n" +
+            "; SettingContextHelpEnd\n" +
+            "\n" +
+            "\tdialog = trigger_primary, \"Primary Trigger\"\n" +
+            "\t\ttopicHelp = \"https://wiki.rusefi.com/Trigger\"\n" +
+            "\t\tfield = \"Trigger type\", trigger_type\n" +
+            "\tdialog = triggerConfiguration, \"\", xAxis\n" +
+            "\t\tpanel = trigger_primary\n";
+
+        RawIniFile lines = IniFileReaderUtil.read(new java.io.ByteArrayInputStream(string.getBytes()));
+        IniFileModel model = IniFileReaderUtil.readIniFile(lines, "test3.ini", new com.opensr5.ini.IniFileMetaInfoImpl(lines));
+        CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
+        widget.update("triggerConfiguration", model, ConfigurationImageTestHelper.newLittleEndian(new byte[100]));
+
+        JPanel primaryPanel = findPanelByName(widget.getContentPane(), "Primary Trigger");
+        assertNotNull(primaryPanel);
+        assertNotNull(findByName(primaryPanel, "topicHelpButton"), "the panel has topic help");
+        assertTrue(hasEastPanel(primaryPanel), "Should find a crank preview beside the Primary Trigger fields");
+    }
+
+    private static Component findByName(Container container, String name) {
+        for (Component c : container.getComponents()) {
+            if (name.equals(c.getName())) {
+                return c;
+            }
+            if (c instanceof Container) {
+                Component found = findByName((Container) c, name);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     @Test
@@ -221,6 +268,7 @@ public class TriggerPaneTest {
     }
 
     private boolean hasEastPanel(JPanel panelWidget) {
+        panelWidget = CalibrationDialogWidget.panelBody(panelWidget);
         if (panelWidget.getLayout() instanceof BorderLayout) {
             Component east = ((BorderLayout) panelWidget.getLayout()).getLayoutComponent(BorderLayout.EAST);
             return east instanceof JPanel;
