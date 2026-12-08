@@ -1873,9 +1873,6 @@ float getConfigValueByHash(const int hash) {
 // tunerStudioSerialSpeed
 		case 1467553180:
 			return engineConfiguration->tunerStudioSerialSpeed;
-// anotherCiTest
-		case -283215870:
-			return engineConfiguration->anotherCiTest;
 // tcu_rangeSensorBiasResistor
 		case -1480283119:
 			return engineConfiguration->tcu_rangeSensorBiasResistor;
@@ -5557,11 +5554,6 @@ bool setConfigValueByName(const char *name, float value) {
 		case 1467553180:
 	{
 		engineConfiguration->tunerStudioSerialSpeed = (int)value;
-		return 1;
-	}
-		case -283215870:
-	{
-		engineConfiguration->anotherCiTest = (int)value;
 		return 1;
 	}
 		case -1480283119:

@@ -2275,9 +2275,6 @@ const ConfigParameter allParameters[] = {
 	{ 0xEEC19491, // injectorSecondary.flow
 		[]() -> float { return engineConfiguration->injectorSecondary.flow; },
 		[](float value) { engineConfiguration->injectorSecondary.flow = value; } },
-	{ 0xEF1E7802, // anotherCiTest
-		[]() -> float { return engineConfiguration->anotherCiTest; },
-		[](float value) { engineConfiguration->anotherCiTest = static_cast<int>(value); } },
 	{ 0xEF2DFEB7, // customSentTpsMax
 		[]() -> float { return engineConfiguration->customSentTpsMax; },
 		[](float value) { engineConfiguration->customSentTpsMax = static_cast<uint16_t>(value); } },
