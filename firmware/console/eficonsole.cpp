@@ -34,11 +34,11 @@ std::optional<setup_custom_board_overrides_type> custom_board_boardSayHello;
 #if defined(STM32F4) || defined(STM32F7) || defined(STM32H7)
 static void printUid() {
 	uint32_t *uid = ((uint32_t *)UID_BASE);
-	engine->outputChannels.deviceUid = crc8((const uint8_t*)uid, 12);
+	engine->outputChannels.deviceUid = crc8((const uint8_t*)uid, MCU_UID_WORDS * sizeof(uint32_t));
 	efiPrintf("********************** UID=%lx:%lx:%lx crc=%d ******************************", uid[0], uid[1], uid[2], engine->outputChannels.deviceUid);
-	engineConfiguration->device_uid[0] = uid[0];
-	engineConfiguration->device_uid[1] = uid[1];
-	engineConfiguration->device_uid[2] = uid[2];
+	for (size_t i = 0; i < MCU_UID_WORDS; i++) {
+		engineConfiguration->device_uid[i] = uid[i];
+	}
 }
 #endif
 

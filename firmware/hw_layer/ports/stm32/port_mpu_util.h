@@ -12,7 +12,8 @@
 
 #define PORT_SIZE 16
 
-#define MCU_SERIAL_NUMBER_BYTES 12
+// MCU_UID_WORDS comes from rusefi_config.txt
+#define MCU_SERIAL_NUMBER_BYTES (MCU_UID_WORDS * sizeof(uint32_t))
 
 #define MCU_REVISION_MASK  0xfff
 

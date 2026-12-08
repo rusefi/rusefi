@@ -216,7 +216,11 @@ void tryResetWatchdog() {
 
 uint32_t getMcuSerial() {
 	uint32_t *uid = ((uint32_t *)UID_BASE);
-	return uid[0] + uid[1] + uid[2];
+	uint32_t serial = 0;
+	for (size_t i = 0; i < MCU_UID_WORDS; i++) {
+		serial += uid[i];
+	}
+	return serial;
 }
 
 void baseMCUInit() {
