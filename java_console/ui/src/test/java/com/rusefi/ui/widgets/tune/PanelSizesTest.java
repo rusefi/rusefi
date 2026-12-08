@@ -152,7 +152,7 @@ class PanelSizesTest {
         });
     }
 
-    private static Node roundTrip(Node node) {
+    static Node roundTrip(Node node) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (XMLEncoder encoder = new XMLEncoder(bytes)) {
             encoder.writeObject(node);

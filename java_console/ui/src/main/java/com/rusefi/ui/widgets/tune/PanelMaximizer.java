@@ -8,7 +8,9 @@ import java.awt.event.AWTEventListener;
 import java.awt.event.ActionEvent;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,16 +22,23 @@ import java.util.List;
  * the panel's neighbours at every level up to the page, except the headers marked {@link #KEEP}, and
  * shows them again on a second click or Esc.
  * Nothing is closed and no edit is lost: the other panels are only hidden.
+ * <p>
+ * [tag:panel_move] Panels the {@link PanelMover} can move get a grip left of that button: dragging
+ * it moves the panel, and its right-click menu resets the page's layout.
  */
 final class PanelMaximizer {
     static final int BUTTON_SIZE = 28;
     /** Client property of a header row, such as "About this page", that stays when a panel is maximized. */
     static final String KEEP = "rusefi.keepWhenMaximized";
     private static final int BUTTON_MARGIN = 6;
+    private static final int BUTTON_GAP = 4;
 
     private final JComponent page;
     private final Container root;
     private final JButton button = new JButton();
+    private final JButton moveHandle = new JButton(new GripIcon());
+    private final PanelMover mover;
+    private Runnable onResetPage = () -> { };
     private final Icon maximizeIcon = new CornersIcon(true);
     private final Icon restoreIcon = new CornersIcon(false);
     private final List<Component> hidden = new ArrayList<>();
@@ -49,21 +58,57 @@ final class PanelMaximizer {
     /**
      * @param page the scrolled page, where the button is drawn over the panels
      * @param root the page's content, the last level whose children are hidden
+     * @param mover moves the page's panels, dragged by their grip
      */
-    PanelMaximizer(JComponent page, Container root) {
+    PanelMaximizer(JComponent page, Container root, PanelMover mover) {
         this.page = page;
         this.root = root;
-        button.setMargin(new Insets(0, 0, 0, 0));
-        // the same small rounded tile as the page's detach button
-        button.putClientProperty(FlatClientProperties.STYLE, "arc: 8; focusWidth: 0; innerFocusWidth: 0");
-        button.setFocusable(false);
-        button.setVisible(false);
+        this.mover = mover;
+        for (JButton tile : new JButton[]{button, moveHandle}) {
+            tile.setMargin(new Insets(0, 0, 0, 0));
+            // the same small rounded tile as the page's detach button
+            tile.putClientProperty(FlatClientProperties.STYLE, "arc: 8; focusWidth: 0; innerFocusWidth: 0");
+            tile.setFocusable(false);
+            tile.setVisible(false);
+            page.add(tile, 0);
+        }
         button.addActionListener(e -> {
             if (hovered != null) {
                 toggle(hovered);
             }
         });
-        page.add(button, 0);
+        moveHandle.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+        moveHandle.setToolTipText("Drag to move this panel: beside another one, onto it to swap them, "
+            + "or to an edge of the page. Right-click to reset the layout");
+        moveHandle.getAccessibleContext().setAccessibleName("Move panel");
+        MouseAdapter drag = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    showMenu(e);
+                } else if (SwingUtilities.isLeftMouseButton(e) && hovered != null) {
+                    mover.begin(hovered);
+                }
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (mover.isDragging()) {
+                    mover.dragTo(SwingUtilities.convertPoint(moveHandle, e.getPoint(), page));
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    showMenu(e);
+                } else if (mover.isDragging()) {
+                    dropAt(SwingUtilities.convertPoint(moveHandle, e.getPoint(), page));
+                }
+            }
+        };
+        moveHandle.addMouseListener(drag);
+        moveHandle.addMouseMotionListener(drag);
         page.addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) != 0) {
                 listen(page.isDisplayable());
@@ -75,13 +120,17 @@ final class PanelMaximizer {
         page.getActionMap().put(restoreKey, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                restore();
+                if (mover.isDragging()) {
+                    mover.cancel();
+                } else {
+                    restore();
+                }
             }
 
             @Override
             public boolean isEnabled() {
                 // Esc keeps its usual meaning, such as cancelling a cell edit, unless a panel is maximized
-                return maximized != null;
+                return maximized != null || mover.isDragging();
             }
         });
         updateButton();
@@ -100,7 +149,37 @@ final class PanelMaximizer {
         }
     }
 
+    /** Drops the dragged panel; the grip follows the panel to its new place. */
+    void dropAt(Point point) {
+        JComponent moved = hovered;
+        if (mover.drop(point)) {
+            hovered = null;
+            updateButton();
+            SwingUtilities.invokeLater(() -> {
+                hovered = moved;
+                updateButton();
+            });
+        }
+    }
+
+    private void showMenu(MouseEvent e) {
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem reset = new JMenuItem("Reset layout");
+        reset.addActionListener(event -> onResetPage.run());
+        menu.add(reset);
+        menu.show(e.getComponent(), e.getX(), e.getY());
+    }
+
+    /** What "Reset layout" in the grip's menu does: the same as in a divider's menu. */
+    void setOnResetPage(Runnable onResetPage) {
+        this.onResetPage = onResetPage;
+    }
+
     private void onMouse(Component source, Point point) {
+        if (mover.isDragging()) {
+            // the grip stays on the panel being moved
+            return;
+        }
         hover(SwingUtilities.isDescendingFrom(source, page) ? SwingUtilities.convertPoint(source, point, page) : null);
     }
 
@@ -109,10 +188,13 @@ final class PanelMaximizer {
         this.afterRestore = afterRestore;
     }
 
-    /** The tables and curves of the page just built that can be maximized. */
+    /** The tables and curves of the page that can be maximized; set again after panels moved. */
     void setPanels(List<JComponent> panels) {
-        clear();
         this.panels = new ArrayList<>(panels);
+        if (hovered != null && !this.panels.contains(hovered) && !mover.isMovable(hovered)) {
+            hovered = null;
+        }
+        updateButton();
     }
 
     /** Forgets the page, which is being replaced. */
@@ -121,6 +203,7 @@ final class PanelMaximizer {
         panels = Collections.emptyList();
         hovered = null;
         maximized = null;
+        mover.clear();
         updateButton();
     }
 
@@ -130,6 +213,10 @@ final class PanelMaximizer {
 
     JButton getButton() {
         return button;
+    }
+
+    JButton getMoveHandle() {
+        return moveHandle;
     }
 
     void toggle(JComponent panel) {
@@ -144,6 +231,7 @@ final class PanelMaximizer {
         if (maximized != null) {
             restore();
         }
+        mover.cancel();
         maximized = panel;
         hideOthers();
         relayout();
@@ -189,12 +277,15 @@ final class PanelMaximizer {
         updateButton();
     }
 
-    /** Shows the button on the table or curve under {@code point} (page coordinates), or hides it. */
+    /** Shows the buttons on the panel under {@code point} (page coordinates), or hides them. */
     void hover(Point point) {
         JComponent under = null;
         if (point != null) {
-            for (JComponent panel : panels) {
-                if ((maximized == null || maximized == panel) && shown(panel)
+            List<JComponent> candidates = new ArrayList<>(panels);
+            candidates.addAll(mover.getPanels());
+            for (JComponent panel : candidates) {
+                boolean has = panels.contains(panel) || mover.isMovable(panel);
+                if (has && (maximized == null || maximized == panel) && shown(panel)
                     && bounds(panel).contains(point)) {
                     under = panel;
                     break;
@@ -223,9 +314,13 @@ final class PanelMaximizer {
 
     private void updateButton() {
         boolean visible = hovered != null && shown(hovered);
+        boolean canMaximize = visible && panels.contains(hovered);
+        boolean canMove = visible && maximized == null && mover.isMovable(hovered);
         if (visible) {
             Rectangle panel = bounds(hovered);
-            int x = panel.x + panel.width - BUTTON_SIZE - BUTTON_MARGIN;
+            int count = (canMaximize ? 1 : 0) + (canMove ? 1 : 0);
+            int width = count * BUTTON_SIZE + Math.max(0, count - 1) * BUTTON_GAP;
+            int x = panel.x + panel.width - width - BUTTON_MARGIN;
             int y = panel.y + BUTTON_MARGIN;
             // [tag:detach_button_corner] the page's own corner belongs to its detach button
             Container frame = root.getParent();
@@ -233,9 +328,13 @@ final class PanelMaximizer {
                 Rectangle card = SwingUtilities.convertRectangle(frame.getParent(), frame.getBounds(), page);
                 Rectangle corner = new Rectangle(card.x + card.width - DetachPanelLayer.CORNER_WIDTH, card.y,
                     DetachPanelLayer.CORNER_WIDTH, DetachPanelLayer.CORNER_WIDTH);
-                if (corner.intersects(new Rectangle(x, y, BUTTON_SIZE, BUTTON_SIZE))) {
+                if (corner.intersects(new Rectangle(x, y, width, BUTTON_SIZE))) {
                     x -= DetachPanelLayer.CORNER_WIDTH;
                 }
+            }
+            if (canMove) {
+                moveHandle.setBounds(x, y, BUTTON_SIZE, BUTTON_SIZE);
+                x += BUTTON_SIZE + BUTTON_GAP;
             }
             button.setBounds(x, y, BUTTON_SIZE, BUTTON_SIZE);
             boolean isMaximized = maximized == hovered;
@@ -244,10 +343,42 @@ final class PanelMaximizer {
             button.setToolTipText(text);
             button.getAccessibleContext().setAccessibleName(isMaximized ? "Restore panels" : "Maximize panel");
         }
-        if (button.isVisible() != visible) {
-            button.setVisible(visible);
+        if (button.isVisible() != canMaximize) {
+            button.setVisible(canMaximize);
+        }
+        if (moveHandle.isVisible() != canMove) {
+            moveHandle.setVisible(canMove);
         }
         page.repaint();
+    }
+
+    /** Six dots, the usual grip of something that can be dragged. */
+    private static final class GripIcon implements Icon {
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(component.getForeground());
+                for (int column = 0; column < 2; column++) {
+                    for (int row = 0; row < 3; row++) {
+                        g2.fill(new Ellipse2D.Float(x + 4.5f + column * 5, y + 2.5f + row * 4.5f, 2.5f, 2.5f));
+                    }
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 
     /** Four corner brackets, pointing out to maximize and in to restore. */

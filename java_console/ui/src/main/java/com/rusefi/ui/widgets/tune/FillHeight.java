@@ -88,12 +88,7 @@ final class FillHeight {
     static void installDividers(JComponent root) {
         LayoutManager layout = root.getLayout();
         if (layout instanceof Column) {
-            Component[] children = root.getComponents();
-            for (int i = children.length - 1; i > 0; i--) {
-                if (grows(children[i]) && grows(children[i - 1])) {
-                    root.add(new PanelDivider(false), i);
-                }
-            }
+            addDividers(root);
         } else if (layout instanceof BoxLayout && isRow((BoxLayout) layout) && root.getComponentCount() > 1) {
             root.setLayout(new Row());
             addBetweenAll(root);
@@ -103,6 +98,23 @@ final class FillHeight {
         for (Component child : root.getComponents()) {
             if (grows(child) && child instanceof JComponent) {
                 installDividers((JComponent) child);
+            }
+        }
+    }
+
+    /**
+     * Dividers between the children of a {@link Row}, or between tables or curves next to each
+     * other in a {@link Column}; for a container that has none yet.
+     */
+    static void addDividers(Container container) {
+        if (container.getLayout() instanceof Row) {
+            addBetweenAll(container);
+        } else if (container.getLayout() instanceof Column) {
+            Component[] children = container.getComponents();
+            for (int i = children.length - 1; i > 0; i--) {
+                if (grows(children[i]) && grows(children[i - 1])) {
+                    container.add(new PanelDivider(false), i);
+                }
             }
         }
     }
