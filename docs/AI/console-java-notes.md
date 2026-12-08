@@ -85,6 +85,16 @@ update, opens at natural sizes; a page back at its natural sizes keeps nothing. 
 divider's right-click menu resets the whole page; a double-click resets that divider's row or
 column.
 
+`[tag:panel_maximize]` `PanelMaximizer` lets a table or curve with a divider beside it take the
+whole page: hovering it shows a button in its top-right corner (moved left when it would cover the
+page's detach corner). Maximizing hides the panel's visible siblings at every level up to the page
+content, except header rows marked `PanelMaximizer.KEEP` ("About this page"); restoring (the
+button again, or Esc) shows exactly those again and re-applies the settings' show/hide expressions.
+The button lives on the `DialogViewport` at index 0, so the card is `getPanelFrame()`, not
+`getComponent(0)`. The hover uses a toolkit mouse listener registered only while the page is
+displayable. Esc is bound only while a panel is maximized, so it still cancels a cell edit
+otherwise. Opening another page forgets the maximized state; it is not saved.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as

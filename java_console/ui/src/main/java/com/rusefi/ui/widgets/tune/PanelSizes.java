@@ -45,7 +45,7 @@ final class PanelSizes {
         }
     }
 
-    private static List<JComponent> blocks(Container group) {
+    static List<JComponent> blocks(Container group) {
         List<JComponent> blocks = new ArrayList<>();
         for (Component child : group.getComponents()) {
             if (!(child instanceof PanelDivider) && child instanceof JComponent) {
