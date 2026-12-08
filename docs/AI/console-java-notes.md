@@ -59,6 +59,17 @@ preferred size constant while it is edited: give scroll panes a minimum equal to
 size, reserve fixed-size slots for changing content, and switch alternatives with `CardLayout`
 rather than `setVisible` (see `CustomIndicatorDialog`, `contentKeepsItsSizeWhileEditing`).
 
+### Tuning pages fill the window
+
+`[tag:page_fills_window]` A Tuning page that holds a table or curve is laid out at least as tall
+as its window, and only the tables and curves take the extra height; settings keep their natural
+height. `FillHeight` marks each table and curve and every container above it that passes height
+on (a `FillHeight.Column`, the middle of a `BorderLayout`, a horizontal `BoxLayout`). A row of
+panels side by side (`WrapLayout`) or the top or bottom of a border layout breaks the chain, and a
+page without a complete chain stays at its content height. A stretched table must still report
+its natural row height as its preferred size (`TuningTableView.getPreferredScrollableViewportSize`):
+otherwise a page that grew with the window keeps that height when the window shrinks.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as
