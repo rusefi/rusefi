@@ -24,14 +24,19 @@ class PanelSizesTest {
         SwingUtilities.invokeAndWait(() -> {
             Node settings = new Node();
             CalibrationDialogWidget widget = page(settings, "xAxis", "settings", null, "table1", null);
-            layout(new JScrollPane(widget.getViewportPane()), WIDTH, HEIGHT);
+            JScrollPane scroll = new JScrollPane(widget.getViewportPane());
+            layout(scroll, WIDTH, HEIGHT);
             Component panel = find(widget.getContentPane(), "Settings");
             int natural = panel.getWidth();
             find(widget.getContentPane(), PanelDivider.class).moveBy(120);
+            layout(scroll, WIDTH, HEIGHT);
+            // the table beside it gives up to 120 pixels: how many depends on the font it is drawn with
+            int dragged = panel.getWidth();
+            assertTrue(dragged > natural && dragged <= natural + 120, natural + " -> " + dragged);
 
             CalibrationDialogWidget reopened = page(roundTrip(settings), "xAxis", "settings", null, "table1", null);
             layout(new JScrollPane(reopened.getViewportPane()), WIDTH, HEIGHT);
-            assertEquals(natural + 120, find(reopened.getContentPane(), "Settings").getWidth());
+            assertEquals(dragged, find(reopened.getContentPane(), "Settings").getWidth());
         });
     }
 

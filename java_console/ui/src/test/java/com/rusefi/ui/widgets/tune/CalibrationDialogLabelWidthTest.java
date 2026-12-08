@@ -50,7 +50,13 @@ class CalibrationDialogLabelWidthTest {
             JScrollPane scroll = new JScrollPane(widget.getViewportPane());
             boolean squeezedSeen = false;
             boolean wrappedSeen = false;
-            for (int width : new int[]{1200, 490, 460, 380, 320, 280}) {
+            // the widths at which the row is squeezed depend on the font: step through all of them
+            java.util.List<Integer> widths = new java.util.ArrayList<>();
+            widths.add(1200);
+            for (int narrow = 600; narrow >= 280; narrow -= 5) {
+                widths.add(narrow);
+            }
+            for (int width : widths) {
                 scroll.setSize(width, 800);
                 for (int pass = 0; pass < 2; pass++) {
                     // the second pass sees the rows' heights at their new widths
