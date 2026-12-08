@@ -39,7 +39,7 @@ final class PanelSizes {
             groups.add(container);
         }
         for (Component child : container.getComponents()) {
-            if (child instanceof Container && !(child instanceof PanelDivider)) {
+            if (child instanceof Container && !(child instanceof PanelGap)) {
                 collect((Container) child, groups);
             }
         }
@@ -48,7 +48,7 @@ final class PanelSizes {
     static List<JComponent> blocks(Container group) {
         List<JComponent> blocks = new ArrayList<>();
         for (Component child : group.getComponents()) {
-            if (!(child instanceof PanelDivider) && child instanceof JComponent) {
+            if (!(child instanceof PanelGap) && child instanceof JComponent) {
                 blocks.add((JComponent) child);
             }
         }

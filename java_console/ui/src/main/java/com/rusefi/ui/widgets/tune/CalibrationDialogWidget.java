@@ -479,7 +479,8 @@ public class CalibrationDialogWidget {
 
     private static void applyLayout(JPanel panel, String layoutHint) {
         if ("border".equalsIgnoreCase(layoutHint)) {
-            panel.setLayout(new ConstrainedBorderLayout(4, 4));
+            // [tag:panel_gap] titled panels keep half the gap above and below their outlines themselves
+            panel.setLayout(new ConstrainedBorderLayout(PanelGap.SIZE, PanelGap.SIZE / 2));
         } else if ("xAxis".equalsIgnoreCase(layoutHint)) {
             panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
         } else {
@@ -907,6 +908,40 @@ public class CalibrationDialogWidget {
         if (!pendingGauges.isEmpty()) {
             renderGaugeGroup(container, pendingGauges, iniFileModel);
         }
+        spacePanels(container);
+        CalibrationFieldFactory.muteCommandNotes(container);
+    }
+
+    /** A panel, table or curve, or a row of panels side by side, as opposed to a setting's row. */
+    private static final String PANEL_BLOCK = "rusefi.panelBlock";
+
+    private static <T extends JComponent> T markPanelBlock(T component) {
+        component.putClientProperty(PANEL_BLOCK, Boolean.TRUE);
+        return component;
+    }
+
+    private static boolean isPanelBlock(Component component) {
+        return component instanceof JComponent && ((JComponent) component).getClientProperty(PANEL_BLOCK) != null;
+    }
+
+    /**
+     * [tag:panel_gap] The same gap between panels everywhere: between all panels of an xAxis
+     * dialog, and between panels one above the other in a column.
+     */
+    private static void spacePanels(JPanel container) {
+        LayoutManager layout = container.getLayout();
+        boolean row = layout instanceof BoxLayout
+            && (((BoxLayout) layout).getAxis() == BoxLayout.X_AXIS || ((BoxLayout) layout).getAxis() == BoxLayout.LINE_AXIS);
+        boolean column = layout instanceof FillHeight.Column;
+        if (!row && !column) {
+            return;
+        }
+        Component[] children = container.getComponents();
+        for (int i = children.length - 1; i > 0; i--) {
+            if (row || (isPanelBlock(children[i]) && isPanelBlock(children[i - 1]))) {
+                container.add(new PanelGap(row), i);
+            }
+        }
     }
 
     private static boolean isTitled(DialogModel dialog) {
@@ -1213,7 +1248,10 @@ public class CalibrationDialogWidget {
             boolean isHorizontal = "west".equalsIgnoreCase(placement) || "center".equalsIgnoreCase(placement) || "east".equalsIgnoreCase(placement);
             if (isHorizontal) {
                 if (horizontalPanelRef[0] == null) {
-                    horizontalPanelRef[0] = new JPanel(new WrapLayout(FlowLayout.LEFT, 0, 0));
+                    // [tag:panel_gap]
+                    horizontalPanelRef[0] = new JPanel(
+                        new WrapLayout(FlowLayout.LEFT, PanelGap.SIZE, PanelGap.SIZE / 2).gapsBetweenOnly());
+                    markPanelBlock(horizontalPanelRef[0]);
                     horizontalPanelRef[0].setAlignmentX(Component.LEFT_ALIGNMENT);
                     container.add(horizontalPanelRef[0]);
                 }
@@ -1231,6 +1269,7 @@ public class CalibrationDialogWidget {
                 withTopicHelp(createCurveView(iniFileModel, curve, notifyEdit), curve.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
+            markPanelBlock(content);
             if (constraint != null) targetContainer.add(content, constraint); else targetContainer.add(content);
             return;
         }
@@ -1243,6 +1282,7 @@ public class CalibrationDialogWidget {
             content = growsWithWindow(withTopicHelp(content, table.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
+            markPanelBlock(content);
             if (constraint != null) targetContainer.add(content, constraint); else targetContainer.add(content);
             return;
         }
@@ -1285,6 +1325,7 @@ public class CalibrationDialogWidget {
         if (gaugeGroupsRendered > gaugeGroupsBefore) {
             panelWidget.putClientProperty(ConstrainedBorderLayout.GROWS, Boolean.TRUE);
         }
+        markPanelBlock(panelWidget);
         if (constraint != null) targetContainer.add(panelWidget, constraint); else targetContainer.add(panelWidget);
     }
 

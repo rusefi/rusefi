@@ -107,6 +107,19 @@ the tree plus an identity of the panels (grows or not, and the name); a page who
 opens as the INI lays it out. The saved arrangement is applied before `PanelSizes.restore`, because
 size signatures depend on it. "Reset layout" (divider or grip menu) also resets the arrangement.
 
+`[tag:panel_gap]` Panels keep `PanelGap.SIZE` (12 px) between their outlines. `spacePanels` puts
+a `PanelGap` between all panels of an `xAxis` dialog and between consecutive panel blocks
+(client property `rusefi.panelBlock`: titled panels, tables, curves, a west/east row) in a
+column; setting rows get none. A vertical gap subtracts the `GradientTitleBorder.VERTICAL_MARGIN`
+a titled neighbour keeps itself. A gap beside a hidden panel takes no room. `PanelDivider` extends
+`PanelGap` and is as thick: `installDividers` turns a gap between two growers into a divider and
+drops the gaps of a row it converts, so code that walks a group's panels must skip `PanelGap`,
+not only `PanelDivider`. The west/east row uses `WrapLayout.gapsBetweenOnly()`, which lays out
+itself: FlowLayout keeps a gap around the rows and wraps a row that fits only without them. Border
+dialogs use `ConstrainedBorderLayout(SIZE, SIZE / 2)`. Command buttons one under the other are
+`COMMAND_GAP` apart, and plain text rows right after a button are muted as its notes; plain text
+rows are transparent.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as
