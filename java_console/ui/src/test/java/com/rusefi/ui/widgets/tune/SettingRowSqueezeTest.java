@@ -44,6 +44,22 @@ class SettingRowSqueezeTest {
         assertTrue(combo.getY() >= label.getY() + label.getHeight(), "under its label");
     }
 
+    /** Primary Trigger beside its crank wheel: the pin rows wrap and their second line is short of room. */
+    @Test
+    void aWrappedPinRowKeepsThePinoutButtonWhole() {
+        JPanel pin = row(true);
+        int width = CalibrationFieldFactory.ROW_INDENT + LABEL + 4 + COMBO / 2;
+        layout(pin, width);
+        JComboBox<?> combo = combo(pin);
+        Component button = pin.getComponent(pin.getComponentCount() - 1);
+        assertTrue(combo.getY() >= pin.getComponent(1).getHeight(), "wrapped under its label");
+        // the drop-down gives the width, the Pinout button stays whole right after it
+        assertEquals(BUTTON, button.getWidth());
+        assertEquals(width - CalibrationFieldFactory.ROW_INDENT - BUTTON, combo.getWidth());
+        assertEquals(combo.getX() + combo.getWidth(), button.getX());
+        assertEquals(width, button.getX() + button.getWidth(), "it ends at the row's right edge");
+    }
+
     @Test
     void aTextFieldIsNeverSqueezed() {
         JPanel row = new JPanel();

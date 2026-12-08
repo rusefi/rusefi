@@ -1394,6 +1394,7 @@ public class CalibrationDialogWidget {
 
         JPanel panelWidget = new GrowAwarePanel();
         panelWidget.setAlignmentX(Component.LEFT_ALIGNMENT);
+        boolean wheelInside = false;
         int gaugeGroupsBefore = gaugeGroupsRendered;
         DialogModel subDialog = panel.resolveDialog(iniFileModel);
         String subLayoutHint = subDialog != null ? subDialog.getLayoutHint() : null;
@@ -1429,7 +1430,13 @@ public class CalibrationDialogWidget {
             }
 
             if (TriggerImageHelper.isTriggerPanel(subDialog.getKey(), uiName) || "Sub Panel".equals(uiName)) {
-                addTriggerImage(body, subDialog.getKey(), uiName);
+                if (!isBorderLayout && body.getLayout() instanceof FillHeight.Column) {
+                    // [tag:trigger_wheel_panel] the wheel on top of the panel's own settings
+                    body.add(triggerWheelStrip(subDialog.getKey(), uiName), 0);
+                    wheelInside = true;
+                } else {
+                    addTriggerImage(body, subDialog.getKey(), uiName);
+                }
             }
         } else {
             panelWidget.setName(panel.getPanelName());
@@ -1437,6 +1444,11 @@ public class CalibrationDialogWidget {
         }
         if (gaugeGroupsRendered > gaugeGroupsBefore) {
             panelWidget.putClientProperty(ConstrainedBorderLayout.GROWS, Boolean.TRUE);
+        }
+        if (wheelInside) {
+            // [tag:row_short_of_room] trigger panels share the window's width between them
+            growsWithWindow(panelWidget);
+            viewportPane.fillWidth = true;
         }
         markPanelBlock(panelWidget);
         if (constraint != null) targetContainer.add(panelWidget, constraint); else targetContainer.add(panelWidget);
@@ -1531,10 +1543,56 @@ public class CalibrationDialogWidget {
         }
     }
 
+    /** A trigger page's own wheel preview: a strip on the right of the page. */
     private void addTriggerImage(JPanel panel, String key, String uiName) {
         TriggerImageHelper helper = new TriggerImageHelper();
         // the panel's name: a panel with a header row passes its unnamed body
         helper.addTriggerPanelExtras(panel, uiName == null || uiName.isEmpty() ? key : uiName);
+        showTriggerImage(helper, key, uiName);
+    }
+
+    /** Height of the wheel picture on top of a trigger panel. */
+    static final int WHEEL_HEIGHT = 180;
+    /** Name of the wheel picture on top of a trigger panel. */
+    static final String TRIGGER_WHEEL = "triggerWheel";
+
+    /**
+     * [tag:trigger_wheel_panel] A trigger panel shows its wheel on top of its settings, inside the
+     * same panel: the page keeps one panel per INI panel, and the settings keep their full width.
+     * Cam wheels sit side by side there.
+     */
+    private JComponent triggerWheelStrip(String key, String uiName) {
+        TriggerImageHelper helper = new TriggerImageHelper();
+        helper.setPreviewsSideBySide(true);
+        JComponent wheel = helper.getPanel();
+        JPanel strip = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getPreferredSize() {
+                // as wide as anything: the settings decide the panel's width
+                return new Dimension(0, WHEEL_HEIGHT + getInsets().top + getInsets().bottom);
+            }
+
+            @Override
+            public Dimension getMinimumSize() {
+                return getPreferredSize();
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        strip.setName(TRIGGER_WHEEL);
+        strip.setOpaque(false);
+        strip.setBorder(BorderFactory.createEmptyBorder(0, CalibrationFieldFactory.ROW_INDENT, PanelGap.SIZE / 2,
+            CalibrationFieldFactory.ROW_INDENT));
+        strip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        strip.add(wheel, BorderLayout.CENTER);
+        showTriggerImage(helper, key, uiName);
+        return strip;
+    }
+
+    private void showTriggerImage(TriggerImageHelper helper, String key, String uiName) {
         TriggerImageHelper.Channel channel = TriggerImageHelper.getChannel(key, uiName);
         Runnable updater = channel == TriggerImageHelper.Channel.SECONDARY
             ? () -> helper.updateVvtTriggerImage(currentIniFileModel, workingImage)
@@ -1823,7 +1881,26 @@ public class CalibrationDialogWidget {
         @Override
         public Dimension getPreferredSize() {
             Dimension size = frame.getPreferredSize();
-            return new Dimension(size.width + 2 * MARGIN, size.height + 2 * MARGIN);
+            int width = size.width + 2 * MARGIN;
+            if (!getScrollableTracksViewportWidth()) {
+                // [tag:row_short_of_room] scrolled sideways at the narrowest the panels go
+                width = minimumWidth();
+            }
+            return new Dimension(width, size.height + 2 * MARGIN);
+        }
+
+        private int minimumWidth() {
+            return frame.getMinimumSize().width + 2 * MARGIN;
+        }
+
+        /**
+         * [tag:row_short_of_room] On a page whose panels share the window's width, a window too
+         * narrow even for their minimum widths scrolls the page sideways instead of cutting off
+         * the panels on the right.
+         */
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return !fillWidth || !(getParent() instanceof JViewport) || getParent().getWidth() >= minimumWidth();
         }
 
         @Override

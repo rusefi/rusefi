@@ -28,6 +28,7 @@ public class TriggerImageHelper {
     private static final String CAM_INPUTS_UI_NAME = "Cam Inputs";
 
     private final JPanel triggerImagePanel = new JPanel(new BorderLayout());
+    private boolean previewsSideBySide;
 
     public enum Channel {
         PRIMARY,
@@ -69,7 +70,7 @@ public class TriggerImageHelper {
             return;
         }
 
-        JPanel previews = new JPanel(new GridLayout(0, 1, 0, 8));
+        JPanel previews = new JPanel(previewsSideBySide ? new GridLayout(1, 0, 8, 0) : new GridLayout(0, 1, 0, 8));
         addVvtPreview(previews, "Intake cam", "vvtMode1", currentIniFileModel, workingImage);
         addVvtPreview(previews, "Exhaust cam", "vvtMode2", currentIniFileModel, workingImage);
         if (previews.getComponentCount() == 0) {
@@ -212,6 +213,11 @@ public class TriggerImageHelper {
 
     private static JLabel fallbackLabel(String text) {
         return new JLabel(text, SwingConstants.CENTER);
+    }
+
+    /** Intake and exhaust cam wheels next to each other rather than one above the other. */
+    public void setPreviewsSideBySide(boolean sideBySide) {
+        previewsSideBySide = sideBySide;
     }
 
     public JComponent getPanel() {

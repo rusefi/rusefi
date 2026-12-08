@@ -145,7 +145,9 @@ public class TriggerPaneTest {
             }
         }
         assertNotNull(panelWidget, "Should find a sub-panel named 'Sub Panel'");
-        assertTrue(hasEastPanel(panelWidget), "Should find a trigger preview beside the Primary Trigger sub-panel");
+        // [tag:trigger_wheel_panel] the wheel sits on top of the settings, not in a strip beside them
+        assertFalse(hasEastPanel(panelWidget), "no preview strip squeezes the settings");
+        assertNotNull(wheelPreview(panelWidget), "the crank wheel is on top of the panel");
     }
 
     /** A trigger panel with "About this section" keeps its preview: it goes into the body below the header. */
@@ -176,7 +178,7 @@ public class TriggerPaneTest {
         JPanel primaryPanel = findPanelByName(widget.getContentPane(), "Primary Trigger");
         assertNotNull(primaryPanel);
         assertNotNull(findByName(primaryPanel, "topicHelpButton"), "the panel has topic help");
-        assertTrue(hasEastPanel(primaryPanel), "Should find a crank preview beside the Primary Trigger fields");
+        assertNotNull(wheelPreview(primaryPanel), "Should find a crank preview on top of the Primary Trigger fields");
     }
 
     private static Component findByName(Container container, String name) {
@@ -235,14 +237,77 @@ public class TriggerPaneTest {
         JPanel panelWidget = findPanelByName(content, "Cam Inputs");
 
         assertNotNull(primaryPanel, "Should find a panel widget named 'Primary Trigger'");
-        assertTrue(hasEastPanel(primaryPanel), "Should find a crank preview beside the Primary Trigger fields");
-        JPanel primaryImagePanel = (JPanel) getEastPanel(primaryPanel).getComponent(0);
+        assertFalse(hasEastPanel(primaryPanel), "no preview strip squeezes the Primary Trigger fields");
+        JPanel primaryImagePanel = wheelPreview(primaryPanel);
         assertEquals(1, primaryImagePanel.getComponentCount(), "Primary Trigger should retain its crank wheel");
         assertNotNull(panelWidget, "Should find a panel widget named 'Cam Inputs'");
-        assertTrue(hasEastPanel(panelWidget), "Should find a trigger preview beside the Cam Inputs fields");
-        JPanel triggerImagePanel = (JPanel) getEastPanel(panelWidget).getComponent(0);
+        assertFalse(hasEastPanel(panelWidget), "no preview strip squeezes the Cam Inputs fields");
+        JPanel triggerImagePanel = wheelPreview(panelWidget);
         JPanel previews = (JPanel) triggerImagePanel.getComponent(0);
         assertEquals(2, previews.getComponentCount(), "Both active cam modes should render a wheel");
+        assertEquals(1, ((GridLayout) previews.getLayout()).getRows(), "the cam wheels sit side by side");
+    }
+
+    /**
+     * [tag:trigger_wheel_panel] The Trigger page holds two panels side by side, each with its wheel
+     * on top of its settings; they share the window's width and have a divider between them.
+     */
+    @Test
+    public void triggerPageShowsEachWheelOnTopOfItsSettings() throws IniParsingException {
+        String string = "[Constants]\n" +
+            "signature = \"rusEFI\"\n" +
+            "ochBlockSize = 100\n" +
+            "nPages = 1\n" +
+            "pageSize = 100\n" +
+            "pageReadCommand = \"r\"\n" +
+            "page = 1\n" +
+            "trigger_type = scalar, U08, 3, \"\", 1, 0, 0, 255, 0\n" +
+            "vvtMode1 = scalar, U08, 4, \"\", 1, 0, 0, 32, 0\n" +
+            "[SettingContextHelp]\n" +
+            "; SettingContextHelpEnd\n" +
+            "\n" +
+            "\tdialog = trigger_primary, \"Primary Trigger\"\n" +
+            "\t\tfield = \"Trigger type\", trigger_type\n" +
+            "\tdialog = trigger_cams, \"Cam Inputs\"\n" +
+            "\t\tfield = \"Cam mode\", vvtMode1\n" +
+            "\tdialog = triggerConfiguration, \"\", xAxis\n" +
+            "\t\tpanel = trigger_primary\n" +
+            "\t\tpanel = trigger_cams\n";
+        RawIniFile lines = IniFileReaderUtil.read(new java.io.ByteArrayInputStream(string.getBytes()));
+        IniFileModel model = IniFileReaderUtil.readIniFile(lines, "test4.ini", new com.opensr5.ini.IniFileMetaInfoImpl(lines));
+        CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
+        widget.update("triggerConfiguration", model, ConfigurationImageTestHelper.newLittleEndian(new byte[100]));
+
+        JPanel primary = (JPanel) findByName(widget.getContentPane(), "Primary Trigger");
+        JPanel cams = (JPanel) findByName(widget.getContentPane(), "Cam Inputs");
+        assertNotNull(wheelPreview(primary));
+        assertNotNull(wheelPreview(cams));
+        Container row = primary.getParent();
+        assertEquals(java.util.Arrays.asList(primary, cams), panelsIn(row), "two panels, nothing else");
+        assertTrue(FillHeight.grows(primary), "the panels share the window's width");
+        assertTrue(FillHeight.grows(cams));
+        boolean dividers = false;
+        for (Component c : row.getComponents()) {
+            dividers |= c instanceof PanelDivider;
+        }
+        assertTrue(dividers, "the panels can be resized");
+    }
+
+    private static java.util.List<Component> panelsIn(Container row) {
+        java.util.List<Component> panels = new java.util.ArrayList<>();
+        for (Component c : row.getComponents()) {
+            if (!(c instanceof PanelGap)) {
+                panels.add(c);
+            }
+        }
+        return panels;
+    }
+
+    /** The wheel picture on top of a trigger panel's settings. */
+    private static JPanel wheelPreview(JPanel panel) {
+        Component strip = CalibrationDialogWidget.panelBody(panel).getComponent(0);
+        assertEquals(CalibrationDialogWidget.TRIGGER_WHEEL, strip.getName(), "the wheel comes first");
+        return (JPanel) ((JPanel) strip).getComponent(0);
     }
 
     private JPanel findPanelByName(JPanel container, String name) {
