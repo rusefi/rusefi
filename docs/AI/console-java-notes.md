@@ -126,9 +126,15 @@ only its outline margin above the content and centre the painted title on the he
 right end holds INI link lines as labels ("Fuel guide ↗"), "About this section", then the
 `PanelMaximizer.ActionsCell` (client property `PanelMaximizer.ACTIONS` on the card). Once the page is
 laid out, `PanelMaximizer.setPanels` puts the grip (movable panels) and maximize button (tables and
-curves that can take the page) into those cells: always shown, muted until hovered. An actions
-cell landing in the page's top-right corner pads itself so the detach button there stays free
-(`[tag:detach_button_corner]`). Tables and curves hide their own title (toolbar label, chart
+curves that can take the page) into those cells: always shown, muted until hovered. The page's
+detach button is an ordinary button at the right end of the page's own header line, after "About
+this page" (`[tag:page_detach_button]`); a page without that link gets a header line for the
+button alone, hidden while the page cannot be detached. The header line is kept when a panel is
+maximized, so no panel button can end up under the detach button. In the main Tuning view the
+same line names the page on the left (`[tag:page_title_bar]`, `CalibrationDialogWidget.PAGE_TITLE`):
+`CalibrationPanelWorkspace.panelTitle`, the dialog's title or else its menu entry's label, as
+used for detached window titles. Detached windows leave it out, since their title bar names the
+page; a standalone table or curve page hides its own title then. Tables and curves hide their own title (toolbar label, chart
 heading) in a card; standalone table and curve pages keep it. The card's content is
 `CalibrationDialogWidget.panelBody(card)`, not the card itself: code that looks for a panel's
 layout, east panel or first row must go through it. `TriggerImageHelper.addTriggerPanelExtras` gets

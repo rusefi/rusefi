@@ -34,8 +34,8 @@ final class PanelMaximizer {
     static final String KEEP = "rusefi.keepWhenMaximized";
     /** Client property of a panel: the {@link ActionsCell} in its header that holds its grip and maximize button. */
     static final String ACTIONS = "rusefi.panelActions";
-    private static final String MAXIMIZE_NAME = "maximizePanel";
-    private static final String MOVE_NAME = "movePanel";
+    static final String MAXIMIZE_NAME = "maximizePanel";
+    static final String MOVE_NAME = "movePanel";
 
     private final JComponent page;
     private final Container root;
@@ -81,7 +81,7 @@ final class PanelMaximizer {
 
     /** A header's cell for a panel's grip and maximize button, empty until the page is laid out. */
     ActionsCell createActionsCell() {
-        return new ActionsCell(root);
+        return new ActionsCell();
     }
 
     /** Called after showing the panels again, so settings hidden by their expressions stay hidden. */
@@ -283,7 +283,7 @@ final class PanelMaximizer {
     }
 
     /** A small borderless button, muted until the mouse is over it. */
-    private static JButton headerButton(String name, Icon icon) {
+    static JButton headerButton(String name, Icon icon) {
         JButton button = new JButton(icon);
         button.setName(name);
         button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
@@ -308,53 +308,11 @@ final class PanelMaximizer {
         menu.show(e.getComponent(), e.getX(), e.getY());
     }
 
-    /**
-     * The right end of a panel's title line. [tag:detach_button_corner] When it lands in the page's
-     * top-right corner, where the detach button appears on hover, it keeps that corner free.
-     */
+    /** The right end of a panel's title line, holding its grip and maximize button. */
     static final class ActionsCell extends JPanel {
-        private final Container root;
-        private int reserve;
-
-        ActionsCell(Container root) {
+        ActionsCell() {
             super(new FlowLayout(FlowLayout.RIGHT, 2, 0));
-            this.root = root;
             setOpaque(false);
-        }
-
-        int getCornerReserve() {
-            return reserve;
-        }
-
-        @Override
-        public void doLayout() {
-            super.doLayout();
-            Container frame = root.getParent();
-            int wanted = 0;
-            if (frame != null && getComponentCount() > 0 && isShowingIn(frame)) {
-                Rectangle cell = SwingUtilities.convertRectangle(getParent(), getBounds(), frame);
-                int fromRight = frame.getWidth() - (cell.x + cell.width);
-                if (cell.y < DetachPanelLayer.CORNER_WIDTH && fromRight < DetachPanelLayer.CORNER_WIDTH) {
-                    wanted = DetachPanelLayer.CORNER_WIDTH - fromRight;
-                }
-            }
-            if (wanted != reserve) {
-                reserve = wanted;
-                setBorder(BorderFactory.createEmptyBorder(0, 0, 0, reserve));
-                revalidate();
-            }
-        }
-
-        private boolean isShowingIn(Container frame) {
-            for (Component c = this; c != null; c = c.getParent()) {
-                if (c == frame) {
-                    return true;
-                }
-                if (!c.isVisible()) {
-                    return false;
-                }
-            }
-            return false;
         }
     }
 
