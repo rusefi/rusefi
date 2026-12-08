@@ -95,6 +95,18 @@ The button lives on the `DialogViewport` at index 0, so the card is `getPanelFra
 displayable. Esc is bound only while a panel is maximized, so it still cancels a cell edit
 otherwise. Opening another page forgets the maximized state; it is not saved.
 
+`[tag:panel_move]` `PanelMover` lets the user rearrange the page's outermost divider group (the
+shallowest container holding a `PanelDivider`); panels nested deeper move with their block.
+`PanelArrangement` holds the arrangement as a normalized tree of rows and columns whose leaves are
+the blocks' INI order. The grip left of the maximize button starts a drag: the middle of another
+panel swaps the two, its sides split it, and a band along the group's edge docks the panel along
+the whole edge, turning a remaining row or column of the same direction. A drop that changes
+nothing shows no area. Moving rebuilds the group with new `FillHeight.Row`/`Column` containers
+and dividers (`FillHeight.addDividers`), clears dragged sizes and saves `panel_layout/<page id>`:
+the tree plus an identity of the panels (grows or not, and the name); a page whose panels changed
+opens as the INI lays it out. The saved arrangement is applied before `PanelSizes.restore`, because
+size signatures depend on it. "Reset layout" (divider or grip menu) also resets the arrangement.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as

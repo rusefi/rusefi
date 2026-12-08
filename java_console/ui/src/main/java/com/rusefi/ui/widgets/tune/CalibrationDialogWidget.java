@@ -65,8 +65,10 @@ public class CalibrationDialogWidget {
 
     private final JPanel contentPane = new ScrollablePanel();
     private final DialogViewport viewportPane = new DialogViewport(contentPane);
+    /** [tag:panel_move] */
+    private final PanelMover mover = new PanelMover(viewportPane);
     /** [tag:panel_maximize] */
-    private final PanelMaximizer maximizer = new PanelMaximizer(viewportPane, contentPane);
+    private final PanelMaximizer maximizer = new PanelMaximizer(viewportPane, contentPane, mover);
     private final UIContext uiContext;
     private final Node tableOrientationConfig;
     /** The current page's Help row, or null when it has none; see {@link #withVeGenerator}. */
@@ -454,6 +456,17 @@ public class CalibrationDialogWidget {
         this.tableOrientationConfig = tableOrientationConfig;
         contentPane.setLayout(new FillHeight.Column(contentPane));
         contentPane.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // [tag:panel_maximize] panels shown again follow their settings' show/hide expressions
+        maximizer.setAfterRestore(this::applyExpressions);
+        maximizer.setOnResetPage(this::resetPageLayout);
+        mover.setOnArranged(() -> {
+            wirePanelSizes();
+            Node sizes = panelSizesNode();
+            if (sizes != null) {
+                PanelSizes.save(contentPane, sizes);
+            }
+            updateMaximizable();
+        });
         // Refresh readouts whenever the ECU sends new output-channel data.
         // Indicator panels register their own SensorCentral listeners independently.
         readoutListenerToken = SensorCentral.getInstance().addListener(() -> {
@@ -487,39 +500,81 @@ public class CalibrationDialogWidget {
         if (fills) {
             // [tag:panel_dividers]
             FillHeight.installDividers(contentPane);
-            rememberPanelSizes();
-            // [tag:panel_maximize] a table or curve with a divider beside it can take the whole page
-            List<JComponent> maximizable = new ArrayList<>();
-            for (Container group : PanelSizes.groups(contentPane)) {
-                for (JComponent block : PanelSizes.blocks(group)) {
-                    if (FillHeight.grows(block)) {
-                        maximizable.add(block);
-                    }
-                }
+            arrangePanels();
+            Node sizes = panelSizesNode();
+            if (sizes != null) {
+                PanelSizes.restore(contentPane, sizes);
             }
-            maximizer.setPanels(maximizable);
+            wirePanelSizes();
+            updateMaximizable();
         }
     }
 
-    /** [tag:panel_sizes] The page opens with the sizes it was left with; each divider move is kept. */
-    private void rememberPanelSizes() {
-        if (currentKey == null) {
+    /**
+     * [tag:panel_move] The page's outer row or column of panels can be moved around; a saved
+     * arrangement is applied before the divider positions, which belong to it.
+     */
+    private void arrangePanels() {
+        Container outer = null;
+        int outerDepth = Integer.MAX_VALUE;
+        for (Container group : PanelSizes.groups(contentPane)) {
+            int depth = 0;
+            for (Container c = group; c != null && c != contentPane; c = c.getParent()) {
+                depth++;
+            }
+            if (depth < outerDepth) {
+                outerDepth = depth;
+                outer = group;
+            }
+        }
+        if (outer instanceof JComponent) {
+            Node page = currentKey == null ? null : tableOrientationConfig.getChild(PanelMover.NODE).getChild(currentKey);
+            mover.setRoot((JComponent) outer, page);
+        }
+    }
+
+    /** [tag:panel_maximize] Tables and curves with a divider beside them, or that can be moved, can take the whole page. */
+    private void updateMaximizable() {
+        Set<JComponent> maximizable = new LinkedHashSet<>();
+        for (Container group : PanelSizes.groups(contentPane)) {
+            maximizable.addAll(PanelSizes.blocks(group));
+        }
+        if (mover.getPanels().size() > 1) {
+            maximizable.addAll(mover.getPanels());
+        }
+        maximizable.removeIf(block -> !FillHeight.grows(block));
+        maximizer.setPanels(new ArrayList<>(maximizable));
+    }
+
+    private Node panelSizesNode() {
+        return currentKey == null ? null : tableOrientationConfig.getChild(PanelSizes.NODE).getChild(currentKey);
+    }
+
+    /** [tag:panel_sizes] Each divider move is kept, so the page opens with the sizes it was left with. */
+    private void wirePanelSizes() {
+        Node page = panelSizesNode();
+        if (page == null) {
             return;
         }
-        Node page = tableOrientationConfig.getChild(PanelSizes.NODE).getChild(currentKey);
-        PanelSizes.restore(contentPane, page);
         Runnable save = () -> PanelSizes.save(contentPane, page);
-        Runnable resetPage = () -> {
-            PanelSizes.clear(contentPane);
-            save.run();
-        };
         for (Container group : PanelSizes.groups(contentPane)) {
             for (Component child : group.getComponents()) {
                 if (child instanceof PanelDivider) {
                     ((PanelDivider) child).setOnChange(save);
-                    ((PanelDivider) child).setOnResetPage(resetPage);
+                    ((PanelDivider) child).setOnResetPage(this::resetPageLayout);
                 }
             }
+        }
+    }
+
+    /** "Reset layout": the panels back where the INI puts them, at their natural sizes. */
+    private void resetPageLayout() {
+        maximizer.restore();
+        PanelSizes.clear(contentPane);
+        mover.reset();
+        Node page = panelSizesNode();
+        if (page != null) {
+            PanelSizes.save(contentPane, page);
         }
     }
 
@@ -1293,6 +1348,16 @@ public class CalibrationDialogWidget {
      * Re-evaluates all expression-controlled rows against the current workingImage.
      * Called whenever any field value changes.
      */
+    /** Shows and enables the rows their expressions allow, without reporting an edit. */
+    private void applyExpressions() {
+        if (workingImage == null || currentIniFileModel == null) {
+            return;
+        }
+        for (ExpressionRow exprRow : expressionRows) {
+            applyExpressionState(exprRow, currentIniFileModel, workingImage);
+        }
+    }
+
     private void refreshExpressions() {
         if (workingImage == null || currentIniFileModel == null) return;
         for (ExpressionRow exprRow : expressionRows) {
@@ -1535,6 +1600,10 @@ public class CalibrationDialogWidget {
     }
 
     /** The framed form excludes the unused tiled viewport background. */
+    PanelMover getMoverForTests() {
+        return mover;
+    }
+
     PanelMaximizer getMaximizerForTests() {
         return maximizer;
     }

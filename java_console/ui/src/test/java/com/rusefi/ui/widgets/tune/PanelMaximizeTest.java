@@ -108,7 +108,8 @@ class PanelMaximizeTest {
             assertTrue(button.isVisible());
             assertSame(page, button.getParent());
             assertTrue(bounds.contains(button.getBounds()), "the button sits inside the table's corner");
-            assertSame(page.getComponent(0), button, "drawn over the card");
+            assertTrue(page.getComponentZOrder(button) < page.getComponentZOrder(widget.getPanelFrame()),
+                "drawn over the card");
 
             button.doClick();
             assertSame(table, maximizer.getMaximized());
@@ -150,7 +151,7 @@ class PanelMaximizeTest {
         JPanel other = new JPanel();
         body.add(table);
         body.add(other);
-        PanelMaximizer maximizer = new PanelMaximizer(page, content);
+        PanelMaximizer maximizer = new PanelMaximizer(page, content, new PanelMover(page));
         maximizer.setPanels(Collections.singletonList(table));
 
         maximizer.maximize(table);
