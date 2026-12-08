@@ -15,14 +15,16 @@ import java.awt.event.MouseEvent;
  */
 public class GradientTitleBorder extends AbstractBorder {
     private static final int ARC = 10;
-    private static final int TITLE_HEIGHT = 24;
-    private static final int PADDING = 8;
+    public static final int TITLE_HEIGHT = 24;
+    public static final int PADDING = 8;
     /** Space kept above and below the outline. */
     public static final int VERTICAL_MARGIN = 3;
     private final String title;
     private boolean mouseOver = false;
     private String linkText;
     private Component linkGroup;
+    /** [tag:panel_header] A row of the group's own laid out on the title line, right of the title. */
+    private Component titleLine;
 
     public GradientTitleBorder(String title) {
         this.title = title;
@@ -58,6 +60,21 @@ public class GradientTitleBorder extends AbstractBorder {
         group.addMouseListener(mouse);
         group.addMouseMotionListener(mouse);
         group.repaint();
+    }
+
+    /**
+     * [tag:panel_header] Lets {@code row}, the group's first child, share the title line: the
+     * border keeps no room of its own above the group's content and centres the title on the row.
+     * The row must leave the title's width free at its left; see {@link #titleWidth}.
+     */
+    public void setTitleLine(Component row) {
+        titleLine = row;
+    }
+
+    /** From the group's left edge to the end of the title. */
+    public int titleWidth(Component c) {
+        Font base = c.getFont() != null ? c.getFont() : UIManager.getFont("Label.font");
+        return PADDING + 2 + c.getFontMetrics(base.deriveFont(Font.BOLD)).stringWidth(title);
     }
 
     public String getLinkText() {
@@ -166,7 +183,8 @@ public class GradientTitleBorder extends AbstractBorder {
             g2.setFont(base.deriveFont(Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
             g2.setColor(color("Console.Tuning.section.title", color("Label.foreground", Color.DARK_GRAY)));
-            int baseline = y + VERTICAL_MARGIN + (TITLE_HEIGHT - fm.getHeight()) / 2 + fm.getAscent() + 1;
+            int lineHeight = titleLine != null && titleLine.getHeight() > 0 ? titleLine.getHeight() : TITLE_HEIGHT;
+            int baseline = y + VERTICAL_MARGIN + (lineHeight - fm.getHeight()) / 2 + fm.getAscent() + 1;
             g2.drawString(title, x + PADDING + 2, baseline);
 
             Rectangle link = linkBounds(c, x, y, width);
@@ -187,7 +205,8 @@ public class GradientTitleBorder extends AbstractBorder {
 
     @Override
     public Insets getBorderInsets(Component c, Insets insets) {
-        insets.set(TITLE_HEIGHT + VERTICAL_MARGIN, PADDING, PADDING - 2 + VERTICAL_MARGIN, PADDING);
+        int top = titleLine != null ? VERTICAL_MARGIN : TITLE_HEIGHT + VERTICAL_MARGIN;
+        insets.set(top, PADDING, PADDING - 2 + VERTICAL_MARGIN, PADDING);
         return insets;
     }
 }

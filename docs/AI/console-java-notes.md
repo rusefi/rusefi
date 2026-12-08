@@ -120,6 +120,14 @@ dialogs use `ConstrainedBorderLayout(SIZE, SIZE / 2)`. Command buttons one under
 `COMMAND_GAP` apart, and plain text rows right after a button are muted as its notes; plain text
 rows are transparent.
 
+`[tag:panel_header]` A titled panel with topic help has one header line. `moveHeaderIntoTitleLine`
+calls `GradientTitleBorder.setTitleLine(header)`: the border then keeps only its outline margin
+above the content and centres the painted title on the header row, which holds "About this
+section" at its right. The row's left part is padded by `titleWidth` so tools never cover the
+title. A link-only INI text line in such a panel becomes a link label left of "About" instead of
+the link the border paints on titled panels without help. Untitled panels and the page keep their
+header row.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as

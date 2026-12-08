@@ -975,8 +975,18 @@ public class CalibrationFieldFactory {
 
     /** A link-only text line outside a titled group: the link by name, opening the URL on click. */
     static JPanel createLinkRow(String uiName) {
+        JLabel label = createLinkLabel(uiName, null);
+        JPanel row = createRowPanel();
+        row.add(Box.createHorizontalStrut(10));
+        row.add(label);
+        fixRowHeight(row);
+        return row;
+    }
+
+    /** An INI text line that is only a link, as a link: "Fuel guide ↗" in a group titled Fuel. */
+    static JLabel createLinkLabel(String uiName, String groupTitle) {
         String url = linkUrl(uiName);
-        JLabel label = new JLabel(linkName(uiName, null));
+        JLabel label = new JLabel(linkName(uiName, groupTitle));
         label.setForeground(TuningStyle.color("Console.Link.foreground", Color.BLUE));
         label.setToolTipText(url);
         label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -986,11 +996,7 @@ public class CalibrationFieldFactory {
                 openUrl(url);
             }
         });
-        JPanel row = createRowPanel();
-        row.add(Box.createHorizontalStrut(10));
-        row.add(label);
-        fixRowHeight(row);
-        return row;
+        return label;
     }
 
     /** Name of the callout box drawn for a '!' or '#' INI text line, for tests. */
