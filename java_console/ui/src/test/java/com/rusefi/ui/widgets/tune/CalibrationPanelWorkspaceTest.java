@@ -87,6 +87,64 @@ class CalibrationPanelWorkspaceTest {
         });
     }
 
+    /**
+     * [tag:page_title_bar] The page's header line names it on the left: by its title, or by its
+     * menu entry when the dialog has none. A detached window names it in its own title bar.
+     */
+    @Test
+    void pageHeaderLineShowsThePageName() throws Throwable {
+        IniFileModel ini = ini();
+        SwingUtilities.invokeAndWait(() -> {
+            try (Fixture fixture = new Fixture(ini, new Node())) {
+                fixture.select("first");
+                assertEquals("First", pageTitle(fixture.primary.getContentPane()));
+                fixture.select("untitled");
+                assertEquals("Trigger", pageTitle(fixture.primary.getContentPane()), "named by its menu entry");
+                fixture.select("table");
+                assertEquals("Table", pageTitle(fixture.primary.getContentPane()));
+                assertFalse(labelShown(fixture.primary.getContentPane(), "Table", CalibrationDialogWidget.PAGE_TITLE),
+                    "the table's toolbar does not repeat the name");
+
+                fixture.select("first");
+                fixture.workspace.detachCurrentPanel();
+                assertNull(pageTitle(fixture.windows.get(0).content), "the window's title bar names it");
+            }
+        });
+    }
+
+    private static String pageTitle(Component component) {
+        if (CalibrationDialogWidget.PAGE_TITLE.equals(component.getName()) && component.isVisible()) {
+            return ((JLabel) component).getText();
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                String title = pageTitle(child);
+                if (title != null) {
+                    return title;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A visible label with this text, other than the one named {@code except}. */
+    private static boolean labelShown(Component component, String text, String except) {
+        if (!component.isVisible()) {
+            return false;
+        }
+        if (component instanceof JLabel && text.equals(((JLabel) component).getText()) && !except.equals(component.getName())) {
+            return true;
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                if (labelShown(child, text, except)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** [tag:unburned_marks] #10671: a detached panel marks an edit made elsewhere and clears after a burn. */
     @Test
     void detachedPanelsShowAndClearUnburnedMarks() throws Throwable {
@@ -246,8 +304,7 @@ class CalibrationPanelWorkspaceTest {
             try (Fixture fixture = new Fixture(ini, new Node())) {
                 fixture.primary.update("multisparkSettings", ini,
                     ConfigurationImageTestHelper.newLittleEndian(ini.getMetaInfo().getPageSize(0)));
-                DetachPanelLayer ui = (DetachPanelLayer) ((JLayer<?>) fixture.workspace.getContent()).getUI();
-                JLayer<JScrollPane> layer = ui.getContent();
+                JComponent layer = fixture.workspace.getContent();
                 layer.setSize(1500, 900);
                 layout(layer);
                 // The form's deferred wrapping/layout pass is also used when shown on a desktop.
@@ -256,12 +313,13 @@ class CalibrationPanelWorkspaceTest {
                 Rectangle bounds = SwingUtilities.convertRectangle(form, new Rectangle(form.getSize()), layer);
                 assertTrue(bounds.width < 1500);
                 assertTrue(bounds.height < 900);
-                layer.getUI().eventDispatched(new MouseEvent(form, MouseEvent.MOUSE_ENTERED,
-                    0, 0, 20, 20, 0, false), layer);
-                JButton detach = find(layer.getGlassPane(), JButton.class);
-                assertTrue(detach.isVisible());
-                assertEquals(bounds.x + bounds.width - 34, detach.getX());
-                assertEquals(bounds.y + 6, detach.getY());
+                // [tag:page_detach_button] always shown, at the right end of the page's header line
+                JButton detach = fixture.primary.getDetachButtonForTests();
+                assertTrue(detach.isShowing() || detach.isVisible());
+                Rectangle button = SwingUtilities.convertRectangle(detach.getParent(), detach.getBounds(), layer);
+                assertTrue(bounds.contains(button), "inside the page's card");
+                assertTrue(bounds.x + bounds.width - (button.x + button.width) < 24, "at its right end");
+                assertTrue(button.y - bounds.y < 24, "in its first line");
                 detach.doClick();
                 FakeWindow window = fixture.windows.get(0);
                 assertEquals("Multispark", window.title);
@@ -493,18 +551,10 @@ class CalibrationPanelWorkspaceTest {
                 JTextField field = find(workspace[0].getPrimary().getContentPane(), JTextField.class);
                 point[0] = field.getLocationOnScreen();
             });
-            robot.mouseMove(point[0].x + 5, point[0].y + 5);
-            awaitOnEdt("Native hover reveals the button over nested editors", () ->
-                find(((JLayer<?>) workspace[0].getContent()).getGlassPane(), JButton.class).isShowing());
+            awaitOnEdt("The page's detach button shows in its header line", () ->
+                workspace[0].getPrimary().getDetachButtonForTests().isShowing());
             SwingUtilities.invokeAndWait(() -> {
-                JLayer<?> layer = (JLayer<?>) workspace[0].getContent();
-                JButton detach = find(layer.getGlassPane(), JButton.class);
-                assertTrue(detach.isShowing(), "Native hover reveals the button over nested editors");
-                JComponent form = workspace[0].getPrimary().getPanelFrame();
-                Rectangle bounds = SwingUtilities.convertRectangle(form, new Rectangle(form.getSize()), layer);
-                assertEquals(bounds.x + bounds.width - 34, detach.getX());
-                assertEquals(bounds.y + 6, detach.getY());
-                point[0] = detach.getLocationOnScreen();
+                point[0] = workspace[0].getPrimary().getDetachButtonForTests().getLocationOnScreen();
             });
             robot.mouseMove(point[0].x + 14, point[0].y + 14);
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);

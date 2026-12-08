@@ -73,6 +73,10 @@ public class CalibrationDialogWidget {
     private final Node tableOrientationConfig;
     /** The current page's Help row, or null when it has none; see {@link #withVeGenerator}. */
     private JPanel pageToolbar;
+    /** The page's header line, or null when the page has none. */
+    private JPanel pageHeader;
+    /** [tag:page_detach_button] Set when the page can be detached into a window of its own. */
+    private JButton detachButton;
     /** [tag:settings_summary_line] Opens the page where a summarized setting is edited. */
     private SettingsSummaryLine.SettingOpener settingOpener = SettingsSummaryLine.SettingOpener.NONE;
     private final List<Runnable> triggerImageUpdaters = new ArrayList<>();
@@ -611,11 +615,8 @@ public class CalibrationDialogWidget {
     static final String HEADER_TOOLS = "topicHelpTools";
     /** Horizontal padding inside the page card (plus its 1 px border). */
     static final int FRAME_PADDING = 10;
-    /**
-     * [tag:detach_button_corner] Room kept right of "About this page": the corner the detach button
-     * covers, less what the card padding, its border and the row's 4 px gap already leave free.
-     */
-    static final int HEADER_CORNER_RESERVE = DetachPanelLayer.CORNER_WIDTH - (FRAME_PADDING + 1) - 4;
+    /** Name of the page's detach button, at the right end of its header line. */
+    static final String DETACH_NAME = "detachPage";
     /** Name of the right part of a header row, holding "About this page". */
     static final String HEADER_LINK = "topicHelpLink";
 
@@ -648,10 +649,6 @@ public class CalibrationDialogWidget {
         if (help != null) {
             linkCell.add(help);
         }
-        if (isPage) {
-            // [tag:detach_button_corner] the page's top-right corner is where the detach button appears on hover
-            linkCell.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, HEADER_CORNER_RESERVE));
-        }
         header.add(linkCell, BorderLayout.EAST);
         JPanel body = new JPanel();
         body.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -662,14 +659,100 @@ public class CalibrationDialogWidget {
     }
 
     /** Like {@link #prepareTopicHelp}, for the page itself: "About this page", and tool buttons join its header. */
-    private JPanel preparePageHelp(JPanel container, String reference, IniFileModel ini) {
-        JPanel body = prepareTopicHelp(container, reference, ini, CalibrationFieldFactory.ABOUT_PAGE);
+    private JPanel preparePageHelp(JPanel container, String reference, IniFileModel ini, String pageKey) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_PAGE);
         pageToolbar = null;
-        if (body != container) {
-            JPanel header = (JPanel) ((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.NORTH);
-            pageToolbar = (JPanel) ((BorderLayout) header.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        pageHeader = null;
+        String title = pageTitle(ini, pageKey);
+        pageTitleShown = title != null;
+        if (help == null && detachButton == null && title == null) {
+            return container;
+        }
+        JPanel body = prepareHeader(container, help, true);
+        pageHeader = (JPanel) ((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+        pageToolbar = (JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        if (title != null) {
+            // [tag:page_title_bar] the page's name on the left of its header line
+            JLabel label = new JLabel(title);
+            label.setName(PAGE_TITLE);
+            label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() + 2f));
+            label.setForeground(TuningStyle.text());
+            label.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 8));
+            pageToolbar.add(label);
+        }
+        if (detachButton != null) {
+            // [tag:page_detach_button] in the header line, so no panel's buttons can end up under it
+            ((JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.EAST)).add(detachButton);
         }
         return body;
+    }
+
+    /** Name of the page's title in its header line. */
+    static final String PAGE_TITLE = "pageTitle";
+    /** [tag:page_title_bar] Names a page from its key; null when pages show no title line. */
+    private java.util.function.BiFunction<IniFileModel, String, String> pageTitles;
+    /** The current page shows its name in its header line, so its table or curve need not. */
+    private boolean pageTitleShown;
+
+    /**
+     * [tag:page_title_bar] Gives each page a header line with its name on the left, where
+     * "About this page" and the detach button are on the right.
+     */
+    void setPageTitles(java.util.function.BiFunction<IniFileModel, String, String> pageTitles) {
+        this.pageTitles = pageTitles;
+    }
+
+    private String pageTitle(IniFileModel ini, String pageKey) {
+        if (pageTitles == null || ini == null || pageKey == null) {
+            return null;
+        }
+        try {
+            String title = pageTitles.apply(ini, pageKey);
+            return title == null || title.trim().isEmpty() ? null : title;
+        } catch (RuntimeException e) {
+            // a page the INI cannot name keeps no title
+            return null;
+        }
+    }
+
+    /**
+     * [tag:page_detach_button] Gives each page a detach button at the right end of its header line,
+     * next to "About this page"; a page without that link gets a header line for the button alone.
+     */
+    void setDetachAction(Runnable detach) {
+        detachButton = PanelMaximizer.headerButton(DETACH_NAME, new DetachIcon());
+        detachButton.setToolTipText("Detach this page into a separate window");
+        detachButton.getAccessibleContext().setAccessibleName("Detach panel");
+        detachButton.addActionListener(event -> detach.run());
+        detachButton.setVisible(false);
+    }
+
+    /** Shows the detach button while the page can be detached. */
+    void setDetachAvailable(boolean available) {
+        if (detachButton != null) {
+            detachButton.setVisible(available);
+            updatePageHeader();
+        }
+    }
+
+    JButton getDetachButtonForTests() {
+        return detachButton;
+    }
+
+    /** The page's header line shows while it holds anything: a header with only a hidden detach button does not. */
+    private void updatePageHeader() {
+        if (pageHeader == null) {
+            return;
+        }
+        boolean shown = pageToolbar != null && pageToolbar.getComponentCount() > 0;
+        JPanel links = (JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.EAST);
+        for (Component c : links.getComponents()) {
+            shown |= c.isVisible();
+        }
+        if (pageHeader.isVisible() != shown) {
+            pageHeader.setVisible(shown);
+            pageHeader.revalidate();
+        }
     }
 
     /**
@@ -827,7 +910,7 @@ public class CalibrationDialogWidget {
             }
             contentPane.setName(uiName);
 
-            JPanel body = preparePageHelp(contentPane, dialogModel.getTopicHelp(), iniFileModel);
+            JPanel body = preparePageHelp(contentPane, dialogModel.getTopicHelp(), iniFileModel, dialogModel.getKey());
             applyLayout(body, dialogModel.getLayoutHint());
             contentPane.setAlignmentX(Component.LEFT_ALIGNMENT);
             fillPanel(body, dialogModel, iniFileModel, ci,
@@ -841,6 +924,7 @@ public class CalibrationDialogWidget {
         fitHeightToWindow();
         refreshUnburnedMarks();
         updateLiveDemand();
+        updatePageHeader();
         contentPane.revalidate();
         contentPane.repaint();
         // After the initial layout gives children their actual widths,
@@ -895,23 +979,26 @@ public class CalibrationDialogWidget {
             TableModel table = TablePages.find(iniFileModel, key);
             if (table != null) {
                 viewportPane.fillWidth = true;
-                JPanel body = preparePageHelp(contentPane, table.getTopicHelp(), iniFileModel);
+                JPanel body = preparePageHelp(contentPane, table.getTopicHelp(), iniFileModel, key);
                 body.setLayout(new FillHeight.Column(body));
                 body.add(growsWithWindow(withVeGenerator(
-                    createTableView(iniFileModel, table, notifyEdit, TablePages.isMap3d(iniFileModel, key)),
+                    createTableView(iniFileModel, table, notifyEdit, TablePages.isMap3d(iniFileModel, key),
+                        pageTitleShown),
                     table, iniFileModel)));
             } else {
                 CurveModel curve = iniFileModel.getCurves().get(key);
                 if (curve != null) {
                     viewportPane.fillWidth = true;
-                    JPanel body = prepareTopicHelp(contentPane, curve.getTopicHelp(), iniFileModel, CalibrationFieldFactory.ABOUT_PAGE);
+                    JPanel body = preparePageHelp(contentPane, curve.getTopicHelp(), iniFileModel, key);
                     body.setLayout(new FillHeight.Column(body));
-                    body.add(growsWithWindow(createCurveView(iniFileModel, curve, notifyEdit)));
+                    body.add(growsWithWindow(createCurveView(iniFileModel, curve, notifyEdit,
+                        pageTitleShown)));
                 }
             }
         }
         fitHeightToWindow();
         updateLiveDemand();
+        updatePageHeader();
         contentPane.revalidate();
         contentPane.repaint();
         onViewChanged.run();
