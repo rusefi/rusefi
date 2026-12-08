@@ -42,8 +42,9 @@ class VeGeneratorButtonTest {
                 assertSame(help.getParent().getParent(), generators.get(0).getParent().getParent(),
                     "One header row for About this page and the generator");
                 assertEquals(1, generators.get(0).getParent().getComponentCount(), "the generator at the left");
-                assertEquals(0, ((JComponent) help.getParent()).getInsets().right,
-                    "[tag:page_detach_button] no corner kept free: the detach button has its own place in the line");
+                assertEquals(com.rusefi.ui.laf.GradientTitleBorder.PADDING + PanelMaximizer.ActionsCell.GAP,
+                    ((JComponent) help.getParent()).getInsets().right,
+                    "[tag:header_buttons_column] indented like the panels' header buttons, no wider corner kept free");
 
                 // The table on its own has no topic help in this INI: the button keeps its row.
                 widget.update("veTableTbl", ini, image);

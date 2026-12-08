@@ -310,8 +310,11 @@ final class PanelMaximizer {
 
     /** The right end of a panel's title line, holding its grip and maximize button. */
     static final class ActionsCell extends JPanel {
+        /** Gap between the buttons, and after the last one. */
+        static final int GAP = 2;
+
         ActionsCell() {
-            super(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+            super(new FlowLayout(FlowLayout.RIGHT, GAP, 0));
             setOpaque(false);
         }
     }

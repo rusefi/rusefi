@@ -36,6 +36,25 @@ class PageDetachButtonTest {
         });
     }
 
+    /** [tag:header_buttons_column] The page's button and the right-hand panel's buttons end on one line. */
+    @Test
+    void theDetachButtonLinesUpWithThePanelButtonsBelowIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            CalibrationDialogWidget widget = detachablePage(new AtomicInteger());
+            JScrollPane scroll = new JScrollPane(widget.getViewportPane());
+            layout(scroll, WIDTH, HEIGHT);
+            List<JButton> others = new ArrayList<>();
+            collect(widget.getContentPane(), others);
+            int rightmost = 0;
+            for (JButton other : others) {
+                Rectangle r = onPage(widget, other);
+                rightmost = Math.max(rightmost, r.x + r.width);
+            }
+            Rectangle detach = onPage(widget, widget.getDetachButtonForTests());
+            assertEquals(rightmost, detach.x + detach.width, "the same right edge");
+        });
+    }
+
     @Test
     void aMaximizedPanelStaysBelowTheButton() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

@@ -318,7 +318,7 @@ class CalibrationPanelWorkspaceTest {
                 assertTrue(detach.isShowing() || detach.isVisible());
                 Rectangle button = SwingUtilities.convertRectangle(detach.getParent(), detach.getBounds(), layer);
                 assertTrue(bounds.contains(button), "inside the page's card");
-                assertTrue(bounds.x + bounds.width - (button.x + button.width) < 24, "at its right end");
+                assertTrue(bounds.x + bounds.width - (button.x + button.width) < 36, "at its right end");
                 assertTrue(button.y - bounds.y < 24, "in its first line");
                 detach.doClick();
                 FakeWindow window = fixture.windows.get(0);
