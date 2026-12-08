@@ -1396,6 +1396,7 @@ public class VariableRegistryValues {
 	public static final int mc33810maxDwellTimer_e_DWELL_4MS = 1;
 	public static final int mc33810maxDwellTimer_e_DWELL_64MS = 5;
 	public static final int mc33810maxDwellTimer_e_DWELL_8MS = 2;
+	public static final int MCU_UID_WORDS = 3;
 	public static final String MENU_NAME_AUX_TEMP1 = "AuxTemp1 sensor";
 	public static final String MENU_NAME_AUX_TEMP2 = "AuxTemp2 sensor";
 	public static final int MIN_launchTpsThreshold = 3;
@@ -1556,7 +1557,6 @@ public class VariableRegistryValues {
 	public static final int SentInput_INPUT6 = 6;
 	public static final int SentInput_INPUT7 = 7;
 	public static final int SentInput_NONE = 0;
-	public static final int SIGNATURE_HASH = 554295826;
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME = "generated/simulator_tune_image.bin";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX = "generated/simulator_tune_image";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX = ".bin";
@@ -1897,7 +1897,7 @@ public class VariableRegistryValues {
 	public static final int TS_RESPONSE_UNRECOGNIZED_COMMAND = 0x83;
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2026.12.08.f429-discovery.554295826";
+	public static final String TS_SIGNATURE = "rusEFI master.2026.12.08.f429-discovery.2285950483";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
 	public static final int TS_TOTAL_OUTPUT_SIZE = 2252;

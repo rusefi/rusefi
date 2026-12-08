@@ -6084,7 +6084,7 @@ struct engine_configuration_s {
 	/**
 	 * offset 3500
 	 */
-	uint32_t device_uid[3] = {};
+	uint32_t device_uid[MCU_UID_WORDS] = {};
 	/**
 	 * offset 3512
 	 */
