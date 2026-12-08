@@ -2,7 +2,11 @@
 
 #include "adc_subscription.h"
 
-static AdcSubscriptionEntry s_entries[16];
+#ifndef ADC_SUBSCRIPTION_COUNT
+#define ADC_SUBSCRIPTION_COUNT 16
+#endif // ADC_SUBSCRIPTION_COUNT
+
+static AdcSubscriptionEntry s_entries[ADC_SUBSCRIPTION_COUNT];
 
 #if EFI_UNIT_TEST
 void AdcSubscription::resetForUnitTest() {
