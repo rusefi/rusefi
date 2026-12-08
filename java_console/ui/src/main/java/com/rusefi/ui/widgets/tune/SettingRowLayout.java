@@ -185,6 +185,20 @@ final class SettingRowLayout implements LayoutManager2 {
         }
         x = labelX;
         int top = insets.top + firstHeight + LINE_GAP;
+        // [tag:setting_row_squeeze] short of room, a drop-down narrows so what follows it, such as
+        // its Pinout button, keeps its width
+        Component editor = editor();
+        int lacking = 0;
+        if (editor instanceof JComboBox) {
+            int secondLine = 0;
+            for (int i = split + 1; i < target.getComponentCount(); i++) {
+                Component c = target.getComponent(i);
+                if (c.isVisible() && !(i == split + 1 && c instanceof Box.Filler)) {
+                    secondLine += c.getPreferredSize().width;
+                }
+            }
+            lacking = Math.max(0, labelX + secondLine - right);
+        }
         for (int i = split + 1; i < target.getComponentCount(); i++) {
             Component c = target.getComponent(i);
             Dimension d = c.getPreferredSize();
@@ -192,9 +206,10 @@ final class SettingRowLayout implements LayoutManager2 {
                 place(apply, c, x, top, 0, 0);
                 continue;
             }
-            int width = Math.max(0, Math.min(d.width, right - x));
+            int wanted = c == editor ? Math.max(0, d.width - lacking) : d.width;
+            int width = Math.max(0, Math.min(wanted, right - x));
             place(apply, c, x, top + (secondHeight - d.height) / 2, width, d.height);
-            x += d.width;
+            x += c == editor ? width : d.width;
         }
         int secondWidth = x - insets.left;
         return new Dimension(Math.max(firstWidth, secondWidth) + insets.left + insets.right,

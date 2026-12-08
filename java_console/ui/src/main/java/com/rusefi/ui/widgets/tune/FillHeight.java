@@ -216,6 +216,9 @@ final class FillHeight {
         if (growers == 0) {
             return sizes;
         }
+        if (horizontal && !weighted && available - fixed < growerPreferred) {
+            return shareShortWidth(children, available, sizes);
+        }
         int room = Math.max(0, available - fixed);
         if (weighted && weightTotal > 0) {
             // a table or curve without a weight yet counts with its preferred size
@@ -246,6 +249,51 @@ final class FillHeight {
                 left--;
                 sizes[i] = Math.max(0, sizes[i] + part);
             }
+        }
+        return sizes;
+    }
+
+    /**
+     * [tag:row_short_of_room] A row narrower than its panels want: tables, curves and trigger
+     * wheels first give up width down to their minimum, then the settings panels down to theirs,
+     * each in proportion to what it can spare, so nothing is pushed past the right edge while
+     * any panel can still narrow. {@code sizes} holds the settings' widths and the growers'
+     * preferred widths.
+     */
+    private static int[] shareShortWidth(List<Component> children, int available, int[] sizes) {
+        int count = children.size();
+        int[] minimum = new int[count];
+        int total = 0;
+        for (int i = 0; i < count; i++) {
+            minimum[i] = Math.min(sizes[i], children.get(i).getMinimumSize().width);
+            total += sizes[i];
+        }
+        int lacking = total - available;
+        // growers first, then the settings panels
+        for (boolean growers : new boolean[]{true, false}) {
+            int slack = 0;
+            for (int i = 0; i < count; i++) {
+                if (grows(children.get(i)) == growers) {
+                    slack += sizes[i] - minimum[i];
+                }
+            }
+            if (lacking <= 0 || slack <= 0) {
+                continue;
+            }
+            int take = Math.min(lacking, slack);
+            int taken = 0;
+            int spareSeen = 0;
+            for (int i = 0; i < count; i++) {
+                if (grows(children.get(i)) == growers) {
+                    int spare = sizes[i] - minimum[i];
+                    spareSeen += spare;
+                    // cumulative rounding so the parts add up to exactly take
+                    int until = (int) ((long) take * spareSeen / slack);
+                    sizes[i] -= until - taken;
+                    taken = until;
+                }
+            }
+            lacking -= take;
         }
         return sizes;
     }

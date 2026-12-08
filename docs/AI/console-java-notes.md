@@ -134,11 +134,26 @@ heading) in a card; standalone table and curve pages keep it. The card's content
 layout, east panel or first row must go through it. `TriggerImageHelper.addTriggerPanelExtras` gets
 the panel's name explicitly because the body has none.
 
+`[tag:trigger_wheel_panel]` A trigger sub-panel (Primary Trigger, Cam Inputs) in a column layout
+shows its wheel on top of its own settings, inside the same panel (`TRIGGER_WHEEL`, a fixed
+`WHEEL_HEIGHT`; cam wheels side by side). The page keeps one panel per INI panel, the settings
+keep their full width, and the trigger panels grow so they share the window width with a divider
+between them and can be moved. A trigger dialog shown as the page itself, or a panel whose body is
+not a column, keeps the older preview strip on its right.
+
+`[tag:row_short_of_room]` When a `FillHeight.Row` without dragged weights is narrower than its
+panels want, tables, curves and wheels first give up width down to their minimum, then the
+settings panels down to theirs (their rows squeeze, then wrap), each in proportion to what it can
+spare. If even the minimums do not fit, a page whose panels share the window width
+(`DialogViewport.fillWidth`) scrolls sideways at that minimum width instead of cutting off the
+panels on the right. Other pages still shrink to the window.
+
 `[tag:setting_row_squeeze]` `SettingRowLayout` keeps a setting row on one line while its drop-down
 editor can give up to `SQUEEZE_SHARE` of its preferred width, and only then wraps the editor under
 the label. Without it, a pin row (drop-down plus Pinout button) in a column narrowed by a trigger
 picture wraps while its neighbours stay inline, and the editors no longer line up. Text fields
-are never squeezed. Callout rows ('!' and '#' INI lines) use `CalibrationFieldFactory.ROW_INDENT`
+are never squeezed. Once wrapped, a drop-down still narrows on its second line so a Pinout
+button after it keeps its whole width. Callout rows ('!' and '#' INI lines) use `CalibrationFieldFactory.ROW_INDENT`
 on both sides, so the box starts where setting names start, with `CALLOUT_GAP` between callouts.
 
 ### Button labels must never end in "..."
