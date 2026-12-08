@@ -11,7 +11,7 @@
 #include "knock_logic.h"
 #include "hip9011_logic.h"
 
-#if EFI_HIP_9011_LOGIC
+#if EFI_HIP_9011_LOGIC || EFI_UNIT_TEST
 
 /*==========================================================================*/
 /* Local definitions.														*/
@@ -32,25 +32,25 @@ const int integratorValues[INT_LOOKUP_SIZE] = {
 };
 
 const float gainLookupInReverseOrder[GAIN_LOOKUP_SIZE] = {
-/* 00 */0.111, 0.118, 0.125, 0.129, 0.133, 0.138, 0.143, 0.148,
-/* 08 */0.154, 0.160, 0.167, 0.174, 0.182, 0.190, 0.200, 0.211,
-/* 16 */0.222, 0.236, 0.250, 0.258, 0.267, 0.276, 0.286, 0.296,
-/* 24 */0.308, 0.320, 0.333, 0.348, 0.364, 0.381, 0.400, 0.421,
-/* 32 */0.444, 0.471, 0.500, 0.548, 0.567, 0.586, 0.607, 0.630,
-/* 40 */0.654, 0.680, 0.708, 0.739, 0.773, 0.810, 0.850, 0.895,
-/* 48 */0.944, 1.000, 1.063, 1.143, 1.185, 1.231, 1.280, 1.333,
-/* 56 */1.391, 1.455, 1.523, 1.600, 1.684, 1.778, 1.882, 2.000
+/* 00 */0.111f, 0.118f, 0.125f, 0.129f, 0.133f, 0.138f, 0.143f, 0.148f,
+/* 08 */0.154f, 0.160f, 0.167f, 0.174f, 0.182f, 0.190f, 0.200f, 0.211f,
+/* 16 */0.222f, 0.236f, 0.250f, 0.258f, 0.267f, 0.276f, 0.286f, 0.296f,
+/* 24 */0.308f, 0.320f, 0.333f, 0.348f, 0.364f, 0.381f, 0.400f, 0.421f,
+/* 32 */0.444f, 0.471f, 0.500f, 0.548f, 0.567f, 0.586f, 0.607f, 0.630f,
+/* 40 */0.654f, 0.680f, 0.708f, 0.739f, 0.773f, 0.810f, 0.850f, 0.895f,
+/* 48 */0.944f, 1.000f, 1.063f, 1.143f, 1.185f, 1.231f, 1.280f, 1.333f,
+/* 56 */1.391f, 1.455f, 1.523f, 1.600f, 1.684f, 1.778f, 1.882f, 2.000f
 };
 
 const float bandFreqLookup[BAND_LOOKUP_SIZE] = {
-/* 00 */ 1.22,  1.26,  1.31,  1.35,  1.40,  1.45,  1.51,  1.57,
-/* 08 */ 1.63,  1.71,  1.78,  1.87,  1.96,  2.07,  2.18,  2.31,
-/* 16 */ 2.46,  2.54,  2.62,  2.71,  2.81,  2.92,  3.03,  3.15,
-/* 24 */ 3.28,  3.43,  3.59,  3.76,  3.95,  4.16,  4.39,  4.66,
-/* 32 */ 4.95,  5.12,  5.29,  5.48,  5.68,  5.90,  6.12,  6.37,
-/* 40 */ 6.64,  6.94,  7.27,  7.63,  8.02,  8.46,  8.95,  9.50,
-/* 48 */10.12, 10.46, 10.83, 11.22, 11.65, 12.10, 12.60, 13.14,
-/* 56 */13.72, 14.36, 15.07, 15.84, 16.71, 17.67, 18.76, 19.98
+/* 00 */ 1.22f,  1.26f,  1.31f,  1.35f,  1.40f,  1.45f,  1.51f,  1.57f,
+/* 08 */ 1.63f,  1.71f,  1.78f,  1.87f,  1.96f,  2.07f,  2.18f,  2.31f,
+/* 16 */ 2.46f,  2.54f,  2.62f,  2.71f,  2.81f,  2.92f,  3.03f,  3.15f,
+/* 24 */ 3.28f,  3.43f,  3.59f,  3.76f,  3.95f,  4.16f,  4.39f,  4.66f,
+/* 32 */ 4.95f,  5.12f,  5.29f,  5.48f,  5.68f,  5.90f,  6.12f,  6.37f,
+/* 40 */ 6.64f,  6.94f,  7.27f,  7.63f,  8.02f,  8.46f,  8.95f,  9.50f,
+/* 48 */10.12f, 10.46f, 10.83f, 11.22f, 11.65f, 12.10f, 12.60f, 13.14f,
+/* 56 */13.72f, 14.36f, 15.07f, 15.84f, 16.71f, 17.67f, 18.76f, 19.98f
 };
 
 /*==========================================================================*/
@@ -76,12 +76,7 @@ int HIP9011::sendCommandGetReply(uint8_t cmd, uint8_t *reply) {
 /**
  * @return frequency band we are interested in
  */
-float HIP9011::getBand(DEFINE_HIP_PARAMS) {
-	return bore2frequency(GET_CONFIG_VALUE(cylinderBore));
-}
-
-int HIP9011::getBandIndex(DEFINE_HIP_PARAMS) {
-	float freq = getBand(FORWARD_HIP_PARAMS);
+int HIP9011::getBandIndex(float freq) {
 	int i = findIndexMsg("freq", bandFreqLookup, BAND_LOOKUP_SIZE, freq);
 	if (i < 0)
 		i = 0;
@@ -91,8 +86,8 @@ int HIP9011::getBandIndex(DEFINE_HIP_PARAMS) {
 	return i;
 }
 
-int HIP9011::getGainIndex(DEFINE_HIP_PARAMS) {
-	int i = findIndexMsg("fGain", gainLookupInReverseOrder, GAIN_LOOKUP_SIZE, GET_CONFIG_VALUE(hip9011Gain));
+int HIP9011::getGainIndex(float gain) {
+	int i = findIndexMsg("fGain", gainLookupInReverseOrder, GAIN_LOOKUP_SIZE, gain);
 	if (i < 0)
 		i = 0;
 	if (i > GAIN_LOOKUP_SIZE - 1)
@@ -133,7 +128,7 @@ void HIP9011::prepareRpmLookup(void) {
 }
 
 int HIP9011::getIntegrationIndexByRpm(float rpm) {
-	int i = findIndexMsg("getIbR", rpmLookup, INT_LOOKUP_SIZE, (uint16_t)(rpm));
+	int i = findIndexMsg("getIbR", rpmLookup, INT_LOOKUP_SIZE, rpm);
 	return i == -1 ? INT_LOOKUP_SIZE - 1 : INT_LOOKUP_SIZE - i - 1;
 }
 
@@ -141,8 +136,7 @@ int HIP9011::getIntegrationTimeByIndex(int index) {
 	return integratorValues[index & 0x1f];
 }
 
-void HIP9011::setAngleWindowWidth(DEFINE_HIP_PARAMS) {
-	float new_angleWindowWidth = GET_CONFIG_VALUE(knockSamplingDuration);
+void HIP9011::setAngleWindowWidth(float new_angleWindowWidth) {
 	if (new_angleWindowWidth < 0) {
 #if EFI_PROD_CODE
 		warning(ObdCode::CUSTOM_KNOCK_WINDOW, "invalid knock window");
@@ -156,15 +150,14 @@ void HIP9011::setAngleWindowWidth(DEFINE_HIP_PARAMS) {
 	prepareRpmLookup();
 }
 
-void HIP9011::handleSettings(int rpm DEFINE_PARAM_SUFFIX(DEFINE_HIP_PARAMS)) {
+bool HIP9011::handleSettings(float rpm, float degrees, float bandKhz, float gain, uint8_t new_prescaler) {
 	int ret;
 
-	setAngleWindowWidth(FORWARD_HIP_PARAMS);
+	setAngleWindowWidth(degrees);
 
-	uint8_t new_prescaler = GET_CONFIG_VALUE(hip9011Prescaler);
 	uint8_t new_integratorIdx = getIntegrationIndexByRpm(rpm);
-	uint8_t new_gainIdx = getGainIndex(FORWARD_HIP_PARAMS);
-	uint8_t new_bandIdx = getBandIndex(FORWARD_HIP_PARAMS);
+	uint8_t new_gainIdx = getGainIndex(gain);
+	uint8_t new_bandIdx = getBandIndex(bandKhz);
 
 	if (gainIdx != new_gainIdx) {
 		ret = sendCommand(SET_GAIN_CMD(new_gainIdx));
@@ -186,6 +179,8 @@ void HIP9011::handleSettings(int rpm DEFINE_PARAM_SUFFIX(DEFINE_HIP_PARAMS)) {
 		if (ret == 0)
 			prescaler = new_prescaler;
 	}
+	return gainIdx == new_gainIdx && intergratorIdx == new_integratorIdx &&
+		bandIdx == new_bandIdx && prescaler == new_prescaler;
 }
 
 int HIP9011::cylinderToChannelIdx(int cylinder) {
@@ -193,7 +188,7 @@ int HIP9011::cylinderToChannelIdx(int cylinder) {
 	return getCylinderKnockBank(cylinder);
 }
 
-int HIP9011::handleChannel(DEFINE_HIP_PARAMS) {
+int HIP9011::handleChannel() {
 	int ret;
 
 	/* we did not receive any callback from spark logic with valid cylinder yet */
@@ -217,9 +212,7 @@ int HIP9011::handleChannel(DEFINE_HIP_PARAMS) {
 	return 0;
 }
 
-int HIP9011::readValueAndHandleChannel(DEFINE_HIP_PARAMS) {
-	int ret;
-	uint8_t rx[2];
+int HIP9011::readValueAndHandleChannel() {
 
 	/* we did not receive any callback from spark logic with valid cylinder yet */
 	if (cylinderNumber < 0)
@@ -229,7 +222,12 @@ int HIP9011::readValueAndHandleChannel(DEFINE_HIP_PARAMS) {
 	/* MAGIC +1 -1, couse getNextFiringCylinderId expect cylinders to start from 1 */
 	expectedCylinderNumber = getNextFiringCylinderId((cylinderNumber + 1)) - 1;
 
-	int nextChannelIdx = cylinderToChannelIdx(expectedCylinderNumber);
+	return readValueAndSelectChannel(cylinderToChannelIdx(expectedCylinderNumber));
+}
+
+int HIP9011::readValueAndSelectChannel(uint8_t nextChannelIdx) {
+	int ret;
+	uint8_t rx[2];
 
 	/* use cached values, let handleSettings take care of settings update */
 	/* don't care about rx'ed data now */
@@ -255,6 +253,77 @@ int HIP9011::readValueAndHandleChannel(DEFINE_HIP_PARAMS) {
 
 	/* return digital integrator value */
 	return (rx[0] | (rx[1]  << 8));
+}
+
+int Hip9011HardwareInterface::checkResponseAdvMode(uint8_t tx, uint8_t rx) {
+	int ret = 0;
+
+	/* check reply */
+	if ((rx & rep_mask) != rep_value)
+		ret = -1;
+
+	/* extract mask and value for next reply */
+	if ((tx & 0xe0) == SET_PRESCALER_CMD(0)){
+		/* D7 to D0 of digital integrator output */
+		rep_mask  = 0x00;
+		rep_value = 0x00;
+	} else if ((tx & 0xfe) == SET_CHANNEL_CMD(0)) {
+		/* D9 to D8 of digital integrator output and six zeroes */
+		rep_mask  = 0x3f;
+		rep_value = 0x00;
+	} else if ((tx & 0xc0) == SET_BAND_PASS_CMD(0)) {
+		rep_mask  = 0xff;
+		rep_value = SET_BAND_PASS_REP;
+	} else if ((tx & 0xc0) == SET_GAIN_CMD(0)) {
+		rep_mask  = 0xff;
+		rep_value = SET_GAIN_REP;
+	} else if ((tx & 0xe0) == SET_INTEGRATOR_CMD(0)) {
+		rep_mask  = 0xff;
+		rep_value = SET_INTEGRATOR_REP;
+	} else if ((tx & 0xff) == SET_ADVANCED_MODE_CMD) {
+		rep_mask  = 0xff;
+		rep_value = SET_ADVANCED_MODE_REP;
+	} else {
+		/* unknown */
+		rep_mask  = 0x00;
+		rep_value = 0x00;
+	}
+
+	return ret;
+}
+
+int HIP9011::testAdvancedMode() {
+	int ret;
+	uint8_t ret0, ret1, ret2;
+
+	/* do not care about configuration values, we meed replyes only.
+	 * correct values will be uploaded later */
+
+	/* A control byte is written to the SDI and shifted with the MSB
+	 * first. The response byte on the SDO is shifted out with the MSB
+	 * first. The response byte corresponds to the previous command.
+	 * Therefore, the SDI shifts in a control byte n and shifts out a
+	 * response command byte n − 1. */
+	ret = hw->sendSyncCommand(SET_BAND_PASS_CMD(0), NULL);
+	if (ret)
+		return ret;
+	ret = hw->sendSyncCommand(SET_GAIN_CMD(0), &ret0);
+	if (ret)
+		return ret;
+	ret = hw->sendSyncCommand(SET_INTEGRATOR_CMD(0), &ret1);
+	if (ret)
+		return ret;
+	ret = hw->sendSyncCommand(SET_INTEGRATOR_CMD(0), &ret2);
+	if (ret)
+		return ret;
+
+	/* magic reply bytes from DS Table 2 */
+	if ((ret0 == SET_BAND_PASS_REP) &&
+		(ret1 == SET_GAIN_REP) &&
+		(ret2 == SET_INTEGRATOR_REP))
+		return 0;
+
+	return -1;
 }
 
 #endif // EFI_HIP_9011_LOGIC

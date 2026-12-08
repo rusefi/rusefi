@@ -15,6 +15,9 @@
 
 #include "pch.h"
 #include "knock_logic.h"
+#if EFI_HIP_9011
+#include "hip9011.h"
+#endif
 
 int getCylinderKnockBank(uint8_t cylinderNumber) {
 	// C/C++ can't index in to bit fields, we have to provide lookup ourselves
@@ -246,7 +249,10 @@ static void startKnockSampling(Engine* p_engine) {
  * rusEFI uses a crank-angle based window for knock detection.
  */
 void Engine::onSparkFireKnockSense(uint8_t cylinderNumber, efitick_t nowNt) {
-#if EFI_SOFTWARE_KNOCK
+#if EFI_HIP_9011
+	// The spark scheduler passes the position in the firing order.
+	hip9011_onFireEvent(getCylinderNumberAtIndex(cylinderNumber), nowNt);
+#elif EFI_SOFTWARE_KNOCK
 	cylinderNumberCopy = cylinderNumber;
 	scheduleByAngle(nullptr, nowNt,
 			/*angle*/engineConfiguration->knockDetectionWindowStart, action_s::make<startKnockSampling>(static_cast<Engine*>(engine)));

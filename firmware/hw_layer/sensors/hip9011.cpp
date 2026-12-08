@@ -68,10 +68,6 @@ public:
 
 private:
 	int checkResponseDefMode(uint8_t tx, uint8_t rx);
-	int checkResponseAdvMode(uint8_t tx, uint8_t rx);
-
-	uint8_t rep_mask;
-	uint8_t rep_value;
 };
 
 /* TODO: include following stuff in object */
@@ -135,43 +131,6 @@ int Hip9011Hardware::checkResponseDefMode(uint8_t tx, uint8_t rx) {
 	} else {
 		return -1;
 	}
-}
-
-int Hip9011Hardware::checkResponseAdvMode(uint8_t tx, uint8_t rx) {
-	int ret = 0;
-
-	/* check reply */
-	if ((rx & rep_mask) != rep_value)
-		ret = -1;
-
-	/* extract mask and value for next reply */
-	if ((tx & 0xe0) == SET_PRESCALER_CMD(0)){
-		/* D7 to D0 of digital integrator output */
-		rep_mask  = 0x00;
-		rep_value = 0x00;
-	} else if ((tx & 0xfe) == SET_CHANNEL_CMD(0)) {
-		/* D9 to D8 of digital integrator output and six zeroes */
-		rep_mask  = 0x3f;
-		rep_value = 0x00;
-	} else if ((tx & 0xc0) == SET_BAND_PASS_CMD(0)) {
-		rep_mask  = 0xff;
-		rep_value = SET_BAND_PASS_REP;
-	} else if ((tx & 0xc0) == SET_GAIN_CMD(0)) {
-		rep_mask  = 0xff;
-		rep_value = SET_GAIN_REP;
-	} else if ((tx & 0xe0) == SET_INTEGRATOR_CMD(0)) {
-		rep_mask  = 0xff;
-		rep_value = SET_INTEGRATOR_REP;
-	} else if ((tx & 0xff) == SET_ADVANCED_MODE_CMD) {
-		rep_mask  = 0xff;
-		rep_value = SET_ADVANCED_MODE_REP;
-	} else {
-		/* unknown */
-		rep_mask  = 0x00;
-		rep_value = 0x00;
-	}
-
-	return ret;
 }
 
 int Hip9011Hardware::sendSyncCommand(uint8_t tx, uint8_t *rx_ptr) {
@@ -337,40 +296,6 @@ void hipAdcCallback(float volts) {
 	}
 }
 
-static int hip_testAdvMode() {
-	int ret;
-	uint8_t ret0, ret1, ret2;
-
-	/* do not care about configuration values, we meed replyes only.
-	 * correct values will be uploaded later */
-
-	/* A control byte is written to the SDI and shifted with the MSB
-	 * first. The response byte on the SDO is shifted out with the MSB
-	 * first. The response byte corresponds to the previous command.
-	 * Therefore, the SDI shifts in a control byte n and shifts out a
-	 * response command byte n − 1. */
-	ret = instance.hw->sendSyncCommand(SET_BAND_PASS_CMD(0), NULL);
-	if (ret)
-		return ret;
-	ret = instance.hw->sendSyncCommand(SET_GAIN_CMD(0), &ret0);
-	if (ret)
-		return ret;
-	ret = instance.hw->sendSyncCommand(SET_INTEGRATOR_CMD(0), &ret1);
-	if (ret)
-		return ret;
-	ret = instance.hw->sendSyncCommand(SET_INTEGRATOR_CMD(0), &ret2);
-	if (ret)
-		return ret;
-
-	/* magic reply bytes from DS Table 2 */
-	if ((ret0 == SET_BAND_PASS_REP) &&
-		(ret1 == SET_GAIN_REP) &&
-		(ret2 == SET_INTEGRATOR_REP))
-		return 0;
-
-	return -1;
-}
-
 static int hip_init() {
 	int ret;
 
@@ -404,7 +329,7 @@ static int hip_init() {
 		 * advanced mode checkig (not implemented) */
 		instance.adv_mode = true;
 
-		ret = hip_testAdvMode();
+		ret = instance.testAdvancedMode();
 		if (ret) {
 			warning(ObdCode::CUSTOM_OBD_KNOCK_PROCESSOR, "TPIC/HIP does not support advanced mode");
 			instance.adv_mode = false;
@@ -463,11 +388,12 @@ static msg_t hipThread(void *arg) {
 		msg_t msg;
 
 		/* load new/updated settings */
-		instance.handleSettings(Sensor::getOrZero(SensorType::Rpm) DEFINE_PARAM_SUFFIX(PASS_HIP_PARAMS));
+		instance.handleSettings(Sensor::getOrZero(SensorType::Rpm), engineConfiguration->knockSamplingDuration,
+			bore2frequency(engineConfiguration->cylinderBore), engineConfiguration->hip9011Gain, engineConfiguration->hip9011Prescaler);
 		/* in advanced more driver will set channel while reading integrator value */
 		if (!instance.adv_mode) {
 			/* switch input channel */
-			instance.handleChannel(DEFINE_PARAM_SUFFIX(PASS_HIP_PARAMS));
+			instance.handleChannel();
 		}
 		/* State */
 		instance.state = READY_TO_INTEGRATE;
@@ -482,7 +408,7 @@ static msg_t hipThread(void *arg) {
 
 			/* this needs to be called in any case to set proper channel for next cycle */
 			if (instance.adv_mode) {
-				rawValue = instance.readValueAndHandleChannel(DEFINE_PARAM_SUFFIX(PASS_HIP_PARAMS));
+				rawValue = instance.readValueAndHandleChannel();
 
 				/* spi communication issue? */
 				if (rawValue < 0)
@@ -623,7 +549,7 @@ static void showHipInfo() {
 
 	efiPrintf(" Cyl bore %.2fmm freq %.2fkHz band idx 0x%x",
 		(float)engineConfiguration->cylinderBore,
-		instance.getBand(PASS_HIP_PARAMS),
+		bore2frequency(engineConfiguration->cylinderBore),
 		instance.bandIdx);
 
 	efiPrintf(" Integrator %d uS idx 0x%x RPM %d",

@@ -194,6 +194,8 @@ TESTS_SRC_CPP = \
 	tests/test_uninitialized_members.cpp \
 	tests/test_sticky_pps.cpp \
 	tests/test_knock.cpp \
+	tests/test_hip9011.cpp \
+	$(PROJECT_DIR)/hw_layer/sensors/hip9011_logic.cpp \
 	tests/test_misfire_detection.cpp \
 	tests/test_config_error_refresh.cpp \
 	tests/test_check_engine_light.cpp \

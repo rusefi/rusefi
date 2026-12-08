@@ -45,41 +45,12 @@ typedef enum {
 class Hip9011HardwareInterface {
 public:
 	virtual int sendSyncCommand(unsigned char command, uint8_t *rx_ptr) = 0;
+protected:
+	int checkResponseAdvMode(uint8_t tx, uint8_t rx);
+private:
+	uint8_t rep_mask = 0;
+	uint8_t rep_value = 0;
 };
-
-#if EFI_PROD_CODE || EFI_SIMULATOR
-#define PASS_HIP_PARAMS
-#define DEFINE_HIP_PARAMS
-#define GET_CONFIG_VALUE(x) engineConfiguration->x
-#define FORWARD_HIP_PARAMS
-#define DEFINE_PARAM_SUFFIX(x)
-#else
-
-#define PASS_HIP_PARAMS \
-		engineConfiguration->cylinderBore, \
-		engineConfiguration->hip9011Gain, \
-		engineConfiguration->hip9011Prescaler, \
-		engineConfiguration->knockDetectionWindowStart, \
-		engineConfiguration->knockSamplingDuration
-
-#define FORWARD_HIP_PARAMS \
-		cylinderBore, \
-		hip9011Gain, \
-		hip9011Prescaler, \
-		knockDetectionWindowStart, \
-		knockSamplingDuration
-
-#define DEFINE_HIP_PARAMS \
-		float cylinderBore, \
-		float hip9011Gain, \
-		uint8_t hip9011Prescaler, \
-		float knockDetectionWindowStart, \
-		float knockSamplingDuration
-
-
-#define GET_CONFIG_VALUE(x) x
-#define DEFINE_PARAM_SUFFIX(x) , x
-#endif
 
 class HIP9011 {
 public:
@@ -89,16 +60,17 @@ public:
 
 	float getRpmByAngleWindowAndTimeUs(int timeUs, float angleWindowWidth);
 	void prepareRpmLookup(void);
-	void setAngleWindowWidth(DEFINE_HIP_PARAMS);
-	void handleSettings(int rpm DEFINE_PARAM_SUFFIX(DEFINE_HIP_PARAMS));
+	void setAngleWindowWidth(float degrees);
+	bool handleSettings(float rpm, float degrees, float bandKhz, float gain, uint8_t prescaler);
 	int cylinderToChannelIdx(int cylinder);
-	int handleChannel(DEFINE_HIP_PARAMS);
-	int readValueAndHandleChannel(DEFINE_HIP_PARAMS);
-	float getBand(DEFINE_HIP_PARAMS);
+	int handleChannel();
+	int readValueAndHandleChannel();
+	int readValueAndSelectChannel(uint8_t nextChannelIdx);
+	int testAdvancedMode();
 	int getIntegrationIndexByRpm(float rpm);
 	int getIntegrationTimeByIndex(int index);
-	int getBandIndex(DEFINE_HIP_PARAMS);
-	int getGainIndex(DEFINE_HIP_PARAMS);
+	int getBandIndex(float frequency);
+	int getGainIndex(float gain);
 
 	/* Settings loaded to chip */
 	uint8_t intergratorIdx = 0xff;
@@ -126,8 +98,7 @@ public:
 	int8_t expectedCylinderNumber = -1;
 	uint16_t rawValue[HIP_INPUT_CHANNELS];
 
-	/* No need to have float accuracity, 65535 RPM is reasonable limit */
-	uint16_t rpmLookup[INT_LOOKUP_SIZE];
+	float rpmLookup[INT_LOOKUP_SIZE];
 
 	// Timestamp of the last sensed event
 	efitick_t knockSampleTimestamp = 0;

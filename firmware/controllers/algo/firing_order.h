@@ -93,3 +93,6 @@ typedef enum __attribute__ ((__packed__)) {
  *         For example, getCylinderNumberAtIndex(2) means the 3rd cylinder to fire, and on a 1342 4-cyl will return 3, indicating cylinder 4.
  */
 size_t getCylinderNumberAtIndex(size_t cylinderIndex);
+
+// Both cylinder IDs are one-based.
+size_t getNextFiringCylinderId(size_t prevCylinderId);

@@ -595,13 +595,13 @@ static bool validateConfig(const engine_configuration_s* previousConfiguration, 
 		return false;
   }
 
-#ifndef EFI_SOFTWARE_KNOCK
+#if !defined(EFI_SOFTWARE_KNOCK) && !EFI_HIP_9011
   if (engineConfiguration->enableSoftwareKnock) {
     // [tag:user_facing_ini_labels] Match the Knock sensing control in TunerStudio.
     criticalError("Knock sensing is enabled but this firmware does not support software knock");
     return false;
   }
-#endif // EFI_SOFTWARE_KNOCK
+#endif
 
 #if EFI_ENGINE_CONTROL
   if (applyFixes) {
