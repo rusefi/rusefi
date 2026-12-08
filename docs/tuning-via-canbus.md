@@ -126,6 +126,16 @@ without the SLCAN mode above.
 Requires a bundle with `use_canbus_connector=true`. Plug in the adapter, power the ECU
 and start the tuner; the port is listed as `SLCAN:COM5` or similar.
 
+## TunerStudio through the CAN proxy
+
+TunerStudio has no CAN transport. The tuner can relay it: once connected to the ECU over
+CAN, choose **Tools > TunerStudio via CAN Proxy**. The tuner disconnects from the ECU, the
+tabs are replaced by a "Running proxy" page, and TunerStudio connects to `localhost`
+port 29001 (TCP/IP). The page shows bytes per second and total bytes in each direction.
+**Stop proxy and return to tuning** closes the TCP port and reconnects the tuner, which
+reads the tune again. Burn changes before starting the proxy; the item is offered only
+while the ECU is connected through a CAN adapter.
+
 ## Troubleshooting
 
 - **"CAN connected, but no ECU replied"** (Linux): the interface is up but nothing

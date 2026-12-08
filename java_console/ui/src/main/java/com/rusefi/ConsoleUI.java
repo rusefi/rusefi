@@ -112,6 +112,10 @@ public class ConsoleUI {
     public final UIContext uiContext;
     private final ConnectivityContext connectivityContext;
 
+    public ConnectivityContext getConnectivityContext() {
+        return connectivityContext;
+    }
+
     /**
      * We can listen to tab activation event if we so desire
      */

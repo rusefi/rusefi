@@ -1,6 +1,7 @@
 package com.rusefi.ui.console;
 
 import com.rusefi.ui.widgets.QuickAssist;
+import com.rusefi.ui.canproxy.CanProxyMode;
 import com.rusefi.ui.MessagesPane;
 import com.rusefi.ui.widgets.TuningIcons;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
@@ -287,6 +288,10 @@ public class MainFrame {
     private LocalReadOnlyEcuServer localSupport;
     private LocalSupportPairingDialog supportDialog;
     private Function<JComponent, Runnable> supportPairingHost = panel -> null;
+    static final String CAN_PROXY_TEXT = "TunerStudio via CAN Proxy";
+    /** [tag:can_tcp_proxy] shown while the ECU is connected through a CAN adapter */
+    private final JMenuItem canProxyItem = new JMenuItem(CAN_PROXY_TEXT);
+    private CanProxyMode canProxyMode;
 
     public final ConnectionStatusLogic.Listener listener;
 
@@ -532,6 +537,8 @@ public class MainFrame {
         // tool tabs from setToolTabs(), plus Quick Assist on Windows; hidden while there is nothing to open
         toolsMenu = new JMenu("Tools");
         toolsMenu.setMnemonic(KeyEvent.VK_T);
+        canProxyItem.setToolTipText("Stop tuning here and let TunerStudio reach the CAN ECU through a local TCP port");
+        canProxyItem.addActionListener(e -> startCanProxy());
         menuBar.add(toolsMenu);
         rebuildToolsMenu();
 
@@ -679,14 +686,78 @@ public class MainFrame {
         for (JMenuItem item : toolTabItems) {
             toolsMenu.add(item);
         }
+        toolsMenu.add(canProxyItem);
         if (OsUtil.isWindows()) {
             if (!toolTabItems.isEmpty()) {
                 toolsMenu.addSeparator();
             }
             toolsMenu.add(QuickAssist.createMenuItem(frame.getFrame()));
         }
-        toolsMenu.setVisible(toolsMenu.getItemCount() > 0);
         updateToolTabItemsEnabled();
+    }
+
+    /** [tag:can_tcp_proxy] The proxy item is offered for a connected CAN ECU only. */
+    private void updateCanProxyItem() {
+        LinkManager linkManager = consoleUI.uiContext.getLinkManager();
+        boolean available = CanProxyMode.isAvailable(linkManager.getLastTriedPort(),
+            ConnectionStatusLogic.INSTANCE.isConnected()) && !consoleUI.uiContext.isRemoteOperator();
+        canProxyItem.setVisible(available || canProxyMode != null);
+        canProxyItem.setEnabled(available && canProxyMode == null && toolTabsAllowed);
+        boolean anyItem = false;
+        for (Component item : toolsMenu.getMenuComponents()) {
+            anyItem |= item instanceof JMenuItem && item.isVisible();
+        }
+        toolsMenu.setVisible(anyItem);
+    }
+
+    private void startCanProxy() {
+        LinkManager linkManager = consoleUI.uiContext.getLinkManager();
+        String port = linkManager.getLastTriedPort();
+        if (canProxyMode != null || !CanProxyMode.isAvailable(port, ConnectionStatusLogic.INSTANCE.isConnected())) {
+            return;
+        }
+        int choice = JOptionPane.showConfirmDialog(frame.getFrame(),
+            "Tuning here stops while the proxy runs: " + UiProperties.getDisplayName()
+                + " disconnects from the ECU and TunerStudio takes over the CAN adapter.\n"
+                + "Changes which are not burned stay in ECU memory only. Start the proxy?",
+            CAN_PROXY_TEXT, JOptionPane.OK_CANCEL_OPTION);
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+        canProxyMode = CanProxyMode.start(port, supportPairingHost, new CanProxyMode.Environment() {
+            @Override
+            public void disconnectEcu() {
+                linkManager.disconnect();
+            }
+
+            @Override
+            public void reconnectEcu(String canPort) {
+                linkManager.execute(() -> linkManager.reconnect(canPort));
+            }
+
+            @Override
+            public Runnable suspendScanning() {
+                com.rusefi.PortScanner scanner = consoleUI.getConnectivityContext().getPortScanner();
+                try {
+                    scanner.suspend().await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return scanner::resume;
+            }
+
+            @Override
+            public com.rusefi.io.IoStream openCanStream(String canPort) throws IOException {
+                return com.rusefi.io.tcp.CanTcpProxy.openCanStream(canPort);
+            }
+        }, () -> {
+            canProxyMode = null;
+            updateCanProxyItem();
+        });
+        if (canProxyMode == null) {
+            JOptionPane.showMessageDialog(frame.getFrame(), "Close the page which covers the tabs before starting the proxy.");
+        }
+        updateCanProxyItem();
     }
 
     private void updateToolTabItemsEnabled() {
@@ -695,6 +766,7 @@ public class MainFrame {
                 && !firmwareUpdateInProgress && !unsupportedEcuBlocking;
             item.setEnabled(toolTabsAllowed || remoteMessages);
         }
+        updateCanProxyItem();
     }
 
     public void setExitRequestHandler(Consumer<Runnable> exitRequestHandler) {
@@ -1214,6 +1286,7 @@ public class MainFrame {
             SwingUtilities.invokeLater(() -> {
                 ConnectionStatusValue status = ConnectionStatusLogic.INSTANCE.getValue();
                 setTitle();
+                updateCanProxyItem();
                 // this would repaint status label
                 AutoupdateUtil.trueLayoutAndRepaint(tabbedPane.tabbedPane);
                 if (isFirmwareUpdateConnectionReady(status)) {

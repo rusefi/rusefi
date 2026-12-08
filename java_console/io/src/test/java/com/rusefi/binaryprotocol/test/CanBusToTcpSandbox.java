@@ -14,12 +14,8 @@ import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.can.PCanHelper;
-import com.rusefi.io.can.PCanIoStream;
-import com.rusefi.io.can.SLCANConnector;
-import com.rusefi.io.can.SocketCANIoStream;
 import com.rusefi.io.can.slcan.SlcanPortScanner;
-import com.rusefi.io.tcp.BinaryProtocolProxy;
-import com.rusefi.io.tcp.ServerSocketReference;
+import com.rusefi.io.tcp.CanTcpProxy;
 import com.rusefi.io.tcp.TcpConnector;
 
 import java.io.File;
@@ -34,7 +30,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
- * Manual harness: CAN bus ECU to TCP/IP TunerStudio bridge with adapter auto-detection.
+ * Manual harness: CAN bus ECU to TCP/IP TunerStudio bridge with adapter auto-detection. The Console
+ * offers the same bridge for its connected CAN ECU under Tools, see {@link CanTcpProxy}.
  * <ol>
  * <li>Scans every supported CAN transport until a rusEFI ECU answers HELLO: SocketCAN interfaces
  * (Linux, this is also how a PEAK PCAN-USB shows up there through the kernel peak_usb driver),
@@ -53,7 +50,6 @@ import java.util.stream.Stream;
  * @see com.opensr5.ini.CanIniDownloadSandbox
  */
 public class CanBusToTcpSandbox {
-    private static final int SLCAN_BITRATE_500K = 6;
     private static final String SOCKET_CAN_DEVICE_PROPERTY = "CAN_DEVICE_NAME";
     private static final Path SYS_CLASS_NET = Paths.get("/sys/class/net");
     /** ARPHRD_CAN in linux/if_arp.h */
@@ -64,11 +60,10 @@ public class CanBusToTcpSandbox {
     public static void main(String[] args) throws Exception {
         while (true) {
             Connection connection = scanUntilConnected();
-            ServerSocketReference proxy = null;
+            CanTcpProxy proxy = null;
             try {
                 ensureIniCached(connection);
-                proxy = BinaryProtocolProxy.createProxy(connection.stream, TcpConnector.DEFAULT_PORT,
-                    BinaryProtocolProxy.ClientApplicationActivityListener.VOID, CanBusToTcpSandbox::status);
+                proxy = CanTcpProxy.start(connection.stream, TcpConnector.DEFAULT_PORT, CanBusToTcpSandbox::status);
                 status("Proxying " + connection + " on TCP port " + TcpConnector.DEFAULT_PORT);
                 while (!connection.stream.isClosed()) {
                     Thread.sleep(500);
@@ -77,8 +72,9 @@ public class CanBusToTcpSandbox {
             } finally {
                 if (proxy != null) {
                     proxy.close();
+                } else {
+                    connection.stream.close();
                 }
-                connection.stream.close();
             }
         }
     }
@@ -137,7 +133,7 @@ public class CanBusToTcpSandbox {
         for (String candidate : candidates) {
             IoStream stream;
             try {
-                stream = openCanStream(candidate);
+                stream = CanTcpProxy.openCanStream(candidate);
             } catch (Throwable e) {
                 // LinkageError for a missing native library, IOException/IllegalStateException for an unavailable adapter
                 status(candidate + ": " + e);
@@ -181,33 +177,6 @@ public class CanBusToTcpSandbox {
             status("Cannot list " + SYS_CLASS_NET + ": " + e);
         }
         return devices;
-    }
-
-    private static IoStream openCanStream(String port) throws IOException {
-        IoStream stream;
-        if (LinkManager.PCAN.equals(port)) {
-            stream = PCanIoStream.createStream();
-        } else if (LinkManager.isSlcanPort(port)) {
-            stream = SLCANConnector.createStream(port.substring(LinkManager.SLCAN_PREFIX.length()), SLCAN_BITRATE_500K);
-        } else if (port.startsWith(LinkManager.SOCKET_CAN)) {
-            if (port.length() > LinkManager.SOCKET_CAN.length()) {
-                // SocketCANHelper reads the interface name from this property on every open
-                System.setProperty(SOCKET_CAN_DEVICE_PROPERTY, port.substring(LinkManager.SOCKET_CAN.length() + 1));
-                try {
-                    stream = SocketCANIoStream.createStream();
-                } finally {
-                    System.clearProperty(SOCKET_CAN_DEVICE_PROPERTY);
-                }
-            } else {
-                stream = SocketCANIoStream.createStream();
-            }
-        } else {
-            throw new IllegalArgumentException("Not a CAN port: " + port);
-        }
-        if (stream == null) {
-            throw new IOException("Error opening " + port);
-        }
-        return stream;
     }
 
     /**

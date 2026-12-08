@@ -268,6 +268,16 @@ Three processes, all testable inside one JVM (`FullServerTest` in `:proxy_server
 - `LocalApplicationProxy` (`:ecu_io`) runs on the tuner side: authenticates against the backend and
   opens a local TCP port for TunerStudio.
 
+`CanTcpProxy` (`:ecu_io`, `[tag:can_tcp_proxy]`) is the local variant for a CAN ECU: it owns a CAN
+`IoStream` and exposes it on TCP port `TcpConnector.DEFAULT_PORT` through `BinaryProtocolProxy`,
+counting relayed request and response payload bytes. The Console starts it from Tools >
+TunerStudio via CAN Proxy (`CanProxyMode`, offered when `LinkManager.isCanPort` holds for the
+connected port). The adapter has one owner at a time, so the mode calls `LinkManager.disconnect()`,
+suspends the port scanner (it would probe the adapter and list the proxy's own TCP port as a
+simulator), shows `CanProxyPanel` through the full-screen host, and on stop resumes scanning and calls
+`LinkManager.reconnect(port)`. `CanBusToTcpSandbox` is the command-line harness with adapter
+auto-detection and `.ini` cache priming.
+
 Keep-alive is `TS_OUTPUT_COMMAND` without offset and size (`LocalApplicationProxy.KEEP_ALIVE_REQUEST`):
 firmware answers with the whole frame, so the request does not depend on the output channel layout of
 the connected controller. The backend decodes gauges for the controllers list only when
