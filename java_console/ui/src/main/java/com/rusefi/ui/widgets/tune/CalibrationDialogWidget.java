@@ -485,6 +485,29 @@ public class CalibrationDialogWidget {
         if (fills) {
             // [tag:panel_dividers]
             FillHeight.installDividers(contentPane);
+            rememberPanelSizes();
+        }
+    }
+
+    /** [tag:panel_sizes] The page opens with the sizes it was left with; each divider move is kept. */
+    private void rememberPanelSizes() {
+        if (currentKey == null) {
+            return;
+        }
+        Node page = tableOrientationConfig.getChild(PanelSizes.NODE).getChild(currentKey);
+        PanelSizes.restore(contentPane, page);
+        Runnable save = () -> PanelSizes.save(contentPane, page);
+        Runnable resetPage = () -> {
+            PanelSizes.clear(contentPane);
+            save.run();
+        };
+        for (Container group : PanelSizes.groups(contentPane)) {
+            for (Component child : group.getComponents()) {
+                if (child instanceof PanelDivider) {
+                    ((PanelDivider) child).setOnChange(save);
+                    ((PanelDivider) child).setOnResetPage(resetPage);
+                }
+            }
         }
     }
 
