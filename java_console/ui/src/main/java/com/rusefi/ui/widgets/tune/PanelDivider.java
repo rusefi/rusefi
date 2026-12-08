@@ -11,7 +11,6 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Cursor;
-import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -28,8 +27,9 @@ import java.awt.event.MouseEvent;
  * column its natural share again, and its right-click menu resets the whole page.
  * [tag:panel_sizes] Every change is reported, so the page remembers its sizes.
  */
-final class PanelDivider extends JComponent {
-    static final int THICKNESS = 8;
+final class PanelDivider extends PanelGap {
+    /** [tag:panel_gap] As wide as the gap it takes the place of. */
+    static final int THICKNESS = PanelGap.SIZE;
     /** A panel is never dragged smaller than this. */
     static final int MIN_PANEL = 60;
     /** How far one arrow key press moves the divider. */
@@ -37,8 +37,6 @@ final class PanelDivider extends JComponent {
     private static final int GRIP_LENGTH = 28;
     private static final int GRIP_WIDTH = 4;
 
-    /** True between panels side by side, false between panels one above the other. */
-    private final boolean betweenColumns;
     private boolean hover;
     private int pressAt;
     private int startBefore;
@@ -47,8 +45,7 @@ final class PanelDivider extends JComponent {
     private Runnable onResetPage = () -> { };
 
     PanelDivider(boolean betweenColumns) {
-        this.betweenColumns = betweenColumns;
-        setAlignmentX(Component.LEFT_ALIGNMENT);
+        super(betweenColumns);
         setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(betweenColumns ? Cursor.E_RESIZE_CURSOR : Cursor.N_RESIZE_CURSOR));
         setToolTipText("Drag to resize the panels; double-click to reset; right-click to reset the whole page");
@@ -161,10 +158,6 @@ final class PanelDivider extends JComponent {
         });
     }
 
-    boolean isBetweenColumns() {
-        return betweenColumns;
-    }
-
     /** Called after each move or reset, once the new sizes are stored on the panels. */
     void setOnChange(Runnable onChange) {
         this.onChange = onChange;
@@ -181,43 +174,6 @@ final class PanelDivider extends JComponent {
         reset.addActionListener(e -> onResetPage.run());
         menu.add(reset);
         return menu;
-    }
-
-    /**
-     * Only between two shown panels: a panel hidden by its setting leaves two dividers next to
-     * each other, and only the first of them stays.
-     */
-    boolean isActive() {
-        Container parent = getParent();
-        if (parent == null || neighbour(1) == null) {
-            return false;
-        }
-        Component[] children = parent.getComponents();
-        for (int i = java.util.Arrays.asList(children).indexOf(this) - 1; i >= 0; i--) {
-            if (children[i] instanceof PanelDivider) {
-                return false;
-            }
-            if (children[i].isVisible()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** The nearest shown panel on one side, past hidden panels and other dividers. */
-    private Component neighbour(int direction) {
-        Container parent = getParent();
-        if (parent == null) {
-            return null;
-        }
-        Component[] children = parent.getComponents();
-        int index = java.util.Arrays.asList(children).indexOf(this);
-        for (int i = index + direction; i >= 0 && i < children.length; i += direction) {
-            if (children[i].isVisible() && !(children[i] instanceof PanelDivider)) {
-                return children[i];
-            }
-        }
-        return null;
     }
 
     /** Moves the divider as an arrow key does, by {@code delta} pixels from where it is. */
@@ -300,20 +256,8 @@ final class PanelDivider extends JComponent {
     }
 
     @Override
-    public Dimension getPreferredSize() {
-        int thickness = isActive() ? THICKNESS : 0;
-        return betweenColumns ? new Dimension(thickness, 0) : new Dimension(0, thickness);
-    }
-
-    @Override
-    public Dimension getMinimumSize() {
-        return getPreferredSize();
-    }
-
-    @Override
-    public Dimension getMaximumSize() {
-        int thickness = isActive() ? THICKNESS : 0;
-        return betweenColumns ? new Dimension(thickness, Integer.MAX_VALUE) : new Dimension(Integer.MAX_VALUE, thickness);
+    int thickness() {
+        return THICKNESS;
     }
 
     @Override

@@ -346,7 +346,9 @@ public class CalibrationDialogWidgetTest {
         widget.update(mainDialog, iniFileModel, null);
 
         JPanel content = widget.getContentPane();
-        Component[] components = content.getComponents();
+        // [tag:panel_gap] the gaps between stacked panels are not panels
+        Component[] components = java.util.Arrays.stream(content.getComponents())
+            .filter(c -> !(c instanceof PanelGap)).toArray(Component[]::new);
 
         // Expecting:
         // 0: v1 (JPanel)
@@ -448,7 +450,8 @@ public class CalibrationDialogWidgetTest {
         JPanel content = widget.getContentPane();
         assertTrue(content.getLayout() instanceof BoxLayout);
         assertEquals(BoxLayout.X_AXIS, ((BoxLayout) content.getLayout()).getAxis(), "Top level should be horizontal");
-        assertEquals(2, content.getComponentCount());
+        assertEquals(3, content.getComponentCount(), "two panels with a gap between them");
+        assertInstanceOf(PanelGap.class, content.getComponent(1));
     }
 
     @Test
@@ -1540,10 +1543,8 @@ public class CalibrationDialogWidgetTest {
         assertEquals("Normal Label", normalLabel.getText());
         assertNotEquals(Color.RED, normalLabel.getBackground());
         assertNotEquals(Color.BLUE, normalLabel.getBackground());
-        // Current bad behaviour: an uncoloured label is opaque in the theme's panel grey, which
-        // shows as a grey box behind the text on the white dialog card.
-        assertTrue(normalLabel.isOpaque());
-        assertTrue(normalLabel.getBackground() instanceof javax.swing.plaf.UIResource);
+        // an uncoloured label lets the dialog card show through: no grey box behind the text
+        assertFalse(normalLabel.isOpaque());
     }
 
     private JLabel getLabelFromRow(JPanel row) {

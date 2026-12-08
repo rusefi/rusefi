@@ -91,6 +91,12 @@ final class FillHeight {
             addDividers(root);
         } else if (layout instanceof BoxLayout && isRow((BoxLayout) layout) && root.getComponentCount() > 1) {
             root.setLayout(new Row());
+            // [tag:panel_gap] each gap becomes a divider
+            for (Component child : root.getComponents()) {
+                if (child instanceof PanelGap) {
+                    root.remove(child);
+                }
+            }
             addBetweenAll(root);
         } else if (layout instanceof BorderLayout) {
             wrapSidesInRow(root, (BorderLayout) layout);
@@ -104,7 +110,8 @@ final class FillHeight {
 
     /**
      * Dividers between the children of a {@link Row}, or between tables or curves next to each
-     * other in a {@link Column}; for a container that has none yet.
+     * other in a {@link Column}, where a [tag:panel_gap] gap between them becomes the divider;
+     * for a container that has no dividers yet.
      */
     static void addDividers(Container container) {
         if (container.getLayout() instanceof Row) {
@@ -114,6 +121,26 @@ final class FillHeight {
             for (int i = children.length - 1; i > 0; i--) {
                 if (grows(children[i]) && grows(children[i - 1])) {
                     container.add(new PanelDivider(false), i);
+                } else if (children[i] instanceof PanelGap && i + 1 < children.length
+                    && grows(children[i + 1]) && grows(children[i - 1])) {
+                    container.remove(i);
+                    container.add(new PanelDivider(false), i);
+                }
+            }
+        }
+    }
+
+    /**
+     * For a container whose children are all panels, such as one {@link PanelMover} built: dividers
+     * as {@link #addDividers} puts them, and a [tag:panel_gap] gap between the other panels.
+     */
+    static void addDividersAndGaps(Container container) {
+        addDividers(container);
+        if (container.getLayout() instanceof Column) {
+            Component[] children = container.getComponents();
+            for (int i = children.length - 1; i > 0; i--) {
+                if (!(children[i] instanceof PanelGap) && !(children[i - 1] instanceof PanelGap)) {
+                    container.add(new PanelGap(false), i);
                 }
             }
         }

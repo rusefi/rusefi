@@ -323,7 +323,7 @@ final class PanelMover {
             grows |= FillHeight.grows(component);
             container.add(component);
         }
-        FillHeight.addDividers(container);
+        FillHeight.addDividersAndGaps(container);
         return grows;
     }
 

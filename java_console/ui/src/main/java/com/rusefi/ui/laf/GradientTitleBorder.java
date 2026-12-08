@@ -17,7 +17,8 @@ public class GradientTitleBorder extends AbstractBorder {
     private static final int ARC = 10;
     private static final int TITLE_HEIGHT = 24;
     private static final int PADDING = 8;
-    private static final int VERTICAL_MARGIN = 3;
+    /** Space kept above and below the outline. */
+    public static final int VERTICAL_MARGIN = 3;
     private final String title;
     private boolean mouseOver = false;
     private String linkText;

@@ -439,7 +439,8 @@ public class CalibrationFieldFactory {
         }
         JLabel label = new JLabel(stripStylePrefix(uiName));
         applyStyle(label);
-        label.setOpaque(true);
+        // plain text sits on the card; only an INI colour gets a background of its own
+        label.setOpaque(uiName != null && (uiName.startsWith(RED_PREFIX) || uiName.startsWith(BLUE_PREFIX)));
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
         applyBackgroundColor(label, uiName);
         applyLinkLogic(label, uiName);
@@ -448,6 +449,7 @@ public class CalibrationFieldFactory {
         row.add(Box.createHorizontalStrut(10));
         row.add(label);
         fixRowHeight(row);
+        row.putClientProperty(TEXT_ROW, label);
         return row;
     }
 
@@ -470,8 +472,37 @@ public class CalibrationFieldFactory {
         JPanel row = createRowPanel();
         row.add(Box.createHorizontalStrut(10));
         row.add(button);
+        // [tag:panel_gap] buttons one under the other stay COMMAND_GAP apart
+        row.setBorder(BorderFactory.createEmptyBorder(COMMAND_GAP / 2, 0, COMMAND_GAP / 2, 0));
         fixRowHeight(row);
+        row.putClientProperty(COMMAND_ROW, Boolean.TRUE);
         return row;
+    }
+
+    /** Between two command buttons one under the other. */
+    static final int COMMAND_GAP = 6;
+    private static final String COMMAND_ROW = "rusefi.commandRow";
+    /** Client property of a plain text row: its label. */
+    private static final String TEXT_ROW = "rusefi.textRow";
+
+    /**
+     * Text lines right after a command button explain it: they are shown muted, so the buttons
+     * and what they do read as groups rather than one block of text.
+     */
+    static void muteCommandNotes(Container container) {
+        boolean afterCommand = false;
+        for (Component child : container.getComponents()) {
+            Object note = child instanceof JComponent ? ((JComponent) child).getClientProperty(TEXT_ROW) : null;
+            if (child instanceof JComponent && ((JComponent) child).getClientProperty(COMMAND_ROW) != null) {
+                afterCommand = true;
+            } else if (afterCommand && note instanceof JLabel) {
+                if (!((JLabel) note).isOpaque()) {
+                    ((JLabel) note).setForeground(TuningStyle.muted());
+                }
+            } else {
+                afterCommand = false;
+            }
+        }
     }
 
     private static JCheckBox createCheckBox(EnumIniField enumField, IniField iniField, String currentValue, ConfigurationImage workingImage, Runnable onChange) {
