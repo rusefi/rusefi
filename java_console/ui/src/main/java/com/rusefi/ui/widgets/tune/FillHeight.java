@@ -2,20 +2,35 @@ package com.rusefi.ui.widgets.tune;
 
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
+import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.LayoutManager;
+import java.awt.LayoutManager2;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * [tag:page_fills_window] Tables and curves take the height a tall Tuning window offers, while
  * settings keep their natural height. A table or curve is marked, then so is every container
  * between it and the page that passes spare height on to it; a {@link Column} gives its spare
  * height to marked children only. A page fills the window only when such a chain reaches it.
+ * <p>
+ * [tag:panel_dividers] On such a page, {@link #installDividers} puts a {@link PanelDivider}
+ * between panels side by side and between tables or curves stacked one above the other. Dragging
+ * one stores sizes on the panels next to it: a {@link #WEIGHT} on a table or curve, its share of
+ * the room they split, or a {@link #SIZE} in pixels on a settings panel, which otherwise keeps its
+ * natural size.
  */
 final class FillHeight {
     static final String PROPERTY = "rusefi.fillsHeight";
+    /** A table or curve's share of the room its container gives them, once a divider was moved. */
+    static final String WEIGHT = "rusefi.fillWeight";
+    /** A settings panel's width in pixels, once a divider beside it was moved. */
+    static final String SIZE = "rusefi.fixedSize";
 
     private FillHeight() {
     }
@@ -49,7 +64,7 @@ final class FillHeight {
 
     private static boolean passesHeight(Container parent, Component child) {
         LayoutManager layout = parent.getLayout();
-        if (layout instanceof Column) {
+        if (layout instanceof Column || layout instanceof Row) {
             return true;
         }
         if (layout instanceof BoxLayout) {
@@ -63,6 +78,151 @@ final class FillHeight {
                 && !BorderLayout.PAGE_START.equals(constraint) && !BorderLayout.PAGE_END.equals(constraint);
         }
         return false;
+    }
+
+    /**
+     * [tag:panel_dividers] Adds dividers along the marked containers under {@code root}: between
+     * neighbours in a row of panels, and between tables or curves next to each other in a column.
+     * A border layout's west, centre and east panels become one row.
+     */
+    static void installDividers(JComponent root) {
+        LayoutManager layout = root.getLayout();
+        if (layout instanceof Column) {
+            Component[] children = root.getComponents();
+            for (int i = children.length - 1; i > 0; i--) {
+                if (grows(children[i]) && grows(children[i - 1])) {
+                    root.add(new PanelDivider(false), i);
+                }
+            }
+        } else if (layout instanceof BoxLayout && isRow((BoxLayout) layout) && root.getComponentCount() > 1) {
+            root.setLayout(new Row());
+            addBetweenAll(root);
+        } else if (layout instanceof BorderLayout) {
+            wrapSidesInRow(root, (BorderLayout) layout);
+        }
+        for (Component child : root.getComponents()) {
+            if (grows(child) && child instanceof JComponent) {
+                installDividers((JComponent) child);
+            }
+        }
+    }
+
+    private static boolean isRow(BoxLayout layout) {
+        return layout.getAxis() == BoxLayout.X_AXIS || layout.getAxis() == BoxLayout.LINE_AXIS;
+    }
+
+    private static void addBetweenAll(Container row) {
+        for (int i = row.getComponentCount() - 1; i > 0; i--) {
+            row.add(new PanelDivider(true), i);
+        }
+    }
+
+    private static void wrapSidesInRow(JComponent container, BorderLayout layout) {
+        List<Component> sides = new ArrayList<>();
+        boolean anyGrows = false;
+        for (String side : new String[]{BorderLayout.WEST, BorderLayout.CENTER, BorderLayout.EAST}) {
+            Component component = layout.getLayoutComponent(side);
+            if (component != null) {
+                sides.add(component);
+                anyGrows |= grows(component);
+            }
+        }
+        if (sides.size() < 2 || !anyGrows) {
+            return;
+        }
+        JPanel row = new JPanel(new Row());
+        for (Component side : sides) {
+            container.remove(side);
+            row.add(side);
+        }
+        addBetweenAll(row);
+        mark(row);
+        container.add(row, BorderLayout.CENTER);
+    }
+
+    private static boolean isWeighted(Component component) {
+        return component instanceof JComponent && ((JComponent) component).getClientProperty(WEIGHT) instanceof Double;
+    }
+
+    private static double weight(Component component) {
+        return (Double) ((JComponent) component).getClientProperty(WEIGHT);
+    }
+
+    /** Sizes along one axis: fixed ones as they are, growing ones share what is left. */
+    private static int[] share(List<Component> children, int available, boolean horizontal) {
+        int count = children.size();
+        int[] sizes = new int[count];
+        int fixed = 0;
+        int growers = 0;
+        int growerPreferred = 0;
+        boolean weighted = false;
+        double weightTotal = 0;
+        for (int i = 0; i < count; i++) {
+            Component child = children.get(i);
+            int preferred = along(child.getPreferredSize(), horizontal);
+            if (grows(child)) {
+                growers++;
+                growerPreferred += preferred;
+                sizes[i] = preferred;
+                if (isWeighted(child)) {
+                    weighted = true;
+                    weightTotal += weight(child);
+                }
+            } else {
+                Object size = child instanceof JComponent ? ((JComponent) child).getClientProperty(SIZE) : null;
+                sizes[i] = size instanceof Integer ? (Integer) size : preferred;
+                fixed += sizes[i];
+            }
+        }
+        if (growers == 0) {
+            return sizes;
+        }
+        int room = Math.max(0, available - fixed);
+        if (weighted && weightTotal > 0) {
+            // a table or curve without a weight yet counts with its preferred size
+            for (int i = 0; i < count; i++) {
+                Component child = children.get(i);
+                if (grows(child) && !isWeighted(child)) {
+                    weightTotal += sizes[i];
+                }
+            }
+            int given = 0;
+            int left = growers;
+            for (int i = 0; i < count; i++) {
+                Component child = children.get(i);
+                if (grows(child)) {
+                    double w = isWeighted(child) ? weight(child) : sizes[i];
+                    sizes[i] = --left == 0 ? room - given : (int) Math.round(room * w / weightTotal);
+                    given += sizes[i];
+                }
+            }
+            return sizes;
+        }
+        int spare = room - growerPreferred;
+        int left = growers;
+        for (int i = 0; i < count; i++) {
+            if (grows(children.get(i))) {
+                int part = spare / left;
+                spare -= part;
+                left--;
+                sizes[i] = Math.max(0, sizes[i] + part);
+            }
+        }
+        return sizes;
+    }
+
+    static int along(Dimension size, boolean horizontal) {
+        return horizontal ? size.width : size.height;
+    }
+
+    private static List<Component> visible(Container target) {
+        List<Component> children = new ArrayList<>();
+        for (Component child : target.getComponents()) {
+            if (child.isVisible()) {
+                children.add(child);
+            }
+        }
+        return children;
     }
 
     /**
@@ -80,37 +240,100 @@ final class FillHeight {
             synchronized (target.getTreeLock()) {
                 Insets insets = target.getInsets();
                 int available = target.getHeight() - insets.top - insets.bottom;
+                List<Component> children = visible(target);
                 int preferred = 0;
-                int growers = 0;
-                for (Component child : target.getComponents()) {
-                    if (child.isVisible()) {
-                        preferred += child.getPreferredSize().height;
-                        if (grows(child)) {
-                            growers++;
-                        }
-                    }
+                boolean anyGrows = false;
+                for (Component child : children) {
+                    preferred += child.getPreferredSize().height;
+                    anyGrows |= grows(child);
                 }
-                if (growers == 0 || available <= preferred) {
+                if (!anyGrows || available <= preferred) {
                     return;
                 }
-                int spare = available - preferred;
+                int[] heights = share(children, available, false);
                 int y = insets.top;
-                for (Component child : target.getComponents()) {
-                    if (!child.isVisible()) {
-                        continue;
-                    }
-                    int height = child.getPreferredSize().height;
-                    if (grows(child)) {
-                        int share = spare / growers;
-                        spare -= share;
-                        growers--;
-                        height += share;
-                    }
+                for (int i = 0; i < children.size(); i++) {
+                    Component child = children.get(i);
                     // BoxLayout already placed it across: alignment and maximum width
-                    child.setBounds(child.getX(), y, child.getWidth(), height);
-                    y += height;
+                    child.setBounds(child.getX(), y, child.getWidth(), heights[i]);
+                    y += heights[i];
                 }
             }
+        }
+    }
+
+    /**
+     * [tag:panel_dividers] Panels side by side, each as tall as the row: settings at their natural
+     * (or dragged) width, tables and curves sharing the rest.
+     */
+    static final class Row implements LayoutManager2 {
+        @Override
+        public void layoutContainer(Container target) {
+            synchronized (target.getTreeLock()) {
+                Insets insets = target.getInsets();
+                int available = target.getWidth() - insets.left - insets.right;
+                int height = target.getHeight() - insets.top - insets.bottom;
+                List<Component> children = visible(target);
+                int[] widths = share(children, available, true);
+                int x = insets.left;
+                for (int i = 0; i < children.size(); i++) {
+                    children.get(i).setBounds(x, insets.top, widths[i], height);
+                    x += widths[i];
+                }
+            }
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            return sum(target, false);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container target) {
+            return sum(target, true);
+        }
+
+        private static Dimension sum(Container target, boolean minimum) {
+            int width = 0;
+            int height = 0;
+            for (Component child : visible(target)) {
+                Dimension size = minimum ? child.getMinimumSize() : child.getPreferredSize();
+                width += size.width;
+                height = Math.max(height, size.height);
+            }
+            Insets insets = target.getInsets();
+            return new Dimension(width + insets.left + insets.right, height + insets.top + insets.bottom);
+        }
+
+        @Override
+        public Dimension maximumLayoutSize(Container target) {
+            return new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE);
+        }
+
+        @Override
+        public void addLayoutComponent(Component comp, Object constraints) {
+        }
+
+        @Override
+        public void addLayoutComponent(String name, Component comp) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component comp) {
+        }
+
+        @Override
+        public float getLayoutAlignmentX(Container target) {
+            return 0;
+        }
+
+        @Override
+        public float getLayoutAlignmentY(Container target) {
+            return 0;
+        }
+
+        @Override
+        public void invalidateLayout(Container target) {
         }
     }
 }

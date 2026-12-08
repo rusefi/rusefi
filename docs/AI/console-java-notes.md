@@ -70,6 +70,14 @@ page without a complete chain stays at its content height. A stretched table mus
 its natural row height as its preferred size (`TuningTableView.getPreferredScrollableViewportSize`):
 otherwise a page that grew with the window keeps that height when the window shrinks.
 
+`[tag:panel_dividers]` On such a page `FillHeight.installDividers` adds a `PanelDivider` between
+panels side by side (an `xAxis` dialog, or the west/centre/east panels of a `border` dialog,
+which become one `FillHeight.Row`) and between two tables or curves stacked next to each other in
+a column. None goes between settings and a table above or below them: settings keep their height,
+so there is nothing to trade. A dragged divider stores a weight on tables and curves (their share
+of the room) and a pixel size on settings panels; the sizes last until the page is opened again.
+A divider beside a panel hidden by its setting takes no room.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as

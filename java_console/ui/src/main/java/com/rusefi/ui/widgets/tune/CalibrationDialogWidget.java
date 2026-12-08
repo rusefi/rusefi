@@ -482,6 +482,10 @@ public class CalibrationDialogWidget {
             fills |= FillHeight.propagate(grower, contentPane);
         }
         viewportPane.fillHeight = fills;
+        if (fills) {
+            // [tag:panel_dividers]
+            FillHeight.installDividers(contentPane);
+        }
     }
 
     private JComponent growsWithWindow(JComponent component) {
