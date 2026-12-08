@@ -75,8 +75,15 @@ panels side by side (an `xAxis` dialog, or the west/centre/east panels of a `bor
 which become one `FillHeight.Row`) and between two tables or curves stacked next to each other in
 a column. None goes between settings and a table above or below them: settings keep their height,
 so there is nothing to trade. A dragged divider stores a weight on tables and curves (their share
-of the room) and a pixel size on settings panels; the sizes last until the page is opened again.
-A divider beside a panel hidden by its setting takes no room.
+of the room) and a pixel size on settings panels. A divider beside a panel hidden by its setting
+takes no room.
+
+`[tag:panel_sizes]` `PanelSizes` keeps each page's sizes in the `table_orientation` settings under
+`panel_sizes/<page id>`, with a signature of the page's rows and columns of panels (`R:fg`: a row of
+a fixed-size panel and a growing one). A page whose shape no longer matches, such as after an INI
+update, opens at natural sizes; a page back at its natural sizes keeps nothing. "Reset layout" in a
+divider's right-click menu resets the whole page; a double-click resets that divider's row or
+column.
 
 ### Button labels must never end in "..."
 

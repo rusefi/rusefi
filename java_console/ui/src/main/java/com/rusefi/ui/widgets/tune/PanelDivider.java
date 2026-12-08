@@ -4,6 +4,8 @@ import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 import java.awt.Color;
 import java.awt.Component;
@@ -23,7 +25,8 @@ import java.awt.event.MouseEvent;
 /**
  * [tag:panel_dividers] A bar between two Tuning panels that gives one of them room from the other:
  * drag it, or focus it and use the arrow keys. A double-click gives every panel in the row or
- * column its natural share again. Sizes stay until the page is opened again.
+ * column its natural share again, and its right-click menu resets the whole page.
+ * [tag:panel_sizes] Every change is reported, so the page remembers its sizes.
  */
 final class PanelDivider extends JComponent {
     static final int THICKNESS = 8;
@@ -40,21 +43,45 @@ final class PanelDivider extends JComponent {
     private int pressAt;
     private int startBefore;
     private int startAfter;
+    private Runnable onChange = () -> { };
+    private Runnable onResetPage = () -> { };
 
     PanelDivider(boolean betweenColumns) {
         this.betweenColumns = betweenColumns;
         setAlignmentX(Component.LEFT_ALIGNMENT);
         setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(betweenColumns ? Cursor.E_RESIZE_CURSOR : Cursor.N_RESIZE_CURSOR));
-        setToolTipText("Drag to resize the panels; double-click to reset");
+        setToolTipText("Drag to resize the panels; double-click to reset; right-click to reset the whole page");
         MouseAdapter mouse = new MouseAdapter() {
             private boolean moving;
 
             @Override
             public void mousePressed(MouseEvent e) {
+                if (showMenu(e)) {
+                    return;
+                }
                 requestFocusInWindow();
                 pressAt = position(e);
                 moving = false;
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (showMenu(e)) {
+                    return;
+                }
+                if (moving) {
+                    moving = false;
+                    onChange.run();
+                }
+            }
+
+            private boolean showMenu(MouseEvent e) {
+                if (!e.isPopupTrigger()) {
+                    return false;
+                }
+                menu().show(PanelDivider.this, e.getX(), e.getY());
+                return true;
             }
 
             @Override
@@ -138,6 +165,24 @@ final class PanelDivider extends JComponent {
         return betweenColumns;
     }
 
+    /** Called after each move or reset, once the new sizes are stored on the panels. */
+    void setOnChange(Runnable onChange) {
+        this.onChange = onChange;
+    }
+
+    void setOnResetPage(Runnable onResetPage) {
+        this.onResetPage = onResetPage;
+    }
+
+    JPopupMenu menu() {
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem reset = new JMenuItem("Reset layout");
+        reset.setToolTipText("Every panel on this page back to its natural size");
+        reset.addActionListener(e -> onResetPage.run());
+        menu.add(reset);
+        return menu;
+    }
+
     /**
      * Only between two shown panels: a panel hidden by its setting leaves two dividers next to
      * each other, and only the first of them stays.
@@ -179,6 +224,7 @@ final class PanelDivider extends JComponent {
     void moveBy(int delta) {
         begin();
         resizeFromStart(delta);
+        onChange.run();
     }
 
     /** Takes the panels' current sizes as the start of a move. */
@@ -233,6 +279,7 @@ final class PanelDivider extends JComponent {
         }
         getParent().revalidate();
         getParent().repaint();
+        onChange.run();
     }
 
     private static void store(Component panel, int size) {

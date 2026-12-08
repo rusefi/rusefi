@@ -261,19 +261,28 @@ class PanelDividerTest {
         return panel;
     }
 
-    private static CalibrationDialogWidget page(String layout, String first, String firstPlacement,
-                                                String second, String secondPlacement) {
-        List<PanelModel> panels = new ArrayList<>();
-        panels.add(new PanelModel(first, firstPlacement, null, null));
-        panels.add(new PanelModel(second, secondPlacement, null, null));
-        DialogModel page = new DialogModel("page", "Page", Collections.emptyList(),
-            Collections.emptyList(), panels, (String) null, layout);
-        CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
-        widget.update(page, ini(), image());
+    static CalibrationDialogWidget page(String layout, String first, String firstPlacement,
+                                        String second, String secondPlacement) {
+        return page(new com.rusefi.core.preferences.storage.Node(), layout, first, firstPlacement, second, secondPlacement);
+    }
+
+    /** A page "page" with two panels; {@code settings} is where the console keeps its Tuning options. */
+    static CalibrationDialogWidget page(com.rusefi.core.preferences.storage.Node settings, String layout,
+                                        String first, String firstPlacement, String second, String secondPlacement) {
+        CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext(), settings);
+        widget.update(dialog(layout, first, firstPlacement, second, secondPlacement), ini(), image());
         return widget;
     }
 
-    private static IniFileModel ini() {
+    static DialogModel dialog(String layout, String first, String firstPlacement, String second, String secondPlacement) {
+        List<PanelModel> panels = new ArrayList<>();
+        panels.add(new PanelModel(first, firstPlacement, null, null));
+        panels.add(new PanelModel(second, secondPlacement, null, null));
+        return new DialogModel("page", "Page", Collections.emptyList(),
+            Collections.emptyList(), panels, (String) null, layout);
+    }
+
+    static IniFileModel ini() {
         IniFileModel ini = mock(IniFileModel.class);
         Map<String, DialogModel> dialogs = new HashMap<>();
         dialogs.put("settings", new DialogModel("settings", "Settings",
@@ -306,12 +315,12 @@ class PanelDividerTest {
         return ini;
     }
 
-    private static ConfigurationImage image() {
+    static ConfigurationImage image() {
         return ConfigurationImageTestHelper.newLittleEndian(new byte[4 * ROWS * ROWS + 8 * ROWS + 4]);
     }
 
     /** Lays out top-down by hand (off screen, validate() does nothing) and delivers the resize events. */
-    private static void layout(JScrollPane scroll, int width, int height) {
+    static void layout(JScrollPane scroll, int width, int height) {
         scroll.setSize(width, height);
         for (int pass = 0; pass < 3; pass++) {
             SwingUtil.invalidateTree(scroll);
@@ -342,7 +351,7 @@ class PanelDividerTest {
         }
     }
 
-    private static <T> T find(Container container, Class<T> type) {
+    static <T> T find(Container container, Class<T> type) {
         for (Component component : container.getComponents()) {
             if (type.isInstance(component)) {
                 return type.cast(component);
@@ -357,7 +366,7 @@ class PanelDividerTest {
         return null;
     }
 
-    private static Component find(Container container, String name) {
+    static Component find(Container container, String name) {
         for (Component component : container.getComponents()) {
             if (name.equals(component.getName())) {
                 return component;
