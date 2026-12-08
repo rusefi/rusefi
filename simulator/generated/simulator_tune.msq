@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="16724">
+    <page number="0" size="16720">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -183,7 +183,6 @@
         <constant digits="1" name="ambientTempSensor_tempC_2" units="{bitStringValue(unitsLabels, useMetricOnInterface)}">0.0</constant>
         <constant digits="1" name="ambientTempSensor_tempC_3" units="{bitStringValue(unitsLabels, useMetricOnInterface)}">0.0</constant>
         <constant digits="2" name="analogInputDividerCoefficient" units="coef">2.0</constant>
-        <constant digits="0" name="anotherCiTest" units="">0</constant>
         <constant name="antiLagActivationMode">"Switch Input"</constant>
         <constant name="antiLagEnabled">"disabled"</constant>
         <constant digits="3" name="applyNonlinearBelowPulse" units="ms">0.0</constant>
@@ -591,7 +590,7 @@
          900
          1050
 </constant>
-        <constant digits="0" name="byFirmwareVersion" units="index">20261207</constant>
+        <constant digits="0" name="byFirmwareVersion" units="index">20261208</constant>
         <constant digits="0" name="calibrationBirthday" units="">20261208</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
@@ -5481,7 +5480,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261207" nPages="1" signature="rusEFI master.2026.12.08.f407-discovery.1429020781" version="5.0"/>
+    <versionInfo firmwareInfo="20261207" nPages="1" signature="rusEFI master.2026.12.08.f407-discovery.4259496723" version="5.0"/>
     <bibliography author="rusEFI 20261207" writeDate="date"/>
     <settings/>
     <userComments/>
