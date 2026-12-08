@@ -667,6 +667,24 @@ public class CalibrationDialogWidget {
         return wrapper;
     }
 
+    /**
+     * [tag:panel_header] One header line per titled panel: its "About this section" row moves up
+     * beside the title instead of taking a line of its own under it. Returns the row's link cell.
+     */
+    private static JPanel moveHeaderIntoTitleLine(JPanel panel, GradientTitleBorder border) {
+        JPanel header = (JPanel) ((BorderLayout) panel.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+        JPanel tools = (JPanel) ((BorderLayout) header.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        JPanel linkCell = (JPanel) ((BorderLayout) header.getLayout()).getLayoutComponent(BorderLayout.EAST);
+        // the title is painted where the row's left part would start
+        tools.setBorder(BorderFactory.createEmptyBorder(0,
+            border.titleWidth(panel) - GradientTitleBorder.PADDING + 8, 0, 0));
+        ((FlowLayout) tools.getLayout()).setVgap(0);
+        ((FlowLayout) linkCell.getLayout()).setVgap(0);
+        header.add(Box.createVerticalStrut(GradientTitleBorder.TITLE_HEIGHT), BorderLayout.WEST);
+        border.setTitleLine(header);
+        return linkCell;
+    }
+
     private static JComponent withTopicHelp(JComponent content, String reference, IniFileModel ini) {
         JPanel wrapper = new JPanel();
         JPanel body = prepareTopicHelp(wrapper, reference, ini);
@@ -1012,17 +1030,26 @@ public class CalibrationDialogWidget {
      */
     private GradientTitleBorder headerLinkBorder;
     private JPanel headerLinkGroup;
+    /** [tag:panel_header] The links at the right of that group's title line, when it has "About this section". */
+    private JPanel headerLinkCell;
 
     private void renderField(JPanel container, DialogModel.Field field, IniFileModel iniFileModel,
                               ConfigurationImage ci, int fieldLabelWidth, int fieldEditorWidth) {
         String uiName = field.getUiName();
         if (headerLinkBorder != null && CalibrationFieldFactory.isLinkOnly(uiName)
             && !iniFileModel.findIniField(field.getKey()).isPresent()) {
-            String url = CalibrationFieldFactory.linkUrl(uiName);
-            headerLinkBorder.setLink(headerLinkGroup,
-                CalibrationFieldFactory.linkName(uiName, headerLinkBorder.getTitle()), url,
-                () -> CalibrationFieldFactory.openUrl(url));
+            if (headerLinkCell != null) {
+                // [tag:panel_header] beside "About this section", which already has the title line's right end
+                headerLinkCell.add(Box.createHorizontalStrut(8), 0);
+                headerLinkCell.add(CalibrationFieldFactory.createLinkLabel(uiName, headerLinkBorder.getTitle()), 0);
+            } else {
+                String url = CalibrationFieldFactory.linkUrl(uiName);
+                headerLinkBorder.setLink(headerLinkGroup,
+                    CalibrationFieldFactory.linkName(uiName, headerLinkBorder.getTitle()), url,
+                    () -> CalibrationFieldFactory.openUrl(url));
+            }
             headerLinkBorder = null;
+            headerLinkCell = null;
             return;
         }
         Runnable onChange = () -> {
@@ -1302,9 +1329,14 @@ public class CalibrationDialogWidget {
             // Indicator and readout panels use this too; their keys are only internal IDs.
             GradientTitleBorder outerLinkBorder = headerLinkBorder;
             JPanel outerLinkGroup = headerLinkGroup;
+            JPanel outerLinkCell = headerLinkCell;
+            headerLinkCell = null;
             if (isTitled(subDialog)) {
                 headerLinkBorder = GradientTitleBorder.installBorder(uiName, panelWidget);
                 headerLinkGroup = panelWidget;
+                if (body != panelWidget) {
+                    headerLinkCell = moveHeaderIntoTitleLine(panelWidget, headerLinkBorder);
+                }
             }
             // an untitled panel's link line goes to the titled group around it, if any
             try {
@@ -1313,6 +1345,7 @@ public class CalibrationDialogWidget {
             } finally {
                 headerLinkBorder = outerLinkBorder;
                 headerLinkGroup = outerLinkGroup;
+                headerLinkCell = outerLinkCell;
             }
 
             if (TriggerImageHelper.isTriggerPanel(subDialog.getKey(), uiName) || "Sub Panel".equals(uiName)) {
