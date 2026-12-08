@@ -9,6 +9,10 @@
 
 #include "rusefi_enums.h"
 
+#ifndef EFI_HIP_9011_LOGIC
+#define EFI_HIP_9011_LOGIC EFI_HIP_9011
+#endif
+
 /* enable debug by default */
 #ifndef EFI_HIP_9011_DEBUG
 #define EFI_HIP_9011_DEBUG EFI_HIP_9011

@@ -9,6 +9,10 @@
 
 #include <rusefi/true_false.h>
 
+#ifndef EFI_HIP_9011
+#define EFI_HIP_9011 FALSE
+#endif
+
 #ifndef KNOCK_SPECTROGRAM
 #define KNOCK_SPECTROGRAM FALSE
 #endif
