@@ -51,6 +51,38 @@ class PanelDividerTest {
         assertEquals(400, settings.getHeight(), "panels side by side are as tall as the row");
     }
 
+    /** [tag:row_short_of_room] Short of room, the table narrows to its minimum before the settings do. */
+    @Test
+    void shortRowNarrowsTheTableBeforeTheSettings() {
+        JPanel table = grower(600, 50);
+        table.setMinimumSize(new Dimension(400, 10));
+        JPanel settings = fixed(500, 50);
+        settings.setMinimumSize(new Dimension(300, 10));
+        JPanel row = row(settings, table);
+        row.setSize(800 + T, 400);
+        row.doLayout();
+        assertEquals(400, table.getWidth(), "the table gives up its spare width first");
+        assertEquals(400, settings.getWidth(), "then the settings");
+        assertEquals(800 + T, table.getX() + table.getWidth());
+    }
+
+    /**
+     * [tag:row_short_of_room] A VE blend page in a window narrower than the table's and the
+     * settings' minimums together: both narrow further, nothing goes past the right edge.
+     */
+    @Test
+    void rowNarrowerThanItsMinimumsKeepsEveryPanelInView() {
+        JPanel table = grower(1019, 50);
+        table.setMinimumSize(new Dimension(827, 10));
+        JPanel settings = grower(629, 50);
+        settings.setMinimumSize(new Dimension(575, 10));
+        JPanel row = row(table, settings);
+        row.setSize(1300, 400);
+        row.doLayout();
+        assertEquals(1300, settings.getX() + settings.getWidth(), "the last panel ends at the edge");
+        assertTrue(table.getWidth() < 827 && settings.getWidth() < 575, "both gave up some of their minimum");
+    }
+
     @Test
     void draggingWidensTheSettingsAndTheTableKeepsTheRest() {
         JPanel row = row(fixed(200, 50), grower(100, 50));

@@ -142,11 +142,11 @@ between them and can be moved. A trigger dialog shown as the page itself, or a p
 not a column, keeps the older preview strip on its right.
 
 `[tag:row_short_of_room]` When a `FillHeight.Row` without dragged weights is narrower than its
-panels want, tables, curves and wheels first give up width down to their minimum, then the
-settings panels down to theirs (their rows squeeze, then wrap), each in proportion to what it can
-spare. If even the minimums do not fit, a page whose panels share the window width
-(`DialogViewport.fillWidth`) scrolls sideways at that minimum width instead of cutting off the
-panels on the right. Other pages still shrink to the window.
+panels want, tables, curves and growing settings panels first give up width down to their minimum,
+then the fixed settings panels down to theirs (their rows squeeze, then wrap), each in proportion
+to what it can spare. Still short, every panel narrows further in proportion to its width, so none
+is pushed past the right edge. Pages never scroll sideways: a table card's minimum comes from its
+toolbar and is often wider than its share of a laptop window.
 
 `[tag:setting_row_squeeze]` `SettingRowLayout` keeps a setting row on one line while its drop-down
 editor can give up to `SQUEEZE_SHARE` of its preferred width, and only then wraps the editor under

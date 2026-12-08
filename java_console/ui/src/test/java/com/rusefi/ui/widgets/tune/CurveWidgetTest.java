@@ -364,6 +364,39 @@ public class CurveWidgetTest {
         });
     }
 
+    /** A curve beside a VE blend table is narrow: its toolbar wraps "Fit to limits" onto a second line and grows to show it. */
+    @Test
+    public void narrowCurveToolbarShowsTheWrappedFitToLimitsButton() throws Throwable {
+        IniFileModel ini = readRatioIni();
+        ConfigurationImage image = ratioImage(ini);
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = new CurveWidget(ini.getCurves().get("ratioCurve"), ini, image);
+            JPanel content = widget.getContentPane();
+            JToggleButton fit = widget.getFitToLimitsButtonForTests();
+            assertTrue(fit.getParent().isVisible() && fit.isVisible(), "the curve has limits to fit to");
+            Container toolbar = fit.getParent().getParent();
+            // between its minimum and preferred widths, as beside a VE blend table on a laptop
+            content.setSize((toolbar.getPreferredSize().width + toolbar.getMinimumSize().width) / 2, 500);
+            for (int pass = 0; pass < 3; pass++) {
+                layOutTree(content);
+            }
+            Container group = fit.getParent();
+            assertTrue(group.getY() > 0, "Fit to limits wrapped onto a second line");
+            assertTrue(group.getY() + group.getHeight() <= toolbar.getHeight() - toolbar.getInsets().bottom,
+                "the toolbar is two lines tall, so the wrapped button shows whole");
+            assertTrue(group.getX() + group.getWidth() <= toolbar.getWidth(), "and inside its width");
+        });
+    }
+
+    private static void layOutTree(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                layOutTree((Container) child);
+            }
+        }
+    }
+
     @Test
     public void fitToLimitsPlotsTheWholeRangeSoADragReachesTheLimit() throws Throwable {
         IniFileModel ini = readRatioIni();
