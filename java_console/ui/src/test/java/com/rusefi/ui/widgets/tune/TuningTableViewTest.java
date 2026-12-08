@@ -106,11 +106,15 @@ public class TuningTableViewTest {
             JTable table = findTable(view.getContent());
             assertNull(view.orientationMenuFor(1), "Only the top-left header opens orientation settings");
             JPopupMenu menu = view.orientationMenuFor(0);
-            assertEquals(3, menu.getComponentCount());
-            for (Component component : menu.getComponents()) {
-                assertInstanceOf(JCheckBoxMenuItem.class, component);
-                assertFalse(((JCheckBoxMenuItem) component).isSelected());
+            // three orientation options, then [tag:page_fills_window] the row stretch, which starts on
+            assertEquals(5, menu.getComponentCount());
+            for (int i = 0; i < 3; i++) {
+                assertInstanceOf(JCheckBoxMenuItem.class, menu.getComponent(i));
+                assertFalse(((JCheckBoxMenuItem) menu.getComponent(i)).isSelected());
             }
+            assertInstanceOf(JPopupMenu.Separator.class, menu.getComponent(3));
+            assertEquals("Stretch rows to fill the window", ((JCheckBoxMenuItem) menu.getComponent(4)).getText());
+            assertTrue(((JCheckBoxMenuItem) menu.getComponent(4)).isSelected());
             assertEquals("Flip X/Y axes", ((JCheckBoxMenuItem) menu.getComponent(0)).getText());
             assertEquals("Invert X axis", ((JCheckBoxMenuItem) menu.getComponent(1)).getText());
             assertEquals("Invert Y axis", ((JCheckBoxMenuItem) menu.getComponent(2)).getText());
@@ -175,7 +179,9 @@ public class TuningTableViewTest {
             assertArrayEquals(new Object[]{"1100", "77", "11"}, tableRow(reopenedTable, 0));
             assertEquals("130", reopenedTable.getColumnName(1));
             for (Component component : reopened.orientationMenuFor(0).getComponents()) {
-                assertTrue(((JCheckBoxMenuItem) component).isSelected());
+                if (component instanceof JCheckBoxMenuItem) {
+                    assertTrue(((JCheckBoxMenuItem) component).isSelected());
+                }
             }
             when(ini.getTable("other")).thenReturn(definition);
             reopened.displayTable(ini, "other", timingImage, axisImage);

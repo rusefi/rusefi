@@ -107,6 +107,8 @@ public class CalibrationDialogWidget {
     private final List<Runnable> unburnedViewRefreshers = new ArrayList<>();
     /** [tag:rebin_shared_axes] Editable tables on the page shown, reloaded when another one's re-bin rewrites them. */
     private final List<TuningTableView> tableViews = new ArrayList<>();
+    /** [tag:page_fills_window] Tables and curves on the page shown, which take a tall window's spare height. */
+    private final List<JComponent> heightGrowers = new ArrayList<>();
     private Runnable onUndoBoundary = () -> { };
 
     /** Also reports replacements from navigation, undo, discard, and loading another tune. */
@@ -448,7 +450,7 @@ public class CalibrationDialogWidget {
     public CalibrationDialogWidget(UIContext uiContext, Node tableOrientationConfig) {
         this.uiContext = uiContext;
         this.tableOrientationConfig = tableOrientationConfig;
-        contentPane.setLayout(new BoxLayout(contentPane, BoxLayout.Y_AXIS));
+        contentPane.setLayout(new FillHeight.Column(contentPane));
         contentPane.setAlignmentX(Component.LEFT_ALIGNMENT);
         // Refresh readouts whenever the ECU sends new output-channel data.
         // Indicator panels register their own SensorCentral listeners independently.
@@ -466,8 +468,26 @@ public class CalibrationDialogWidget {
         } else if ("xAxis".equalsIgnoreCase(layoutHint)) {
             panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
         } else {
-            panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+            panel.setLayout(new FillHeight.Column(panel));
         }
+    }
+
+    /**
+     * [tag:page_fills_window] Marks the way from each table and curve up to the page; the page
+     * fills a tall window when at least one of them can take the spare height.
+     */
+    private void fitHeightToWindow() {
+        boolean fills = false;
+        for (JComponent grower : heightGrowers) {
+            fills |= FillHeight.propagate(grower, contentPane);
+        }
+        viewportPane.fillHeight = fills;
+    }
+
+    private JComponent growsWithWindow(JComponent component) {
+        FillHeight.mark(component);
+        heightGrowers.add(component);
+        return component;
     }
 
     /** Name of the left part of a header row, where page tools such as "Generate base VE..." go. */
@@ -572,12 +592,14 @@ public class CalibrationDialogWidget {
      */
     public void reset() {
         viewportPane.fillWidth = false;
+        viewportPane.fillHeight = false;
         workingImage = null;
         currentKey = null;
         currentIniFileModel = null;
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
         tableViews.clear();
+        heightGrowers.clear();
         CalibrationFieldFactory.closeHelpPopup();
         clearLiveComponents();
         contentPane.removeAll();
@@ -590,6 +612,7 @@ public class CalibrationDialogWidget {
         fieldHighlight.clear();
         currentKey = dialogModel == null ? null : dialogModel.getKey();
         viewportPane.fillWidth = false;
+        viewportPane.fillHeight = false;
         CalibrationFieldFactory.closeHelpPopup();
         final DialogModel capturedDm = dialogModel;
         final IniFileModel capturedIni = iniFileModel;
@@ -601,6 +624,7 @@ public class CalibrationDialogWidget {
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
         tableViews.clear();
+        heightGrowers.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
@@ -622,6 +646,7 @@ public class CalibrationDialogWidget {
                 addTriggerImage(body, dialogModel.getKey(), uiName);
             }
         }
+        fitHeightToWindow();
         refreshUnburnedMarks();
         updateLiveDemand();
         contentPane.revalidate();
@@ -650,6 +675,7 @@ public class CalibrationDialogWidget {
         currentKey = key;
         currentIniFileModel = iniFileModel;
         viewportPane.fillWidth = false;
+        viewportPane.fillHeight = false;
         CalibrationFieldFactory.closeHelpPopup();
         final String capturedKey = key;
         final IniFileModel capturedIniForRestore = iniFileModel;
@@ -659,6 +685,7 @@ public class CalibrationDialogWidget {
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
         tableViews.clear();
+        heightGrowers.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
@@ -676,20 +703,21 @@ public class CalibrationDialogWidget {
             if (table != null) {
                 viewportPane.fillWidth = true;
                 JPanel body = preparePageHelp(contentPane, table.getTopicHelp(), iniFileModel);
-                body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-                body.add(withVeGenerator(
+                body.setLayout(new FillHeight.Column(body));
+                body.add(growsWithWindow(withVeGenerator(
                     createTableView(iniFileModel, table, notifyEdit, TablePages.isMap3d(iniFileModel, key)),
-                    table, iniFileModel));
+                    table, iniFileModel)));
             } else {
                 CurveModel curve = iniFileModel.getCurves().get(key);
                 if (curve != null) {
                     viewportPane.fillWidth = true;
                     JPanel body = prepareTopicHelp(contentPane, curve.getTopicHelp(), iniFileModel, CalibrationFieldFactory.ABOUT_PAGE);
-                    body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-                    body.add(createCurveView(iniFileModel, curve, notifyEdit));
+                    body.setLayout(new FillHeight.Column(body));
+                    body.add(growsWithWindow(createCurveView(iniFileModel, curve, notifyEdit)));
                 }
             }
         }
+        fitHeightToWindow();
         updateLiveDemand();
         contentPane.revalidate();
         contentPane.repaint();
@@ -1100,7 +1128,8 @@ public class CalibrationDialogWidget {
         CurveModel curve = iniFileModel.getCurves().get(panel.getPanelName());
         if (curve != null) {
             viewportPane.fillWidth = true;
-            JComponent content = withTopicHelp(createCurveView(iniFileModel, curve, notifyEdit), curve.getTopicHelp(), iniFileModel);
+            JComponent content = growsWithWindow(
+                withTopicHelp(createCurveView(iniFileModel, curve, notifyEdit), curve.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
             if (constraint != null) targetContainer.add(content, constraint); else targetContainer.add(content);
@@ -1112,7 +1141,7 @@ public class CalibrationDialogWidget {
             viewportPane.fillWidth = true;
             JComponent content = withVeGenerator(createTableView(iniFileModel, table, notifyEdit,
                 TablePages.isMap3d(iniFileModel, panel.getPanelName())), table, iniFileModel);
-            content = withTopicHelp(content, table.getTopicHelp(), iniFileModel);
+            content = growsWithWindow(withTopicHelp(content, table.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
             if (constraint != null) targetContainer.add(content, constraint); else targetContainer.add(content);
@@ -1482,6 +1511,8 @@ public class CalibrationDialogWidget {
         private final JPanel frame = new JPanel(new BorderLayout());
         private int preferredWidth = -1;
         private boolean fillWidth;
+        /** [tag:page_fills_window] The card is at least as tall as the viewport; its tables and curves take the rest. */
+        private boolean fillHeight;
         private int backgroundRenderCount;
         private long backgroundCellRenderCount;
         private BufferedImage mosaicCache;
@@ -1692,8 +1723,9 @@ public class CalibrationDialogWidget {
             }
             int availableWidth = Math.max(0, getWidth() - 2 * MARGIN);
             int width = fillWidth ? availableWidth : Math.min(preferredWidth, availableWidth);
-            frame.setBounds((getWidth() - width) / 2, MARGIN, width,
-                frame.getPreferredSize().height);
+            int preferredHeight = frame.getPreferredSize().height;
+            int height = fillHeight ? Math.max(preferredHeight, getHeight() - 2 * MARGIN) : preferredHeight;
+            frame.setBounds((getWidth() - width) / 2, MARGIN, width, height);
             frame.doLayout();
         }
     }
