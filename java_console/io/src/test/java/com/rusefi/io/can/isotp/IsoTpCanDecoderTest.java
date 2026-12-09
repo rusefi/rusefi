@@ -15,6 +15,46 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class IsoTpCanDecoderTest {
     @Test
+    void retransmittedFramesAreDroppedWithoutBreakingTheMessage() {
+        class CountingDecoder extends IsoTpCanDecoder {
+            int flowControls;
+
+            @Override
+            protected void onTpFirstFrame() {
+                flowControls++;
+            }
+        }
+        // [tag:isotp_duplicate_frame] GPEC2A on a PCAN adapter with one-Tq SJW repeats frames
+        // that were already delivered.
+        CountingDecoder decoder = new CountingDecoder();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[][] frames = {
+            {0x10, 20, 1, 2, 3, 4, 5, 6},
+            {0x10, 20, 1, 2, 3, 4, 5, 6},
+            {0x21, 7, 8, 9, 10, 11, 12, 13},
+            {0x21, 7, 8, 9, 10, 11, 12, 13},
+            {0x21, 7, 8, 9, 10, 11, 12, 13},
+            {0x22, 14, 15, 16, 17, 18, 19, 20},
+            {0x22, 14, 15, 16, 17, 18, 19, 20},
+        };
+        for (byte[] frame : frames) {
+            byte[] decoded = decoder.decodePacket(frame);
+            out.write(decoded, 0, decoded.length);
+        }
+        byte[] expected = new byte[20];
+        for (int i = 0; i < expected.length; i++) {
+            expected[i] = (byte) (i + 1);
+        }
+        assertArrayEquals(expected, out.toByteArray());
+        assertEquals(1, decoder.flowControls);
+        assertEquals(4, decoder.getDuplicateFrames());
+        // Equal payload under the next index is new data, not a repeat.
+        decoder.decodePacket(new byte[]{0x10, 20, 9, 9, 9, 9, 9, 9});
+        assertEquals(7, decoder.decodePacket(new byte[]{0x21, 9, 9, 9, 9, 9, 9, 9}).length);
+        assertEquals(7, decoder.decodePacket(new byte[]{0x22, 9, 9, 9, 9, 9, 9, 9}).length);
+    }
+
+    @Test
     void requestsAnotherFlowControlAtEachConfiguredBlockBoundary() {
         class BlockDecoder extends IsoTpCanDecoder {
             int flowControls;
