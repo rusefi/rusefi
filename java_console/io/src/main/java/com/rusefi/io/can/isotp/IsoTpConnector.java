@@ -65,7 +65,7 @@ public abstract class IsoTpConnector {
     }
 
     private static int consecutiveFrameDelayMs() {
-        String value = PropertiesHolder.getProperty(PACING_PROPERTY, "0").trim();
+        String value = PropertiesHolder.getOverridableProperty(PACING_PROPERTY, "0").trim();
         try {
             int milliseconds = Integer.parseInt(value);
             if (milliseconds >= 0) {
