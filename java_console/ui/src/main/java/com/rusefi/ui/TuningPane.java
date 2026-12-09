@@ -13,7 +13,7 @@ import com.rusefi.maintenance.OfflineEditMigration;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.core.preferences.storage.Node;
-import com.rusefi.ui.widgets.HoverCloseLayer;
+import com.rusefi.ui.widgets.StripBar;
 import com.rusefi.ui.widgets.TextGaugeStrip;
 import com.rusefi.ui.widgets.SegmentedControl;
 import com.rusefi.ui.widgets.StatusPanel;
@@ -38,6 +38,7 @@ import javax.swing.Action;
 import java.awt.*;
 import java.util.List;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,6 +59,60 @@ public class TuningPane {
 
     private final JPanel content = new JPanel(new CardLayout());
     private final JPanel tuningContent = new JPanel(new BorderLayout());
+    /** The toolbar, then the strips docked at the top. */
+    private final JPanel northPanel = new JPanel();
+    /** The strips docked at the bottom. */
+    private final StripBar southBar = new StripBar();
+    /** The strips docked at the left and right, outside the settings menu and the work area. */
+    private final StripBar westBar = new StripBar(BoxLayout.X_AXIS);
+    private final StripBar eastBar = new StripBar(BoxLayout.X_AXIS);
+    /** The settings menu and the work area; which one is left follows View > Settings menu. */
+    private final JSplitPane splitPane;
+    private ViewSettings.Edge menuSide = ViewSettings.Edge.LEFT;
+    private int menuWidth = MENU_WIDTH;
+    /** Set while the divider is moved by code rather than by the user. */
+    private boolean placingMenu;
+    /** The menu changed sides before the split pane had a width; place the divider once it has one. */
+    private boolean menuWidthPending;
+    private StripDragLayer dragUi;
+    /** This tab's copies of the strips, as the windows of detached strips see them. */
+    private final StripWindows.Host indicatorsHost = new StripWindows.Host() {
+        @Override
+        public JComponent getStripContent() {
+            return indicatorStrip.getContent();
+        }
+
+        @Override
+        public void hostingChanged() {
+            applyStripActivity();
+        }
+
+        @Override
+        public StripDragLayer getDropTarget() {
+            return dragUi;
+        }
+    };
+    private final StripWindows.Host gaugesHost = new StripWindows.Host() {
+        @Override
+        public JComponent getStripContent() {
+            return gaugeStrip.getContent();
+        }
+
+        @Override
+        public void hostingChanged() {
+            applyStripActivity();
+        }
+
+        @Override
+        public void fitWindow(int width) {
+            gaugeStrip.setColumns(TextGaugeStrip.columnsFor(width));
+        }
+
+        @Override
+        public StripDragLayer getDropTarget() {
+            return dragUi;
+        }
+    };
     private final UIContext uiContext;
     private final MainMenuTreeWidget left;
     private final TuningToolbarWidget toolbar;
@@ -93,7 +148,8 @@ public class TuningPane {
     private Runnable showTuningTab = () -> { };
     private SensorCentral.ResponseListenerToken eventTriggerToken;
     private IndicatorStrip indicatorStrip;
-    private final Runnable viewListener = this::applyGaugeStripView;
+    private final Runnable viewListener = this::applyViewSettings;
+    static final String HIDE_GAUGES = "Hide gauges";
     static final String HIDE_GAUGES_TOOLTIP = "Hide these live values (View > Tuning Gauges shows them again)";
     private ConnectionStatusLogic.Listener connectionStatusListener;
     private boolean active;
@@ -158,10 +214,20 @@ public class TuningPane {
             gaugeStrip = new TextGaugeStrip(uiContext, config.getChild("gauge_strip"));
         }
 
-        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left.getContentPane(), workspace.getContent());
+        splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left.getContentPane(), workspace.getContent());
         left.getContentPane().setMinimumSize(new Dimension(180, 0));
         splitPane.setDividerLocation(MENU_WIDTH);
         splitPane.setResizeWeight(0);
+        // [tag:menu_side_width] the menu keeps the width the user dragged it to when it changes sides
+        splitPane.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, e -> rememberMenuWidth());
+        splitPane.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                if (menuWidthPending) {
+                    applyMenuWidth();
+                }
+            }
+        });
 
         left.setOnSelect(subMenu -> {
             BinaryProtocol bp = uiContext.getBinaryProtocol();
@@ -371,27 +437,46 @@ public class TuningPane {
         ConnectionStatusLogic.INSTANCE.addListener(connectionStatusListener);
 
         // Toolbar, indicator chips and live values share one strip in the toolbar colour.
-        JPanel northPanel = new JPanel();
         northPanel.setLayout(new BoxLayout(northPanel, BoxLayout.Y_AXIS));
         TuningStyle.styleBar(northPanel);
         northPanel.setBorder(BorderFactory.createCompoundBorder(northPanel.getBorder(),
             // [tag:tune_controls_position] the 4 px left inset is part of TuningToolbarWidget.CONTROLS_LEFT
             BorderFactory.createEmptyBorder(0, 4, 6, 4)));
         northPanel.add(withHelpChoices(toolbar.getPanel(), config, workspace::rebuildViews));
+        // the bottom bar mirrors the top one: toolbar colour, the line on the side facing the work area
+        southBar.setBackground(new Color(TuningStyle.barBackground().getRGB(), true));
+        southBar.setOpaque(true);
+        southBar.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(1, 0, 0, 0, TuningStyle.separator()),
+            BorderFactory.createEmptyBorder(0, 4, 6, 4)));
         indicatorStrip = new IndicatorStrip(() -> uiContext.iniFileState.getIniFileModel(),
             uiContext.indicatorStripSettings);
-        northPanel.add(HoverCloseLayer.wrap(indicatorStrip.getContent(), IndicatorStrip.HIDE_TOOLTIP,
+        indicatorStrip.setStripMenu(menu -> StripMenus.addStripItems(menu, uiContext.viewSettings,
+            ViewSettings.Strip.INDICATORS, IndicatorStrip.HIDE_STRIP, IndicatorStrip.HIDE_TOOLTIP,
             () -> uiContext.indicatorStripSettings.setStripVisible(false)));
         if (gaugeStrip != null) {
-            northPanel.add(HoverCloseLayer.wrap(gaugeStrip.getContent(), HIDE_GAUGES_TOOLTIP,
+            gaugeStrip.setStripMenu(menu -> StripMenus.addStripItems(menu, uiContext.viewSettings,
+                ViewSettings.Strip.TUNING_GAUGES, HIDE_GAUGES, HIDE_GAUGES_TOOLTIP,
                 () -> uiContext.viewSettings.setShown(ViewSettings.Part.TUNING_GAUGES, false)));
-            uiContext.viewSettings.addListener(viewListener);
-            applyGaugeStripView();
         }
+        uiContext.viewSettings.addListener(viewListener);
+        applyViewSettings();
 
         tuningContent.add(northPanel, BorderLayout.NORTH);
+        tuningContent.add(southBar, BorderLayout.SOUTH);
+        tuningContent.add(westBar, BorderLayout.WEST);
+        tuningContent.add(eastBar, BorderLayout.EAST);
         tuningContent.add(splitPane, BorderLayout.CENTER);
-        content.add(tuningContent, TUNING_CARD);
+        // [tag:strip_drag] the strips' grip and drop zones cover the whole tab
+        JLayer<JComponent> dragLayer = StripDragLayer.wrap(tuningContent, uiContext.viewSettings,
+            uiContext.stripWindows, this::dockableStrips);
+        dragUi = (StripDragLayer) dragLayer.getUI();
+        content.add(dragLayer, TUNING_CARD);
+        // [tag:strip_window] a detached strip moves into its window; registered once the drop target exists
+        uiContext.stripWindows.register(ViewSettings.Strip.INDICATORS, indicatorsHost);
+        if (gaugeStrip != null) {
+            uiContext.stripWindows.register(ViewSettings.Strip.TUNING_GAUGES, gaugesHost);
+        }
         content.add(loadStatusCard.getContent(), LOAD_CARD);
         showTuningContent();
         if (baseline != null) {
@@ -480,6 +565,119 @@ public class TuningPane {
         return content;
     }
 
+    private void applyViewSettings() {
+        if (destroyed) {
+            return;
+        }
+        placeMenu();
+        placeStrips();
+        applyGaugeStripView();
+    }
+
+    /** Puts the settings menu on the side View > Settings menu says, as wide as it was. */
+    private void placeMenu() {
+        ViewSettings.Edge side = uiContext.viewSettings.getMenuSide();
+        if (side == menuSide) {
+            return;
+        }
+        menuSide = side;
+        JComponent menu = left.getContentPane();
+        JComponent work = workspace.getContent();
+        placingMenu = true;
+        try {
+            splitPane.setLeftComponent(null);
+            splitPane.setRightComponent(null);
+            boolean onLeft = side == ViewSettings.Edge.LEFT;
+            splitPane.setLeftComponent(onLeft ? menu : work);
+            splitPane.setRightComponent(onLeft ? work : menu);
+            // a wider window grows the work area, never the menu
+            splitPane.setResizeWeight(onLeft ? 0 : 1);
+        } finally {
+            placingMenu = false;
+        }
+        applyMenuWidth();
+        splitPane.revalidate();
+        splitPane.repaint();
+    }
+
+    private void applyMenuWidth() {
+        if (menuSide == ViewSettings.Edge.LEFT) {
+            menuWidthPending = false;
+            setDividerByCode(menuWidth);
+            return;
+        }
+        int width = splitPane.getWidth();
+        menuWidthPending = width <= 0;
+        if (!menuWidthPending) {
+            setDividerByCode(Math.max(0, width - splitPane.getDividerSize() - menuWidth));
+        }
+    }
+
+    private void setDividerByCode(int location) {
+        placingMenu = true;
+        try {
+            splitPane.setDividerLocation(location);
+        } finally {
+            placingMenu = false;
+        }
+    }
+
+    /** Notes the menu width after the user drags the divider. */
+    private void rememberMenuWidth() {
+        if (placingMenu || menuWidthPending) {
+            return;
+        }
+        int location = splitPane.getDividerLocation();
+        if (menuSide == ViewSettings.Edge.LEFT) {
+            menuWidth = location;
+        } else if (splitPane.getWidth() > 0) {
+            menuWidth = splitPane.getWidth() - splitPane.getDividerSize() - location;
+        }
+    }
+
+    JSplitPane getSplitPaneForTests() {
+        return splitPane;
+    }
+
+    int getMenuWidthForTests() {
+        return menuWidth;
+    }
+
+    /** The strips the grip can move, in {@link ViewSettings.Strip} order. */
+    private Map<ViewSettings.Strip, JComponent> dockableStrips() {
+        Map<ViewSettings.Strip, JComponent> strips = new LinkedHashMap<>();
+        strips.put(ViewSettings.Strip.INDICATORS, indicatorStrip.getContent());
+        if (gaugeStrip != null) {
+            strips.put(ViewSettings.Strip.TUNING_GAUGES, gaugeStrip.getContent());
+        }
+        return strips;
+    }
+
+    /** Docks the indicator and gauge strips at the edges the View menu chose. */
+    private void placeStrips() {
+        Map<ViewSettings.Strip, JComponent> strips = dockableStrips();
+        ViewSettings.Edge gaugesEdge = uiContext.viewSettings.getEdge(ViewSettings.Strip.TUNING_GAUGES);
+        // a detached strip's window chooses its own layout
+        if (gaugeStrip != null && gaugesEdge != ViewSettings.Edge.FLOATING) {
+            gaugeStrip.setVertical(gaugesEdge.isSide());
+        }
+        for (JComponent strip : strips.values()) {
+            northPanel.remove(strip);
+        }
+        ViewSettings view = uiContext.viewSettings;
+        for (JComponent strip : StripDock.componentsAt(ViewSettings.Edge.TOP, strips, view, TuningStyle::barBackground)) {
+            northPanel.add(strip);
+        }
+        southBar.setStrips(StripDock.componentsAt(ViewSettings.Edge.BOTTOM, strips, view, TuningStyle::barBackground)
+            .toArray(new JComponent[0]));
+        westBar.setStrips(StripDock.componentsAt(ViewSettings.Edge.LEFT, strips, view, TuningStyle::barBackground)
+            .toArray(new JComponent[0]));
+        eastBar.setStrips(StripDock.componentsAt(ViewSettings.Edge.RIGHT, strips, view, TuningStyle::barBackground)
+            .toArray(new JComponent[0]));
+        northPanel.revalidate();
+        northPanel.repaint();
+    }
+
     /** Shows the gauge row as View > Tuning Gauges says; a hidden row polls nothing. */
     private void applyGaugeStripView() {
         if (gaugeStrip == null || destroyed) {
@@ -487,8 +685,17 @@ public class TuningPane {
         }
         boolean shown = uiContext.viewSettings.isShown(ViewSettings.Part.TUNING_GAUGES);
         gaugeStrip.getContent().setVisible(shown);
-        gaugeStrip.setActive(active && shown);
+        gaugeStrip.setActive((active || uiContext.stripWindows.isHosting(gaugesHost)) && shown);
         gaugeStrip.getContent().revalidate();
+    }
+
+    /** [tag:strip_window] A strip in its own window polls even while another tab is open. */
+    private void applyStripActivity() {
+        if (destroyed) {
+            return;
+        }
+        applyGaugeStripView();
+        indicatorStrip.setActive(active || uiContext.stripWindows.isHosting(indicatorsHost));
     }
 
     public void setActive(boolean active) {
@@ -498,7 +705,7 @@ public class TuningPane {
         this.active = active;
         applyGaugeStripView();
         right.setActive(active);
-        indicatorStrip.setActive(active);
+        applyStripActivity();
         updateEventTriggerDemand();
     }
 
@@ -512,6 +719,26 @@ public class TuningPane {
     /** Keys of the menu pages marked as not burned. */
     Set<String> getUnburnedPageKeysForTests() {
         return left.getUnburnedPageKeys();
+    }
+
+    JComponent getNorthPanelForTests() {
+        return northPanel;
+    }
+
+    StripBar getSouthBarForTests() {
+        return southBar;
+    }
+
+    StripBar getWestBarForTests() {
+        return westBar;
+    }
+
+    StripBar getEastBarForTests() {
+        return eastBar;
+    }
+
+    IndicatorStrip getIndicatorStripForTests() {
+        return indicatorStrip;
     }
 
     JComponent getGaugeStripContentForTests() {
@@ -528,8 +755,10 @@ public class TuningPane {
         }
         destroyed = true;
         active = false;
+        uiContext.viewSettings.removeListener(viewListener);
+        uiContext.stripWindows.unregister(ViewSettings.Strip.INDICATORS, indicatorsHost);
         if (gaugeStrip != null) {
-            uiContext.viewSettings.removeListener(viewListener);
+            uiContext.stripWindows.unregister(ViewSettings.Strip.TUNING_GAUGES, gaugesHost);
             gaugeStrip.destroy();
         }
         workspace.destroy();

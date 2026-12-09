@@ -8,7 +8,7 @@ import com.rusefi.core.preferences.storage.PersistentConfiguration;
 import com.rusefi.ui.widgets.AnyCommand;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.rusefi.ui.widgets.EditIcon;
-import com.rusefi.ui.widgets.HoverCloseLayer;
+import com.rusefi.ui.widgets.StripBar;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.DetachedSensor;
 import com.rusefi.ui.widgets.GaugeMenuSearch;
@@ -28,6 +28,9 @@ import java.awt.*;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.Supplier;
+import java.util.Map;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -99,6 +102,47 @@ public class GaugesPanel {
     private final List<GaugesGridElement> gaugeElements = new ArrayList<>();
     private final ISensorCentral.ListenerToken rpmDemandToken;
     private final IndicatorStrip indicatorStrip;
+    /** The toolbar above the gauges; the indicator strip is its last row while docked at the top. */
+    private JPanel toolbar;
+    /** Holds the indicator strip while it is docked at the bottom. */
+    private final StripBar southBar = new StripBar() {
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (!hasShownStrip()) {
+                return;
+            }
+            // the toolbar's colour, with the divider on the side facing the gauges
+            Color background = UIManager.getColor("Console.Toolbar.background");
+            g.setColor(background != null ? background : getBackground());
+            g.fillRect(0, 0, getWidth(), getHeight());
+            Color line = UIManager.getColor("Separator.foreground");
+            g.setColor(line != null ? line : Color.LIGHT_GRAY);
+            g.drawLine(0, 0, getWidth(), 0);
+        }
+    };
+    /** Hold the indicator strip while it is docked at the left or right of the gauges. */
+    private final StripBar westBar = new StripBar(BoxLayout.X_AXIS);
+    private final StripBar eastBar = new StripBar(BoxLayout.X_AXIS);
+    private final Runnable viewListener = this::placeIndicators;
+    /** {@link #content} under the strips' grip and drop zones; what the tab shows. */
+    private final JLayer<JComponent> dragLayer;
+    /** This tab's copy of the indicator strip, as the window of a detached strip sees it. */
+    private final StripWindows.Host indicatorsHost = new StripWindows.Host() {
+        @Override
+        public JComponent getStripContent() {
+            return indicatorStrip.getContent();
+        }
+
+        @Override
+        public void hostingChanged() {
+            indicatorStrip.setActive(active || uiContext.stripWindows.isHosting(this));
+        }
+
+        @Override
+        public StripDragLayer getDropTarget() {
+            return (StripDragLayer) dragLayer.getUI();
+        }
+    };
     private RpmLabel rpmLabel;
     private boolean active;
 
@@ -112,14 +156,30 @@ public class GaugesPanel {
         rpmDemandToken.setActive(false);
         indicatorStrip = new IndicatorStrip(() -> uiContext.iniFileState.getIniFileModel(),
             uiContext.indicatorStripSettings);
+        indicatorStrip.setStripMenu(menu -> StripMenus.addStripItems(menu, uiContext.viewSettings,
+            ViewSettings.Strip.INDICATORS, IndicatorStrip.HIDE_STRIP, IndicatorStrip.HIDE_TOOLTIP,
+            () -> uiContext.indicatorStripSettings.setStripVisible(false)));
 
         int rows = config.getIntProperty(GaugeLayout.ROWS, DEFAULT_ROWS);
         int columns = config.getIntProperty(GaugeLayout.COLUMNS, DEFAULT_COLUMNS);
         saveConfig(rows, columns);
 
-        content.add(createTopPanel(), BorderLayout.NORTH);
+        toolbar = createTopPanel();
+        content.add(toolbar, BorderLayout.NORTH);
         showLayout();
         content.add(layoutArea, BorderLayout.CENTER);
+        int rightInset = JoinedButtons.ROW_END_INSET - JoinedButtons.ROW_GAP;
+        southBar.setBorder(BorderFactory.createEmptyBorder(6, 0, 6, rightInset));
+        content.add(southBar, BorderLayout.SOUTH);
+        content.add(westBar, BorderLayout.WEST);
+        content.add(eastBar, BorderLayout.EAST);
+        uiContext.viewSettings.addListener(viewListener);
+        placeIndicators();
+        // [tag:strip_drag] the indicator strip's grip and drop zones cover the whole tab
+        dragLayer = StripDragLayer.wrap(content, uiContext.viewSettings, uiContext.stripWindows,
+            () -> Collections.singletonMap(ViewSettings.Strip.INDICATORS, indicatorStrip.getContent()));
+        // [tag:strip_window] a detached indicator strip may move into its window
+        uiContext.stripWindows.register(ViewSettings.Strip.INDICATORS, indicatorsHost);
     }
 
     @NotNull
@@ -161,11 +221,41 @@ public class GaugesPanel {
         toolbar.add(commandRow);
 
         // the indicator chips, under the command bar; the strip's 6px gap plus 2 lines them up with the RPM label
-        JComponent indicators = indicatorStrip.getContent();
-        indicators.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
-        toolbar.add(HoverCloseLayer.wrap(indicators, IndicatorStrip.HIDE_TOOLTIP,
-            () -> uiContext.indicatorStripSettings.setStripVisible(false)));
+        // placeIndicators adds it to the toolbar or the bottom bar
+        indicatorStrip.getContent().setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
         return toolbar;
+    }
+
+    /** Docks the indicator strip where View > Indicators position says: under the command bar, or at an edge. */
+    private void placeIndicators() {
+        JComponent indicators = indicatorStrip.getContent();
+        Map<ViewSettings.Strip, JComponent> strips = Collections.singletonMap(ViewSettings.Strip.INDICATORS, indicators);
+        ViewSettings view = uiContext.viewSettings;
+        Supplier<Color> background = () -> UIManager.getColor("Console.Toolbar.background");
+        toolbar.remove(indicators);
+        for (JComponent strip : StripDock.componentsAt(ViewSettings.Edge.TOP, strips, view, background)) {
+            toolbar.add(strip);
+        }
+        southBar.setStrips(StripDock.componentsAt(ViewSettings.Edge.BOTTOM, strips, view, background)
+            .toArray(new JComponent[0]));
+        westBar.setStrips(StripDock.componentsAt(ViewSettings.Edge.LEFT, strips, view, background)
+            .toArray(new JComponent[0]));
+        eastBar.setStrips(StripDock.componentsAt(ViewSettings.Edge.RIGHT, strips, view, background)
+            .toArray(new JComponent[0]));
+        toolbar.revalidate();
+        toolbar.repaint();
+    }
+
+    StripBar getSouthBarForTests() {
+        return southBar;
+    }
+
+    StripBar getWestBarForTests() {
+        return westBar;
+    }
+
+    StripBar getEastBarForTests() {
+        return eastBar;
     }
 
     @NotNull
@@ -575,13 +665,18 @@ public class GaugesPanel {
     }
 
     public JComponent getContent() {
+        return dragLayer;
+    }
+
+    /** The panel inside the drag layer: toolbar at the top, gauges in the middle, strips at the edges. */
+    JPanel getDockAreaForTests() {
         return content;
     }
 
     public void setActive(boolean active) {
         this.active = active;
         rpmDemandToken.setActive(active);
-        indicatorStrip.setActive(active);
+        indicatorStrip.setActive(active || uiContext.stripWindows.isHosting(indicatorsHost));
         for (GaugesGridElement element : gaugeElements) {
             element.setActive(active);
         }
@@ -595,6 +690,8 @@ public class GaugesPanel {
         gaugeElements.clear();
         freeArea.destroy();
         rpmDemandToken.remove();
+        uiContext.viewSettings.removeListener(viewListener);
+        uiContext.stripWindows.unregister(ViewSettings.Strip.INDICATORS, indicatorsHost);
         indicatorStrip.destroy();
         rpmLabel.destroy();
     }

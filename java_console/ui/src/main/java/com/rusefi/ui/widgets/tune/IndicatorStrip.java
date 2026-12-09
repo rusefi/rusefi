@@ -14,6 +14,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.*;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -37,6 +38,7 @@ public class IndicatorStrip {
     public static final String EDIT_INDICATOR = "Edit indicator\u2026";
     public static final String RENAME_INDICATOR = "Rename indicator…";
     public static final String DELETE_INDICATOR = "Delete indicator";
+    public static final String HIDE_STRIP = "Hide indicators";
     public static final String HIDE_TOOLTIP = "Hide the indicators (View > Indicators shows them again)";
     static final String CHIP_HINT = "Drag to move · right-click to hide, edit or add indicators";
     public static final String ALL_HIDDEN = "All indicators are hidden. Right-click to show them";
@@ -60,6 +62,8 @@ public class IndicatorStrip {
     private final JLabel allHiddenLabel = new JLabel(ALL_HIDDEN);
     private IniFileModel ini;
     private Prompts prompts = new Prompts();
+    /** Adds the window's Position and Hide items to the right-click menu; set by the tab showing the strip. */
+    private Consumer<JComponent> stripMenu = menu -> { };
     /** Every indicator of the INI, in INI order. */
     private List<Entry> iniEntries = Collections.emptyList();
     /** The INI indicators, then the custom ones. */
@@ -352,6 +356,7 @@ public class IndicatorStrip {
         cancelDrag();
         JPopupMenu menu = new JPopupMenu();
         fillMenu(menu, chip);
+        stripMenu.accept(menu);
         menu.show(e.getComponent(), e.getX(), e.getY());
         return true;
     }
@@ -429,6 +434,10 @@ public class IndicatorStrip {
         reset.setEnabled(settings.hasCustomOrder());
         reset.addActionListener(e -> settings.resetOrder());
         menu.add(reset);
+    }
+
+    public void setStripMenu(Consumer<JComponent> stripMenu) {
+        this.stripMenu = stripMenu;
     }
 
     /** Polls the indicator channels only while the tab showing this strip is visible. */

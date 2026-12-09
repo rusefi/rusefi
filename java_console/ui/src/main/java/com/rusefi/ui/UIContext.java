@@ -88,6 +88,8 @@ public class UIContext {
     public final IndicatorStripSettings indicatorStripSettings = new IndicatorStripSettings(new Node());
     /** Parts of the window shown or hidden from the View menu; ConsoleUI binds it to the saved preferences. */
     public final ViewSettings viewSettings = new ViewSettings(new Node());
+    /** [tag:strip_window] The windows of detached strips, shared by the Gauges and Tuning tabs. */
+    public final StripWindows stripWindows = new StripWindows(viewSettings, indicatorStripSettings);
     public GaugesPanel.DetachedRepository DetachedRepositoryINSTANCE = new GaugesPanel.DetachedRepository(this);
 
     /** [tag:offline_tune] True when the console was opened in offline mode (no ECU connection, tune loaded from file). */

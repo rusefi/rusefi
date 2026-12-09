@@ -5,6 +5,8 @@ import com.rusefi.ui.canproxy.CanProxyMode;
 import com.rusefi.ui.MessagesPane;
 import com.rusefi.ui.widgets.TuningIcons;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
+import com.rusefi.ui.StripMenus;
+import com.rusefi.ui.UIContext;
 import com.rusefi.ui.ViewSettings;
 import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
@@ -314,6 +316,10 @@ public class MainFrame {
     private BinaryLoggingMenu binaryLoggingMenu;
     static final String VIEW_INDICATORS = "Indicators";
     static final String VIEW_TUNING_GAUGES = "Tuning Gauges";
+    static final String VIEW_INDICATORS_POSITION = "Indicators position";
+    static final String VIEW_GAUGES_POSITION = "Tuning Gauges position";
+    static final String VIEW_SETTINGS_MENU = "Settings menu";
+    static final String VIEW_RESET_LAYOUT = "Reset layout";
     private JMenu toolsMenu;
     private final List<JMenuItem> toolTabItems = new ArrayList<>();
     private boolean toolTabsAllowed = true;
@@ -542,7 +548,7 @@ public class MainFrame {
         menuBar.add(toolsMenu);
         rebuildToolsMenu();
 
-        // show/hide parts of the window; items are added as each part becomes hideable
+        // show/hide parts of the window and choose the edge each strip docks at
         JMenu viewMenu = new JMenu("View");
         viewMenu.setMnemonic(KeyEvent.VK_V);
         IndicatorStripSettings stripSettings = consoleUI.uiContext.indicatorStripSettings;
@@ -561,6 +567,23 @@ public class MainFrame {
         gaugesItem.addActionListener(e -> view.setShown(ViewSettings.Part.TUNING_GAUGES, gaugesItem.isSelected()));
         view.addListener(() -> gaugesItem.setSelected(view.isShown(ViewSettings.Part.TUNING_GAUGES)));
         viewMenu.add(gaugesItem);
+        viewMenu.addSeparator();
+        JMenu indicatorsPosition = StripMenus.createPositionMenu(VIEW_INDICATORS_POSITION, view,
+            ViewSettings.Strip.INDICATORS);
+        indicatorsPosition.setToolTipText("Where the indicator strip sits on the Gauges and Tuning tabs");
+        viewMenu.add(indicatorsPosition);
+        JMenu gaugesPosition = StripMenus.createPositionMenu(VIEW_GAUGES_POSITION, view,
+            ViewSettings.Strip.TUNING_GAUGES);
+        gaugesPosition.setToolTipText("Where the row of live values sits on the Tuning tab");
+        viewMenu.add(gaugesPosition);
+        JMenu menuSide = StripMenus.createMenuSideMenu(VIEW_SETTINGS_MENU, view);
+        menuSide.setToolTipText("Which side of the Tuning tab the settings menu is on");
+        viewMenu.add(menuSide);
+        viewMenu.addSeparator();
+        JMenuItem resetLayoutItem = new JMenuItem(VIEW_RESET_LAYOUT);
+        resetLayoutItem.setToolTipText("Show the indicators and gauges again at the top, and the settings menu on the left");
+        resetLayoutItem.addActionListener(e -> resetViewLayout(consoleUI.uiContext));
+        viewMenu.add(resetLayoutItem);
         menuBar.add(viewMenu);
 
         // [tag:tuner_vs_ecu_update_wording] About and the tuner's own update; Actions keeps the ECU actions
@@ -641,6 +664,12 @@ public class MainFrame {
 
     public void setSupportPairingHost(Function<JComponent, Runnable> host) {
         supportPairingHost = host;
+    }
+
+    /** View > Reset layout: every strip shown again, back at the top. */
+    static void resetViewLayout(UIContext uiContext) {
+        uiContext.viewSettings.resetLayout();
+        uiContext.indicatorStripSettings.setStripVisible(true);
     }
 
     /**
