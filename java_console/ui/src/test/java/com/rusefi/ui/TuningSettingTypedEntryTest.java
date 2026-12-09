@@ -117,7 +117,7 @@ class TuningSettingTypedEntryTest {
 
     private static JButton button(TuningPane tuning, String text) {
         for (JButton button : components(tuning.getContent(), JButton.class)) {
-            if (text.equals(button.getText())) {
+            if (text.equals(button.getAccessibleContext().getAccessibleName())) {
                 return button;
             }
         }

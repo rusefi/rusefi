@@ -21,6 +21,7 @@ import com.rusefi.ui.UIContext;
 import com.rusefi.ui.TuningPane;
 import org.junit.jupiter.api.Test;
 
+import com.rusefi.ui.basic.LoadTuneHelper;
 import javax.swing.*;
 import java.awt.*;
 import java.nio.ByteBuffer;
@@ -40,6 +41,28 @@ import static org.mockito.Mockito.when;
 
 class TuningToolbarPersistenceDefectTest {
     private static final int LUA_PAGE = 0x0400;
+
+    @Test
+    void loadTuneComesAfterTheIconButtons() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture fixture = new Fixture()) {
+                java.util.List<String> order = new java.util.ArrayList<>();
+                collectButtonNames(fixture.toolbar.getPanel(), order);
+                assertEquals(java.util.Arrays.asList(TuningToolbarWidget.BURN, TuningToolbarWidget.DISCARD,
+                    TuningToolbarWidget.UNDO, TuningToolbarWidget.REDO, LoadTuneHelper.LOAD_TUNE_TEXT), order);
+            }
+        });
+    }
+
+    private static void collectButtonNames(Container container, java.util.List<String> names) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JButton) {
+                names.add(((JButton) component).getAccessibleContext().getAccessibleName());
+            } else if (component instanceof Container) {
+                collectButtonNames((Container) component, names);
+            }
+        }
+    }
 
     @Test
     void remoteTuneAdoptionDoesNotUploadOrHideUnburnedChanges() throws Exception {
@@ -1211,7 +1234,7 @@ class TuningToolbarPersistenceDefectTest {
 
     private static JButton findButton(Container container, String text) {
         for (Component component : container.getComponents()) {
-            if (component instanceof JButton && text.equals(((JButton) component).getText())) {
+            if (component instanceof JButton && text.equals(((JButton) component).getAccessibleContext().getAccessibleName())) {
                 return (JButton) component;
             }
             if (component instanceof Container) {

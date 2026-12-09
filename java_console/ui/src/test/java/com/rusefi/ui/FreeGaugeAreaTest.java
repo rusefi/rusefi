@@ -108,6 +108,11 @@ class FreeGaugeAreaTest {
             FreeGaugeArea area = startEditing(panel);
             FreeGaugeArea.Editor editor = area.getEditor();
             assertTrue(panel.getUndoButton().isVisible());
+            for (JButton button : new JButton[]{panel.getUndoButton(), panel.getRedoButton()}) {
+                assertNotNull(button.getIcon(), "layout Undo / Redo show an icon");
+                assertTrue(button.getText() == null || button.getText().isEmpty(), "and no words");
+                assertTrue(button.getToolTipText().contains("layout change"), "the tooltip says what it does");
+            }
             assertTrue(panel.getResetArrangeButton().isVisible());
             assertFalse(panel.getUndoButton().isEnabled(), "Nothing to undo yet");
             assertFalse(panel.getRedoButton().isEnabled());

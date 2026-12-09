@@ -18,6 +18,7 @@ import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.ui.util.URLLabel;
 import com.rusefi.ui.widgets.AnyCommand;
 import com.rusefi.ui.widgets.JoinedButtons;
+import com.rusefi.ui.widgets.tune.TuneControlIcons;
 import com.rusefi.ui.widgets.ToolbarStrip;
 import com.formdev.flatlaf.FlatClientProperties;
 import neoe.formatter.lua.LuaFormatter;
@@ -67,12 +68,14 @@ public class LuaScriptPanel {
         this.commandWriter = commandWriter;
         command = AnyCommand.createField(context, config, true, false);
 
-        JButton writeButton = new JButton(WRITE);
-        writeButton.setToolTipText("Send the script to the ECU and restart Lua; lost at power off until burned");
-        JButton burnButton = new JButton(BURN);
-        burnButton.setToolTipText("Save the script on the ECU so it survives power off");
+        JButton writeButton = TuneControlIcons.iconButton(WRITE, TuneControlIcons.pen(TuneControlIcons.TOOLBAR_SIZE),
+            "Send the script to the ECU and restart Lua; lost at power off until burned");
+        writeButton.setPreferredSize(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT));
+        // the flame of the Tuning tab's Burn
+        JButton burnButton = TuneControlIcons.iconButton(BURN, TuneControlIcons.flame(TuneControlIcons.TOOLBAR_SIZE),
+            "Save the script on the ECU so it survives power off");
         burnButton.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
-        burnButton.setPreferredSize(new Dimension(burnButton.getPreferredSize().width + 24, JoinedButtons.HEIGHT));
+        burnButton.setPreferredSize(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT));
 
         mp = new MessagesPanel(null, config);
 
@@ -127,8 +130,9 @@ public class LuaScriptPanel {
         // toolbar in the Gauges tab style [tag:console_theme]: script actions, then the command box
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 0));
         actions.setOpaque(false);
-        actions.add(new JoinedButtons(writeButton));
+        // as on the Tuning tab: Burn first, then icon buttons, then the worded ones
         actions.add(burnButton);
+        actions.add(new JoinedButtons(writeButton));
         actions.add(new JoinedButtons(moreButton));
         actions.add(command.getContent());
         // GridBagLayout centres the link vertically in the toolbar
