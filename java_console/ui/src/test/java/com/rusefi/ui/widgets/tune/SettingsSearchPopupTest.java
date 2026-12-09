@@ -231,8 +231,7 @@ class SettingsSearchPopupTest {
                 layOut(content);
                 Rectangle row = popup.tree.getPathBounds(popup.tree.getSelectionPath());
                 Rectangle view = popup.scroll.getViewport().getViewRect();
-                // BUG: the scroll stops at the end of the earlier, shorter results
-                assertFalse(view.contains(row), "the chosen row is out of view: row " + row + ", view " + view);
+                assertTrue(view.contains(row), "the chosen row is in view: row " + row + ", view " + view);
             });
         } finally {
             SwingUtilities.invokeAndWait(() -> {
