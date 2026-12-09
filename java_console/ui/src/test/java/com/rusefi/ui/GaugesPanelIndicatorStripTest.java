@@ -47,15 +47,33 @@ class GaugesPanelIndicatorStripTest {
             SwingUtilities.invokeAndWait(() -> {
                 JComponent strip = panel.getIndicatorStrip().getContent();
                 assertTrue(strip.isVisible());
-                // wrapped for its hover close button
-                Container layer = strip.getParent();
-                assertTrue(layer instanceof JLayer);
-                Container toolbar = layer.getParent();
-                JComponent content = panel.getContent();
+                Container toolbar = strip.getParent();
+                JComponent content = panel.getDockAreaForTests();
                 assertSame(toolbar, ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.NORTH),
                     "the strip is part of the toolbar above the gauges");
-                assertSame(layer, toolbar.getComponent(toolbar.getComponentCount() - 1),
+                assertSame(strip, toolbar.getComponent(toolbar.getComponentCount() - 1),
                     "below the command bar");
+
+                // View > Indicators position > Bottom moves it under the gauges, and back
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.BOTTOM);
+                assertSame(panel.getSouthBarForTests(), strip.getParent());
+                assertSame(panel.getSouthBarForTests(),
+                    ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.SOUTH));
+                assertTrue(panel.getSouthBarForTests().hasShownStrip());
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.LEFT);
+                assertEquals(0, panel.getSouthBarForTests().getComponentCount());
+                assertSame(panel.getWestBarForTests(),
+                    ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.WEST));
+                assertSame(strip, ((com.rusefi.ui.widgets.SideStripHolder) panel.getWestBarForTests().getComponent(0))
+                    .getStrip(), "beside the gauges, in a column");
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.RIGHT);
+                assertEquals(0, panel.getWestBarForTests().getComponentCount());
+                assertEquals(1, panel.getEastBarForTests().getComponentCount());
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.TOP);
+                assertEquals(0, panel.getEastBarForTests().getComponentCount());
+                assertSame(toolbar, strip.getParent());
+                assertSame(strip, toolbar.getComponent(toolbar.getComponentCount() - 1));
+                assertEquals(0, panel.getSouthBarForTests().getPreferredSize().height);
 
                 // Edit dashboard > Indicators is the strip's right-click menu, filled when opened
                 JMenu indicators = null;

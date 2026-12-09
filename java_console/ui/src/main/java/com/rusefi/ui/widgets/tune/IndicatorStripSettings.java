@@ -25,7 +25,7 @@ public class IndicatorStripSettings {
     static final String HIDDEN_KEY = "hidden";
     static final String CUSTOM_COUNT = "custom_count";
     static final String CUSTOM = "custom_";
-    /** Whether the strip is shown at all (View menu or its hover close button, shown by default); a console preference, not part of gauge layout files. */
+    /** Whether the strip is shown at all (View menu or the strip's right-click Hide, shown by default); a console preference, not part of gauge layout files. */
     static final String VISIBLE_KEY = "visible";
     public static final int MAX_CUSTOM = 64;
     // INI expressions are single lines, but may contain '|'

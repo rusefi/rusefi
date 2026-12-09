@@ -11,7 +11,28 @@ A `JFrame` has exactly one glass pane (`JFrame.setGlassPane` delegates to `getRo
 A `JLayer`'s own glass pane (unrelated to the frame's) is not visible until `setVisible(true)`, so
 anything added to it is never painted even when the child itself is visible. Once visible, the
 default empty glass pane still lets mouse events through except over its visible children.
-`HoverCloseLayer` (the red hover × that hides the indicator strip and Tuning gauge row) relies on both.
+
+### Dockable strips (indicators, Tuning gauges, settings menu)
+
+`ViewSettings` holds each strip's position (`Edge`: top, bottom, left, right, or `FLOATING` for its own
+window), side widths, the last docked edge, the window's bounds and the Tuning settings menu's side.
+They are console preferences, not part of `.gauges` layout files; View > Reset layout clears them.
+The indicator strip has one position for both tabs, although each tab owns its own `IndicatorStrip`.
+
+- `StripDock.componentsAt` orders strips sharing an edge with the indicators outside
+  [tag:strip_edge_order]; at a side each strip sits in a `SideStripHolder` whose `JScrollPane` is not
+  a validate root, so a strip hiding itself still shrinks its column.
+- `StripBar` takes no room and paints nothing while none of its strips is shown.
+- `StripDragLayer` wraps each tab [tag:strip_drag]: `GaugesPanel.getContent()` returns the `JLayer`,
+  not the `BorderLayout` panel (tests use `getDockAreaForTests()`). The grip is a button on the
+  layer's glass pane, so a press on it goes to the grip and never starts a chip drag underneath.
+- `StripWindows` (one per `UIContext`) [tag:strip_window] moves one registered tab copy into a
+  `FloatingStripWindow`, an undecorated non-focusable `JDialog` owned by the console frame, and tells
+  that tab to keep polling while it is hidden. It waits for the owner frame to show, so a strip left
+  detached does not open an ownerless window during start-up. A tab must unregister in `destroy()`;
+  a rebuilt tab then takes over the window. Window tests need a display and skip on headless CI.
+- Painting a window into a `BufferedImage` can measure small text wider than the screen does, so a
+  label may look clipped in such a capture while it fits on screen; check with a `Robot` capture.
 
 ### Swing startup readiness in tests
 

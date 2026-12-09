@@ -75,6 +75,8 @@ public class TextGauge {
     /** This strip slot's preferences: holds the "Scale…" settings, like a Gauges tab slot. */
     private final Node slot;
     private final LongSupplier nowMs;
+    /** Adds the strip's Position and Hide items under the gauge's own items. */
+    private Consumer<JPopupMenu> stripMenu = menu -> { };
 
     /**
      * @param slot this strip slot's preferences, where the "Scale…" settings are kept
@@ -266,9 +268,14 @@ public class TextGauge {
 
     private void showPopupMenu(UIContext uiContext, MouseEvent e, Consumer<String> onChannelChange) {
         JPopupMenu pm = createPopupMenu(uiContext, onChannelChange);
+        stripMenu.accept(pm);
         if (pm.getComponentCount() > 0) {
             pm.show(e.getComponent(), e.getX(), e.getY());
         }
+    }
+
+    void setStripMenu(Consumer<JPopupMenu> stripMenu) {
+        this.stripMenu = stripMenu;
     }
 
     /** "Scale…" for the current gauge, then the gauge catalog to switch to another. */
