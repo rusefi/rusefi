@@ -14,7 +14,8 @@ import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.util.TuneSnapshot;
-import com.rusefi.io.can.SocketCANIoStream;
+import com.rusefi.io.UiLinkManagerHelper;
+import com.rusefi.io.tcp.CanTcpProxy;
 import com.rusefi.io.lua.LuaService;
 import com.rusefi.maintenance.CalibrationsHelper;
 import com.rusefi.maintenance.CalibrationsInfo;
@@ -496,14 +497,21 @@ public class EcuMcpServer {
         tools.add(tool("reboot",
                 "Reboot the ECU (send '" + Integration.CMD_REBOOT + "'). The serial link drops while the ECU " +
                         "restarts — reconnect (any ECU-touching tool reconnects implicitly) after a few seconds.",
-                emptyObjectSchema()));
+                schemaObject(new String[][]{
+                        {"port", "string", "Optional port (serial name, TCP port, SocketCAN, PCAN or slcan:<port>). " +
+                                "With no active connection the command is sent straight to this port without " +
+                                "reading the calibration image; ignored if a connection is already active."}
+                }, new String[]{}, false)));
         tools.add(tool("reboot_to_blt",
                 "Reboot the ECU into the OpenBLT bootloader (send '" + Integration.CMD_REBOOT_OPENBLT + "'). " +
                         "The firmware stops and the serial link drops; the ECU re-enumerates as an OpenBLT " +
                         "device for firmware update. Normal tools will not work until the ECU is power-cycled " +
-                        "or new firmware is flashed. Pass port \"SocketCAN\" before any connect to send the command " +
-                        "without reading the calibration image.",
-                emptyObjectSchema()));
+                        "or new firmware is flashed.",
+                schemaObject(new String[][]{
+                        {"port", "string", "Optional port (serial name, TCP port, SocketCAN, PCAN or slcan:<port>). " +
+                                "With no active connection the command is sent straight to this port without " +
+                                "reading the calibration image; ignored if a connection is already active."}
+                }, new String[]{}, false)));
 
         JSONObject result = new JSONObject();
         result.put("tools", tools);
@@ -946,13 +954,16 @@ public class EcuMcpServer {
         @Override public void clear() { }
     }
 
-    private static void sendCommandWithoutSession(String command) throws IOException {
-        IoStream stream = SocketCANIoStream.createStream();
+    private static void sendCommandWithoutSession(String port, String command) throws IOException {
+        IoStream stream = LinkManager.isCanPort(port) ? CanTcpProxy.openCanStream(port) : UiLinkManagerHelper.open(port);
+        if (stream == null) {
+            throw new IOException("Error opening " + port);
+        }
         try {
-            // The reader thread answers ISO-TP flow control for the multi-frame command.
+            // On CAN the reader thread answers ISO-TP flow control for the multi-frame command.
             stream.setInputListener(freshData -> { });
             stream.sendPacket(BinaryProtocol.getTextCommandBytes(command));
-            // Let the last consecutive frames leave the adapter before the socket closes.
+            // Let the command leave the adapter before the port closes.
             try {
                 Thread.sleep(300);
             } catch (InterruptedException e) {
@@ -966,14 +977,14 @@ public class EcuMcpServer {
     @SuppressWarnings("unchecked")
     private JSONObject doReboot(String command, JSONObject args) throws Exception {
         JSONObject o = new JSONObject();
-        Object port = args.get("port");
+        String port = (String) args.get("port");
         LinkManager live = linkManager;
         boolean hasSession = borrowedProtocol != null || (live != null && live.isActive());
-        if (!hasSession && LinkManager.SOCKET_CAN.equals(port)) {
-            // A reboot needs no calibration image. A full connect reads the whole image, and one
-            // long reply that the adapter rejects leaves the ECU retransmitting, deaf to the
-            // reboot that follows. With an explicit port, send the command over a bare stream.
-            sendCommandWithoutSession(command);
+        if (!hasSession && port != null) {
+            // A reboot needs no calibration image, and a full connect that fails part way would
+            // keep the reboot from ever being sent. With an explicit port and no session, send
+            // the command over a bare stream, whatever the transport.
+            sendCommandWithoutSession(port, command);
             o.put("withoutSession", true);
         } else {
             LuaService.sendCommand(ensureConnected(null), command);
