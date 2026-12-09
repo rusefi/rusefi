@@ -223,6 +223,9 @@ public final class SettingsSearchPopup {
      * leaves a match below the fold as the last visible row.
      */
     private void showAtTop(TreePath choice) {
+        // the tree takes the size of the new results only at the next layout, and FlatLaf holds a scroll to
+        // the current size: lay it out now, or a match below the previous, shorter results stays out of view
+        scroll.getViewport().doLayout();
         Rectangle row = tree.getPathBounds(choice);
         if (row == null) {
             return;
