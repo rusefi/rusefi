@@ -10,9 +10,11 @@ import com.rusefi.core.MessagesCentral;
 import com.rusefi.tune.xml.Msq;
 import com.rusefi.sensor_logs.MlgTune;
 import com.rusefi.ui.lua.LuaIncludeSyntax;
+import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.util.TuneSnapshot;
+import com.rusefi.io.can.SocketCANIoStream;
 import com.rusefi.io.lua.LuaService;
 import com.rusefi.maintenance.CalibrationsHelper;
 import com.rusefi.maintenance.CalibrationsInfo;
@@ -499,7 +501,8 @@ public class EcuMcpServer {
                 "Reboot the ECU into the OpenBLT bootloader (send '" + Integration.CMD_REBOOT_OPENBLT + "'). " +
                         "The firmware stops and the serial link drops; the ECU re-enumerates as an OpenBLT " +
                         "device for firmware update. Normal tools will not work until the ECU is power-cycled " +
-                        "or new firmware is flashed.",
+                        "or new firmware is flashed. Pass port \"SocketCAN\" before any connect to send the command " +
+                        "without reading the calibration image.",
                 emptyObjectSchema()));
 
         JSONObject result = new JSONObject();
@@ -537,8 +540,8 @@ public class EcuMcpServer {
                 case "import_ini_to_cache": toolResult = com.rusefi.mcp.tools.IniTools.importIniToCache(args); break;
                 case "download_bundle": toolResult = new BundleDownloader().download(args); break;
                 case "update_firmware": toolResult = doUpdateFirmware(args); break;
-                case "reboot":      toolResult = doReboot(Integration.CMD_REBOOT); break;
-                case "reboot_to_blt": toolResult = doReboot(Integration.CMD_REBOOT_OPENBLT); break;
+                case "reboot":      toolResult = doReboot(Integration.CMD_REBOOT, args); break;
+                case "reboot_to_blt": toolResult = doReboot(Integration.CMD_REBOOT_OPENBLT, args); break;
                 default:
                     return toolError("Unknown tool: " + name);
             }
@@ -943,11 +946,38 @@ public class EcuMcpServer {
         @Override public void clear() { }
     }
 
+    private static void sendCommandWithoutSession(String command) throws IOException {
+        IoStream stream = SocketCANIoStream.createStream();
+        try {
+            // The reader thread answers ISO-TP flow control for the multi-frame command.
+            stream.setInputListener(freshData -> { });
+            stream.sendPacket(BinaryProtocol.getTextCommandBytes(command));
+            // Let the last consecutive frames leave the adapter before the socket closes.
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        } finally {
+            stream.close();
+        }
+    }
+
     @SuppressWarnings("unchecked")
-    private JSONObject doReboot(String command) throws Exception {
-        LinkManager lm = ensureConnected(null);
-        LuaService.sendCommand(lm, command);
+    private JSONObject doReboot(String command, JSONObject args) throws Exception {
         JSONObject o = new JSONObject();
+        Object port = args.get("port");
+        LinkManager live = linkManager;
+        boolean hasSession = borrowedProtocol != null || (live != null && live.isActive());
+        if (!hasSession && LinkManager.SOCKET_CAN.equals(port)) {
+            // A reboot needs no calibration image. A full connect reads the whole image, and one
+            // long reply that the adapter rejects leaves the ECU retransmitting, deaf to the
+            // reboot that follows. With an explicit port, send the command over a bare stream.
+            sendCommandWithoutSession(command);
+            o.put("withoutSession", true);
+        } else {
+            LuaService.sendCommand(ensureConnected(null), command);
+        }
         o.put("queued", true);
         o.put("command", command);
         o.put("note", "serial link will drop while the ECU restarts");
