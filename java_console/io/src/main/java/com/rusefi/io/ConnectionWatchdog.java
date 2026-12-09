@@ -68,6 +68,11 @@ public class ConnectionWatchdog {
         }
     }
 
+    /** True once the console has connected and the watchdog retries a lost link (false while paused for a flash). */
+    public synchronized static boolean isRunning() {
+        return instance != null && instance.reconnectTimer.isRunning();
+    }
+
     void start() {
         HeartBeatListeners.INSTANCE.addListener(this::onDataArrived);
         onDataArrived();

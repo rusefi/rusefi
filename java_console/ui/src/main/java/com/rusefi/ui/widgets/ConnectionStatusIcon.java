@@ -54,10 +54,12 @@ public class ConnectionStatusIcon extends JButton {
     }
 
     private final JTabbedPane tabbedPane;
+    private final LinkManager linkManager;
     private State state = State.DISCONNECTED;
 
     public ConnectionStatusIcon(LinkManager linkManager, JTabbedPane tabbedPane) {
         this.tabbedPane = tabbedPane;
+        this.linkManager = linkManager;
         setIcon(new Icon() {
             @Override
             public void paintIcon(Component c, Graphics g, int x, int y) {
@@ -94,7 +96,8 @@ public class ConnectionStatusIcon extends JButton {
             final Object offlineMode = tabbedPane == null ? null : tabbedPane.getClientProperty("offlineMode");
             if (bootloaderMode != null) {
                 setText(bootloaderMode + " bootloader");
-                setToolTipText(bootloaderMode + " bootloader — use the Device tab to update firmware.");
+                setToolTipText("ECU waiting for firmware (" + bootloaderMode + " bootloader). Use the "
+                    + com.rusefi.ui.basic.EcuFirmwareTab.TITLE + " tab to update firmware.");
             } else if (offlineMode != null && !ConnectionStatusLogic.INSTANCE.isConnected()) {
                 setText("Offline");
                 setToolTipText("Offline tune loaded. Connect ECU to burn or compare.");
@@ -103,12 +106,17 @@ public class ConnectionStatusIcon extends JButton {
                 boolean isConnected = ConnectionStatusLogic.INSTANCE.isConnected();
                 if (ConnectionStatusLogic.INSTANCE.getValue() == ConnectionStatusValue.LOADING) {
                     setText("Connecting…");
+                    setToolTipText("Connecting. Click or Ctrl+D to disconnect.");
                 } else if (isConnected) {
                     setText("Connected");
+                    setToolTipText("Connected. Click or Ctrl+D to disconnect.");
+                } else if (isWaitingToReconnect()) {
+                    setText("Connecting…");
+                    setToolTipText("Waiting for the ECU to come back. It reconnects by itself; click or Ctrl+R to try now.");
                 } else {
                     setText("Disconnected");
+                    setToolTipText("Disconnected. Click or Ctrl+R to connect.");
                 }
-                setToolTipText(isConnected ? "Connected. Click or Ctrl+D to disconnect." : "Disconnected. Click or Ctrl+R to connect.");
             }
             setForeground(state.foreground());
             repaint();
@@ -127,7 +135,14 @@ public class ConnectionStatusIcon extends JButton {
             } else {
                 linkManager.reconnect();
             }
+            // reconnect() clears "disconnected by user" without a status change to announce it
+            updateButton.run();
         });
+    }
+
+    /** After an unplug the watchdog keeps retrying, so the link is on its way back, not just down. */
+    private boolean isWaitingToReconnect() {
+        return linkManager != null && linkManager.isAutoReconnectPending();
     }
 
     private State currentState() {
@@ -141,6 +156,9 @@ public class ConnectionStatusIcon extends JButton {
             return State.CONNECTED;
         }
         if (tabbedPane != null && tabbedPane.getClientProperty("offlineMode") != null) {
+            return State.PENDING;
+        }
+        if (isWaitingToReconnect()) {
             return State.PENDING;
         }
         return State.DISCONNECTED;

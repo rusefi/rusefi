@@ -2219,7 +2219,7 @@ float getConfigValueByHash(const int hash) {
 		case -1528635464:
 			return config->wizardInjectorOutputs;
 	}
-	return EFI_ERROR_CODE;
+	return static_cast<float>(EFI_ERROR_CODE);
 }
 float getConfigValueByName(const char *name) {
 	int hash = djb2lowerCase(name);

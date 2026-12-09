@@ -5,10 +5,14 @@ import com.devexperts.logging.Logging;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.field.ScalarIniField;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.binaryprotocol.BinaryProtocolState;
 import com.rusefi.binaryprotocol.IniNotFoundException;
 import com.rusefi.config.Field;
 import com.rusefi.config.generated.VariableRegistryValues;
 import com.rusefi.io.IoStream;
+import com.rusefi.io.tcp.BinaryProtocolServer;
+import com.rusefi.io.tcp.EcuSimulator;
+import com.rusefi.io.tcp.ServerSocketReference;
 import com.rusefi.io.tcp.TcpIoStream;
 import com.rusefi.proxy.NetworkConnector;
 import com.rusefi.server.ControllerInfo;
@@ -17,6 +21,7 @@ import com.rusefi.server.rusEFISSLContext;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.Socket;
 import java.util.concurrent.CountDownLatch;
@@ -51,21 +56,45 @@ public class TestHelper extends MockitoTestHelper {
         //      scalarIniField.setValue(ci, new Constant(scalarIniField.getName(), "", Integer.toString(input), scalarIniField.getDigits()));
         return ci;
     }
-/*
+    /**
+     * Starts a Java ECU which serves the given image
+     *
+     * @param port zero for an ephemeral port, see {@link VirtualController#getPort()}
+     */
     @NotNull
-    public static BinaryProtocolServer createVirtualController(ConfigurationImage ci, int port, Listener serverSocketCreationCallback, BinaryProtocolServer.Context context) throws IOException {
+    public static VirtualController createVirtualController(ConfigurationImage ci, int port, Listener serverSocketCreationCallback, BinaryProtocolServer.Context context) throws IOException {
         BinaryProtocolState state = new BinaryProtocolState();
         state.setConfigurationImage(ci);
-        byte[] currentOutputs = new byte[VariableRegistryValues.TS_TOTAL_OUTPUT_SIZE];
-        state.setCurrentOutputs(currentOutputs);
+        state.setCurrentOutputs(new byte[VariableRegistryValues.TS_TOTAL_OUTPUT_SIZE]);
 
-        LinkManager linkManager = new LinkManager();
-        linkManager.setConnector(LinkConnector.getDetachedConnector(state));
-        BinaryProtocolServer server = new BinaryProtocolServer();
-        server.start(linkManager, port, serverSocketCreationCallback, context);
-        return server;
+        EcuSimulator simulator = new EcuSimulator(state);
+        ServerSocketReference server = new BinaryProtocolServer().start(simulator, port, serverSocketCreationCallback, context);
+        return new VirtualController(simulator, server);
     }
-*/
+
+    public static class VirtualController implements Closeable {
+        private final EcuSimulator simulator;
+        private final ServerSocketReference server;
+
+        VirtualController(EcuSimulator simulator, ServerSocketReference server) {
+            this.simulator = simulator;
+            this.server = server;
+        }
+
+        public EcuSimulator getSimulator() {
+            return simulator;
+        }
+
+        public int getPort() {
+            return server.getLocalPort();
+        }
+
+        @Override
+        public void close() {
+            server.close();
+        }
+    }
+
     @NotNull
     public static IoStream secureConnectToLocalhost(int controllerPort) {
         IoStream targetEcuSocket;
@@ -87,18 +116,17 @@ public class TestHelper extends MockitoTestHelper {
         }
         return targetEcuSocket;
     }
-/*
-    public static BinaryProtocolServer createVirtualController(int controllerPort, ConfigurationImage controllerImage, BinaryProtocolServer.Context context) throws InterruptedException {
+    public static VirtualController createVirtualController(int controllerPort, ConfigurationImage controllerImage, BinaryProtocolServer.Context context) throws InterruptedException {
         CountDownLatch controllerCreated = new CountDownLatch(1);
         try {
-            BinaryProtocolServer server = createVirtualController(controllerImage, controllerPort, parameter -> controllerCreated.countDown(), context);
+            VirtualController controller = createVirtualController(controllerImage, controllerPort, parameter -> controllerCreated.countDown(), context);
             assertLatch(controllerCreated);
-            return server;
+            return controller;
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
     }
-*/
+
     public static SessionDetails createTestSession(String authToken, String signature) {
         ControllerInfo ci = new ControllerInfo("vehicle", "make", "code", signature);
 

@@ -1,6 +1,7 @@
 package com.rusefi.ui.console;
 
 import com.rusefi.core.RusEfiSignature;
+import com.rusefi.core.net.PropertiesHolder;
 import com.rusefi.io.ConnectionStatusValue;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +12,7 @@ import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,17 +26,6 @@ public class MainFrameUpdateCheckTest {
     private static final RusEfiSignature ECU_SIG = new RusEfiSignature(
         "development", "2026", "05", "09", "uaefi_pro", "4226383888", false
     );
-
-    @Test
-    public void installedApplicationUpdateBecomesExplicitRestartAction() {
-        JMenuItem updateItem = new JMenuItem("Update Software");
-        updateItem.setEnabled(false);
-
-        MainFrame.applySoftwareRestartRequired(updateItem);
-
-        assertEquals("Restart Application", updateItem.getText());
-        assertTrue(updateItem.isEnabled());
-    }
 
     @Test
     public void nullEcuSigReturnsFalse() {
@@ -73,6 +64,31 @@ public class MainFrameUpdateCheckTest {
         assertFalse(MainFrame.isFirmwareUpdateConnectionReady(ConnectionStatusValue.NOT_CONNECTED));
         assertFalse(MainFrame.isFirmwareUpdateConnectionReady(ConnectionStatusValue.LOADING));
         assertTrue(MainFrame.isFirmwareUpdateConnectionReady(ConnectionStatusValue.CONNECTED));
+    }
+
+    @Test
+    public void supportOwnerDoesNotSendAutomaticDateCommand() {
+        Properties shared = PropertiesHolder.INSTANCE.getProperties();
+        String previousUrl = shared.getProperty("support_relay_url");
+        String previousOverride = System.getProperty("rusefi.supportRelayUrl");
+        try {
+            System.clearProperty("rusefi.supportRelayUrl");
+            shared.setProperty("support_relay_url", "");
+            assertTrue(MainFrame.shouldSyncEcuTime());
+            shared.setProperty("support_relay_url", "http://localhost:8798");
+            assertFalse(MainFrame.shouldSyncEcuTime());
+        } finally {
+            if (previousUrl == null) {
+                shared.remove("support_relay_url");
+            } else {
+                shared.setProperty("support_relay_url", previousUrl);
+            }
+            if (previousOverride == null) {
+                System.clearProperty("rusefi.supportRelayUrl");
+            } else {
+                System.setProperty("rusefi.supportRelayUrl", previousOverride);
+            }
+        }
     }
 
     @Test

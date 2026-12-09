@@ -14,6 +14,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -53,6 +55,15 @@ public class StackUsageReport {
     private static final String STACK_SYMBOL_PREFIX = "_ZN11stack_usage";
     private static final String PROFILE_HEADER = "| Image | Entry | Name | Retained | Proxy | Scenario |";
     private static final String PROFILE_SEPARATOR = "|---|---|---|---:|---:|---|";
+    /**
+     * Fatal error entry points. Nearly every function reaches one of them through an RTOS debug
+     * check or an assert, and the error reporting below them calls back into the RTOS, so
+     * following these calls ties error reporting, formatting and the scheduler into one
+     * recursive component that is then charged to every stack. They are entered at most once per
+     * run, so calls into them are cut from the per-stack estimate and reported once on their own.
+     */
+    static final List<String> DEFAULT_FATAL_FUNCTIONS = Collections.unmodifiableList(Arrays.asList(
+        "chSysHalt", "chDbgPanic3", "__assert_func", "firmwareError", "firmwareErrorV"));
 
     public static void main(String[] args) throws Exception {
         Options options = Options.parse(args);
@@ -70,23 +81,25 @@ public class StackUsageReport {
     private static String generate(Options options) throws IOException, InterruptedException {
         Path firmwareMap = findOne(options.firmwareDir, "*.map");
         Path firmwareElf = findOne(options.firmwareDir, "*.elf");
-        Path bootloaderMap = findOne(options.bootloaderDir, "*" + options.profile + "*.map");
-        Path bootloaderElf = findOne(options.bootloaderDir, "*" + options.profile + "*.elf");
-
         List<Graph> graphs = new ArrayList<>();
         graphs.add(new Graph(
             "firmware",
             parseCallgraphs(find(options.firmwareDir, "*.ci")),
             parseElfRoots(firmwareMap, firmwareElf, "firmware", options.readelf, options.cxxfilt),
             parseMapStackSizes(firmwareMap)));
-        graphs.add(new Graph(
-            "bootloader",
-            parseCallgraphs(find(options.bootloaderDir, "*" + options.profile + "*.ci")),
-            parseElfRoots(bootloaderMap, bootloaderElf, "bootloader", options.readelf, options.cxxfilt),
-            parseMapStackSizes(bootloaderMap)));
+        if (!options.noBootloader) {
+            Path bootloaderMap = findOne(options.bootloaderDir, "*" + options.profile + "*.map");
+            Path bootloaderElf = findOne(options.bootloaderDir, "*" + options.profile + "*.elf");
+            graphs.add(new Graph(
+                "bootloader",
+                parseCallgraphs(find(options.bootloaderDir, "*" + options.profile + "*.ci")),
+                parseElfRoots(bootloaderMap, bootloaderElf, "bootloader", options.readelf, options.cxxfilt),
+                parseMapStackSizes(bootloaderMap)));
+        }
 
         for (Graph graph : graphs) {
             demangleSymbols(graph.nodes, options.cxxfilt);
+            separateFatalPaths(graph, options.fatalFunctions);
         }
         applyProfile(graphs, loadProfile(options.profile, options.profileFile));
         if (options.checkReviewed) {
@@ -425,7 +438,7 @@ public class StackUsageReport {
             }
             boolean noReview = "-".equals(fields[3]) && "-".equals(fields[4]) && "-".equals(fields[5]);
             if (!noReview && (fields[3].isEmpty() || fields[4].isEmpty() || fields[5].isEmpty()
-                || "-".equals(fields[3]) || "-".equals(fields[4]) || "-".equals(fields[5]))) {
+                || "-".equals(fields[3]) || "-".equals(fields[5]))) {
                 throw new IllegalArgumentException("incomplete review on stack usage profile line " + (i + 1));
             }
             ReviewedBaseline reviewed = noReview ? null
@@ -489,8 +502,8 @@ public class StackUsageReport {
         }
         try {
             int retained = Integer.parseInt(parts[0]);
-            int directSnapshot = Integer.parseInt(parts[1]);
-            if (retained <= 0 || directSnapshot < 0) {
+            Integer directSnapshot = "-".equals(parts[1]) ? null : Integer.parseInt(parts[1]);
+            if (retained <= 0 || (directSnapshot != null && directSnapshot < 0)) {
                 throw new IllegalArgumentException(
                     "reviewed retained stack must be positive and proxy snapshot must be non-negative");
             }
@@ -563,6 +576,39 @@ public class StackUsageReport {
         return tarjan.components;
     }
 
+    private static String baseName(Node node) {
+        String name = node.function.isEmpty() ? node.symbol.substring(node.symbol.lastIndexOf(':') + 1) : node.function;
+        int arguments = name.indexOf('(');
+        return arguments > 0 ? name.substring(0, arguments) : name;
+    }
+
+    /**
+     * Removes calls that enter a fatal error function from ordinary code and records the fatal
+     * functions as entries of their own.
+     */
+    static void separateFatalPaths(Graph graph, Collection<String> fatalFunctions) {
+        Set<String> fatal = new TreeSet<>();
+        for (Node node : graph.nodes.values()) {
+            if (fatalFunctions.contains(baseName(node))) {
+                fatal.add(node.symbol);
+            }
+        }
+        graph.fatalEntries.clear();
+        graph.fatalEntries.addAll(fatal);
+        graph.fatalCallSites = 0;
+        if (fatal.isEmpty()) {
+            return;
+        }
+        for (Node node : graph.nodes.values()) {
+            if (fatal.contains(node.symbol)) {
+                continue;
+            }
+            int before = node.callees.size();
+            node.callees.removeAll(fatal);
+            graph.fatalCallSites += before - node.callees.size();
+        }
+    }
+
     static Analysis analyze(Map<String, Node> nodes, String root) {
         return new Analyzer(nodes, findComponents(nodes)).analyze(root);
     }
@@ -605,6 +651,7 @@ public class StackUsageReport {
     static String render(String profileName, List<Graph> graphs) {
         List<String> rows = new ArrayList<>();
         List<String> frameRows = new ArrayList<>();
+        List<String> fatalRows = new ArrayList<>();
 
         for (Graph graph : graphs) {
             List<Set<String>> components = findComponents(graph.nodes);
@@ -630,8 +677,13 @@ public class StackUsageReport {
                     rows.add("| " + graph.image + " | " + root.name + " | " + budget
                         + " | - | - | - | " + result.stack + " | NOT REVIEWED: " + detail(result) + " |");
                 } else {
-                    int delta = result.stack - baseline.directSnapshot;
-                    String status = delta > 0 ? "REVIEW PROXY +" + delta : "PROXY " + signed(delta);
+                    String status;
+                    if (baseline.directSnapshot == null) {
+                        status = "PROXY NEEDS REBASELINE";
+                    } else {
+                        int delta = result.stack - baseline.directSnapshot;
+                        status = delta > 0 ? "REVIEW PROXY +" + delta : "PROXY " + signed(delta);
+                    }
                     if (result.stack < baseline.retained) {
                         status += ", PROXY BELOW REVIEWED";
                     }
@@ -645,10 +697,18 @@ public class StackUsageReport {
                     }
                     rows.add("| " + graph.image + " | " + root.name + " | " + budget + " | "
                         + baseline.retained + " | " + markdown(baseline.scenario) + " | "
-                        + baseline.directSnapshot + " | " + result.stack + " | " + status + " |");
+                        + (baseline.directSnapshot == null ? "-" : baseline.directSnapshot)
+                        + " | " + result.stack + " | " + status + " |");
                 }
             }
 
+            for (String symbol : graph.fatalEntries) {
+                Node node = graph.nodes.get(symbol);
+                Analysis result = new Analyzer(graph.nodes, components).analyze(symbol);
+                fatalRows.add("| " + graph.image + " | "
+                    + markdown(node.function.isEmpty() ? node.symbol : node.function) + " | "
+                    + result.stack + " | " + detail(result) + " |");
+            }
             List<Node> largest = new ArrayList<>();
             for (Node node : graph.nodes.values()) {
                 if (node.stack != null) {
@@ -680,6 +740,18 @@ public class StackUsageReport {
         report.add("| Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |");
         report.add("|---|---|---:|---:|---|---:|---:|---|");
         report.addAll(rows);
+        if (!fatalRows.isEmpty()) {
+            report.add("");
+            report.add("## Fatal Error Path");
+            report.add("");
+            report.add("Calls into these functions are not followed in the table above: they are entered at "
+                + "most once, and following them charged the whole error path to every stack. Whichever "
+                + "stack hits a fatal error needs this much on top of its depth at that moment.");
+            report.add("");
+            report.add("| Image | Entry | Direct proxy | Result |");
+            report.add("|---|---|---:|---|");
+            report.addAll(fatalRows);
+        }
         report.add("");
         report.add("## Largest Post-LTO Frames");
         report.add("");
@@ -857,10 +929,10 @@ public class StackUsageReport {
 
     static class ReviewedBaseline {
         final int retained;
-        final int directSnapshot;
+        final Integer directSnapshot;
         final String scenario;
 
-        ReviewedBaseline(int retained, int directSnapshot, String scenario) {
+        ReviewedBaseline(int retained, Integer directSnapshot, String scenario) {
             this.retained = retained;
             this.directSnapshot = directSnapshot;
             this.scenario = scenario;
@@ -872,14 +944,14 @@ public class StackUsageReport {
                 return false;
             }
             ReviewedBaseline other = (ReviewedBaseline) object;
-            return retained == other.retained && directSnapshot == other.directSnapshot
+            return retained == other.retained && equal(directSnapshot, other.directSnapshot)
                 && scenario.equals(other.scenario);
         }
 
         @Override
         public int hashCode() {
             int result = retained;
-            result = 31 * result + directSnapshot;
+            result = 31 * result + (directSnapshot == null ? 0 : directSnapshot);
             return 31 * result + scenario.hashCode();
         }
     }
@@ -889,6 +961,8 @@ public class StackUsageReport {
         final Map<String, Node> nodes;
         final List<Root> roots;
         final Map<String, Integer> stackSizes;
+        final List<String> fatalEntries = new ArrayList<>();
+        int fatalCallSites;
 
         Graph(String image, Map<String, Node> nodes, List<Root> roots, Map<String, Integer> stackSizes) {
             this.image = image;
@@ -1181,7 +1255,8 @@ public class StackUsageReport {
 
     private static class Options {
         static final String USAGE = "Usage: StackUsageReport --profile <name> [--profile-file <path>] "
-            + "[--check-reviewed] [--firmware-dir <path>] [--bootloader-dir <path>] "
+            + "[--check-reviewed] [--firmware-dir <path>] [--bootloader-dir <path>] [--no-bootloader] "
+            + "[--fatal-function <name>]... [--follow-fatal-calls] "
             + "[--cxxfilt <command>] [--readelf <command>] [--output <path>]";
         String profile;
         Path profileFile;
@@ -1192,6 +1267,9 @@ public class StackUsageReport {
         Path output;
         boolean help;
         boolean checkReviewed;
+        boolean noBootloader;
+        List<String> fatalFunctions = new ArrayList<>(DEFAULT_FATAL_FUNCTIONS);
+        boolean fatalFunctionsGiven;
 
         static Options parse(String[] args) {
             Options options = new Options();
@@ -1203,6 +1281,15 @@ public class StackUsageReport {
                 }
                 if ("--check-reviewed".equals(option)) {
                     options.checkReviewed = true;
+                    continue;
+                }
+                if ("--no-bootloader".equals(option)) {
+                    options.noBootloader = true;
+                    continue;
+                }
+                if ("--follow-fatal-calls".equals(option)) {
+                    options.fatalFunctions.clear();
+                    options.fatalFunctionsGiven = true;
                     continue;
                 }
                 String value;
@@ -1231,6 +1318,13 @@ public class StackUsageReport {
                         break;
                     case "--cxxfilt":
                         options.cxxfilt = value;
+                        break;
+                    case "--fatal-function":
+                        if (!options.fatalFunctionsGiven) {
+                            options.fatalFunctions.clear();
+                            options.fatalFunctionsGiven = true;
+                        }
+                        options.fatalFunctions.add(value);
                         break;
                     case "--readelf":
                         options.readelf = value;

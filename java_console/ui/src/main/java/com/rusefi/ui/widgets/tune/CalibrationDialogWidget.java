@@ -11,6 +11,7 @@ import com.opensr5.ini.TsStringFunction;
 import com.opensr5.ini.ReadoutModel;
 import com.opensr5.ini.PanelModel;
 import com.opensr5.ini.TableModel;
+import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.OrdinalOutOfRangeException;
 import com.rusefi.core.ISensorHolder;
@@ -65,10 +66,18 @@ public class CalibrationDialogWidget {
 
     private final JPanel contentPane = new ScrollablePanel();
     private final DialogViewport viewportPane = new DialogViewport(contentPane);
+    /** [tag:panel_move] */
+    private final PanelMover mover = new PanelMover(viewportPane);
+    /** [tag:panel_maximize] */
+    private final PanelMaximizer maximizer = new PanelMaximizer(viewportPane, contentPane, mover);
     private final UIContext uiContext;
     private final Node tableOrientationConfig;
     /** The current page's Help row, or null when it has none; see {@link #withVeGenerator}. */
     private JPanel pageToolbar;
+    /** The page's header line, or null when the page has none. */
+    private JPanel pageHeader;
+    /** [tag:page_detach_button] Set when the page can be detached into a window of its own. */
+    private JButton detachButton;
     /** [tag:settings_summary_line] Opens the page where a summarized setting is edited. */
     private SettingsSummaryLine.SettingOpener settingOpener = SettingsSummaryLine.SettingOpener.NONE;
     private final List<Runnable> triggerImageUpdaters = new ArrayList<>();
@@ -76,6 +85,12 @@ public class CalibrationDialogWidget {
     private IniFileModel currentIniFileModel;
     private int fieldRowVerticalMargin = 3;
     private final List<ExpressionRow> expressionRows = new ArrayList<>();
+    /** Output channels that the shown rows' conditions depend on. */
+    private final Set<String> liveExpressionChannels = new LinkedHashSet<>();
+    /** [tag:maintained_ecu_constant] Output channels that maintained settings are computed from. */
+    private final Set<String> maintainedConstantChannels = new LinkedHashSet<>();
+    /** Values of {@link #maintainedConstantChannels} that were last applied, null to apply again. */
+    private double[] maintainedConstantInputs;
     private final List<IndicatorPanel> indicatorPanels = new ArrayList<>();
     private final List<ReadoutLabelEntry> readoutEntries = new ArrayList<>();
     private final List<GaugeReadoutEntry> gaugeReadoutEntries = new ArrayList<>();
@@ -84,6 +99,8 @@ public class CalibrationDialogWidget {
     private boolean hasReadoutDemand;
     private static final int READOUT_GAUGE_SIZE = 90;
     private static final int MIN_GAUGE_SIZE = 60;
+    /** Gauges wrap into more rows, e.g. four into 2x2, rather than sit in a row smaller than this. */
+    private static final int LARGEST_GAUGE_SIZE = 180;
     /** Counts gauge groups so renderPanelEntry can mark panels that contain gauges as growing. */
     private int gaugeGroupsRendered;
     /** Called after each user edit with the current working image, so listeners can re-evaluate their own expressions. */
@@ -103,6 +120,11 @@ public class CalibrationDialogWidget {
     private final List<UnburnedRowMark> unburnedMarks = new ArrayList<>();
     /** Tables and curves on the page shown, re-marked with the rows. */
     private final List<Runnable> unburnedViewRefreshers = new ArrayList<>();
+    /** [tag:rebin_shared_axes] Editable tables on the page shown, reloaded when another one's re-bin rewrites them. */
+    private final List<TuningTableView> tableViews = new ArrayList<>();
+    /** [tag:page_fills_window] Tables and curves on the page shown, which take a tall window's spare height. */
+    private final List<JComponent> heightGrowers = new ArrayList<>();
+    private Runnable onUndoBoundary = () -> { };
 
     /** Also reports replacements from navigation, undo, discard, and loading another tune. */
     public void setOnViewChanged(Runnable listener) {
@@ -123,6 +145,14 @@ public class CalibrationDialogWidget {
 
     public void setOnConfigChange(Consumer<ConfigurationImage> onConfigChange) {
         this.onConfigChange = onConfigChange;
+    }
+
+    /**
+     * [tag:undo_boundary] Ends the tune's current undo step. A table runs it before and after a one-shot
+     * operation (Δ, interpolate, smooth, paste), so each is its own step however fast they follow.
+     */
+    public void setOnUndoBoundary(Runnable onUndoBoundary) {
+        this.onUndoBoundary = onUndoBoundary == null ? () -> { } : onUndoBoundary;
     }
 
     public void setOnShowInPinout(PinoutLink onShowInPinout) {
@@ -252,8 +282,12 @@ public class CalibrationDialogWidget {
     }
 
     private void readFromEcuPage(int pageIndex, int offset, int size, Consumer<byte[]> onResult) {
+        if (uiContext.isOfflineMode()) {
+            onResult.accept(null);
+            return;
+        }
         BinaryProtocol bp = uiContext.getBinaryProtocol();
-        if (bp == null) {
+        if (bp == null || uiContext.isOfflineMode()) {
             onResult.accept(null);
             return;
         }
@@ -269,6 +303,12 @@ public class CalibrationDialogWidget {
      * the working image would show, and on edit overwrite, main-page settings at the same offsets.
      */
     private JComponent createTableView(IniFileModel iniFileModel, TableModel table, Runnable notifyEdit, boolean show3D) {
+        return createTableView(iniFileModel, table, notifyEdit, show3D, false);
+    }
+
+    /** @param titleInHeader the panel's header shows the title, so the table's toolbar does not */
+    private JComponent createTableView(IniFileModel iniFileModel, TableModel table, Runnable notifyEdit, boolean show3D,
+                                       boolean titleInHeader) {
         Optional<IniField> valuesField = iniFileModel.findIniField(table.getZBinsConstant());
         if (!valuesField.isPresent() || valuesField.get().getPageIndex() == 0) {
             TuningTableView view = new TuningTableView(table.getTitle(), false, tableOrientationConfig);
@@ -282,27 +322,59 @@ public class CalibrationDialogWidget {
                 refreshUnburnedMarks();
             });
             view.setOnOrientationChange(onTableOrientationChange);
+            tableViews.add(view);
+            view.setOnSharedTablesEdit(() -> {
+                for (TuningTableView other : new ArrayList<>(tableViews)) {
+                    if (other != view) {
+                        other.reloadFromImage();
+                    }
+                }
+            });
+            view.setOnUndoBoundary(() -> onUndoBoundary.run());
             view.show3D(show3D);
+            view.setTitleShown(!titleInHeader);
             return view.getContent();
         }
 
         IniField field = valuesField.get();
+        ConfigurationImage secondaryImage =
+            uiContext.getWorkingSecondaryTunePages().get(field.getPageIndex());
+        if (secondaryImage != null) {
+            TuningTableView view = new TuningTableView(table.getTitle(), true, tableOrientationConfig);
+            displaySecondaryTable(view, iniFileModel, table, field, secondaryImage, workingImage);
+            view.setOnOrientationChange(onTableOrientationChange);
+            view.show3D(show3D);
+            view.setTitleShown(!titleInHeader);
+            return view.getContent();
+        }
         TuningTableView view = new TuningTableView(table.getTitle(), true, tableOrientationConfig);
         view.setOnOrientationChange(onTableOrientationChange);
         view.show3D(show3D);
+        view.setTitleShown(!titleInHeader);
         JLabel status = new JLabel("Reading from ECU...");
         JPanel panel = new JPanel(new BorderLayout());
         panel.add(status, BorderLayout.NORTH);
         panel.add(view.getContent(), BorderLayout.CENTER);
         ConfigurationImage axisImage = workingImage;
-        pageReader.read(field.getPageIndex(), field.getOffset(), field.getSize(), data -> {
-            if (data == null) {
+        int offset = field.getOffset();
+        int end = offset + field.getSize();
+        for (String axis : Arrays.asList(table.getXBinsConstant(), table.getYBinsConstant())) {
+            IniField bin = iniFileModel.findIniField(axis).orElse(null);
+            if (bin != null && bin.getPageIndex() == field.getPageIndex()) {
+                offset = Math.min(offset, bin.getOffset());
+                end = Math.max(end, bin.getOffset() + bin.getSize());
+            }
+        }
+        int readOffset = offset;
+        int readLength = end - offset;
+        pageReader.read(field.getPageIndex(), readOffset, readLength, data -> {
+            if (data == null || data.length != readLength) {
                 status.setText("Connect to the ECU to view this table");
                 return;
             }
-            byte[] page = new byte[field.getOffset() + data.length];
-            System.arraycopy(data, 0, page, field.getOffset(), data.length);
-            view.displayTable(iniFileModel, table.getTableId(),
+            byte[] page = new byte[readOffset + data.length];
+            System.arraycopy(data, 0, page, readOffset, data.length);
+            displaySecondaryTable(view, iniFileModel, table, field,
                 new ConfigurationImage(page, pageByteOrder(axisImage, iniFileModel)), axisImage);
             panel.remove(status);
             panel.revalidate();
@@ -311,8 +383,35 @@ public class CalibrationDialogWidget {
         return panel;
     }
 
+    private void displaySecondaryTable(TuningTableView view, IniFileModel ini, TableModel table, IniField values,
+                                       ConfigurationImage tablePage, ConfigurationImage mainPage) {
+        view.displayTable(ini, table.getTableId(), tablePage,
+            tableAxisPage(ini, table.getXBinsConstant(), values.getPageIndex(), tablePage, mainPage),
+            tableAxisPage(ini, table.getYBinsConstant(), values.getPageIndex(), tablePage, mainPage));
+    }
+
+    private ConfigurationImage tableAxisPage(IniFileModel ini, String name, int tablePageId,
+                                             ConfigurationImage tablePage, ConfigurationImage mainPage) {
+        IniField field = ini.findIniField(name).orElse(null);
+        if (field == null) {
+            return null;
+        }
+        if (field.getPageIndex() == 0) {
+            return mainPage;
+        }
+        return field.getPageIndex() == tablePageId ? tablePage : uiContext.getWorkingSecondaryTunePages().get(field.getPageIndex());
+    }
+
     /** Curves on extra TS pages must use those page bytes, never same-offset main settings. */
+    /** The resolved title of the curve {@link #createCurveView} made last, or null while it is being read. */
+    private String curveTitle;
+
     private JComponent createCurveView(IniFileModel ini, CurveModel curve, Runnable notifyEdit) {
+        return createCurveView(ini, curve, notifyEdit, false);
+    }
+
+    /** @param titleInHeader the panel's header shows the title, so the chart does not */
+    private JComponent createCurveView(IniFileModel ini, CurveModel curve, Runnable notifyEdit, boolean titleInHeader) {
         IniField xField = ini.findIniField(curve.getxBins()).orElse(null);
         IniField yField = ini.findIniField(curve.getyBins()).orElse(null);
         if (xField == null || yField == null || xField.getPageIndex() == 0 && yField.getPageIndex() == 0) {
@@ -325,10 +424,24 @@ public class CalibrationDialogWidget {
                 notifyEdit.run();
                 refreshUnburnedMarks();
             });
+            widget.setOnUndoBoundary(() -> onUndoBoundary.run());
+            // Δ is remembered per curve, beside the tables' per-table options
+            widget.setPreferences(tableOrientationConfig.getChild(curve.getCurveId()));
+            widget.setTitleShown(!titleInHeader);
+            curveTitle = widget.getTitle();
             return widget.getContentPane();
         }
         if (xField.getPageIndex() != yField.getPageIndex()) {
             return new JLabel("Curve bins are on different ECU pages");
+        }
+
+        ConfigurationImage secondaryImage =
+            uiContext.getWorkingSecondaryTunePages().get(xField.getPageIndex());
+        if (secondaryImage != null) {
+            CurveWidget widget = new CurveWidget(curve, ini, secondaryImage, workingImage, true);
+            widget.setTitleShown(!titleInHeader);
+            curveTitle = widget.getTitle();
+            return widget.getContentPane();
         }
 
         int offset = Math.min(xField.getOffset(), yField.getOffset());
@@ -358,6 +471,7 @@ public class CalibrationDialogWidget {
             System.arraycopy(data, 0, page, readOffset, data.length);
             CurveWidget widget = new CurveWidget(curve, ini,
                 new ConfigurationImage(page, pageByteOrder(configImage, ini)), configImage, true);
+            widget.setTitleShown(!titleInHeader);
             panel.remove(status);
             panel.add(widget.getContentPane(), BorderLayout.CENTER);
             panel.revalidate();
@@ -373,50 +487,281 @@ public class CalibrationDialogWidget {
     public CalibrationDialogWidget(UIContext uiContext, Node tableOrientationConfig) {
         this.uiContext = uiContext;
         this.tableOrientationConfig = tableOrientationConfig;
-        contentPane.setLayout(new BoxLayout(contentPane, BoxLayout.Y_AXIS));
+        contentPane.setLayout(new FillHeight.Column(contentPane));
         contentPane.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // [tag:panel_maximize] panels shown again follow their settings' show/hide expressions
+        maximizer.setAfterRestore(this::applyExpressions);
+        maximizer.setOnResetPage(this::resetPageLayout);
+        mover.setOnArranged(() -> {
+            wirePanelSizes();
+            Node sizes = panelSizesNode();
+            if (sizes != null) {
+                PanelSizes.save(contentPane, sizes);
+            }
+            updateMaximizable();
+        });
         // Refresh readouts whenever the ECU sends new output-channel data.
         // Indicator panels register their own SensorCentral listeners independently.
-        readoutListenerToken = SensorCentral.getInstance().addListener(() -> {
-            if (!readoutEntries.isEmpty() || !gaugeReadoutEntries.isEmpty()) {
-                SwingUtilities.invokeLater(this::refreshReadouts);
-            }
-        }, new SensorSubscription());
+        readoutListenerToken = SensorCentral.getInstance().addListener(
+            () -> SwingUtilities.invokeLater(this::onLiveData), new SensorSubscription());
         readoutListenerToken.setActive(false);
     }
 
     private static void applyLayout(JPanel panel, String layoutHint) {
         if ("border".equalsIgnoreCase(layoutHint)) {
-            panel.setLayout(new ConstrainedBorderLayout(4, 4));
+            // [tag:panel_gap] titled panels keep half the gap above and below their outlines themselves
+            panel.setLayout(new ConstrainedBorderLayout(PanelGap.SIZE, PanelGap.SIZE / 2));
         } else if ("xAxis".equalsIgnoreCase(layoutHint)) {
             panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
         } else {
-            panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+            panel.setLayout(new FillHeight.Column(panel));
         }
     }
 
-    // Keep help outside the INI layout, especially panels already using BorderLayout.NORTH.
+    /**
+     * [tag:page_fills_window] Marks the way from each table and curve up to the page; the page
+     * fills a tall window when at least one of them can take the spare height.
+     */
+    private void fitHeightToWindow() {
+        boolean fills = false;
+        for (JComponent grower : heightGrowers) {
+            fills |= FillHeight.propagate(grower, contentPane);
+        }
+        viewportPane.fillHeight = fills;
+        if (fills) {
+            // [tag:panel_dividers]
+            FillHeight.installDividers(contentPane);
+            arrangePanels();
+            Node sizes = panelSizesNode();
+            if (sizes != null) {
+                PanelSizes.restore(contentPane, sizes);
+            }
+            wirePanelSizes();
+            updateMaximizable();
+        }
+    }
+
+    /**
+     * [tag:panel_move] The page's outer row or column of panels can be moved around; a saved
+     * arrangement is applied before the divider positions, which belong to it.
+     */
+    private void arrangePanels() {
+        Container outer = null;
+        int outerDepth = Integer.MAX_VALUE;
+        for (Container group : PanelSizes.groups(contentPane)) {
+            int depth = 0;
+            for (Container c = group; c != null && c != contentPane; c = c.getParent()) {
+                depth++;
+            }
+            if (depth < outerDepth) {
+                outerDepth = depth;
+                outer = group;
+            }
+        }
+        if (outer instanceof JComponent) {
+            Node page = currentKey == null ? null : tableOrientationConfig.getChild(PanelMover.NODE).getChild(currentKey);
+            mover.setRoot((JComponent) outer, page);
+        }
+    }
+
+    /** [tag:panel_maximize] Tables and curves with a divider beside them, or that can be moved, can take the whole page. */
+    private void updateMaximizable() {
+        Set<JComponent> maximizable = new LinkedHashSet<>();
+        for (Container group : PanelSizes.groups(contentPane)) {
+            maximizable.addAll(PanelSizes.blocks(group));
+        }
+        if (mover.getPanels().size() > 1) {
+            maximizable.addAll(mover.getPanels());
+        }
+        maximizable.removeIf(block -> !FillHeight.grows(block));
+        maximizer.setPanels(new ArrayList<>(maximizable));
+    }
+
+    private Node panelSizesNode() {
+        return currentKey == null ? null : tableOrientationConfig.getChild(PanelSizes.NODE).getChild(currentKey);
+    }
+
+    /** [tag:panel_sizes] Each divider move is kept, so the page opens with the sizes it was left with. */
+    private void wirePanelSizes() {
+        Node page = panelSizesNode();
+        if (page == null) {
+            return;
+        }
+        Runnable save = () -> PanelSizes.save(contentPane, page);
+        for (Container group : PanelSizes.groups(contentPane)) {
+            for (Component child : group.getComponents()) {
+                if (child instanceof PanelDivider) {
+                    ((PanelDivider) child).setOnChange(save);
+                    ((PanelDivider) child).setOnResetPage(this::resetPageLayout);
+                }
+            }
+        }
+    }
+
+    /** "Reset layout": the panels back where the INI puts them, at their natural sizes. */
+    private void resetPageLayout() {
+        maximizer.restore();
+        PanelSizes.clear(contentPane);
+        mover.reset();
+        Node page = panelSizesNode();
+        if (page != null) {
+            PanelSizes.save(contentPane, page);
+        }
+    }
+
+    private JComponent growsWithWindow(JComponent component) {
+        FillHeight.mark(component);
+        heightGrowers.add(component);
+        return component;
+    }
+
+    /** Name of the left part of a header row, where page tools such as "Generate base VE..." go. */
+    static final String HEADER_TOOLS = "topicHelpTools";
+    /** Horizontal padding inside the page card (plus its 1 px border). */
+    static final int FRAME_PADDING = 10;
+    /** Name of the page's detach button, at the right end of its header line. */
+    static final String DETACH_NAME = "detachPage";
+    /** Name of the right part of a header row, holding "About this page". */
+    static final String HEADER_LINK = "topicHelpLink";
+
     private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini) {
-        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference);
+        return prepareTopicHelp(container, reference, ini, CalibrationFieldFactory.ABOUT_SECTION);
+    }
+
+    /**
+     * Keeps help outside the INI layout, especially panels already using BorderLayout.NORTH: a header
+     * row above the body with "About this page" (or "About this section") at its right end and room
+     * for tool buttons at its left.
+     */
+    private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini, String linkText) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, linkText);
         if (help == null) {
             return container;
         }
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
-        toolbar.add(help);
+        return prepareHeader(container, help, CalibrationFieldFactory.ABOUT_PAGE.equals(linkText));
+    }
+
+    /** A header row above a new body, which is returned; {@code help} at its right end when given. */
+    private static JPanel prepareHeader(JPanel container, JButton help, boolean isPage) {
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
+        tools.setName(HEADER_TOOLS);
+        JPanel header = new JPanel(new BorderLayout());
+        header.putClientProperty(PanelMaximizer.KEEP, Boolean.TRUE);
+        header.add(tools, BorderLayout.CENTER);
+        JPanel linkCell = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 4));
+        linkCell.setName(HEADER_LINK);
+        if (help != null) {
+            linkCell.add(help);
+        }
+        header.add(linkCell, BorderLayout.EAST);
         JPanel body = new JPanel();
         body.setAlignmentX(Component.LEFT_ALIGNMENT);
         container.setLayout(new BorderLayout());
-        container.add(toolbar, BorderLayout.NORTH);
+        container.add(header, BorderLayout.NORTH);
         container.add(body, BorderLayout.CENTER);
         return body;
     }
 
-    /** Like {@link #prepareTopicHelp}, for the page itself: tool buttons join its Help row. */
-    private JPanel preparePageHelp(JPanel container, String reference, IniFileModel ini) {
-        JPanel body = prepareTopicHelp(container, reference, ini);
-        pageToolbar = body == container ? null
-            : (JPanel) ((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+    /** Like {@link #prepareTopicHelp}, for the page itself: "About this page", and tool buttons join its header. */
+    private JPanel preparePageHelp(JPanel container, String reference, IniFileModel ini, String pageKey) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_PAGE);
+        pageToolbar = null;
+        pageHeader = null;
+        String title = pageTitle(ini, pageKey);
+        pageTitleShown = title != null;
+        if (help == null && detachButton == null && title == null) {
+            return container;
+        }
+        JPanel body = prepareHeader(container, help, true);
+        pageHeader = (JPanel) ((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+        pageToolbar = (JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        if (title != null) {
+            // [tag:page_title_bar] the page's name on the left of its header line
+            JLabel label = new JLabel(title);
+            label.setName(PAGE_TITLE);
+            label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() + 2f));
+            label.setForeground(TuningStyle.text());
+            label.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 8));
+            pageToolbar.add(label);
+        }
+        JPanel links = (JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.EAST);
+        // [tag:header_buttons_column] indented like a panel's own header buttons (its border's padding
+        // and the actions cell's end gap), so the page's buttons line up above the panels' buttons
+        links.setBorder(BorderFactory.createEmptyBorder(0, 0, 0,
+            GradientTitleBorder.PADDING + PanelMaximizer.ActionsCell.GAP));
+        if (detachButton != null) {
+            // [tag:page_detach_button] in the header line, so no panel's buttons can end up under it
+            links.add(detachButton);
+        }
         return body;
+    }
+
+    /** Name of the page's title in its header line. */
+    static final String PAGE_TITLE = "pageTitle";
+    /** [tag:page_title_bar] Names a page from its key; null when pages show no title line. */
+    private java.util.function.BiFunction<IniFileModel, String, String> pageTitles;
+    /** The current page shows its name in its header line, so its table or curve need not. */
+    private boolean pageTitleShown;
+
+    /**
+     * [tag:page_title_bar] Gives each page a header line with its name on the left, where
+     * "About this page" and the detach button are on the right.
+     */
+    void setPageTitles(java.util.function.BiFunction<IniFileModel, String, String> pageTitles) {
+        this.pageTitles = pageTitles;
+    }
+
+    private String pageTitle(IniFileModel ini, String pageKey) {
+        if (pageTitles == null || ini == null || pageKey == null) {
+            return null;
+        }
+        try {
+            String title = pageTitles.apply(ini, pageKey);
+            return title == null || title.trim().isEmpty() ? null : title;
+        } catch (RuntimeException e) {
+            // a page the INI cannot name keeps no title
+            return null;
+        }
+    }
+
+    /**
+     * [tag:page_detach_button] Gives each page a detach button at the right end of its header line,
+     * next to "About this page"; a page without that link gets a header line for the button alone.
+     */
+    void setDetachAction(Runnable detach) {
+        detachButton = PanelMaximizer.headerButton(DETACH_NAME, new DetachIcon());
+        detachButton.setToolTipText("Detach this page into a separate window");
+        detachButton.getAccessibleContext().setAccessibleName("Detach panel");
+        detachButton.addActionListener(event -> detach.run());
+        detachButton.setVisible(false);
+    }
+
+    /** Shows the detach button while the page can be detached. */
+    void setDetachAvailable(boolean available) {
+        if (detachButton != null) {
+            detachButton.setVisible(available);
+            updatePageHeader();
+        }
+    }
+
+    JButton getDetachButtonForTests() {
+        return detachButton;
+    }
+
+    /** The page's header line shows while it holds anything: a header with only a hidden detach button does not. */
+    private void updatePageHeader() {
+        if (pageHeader == null) {
+            return;
+        }
+        boolean shown = pageToolbar != null && pageToolbar.getComponentCount() > 0;
+        JPanel links = (JPanel) ((BorderLayout) pageHeader.getLayout()).getLayoutComponent(BorderLayout.EAST);
+        for (Component c : links.getComponents()) {
+            shown |= c.isVisible();
+        }
+        if (pageHeader.isVisible() != shown) {
+            pageHeader.setVisible(shown);
+            pageHeader.revalidate();
+        }
     }
 
     /**
@@ -443,15 +788,80 @@ public class CalibrationDialogWidget {
         return wrapper;
     }
 
-    private static JComponent withTopicHelp(JComponent content, String reference, IniFileModel ini) {
-        JPanel wrapper = new JPanel();
-        JPanel body = prepareTopicHelp(wrapper, reference, ini);
-        if (body == wrapper) {
-            return content;
+    /** Where a panel's settings, table or curve are: below its header row when it has one. */
+    public static JPanel panelBody(JPanel panel) {
+        if (panel.getLayout() instanceof BorderLayout) {
+            BorderLayout layout = (BorderLayout) panel.getLayout();
+            Component header = layout.getLayoutComponent(BorderLayout.NORTH);
+            Component body = layout.getLayoutComponent(BorderLayout.CENTER);
+            if (header instanceof JComponent && ((JComponent) header).getClientProperty(PanelMaximizer.KEEP) != null
+                && body instanceof JPanel) {
+                return (JPanel) body;
+            }
         }
-        body.setLayout(new BorderLayout());
-        body.add(content, BorderLayout.CENTER);
-        return wrapper;
+        return panel;
+    }
+
+    /** A titled panel's parts its fields are rendered into: the body, and its title line. */
+    private static final class Card {
+        final JPanel body;
+        final GradientTitleBorder border;
+        final JPanel linkCell;
+
+        Card(JPanel body, GradientTitleBorder border, JPanel linkCell) {
+            this.body = body;
+            this.border = border;
+            this.linkCell = linkCell;
+        }
+    }
+
+    private static String displayName(DialogModel dialog) {
+        String uiName = dialog.getUiName();
+        return uiName == null || uiName.isEmpty() ? dialog.getKey() : uiName;
+    }
+
+    /**
+     * [tag:panel_header] A titled panel with one header line: the title, then links and "About this
+     * section", then the [tag:panel_maximize] [tag:panel_move] buttons the page gives it once laid out.
+     */
+    private Card prepareTitledCard(JPanel card, String title, String reference, IniFileModel ini) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_SECTION);
+        JPanel body = prepareHeader(card, help, false);
+        GradientTitleBorder border = GradientTitleBorder.installBorder(title, card);
+        JPanel linkCell = moveHeaderIntoTitleLine(card, border);
+        PanelMaximizer.ActionsCell actions = maximizer.createActionsCell();
+        linkCell.add(actions);
+        card.putClientProperty(PanelMaximizer.ACTIONS, actions);
+        return new Card(body, border, linkCell);
+    }
+
+    /** A table or curve in a titled panel like the settings around it. */
+    private JComponent titledCard(JComponent view, String title, String reference, IniFileModel ini) {
+        JPanel card = new JPanel();
+        String shown = title == null ? "" : title;
+        card.setName(shown);
+        Card parts = prepareTitledCard(card, shown, reference, ini);
+        parts.body.setLayout(new BorderLayout());
+        parts.body.add(view, BorderLayout.CENTER);
+        return card;
+    }
+
+    /**
+     * [tag:panel_header] One header line per titled panel: its "About this section" row moves up
+     * beside the title instead of taking a line of its own under it. Returns the row's link cell.
+     */
+    private static JPanel moveHeaderIntoTitleLine(JPanel panel, GradientTitleBorder border) {
+        JPanel header = (JPanel) ((BorderLayout) panel.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+        JPanel tools = (JPanel) ((BorderLayout) header.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        JPanel linkCell = (JPanel) ((BorderLayout) header.getLayout()).getLayoutComponent(BorderLayout.EAST);
+        // the title is painted where the row's left part would start
+        tools.setBorder(BorderFactory.createEmptyBorder(0,
+            border.titleWidth(panel) - GradientTitleBorder.PADDING + 8, 0, 0));
+        ((FlowLayout) tools.getLayout()).setVgap(0);
+        ((FlowLayout) linkCell.getLayout()).setVgap(0);
+        header.add(Box.createVerticalStrut(GradientTitleBorder.TITLE_HEIGHT), BorderLayout.WEST);
+        border.setTitleLine(header);
+        return linkCell;
     }
 
     public ConfigurationImage getWorkingImage() {
@@ -464,11 +874,15 @@ public class CalibrationDialogWidget {
      */
     public void reset() {
         viewportPane.fillWidth = false;
+        viewportPane.fillHeight = false;
         workingImage = null;
         currentKey = null;
         currentIniFileModel = null;
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
+        tableViews.clear();
+        heightGrowers.clear();
+        maximizer.clear();
         CalibrationFieldFactory.closeHelpPopup();
         clearLiveComponents();
         contentPane.removeAll();
@@ -481,6 +895,7 @@ public class CalibrationDialogWidget {
         fieldHighlight.clear();
         currentKey = dialogModel == null ? null : dialogModel.getKey();
         viewportPane.fillWidth = false;
+        viewportPane.fillHeight = false;
         CalibrationFieldFactory.closeHelpPopup();
         final DialogModel capturedDm = dialogModel;
         final IniFileModel capturedIni = iniFileModel;
@@ -491,6 +906,9 @@ public class CalibrationDialogWidget {
         expressionRows.clear();
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
+        tableViews.clear();
+        heightGrowers.clear();
+        maximizer.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
@@ -501,7 +919,7 @@ public class CalibrationDialogWidget {
             }
             contentPane.setName(uiName);
 
-            JPanel body = preparePageHelp(contentPane, dialogModel.getTopicHelp(), iniFileModel);
+            JPanel body = preparePageHelp(contentPane, dialogModel.getTopicHelp(), iniFileModel, dialogModel.getKey());
             applyLayout(body, dialogModel.getLayoutHint());
             contentPane.setAlignmentX(Component.LEFT_ALIGNMENT);
             fillPanel(body, dialogModel, iniFileModel, ci,
@@ -512,8 +930,10 @@ public class CalibrationDialogWidget {
                 addTriggerImage(body, dialogModel.getKey(), uiName);
             }
         }
+        fitHeightToWindow();
         refreshUnburnedMarks();
         updateLiveDemand();
+        updatePageHeader();
         contentPane.revalidate();
         contentPane.repaint();
         // After the initial layout gives children their actual widths,
@@ -540,6 +960,7 @@ public class CalibrationDialogWidget {
         currentKey = key;
         currentIniFileModel = iniFileModel;
         viewportPane.fillWidth = false;
+        viewportPane.fillHeight = false;
         CalibrationFieldFactory.closeHelpPopup();
         final String capturedKey = key;
         final IniFileModel capturedIniForRestore = iniFileModel;
@@ -548,6 +969,9 @@ public class CalibrationDialogWidget {
         expressionRows.clear();
         unburnedMarks.clear();
         unburnedViewRefreshers.clear();
+        tableViews.clear();
+        heightGrowers.clear();
+        maximizer.clear();
         triggerImageUpdaters.clear();
         contentPane.removeAll();
         pageToolbar = null;
@@ -564,22 +988,26 @@ public class CalibrationDialogWidget {
             TableModel table = TablePages.find(iniFileModel, key);
             if (table != null) {
                 viewportPane.fillWidth = true;
-                JPanel body = preparePageHelp(contentPane, table.getTopicHelp(), iniFileModel);
-                body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-                body.add(withVeGenerator(
-                    createTableView(iniFileModel, table, notifyEdit, TablePages.isMap3d(iniFileModel, key)),
-                    table, iniFileModel));
+                JPanel body = preparePageHelp(contentPane, table.getTopicHelp(), iniFileModel, key);
+                body.setLayout(new FillHeight.Column(body));
+                body.add(growsWithWindow(withVeGenerator(
+                    createTableView(iniFileModel, table, notifyEdit, TablePages.isMap3d(iniFileModel, key),
+                        pageTitleShown),
+                    table, iniFileModel)));
             } else {
                 CurveModel curve = iniFileModel.getCurves().get(key);
                 if (curve != null) {
                     viewportPane.fillWidth = true;
-                    JPanel body = prepareTopicHelp(contentPane, curve.getTopicHelp(), iniFileModel);
-                    body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-                    body.add(createCurveView(iniFileModel, curve, notifyEdit));
+                    JPanel body = preparePageHelp(contentPane, curve.getTopicHelp(), iniFileModel, key);
+                    body.setLayout(new FillHeight.Column(body));
+                    body.add(growsWithWindow(createCurveView(iniFileModel, curve, notifyEdit,
+                        pageTitleShown)));
                 }
             }
         }
+        fitHeightToWindow();
         updateLiveDemand();
+        updatePageHeader();
         contentPane.revalidate();
         contentPane.repaint();
         onViewChanged.run();
@@ -629,9 +1057,18 @@ public class CalibrationDialogWidget {
                     renderRuntimeValue(container, entry.getAs(DialogModel.Field.class), iniFileModel, ci);
                     break;
                 case COMMAND:
-                    container.add(CalibrationFieldFactory.createCommandRow(
-                        entry.getAs(DialogModel.Command.class),
-                        buildCommandExecutor(entry.getAs(DialogModel.Command.class).getCommand())));
+                    DialogModel.Command command = entry.getAs(DialogModel.Command.class);
+                    JPanel commandRow = CalibrationFieldFactory.createCommandRow(command,
+                        buildCommandExecutor(command.getCommand()));
+                    if (command.getEnableExpression() != null) {
+                        ExpressionRow exprRow = new ExpressionRow(commandRow, command.getEnableExpression(), null);
+                        expressionRows.add(exprRow);
+                        ConfigurationImage evalImage = workingImage != null ? workingImage : ci;
+                        if (evalImage != null) {
+                            applyExpressionState(exprRow, iniFileModel, evalImage);
+                        }
+                    }
+                    container.add(commandRow);
                     break;
                 case INDICATOR:
                     pendingIndicators.add(entry.getAs(IndicatorModel.class));
@@ -669,6 +1106,40 @@ public class CalibrationDialogWidget {
         }
         if (!pendingGauges.isEmpty()) {
             renderGaugeGroup(container, pendingGauges, iniFileModel);
+        }
+        spacePanels(container);
+        CalibrationFieldFactory.muteCommandNotes(container);
+    }
+
+    /** A panel, table or curve, or a row of panels side by side, as opposed to a setting's row. */
+    private static final String PANEL_BLOCK = "rusefi.panelBlock";
+
+    private static <T extends JComponent> T markPanelBlock(T component) {
+        component.putClientProperty(PANEL_BLOCK, Boolean.TRUE);
+        return component;
+    }
+
+    private static boolean isPanelBlock(Component component) {
+        return component instanceof JComponent && ((JComponent) component).getClientProperty(PANEL_BLOCK) != null;
+    }
+
+    /**
+     * [tag:panel_gap] The same gap between panels everywhere: between all panels of an xAxis
+     * dialog, and between panels one above the other in a column.
+     */
+    private static void spacePanels(JPanel container) {
+        LayoutManager layout = container.getLayout();
+        boolean row = layout instanceof BoxLayout
+            && (((BoxLayout) layout).getAxis() == BoxLayout.X_AXIS || ((BoxLayout) layout).getAxis() == BoxLayout.LINE_AXIS);
+        boolean column = layout instanceof FillHeight.Column;
+        if (!row && !column) {
+            return;
+        }
+        Component[] children = container.getComponents();
+        for (int i = children.length - 1; i > 0; i--) {
+            if (row || (isPanelBlock(children[i]) && isPanelBlock(children[i - 1]))) {
+                container.add(new PanelGap(row), i);
+            }
         }
     }
 
@@ -734,9 +1205,35 @@ public class CalibrationDialogWidget {
         return width;
     }
 
+    /**
+     * The titled group whose fields are being rendered and that has no header link yet: its first
+     * text line that is only a link becomes "Fuel guide ↗" in its title line instead of a row.
+     */
+    private GradientTitleBorder headerLinkBorder;
+    private JPanel headerLinkGroup;
+    /** [tag:panel_header] The links at the right of that group's title line, when it has "About this section". */
+    private JPanel headerLinkCell;
+
     private void renderField(JPanel container, DialogModel.Field field, IniFileModel iniFileModel,
                               ConfigurationImage ci, int fieldLabelWidth, int fieldEditorWidth) {
-        Runnable onChange = () -> {
+        String uiName = field.getUiName();
+        if (headerLinkBorder != null && CalibrationFieldFactory.isLinkOnly(uiName)
+            && !iniFileModel.findIniField(field.getKey()).isPresent()) {
+            if (headerLinkCell != null) {
+                // [tag:panel_header] beside "About this section", which already has the title line's right end
+                headerLinkCell.add(Box.createHorizontalStrut(8), 0);
+                headerLinkCell.add(CalibrationFieldFactory.createLinkLabel(uiName, headerLinkBorder.getTitle()), 0);
+            } else {
+                String url = CalibrationFieldFactory.linkUrl(uiName);
+                headerLinkBorder.setLink(headerLinkGroup,
+                    CalibrationFieldFactory.linkName(uiName, headerLinkBorder.getTitle()), url,
+                    () -> CalibrationFieldFactory.openUrl(url));
+            }
+            headerLinkBorder = null;
+            headerLinkCell = null;
+            return;
+        }
+        Runnable fieldChange = () -> {
             refreshUnburnedMarks();
             refreshExpressions();
             if ("trigger_type".equalsIgnoreCase(field.getKey()) ||
@@ -746,6 +1243,13 @@ public class CalibrationDialogWidget {
             }
         };
         Optional<IniField> iniField = iniFileModel.findIniField(field.getKey());
+        // [tag:setting_entry_accept] a value accepted in a text field is its own undo step
+        boolean textEntry = iniField.isPresent() && !(iniField.get() instanceof EnumIniField);
+        Runnable onChange = !textEntry ? fieldChange : () -> {
+            onUndoBoundary.run();
+            fieldChange.run();
+            onUndoBoundary.run();
+        };
         Map<String, String> tooltips = iniFileModel.getTooltips();
         String helpText = tooltips == null ? null : tooltips.get(field.getKey());
         JPanel row = iniField.map(value -> {
@@ -765,7 +1269,7 @@ public class CalibrationDialogWidget {
         }
 
         if (iniField.isPresent()) {
-            UnburnedRowMark mark = UnburnedRowMark.install(row, iniField.get(),
+            UnburnedRowMark mark = UnburnedRowMark.install(row, iniField.get(), iniFileModel,
                 () -> workingImage, () -> burnedImage.get(), onChange);
             if (mark != null) {
                 unburnedMarks.add(mark);
@@ -841,11 +1345,13 @@ public class CalibrationDialogWidget {
     /**
      * Gauges scale with the width the dialog offers: the dialog fills the viewport width, panels
      * holding gauges are marked {@link ConstrainedBorderLayout#GROWS} so they take the spare
-     * width, and the square grid fits as many gauges per row as that width allows and shares it
-     * between them, so the gauges always fill the width they are given.
+     * width, and the square grid uses the fewest columns that keep gauges within
+     * {@link #LARGEST_GAUGE_SIZE} (four gauges in a medium panel form a 2x2 grid) and shares the
+     * width between them, so the gauges always fill the width they are given.
      */
     private void renderGaugeGroup(JPanel container, List<String> gaugeNames, IniFileModel iniFileModel) {
-        JPanel gaugePanel = new JPanel(new SquareGridLayout(2, 4, MIN_GAUGE_SIZE, READOUT_GAUGE_SIZE));
+        JPanel gaugePanel = new JPanel(new SquareGridLayout(2, 4, MIN_GAUGE_SIZE, READOUT_GAUGE_SIZE,
+            LARGEST_GAUGE_SIZE));
         SquareGridLayout.revalidateOnWidthChange(gaugePanel);
         gaugePanel.putClientProperty(ConstrainedBorderLayout.GROWS, Boolean.TRUE);
         gaugePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -858,6 +1364,108 @@ public class CalibrationDialogWidget {
             }
         }
         container.add(gaugePanel);
+    }
+
+    /** Output channels, not settings, that an expression depends on, through named expressions as well. */
+    private void collectLiveChannels(String expression, Set<String> channels) {
+        if (expression != null) {
+            collectLiveChannels(expression, channels, new HashSet<>());
+        }
+    }
+
+    private void collectLiveChannels(String expression, Set<String> channels, Set<String> visited) {
+        IniFileModel ini = currentIniFileModel;
+        for (String name : ExpressionEvaluator.extractVariables(expression)) {
+            if (!visited.add(name.toLowerCase(Locale.ROOT)) || ini.getPcVariableNames().contains(name)
+                || ini.findIniField(name).isPresent()) {
+                continue;
+            }
+            String nested = ini.getExpressionOutputChannel(name);
+            if (nested != null) {
+                collectLiveChannels(nested, channels, visited);
+            } else {
+                channels.add(name);
+            }
+        }
+    }
+
+    /** @return the output channel value last received from the ECU, null for settings and unknown names */
+    private static Double liveValue(IniFileModel ini, String name) {
+        if (ini.findIniField(name).isPresent()) {
+            return null;
+        }
+        double value = SensorCentral.getInstance().getValue(name);
+        return Double.isNaN(value) ? null : value;
+    }
+
+    private void onLiveData() {
+        if (!active) {
+            return;
+        }
+        if (!readoutEntries.isEmpty() || !gaugeReadoutEntries.isEmpty()) {
+            refreshReadouts();
+        }
+        if (!liveExpressionChannels.isEmpty()) {
+            applyExpressions();
+        }
+        applyMaintainedConstants();
+    }
+
+    /**
+     * [tag:maintained_ecu_constant] Copies what the ECU reports into the settings the .ini maintains
+     * from output channels, such as a grabbed pedal voltage. Runs when those channels change.
+     */
+    private void applyMaintainedConstants() {
+        IniFileModel ini = currentIniFileModel;
+        if (workingImage == null || ini == null || maintainedConstantChannels.isEmpty()) {
+            return;
+        }
+        double[] inputs = new double[maintainedConstantChannels.size()];
+        int index = 0;
+        for (String channel : maintainedConstantChannels) {
+            inputs[index++] = SensorCentral.getInstance().getValue(channel);
+        }
+        if (Arrays.equals(inputs, maintainedConstantInputs)) {
+            return;
+        }
+        maintainedConstantInputs = inputs;
+        boolean changed = false;
+        for (Map.Entry<String, String> entry : ini.getMaintainedConstantExpressions().entrySet()) {
+            IniField field = ini.findIniField(entry.getKey()).orElse(null);
+            if (field == null || !ExpressionEvaluator.containsMainPageField(workingImage, field)) {
+                continue;
+            }
+            Double value = ExpressionEvaluator.tryEvaluateWithContext(entry.getValue(),
+                ExpressionEvaluator.resolveLiveVariables(entry.getValue(), ini, workingImage, name -> liveValue(ini, name)));
+            // an expression that selects the setting itself changes nothing
+            if (value == null || value.isNaN() || value.isInfinite()
+                || value.equals(workingImage.readNumericValue(field))) {
+                continue;
+            }
+            byte[] content = workingImage.getContent();
+            byte[] before = Arrays.copyOfRange(content, field.getOffset(), field.getOffset() + field.getSize());
+            try {
+                ConfigurationImageGetterSetter.setValue2(field, workingImage, field.getName(), Double.toString(value));
+            } catch (RuntimeException e) {
+                log.warn("Maintained value " + value + " not stored in " + field.getName() + ": " + e);
+                System.arraycopy(before, 0, content, field.getOffset(), before.length);
+                continue;
+            }
+            changed |= !Arrays.equals(before,
+                Arrays.copyOfRange(content, field.getOffset(), field.getOffset() + field.getSize()));
+        }
+        if (!changed) {
+            return;
+        }
+        double[] applied = maintainedConstantInputs;
+        if (currentViewRestorer != null) {
+            // show the new values; the same ECU report must not be applied again after the redraw
+            currentViewRestorer.run();
+            maintainedConstantInputs = applied;
+        }
+        if (onConfigChange != null) {
+            onConfigChange.accept(workingImage);
+        }
     }
 
     private void clearLiveComponents() {
@@ -896,6 +1504,23 @@ public class CalibrationDialogWidget {
                 }
             }
         }
+        // conditions and maintained settings follow output channels too
+        liveExpressionChannels.clear();
+        maintainedConstantChannels.clear();
+        maintainedConstantInputs = null;
+        if (currentIniFileModel != null) {
+            for (ExpressionRow exprRow : expressionRows) {
+                collectLiveChannels(exprRow.enableExpression, liveExpressionChannels);
+                collectLiveChannels(exprRow.visibleExpression, liveExpressionChannels);
+            }
+            if (workingImage != null) {
+                for (String expression : currentIniFileModel.getMaintainedConstantExpressions().values()) {
+                    collectLiveChannels(expression, maintainedConstantChannels);
+                }
+            }
+        }
+        channels.addAll(liveExpressionChannels);
+        channels.addAll(maintainedConstantChannels);
         hasReadoutDemand = !channels.isEmpty();
         readoutListenerToken.setSubscription(new SensorSubscription(channels.toArray(new String[0])));
         readoutListenerToken.setActive(active && hasReadoutDemand);
@@ -930,6 +1555,7 @@ public class CalibrationDialogWidget {
     private void showVeGeneratorPanel(IniFileModel ini) {
         if (workingImage == null) return;
         Runnable restorer = currentViewRestorer;
+        maximizer.clear();
         contentPane.removeAll();
         contentPane.setLayout(new BorderLayout());
         VeTableGeneratorPanel panel = new VeTableGeneratorPanel(
@@ -956,7 +1582,10 @@ public class CalibrationDialogWidget {
             boolean isHorizontal = "west".equalsIgnoreCase(placement) || "center".equalsIgnoreCase(placement) || "east".equalsIgnoreCase(placement);
             if (isHorizontal) {
                 if (horizontalPanelRef[0] == null) {
-                    horizontalPanelRef[0] = new JPanel(new WrapLayout(FlowLayout.LEFT, 0, 0));
+                    // [tag:panel_gap]
+                    horizontalPanelRef[0] = new JPanel(
+                        new WrapLayout(FlowLayout.LEFT, PanelGap.SIZE, PanelGap.SIZE / 2).gapsBetweenOnly());
+                    markPanelBlock(horizontalPanelRef[0]);
                     horizontalPanelRef[0].setAlignmentX(Component.LEFT_ALIGNMENT);
                     container.add(horizontalPanelRef[0]);
                 }
@@ -970,9 +1599,13 @@ public class CalibrationDialogWidget {
         CurveModel curve = iniFileModel.getCurves().get(panel.getPanelName());
         if (curve != null) {
             viewportPane.fillWidth = true;
-            JComponent content = withTopicHelp(createCurveView(iniFileModel, curve, notifyEdit), curve.getTopicHelp(), iniFileModel);
+            curveTitle = null;
+            JComponent view = createCurveView(iniFileModel, curve, notifyEdit, true);
+            String title = curveTitle != null ? curveTitle : curve.getTitle();
+            JComponent content = growsWithWindow(titledCard(view, title, curve.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
+            markPanelBlock(content);
             if (constraint != null) targetContainer.add(content, constraint); else targetContainer.add(content);
             return;
         }
@@ -981,20 +1614,26 @@ public class CalibrationDialogWidget {
         if (table != null) {
             viewportPane.fillWidth = true;
             JComponent content = withVeGenerator(createTableView(iniFileModel, table, notifyEdit,
-                TablePages.isMap3d(iniFileModel, panel.getPanelName())), table, iniFileModel);
-            content = withTopicHelp(content, table.getTopicHelp(), iniFileModel);
+                TablePages.isMap3d(iniFileModel, panel.getPanelName()), true), table, iniFileModel);
+            content = growsWithWindow(titledCard(content, table.getTitle(), table.getTopicHelp(), iniFileModel));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
+            markPanelBlock(content);
             if (constraint != null) targetContainer.add(content, constraint); else targetContainer.add(content);
             return;
         }
 
         JPanel panelWidget = new GrowAwarePanel();
         panelWidget.setAlignmentX(Component.LEFT_ALIGNMENT);
+        boolean wheelInside = false;
         int gaugeGroupsBefore = gaugeGroupsRendered;
         DialogModel subDialog = panel.resolveDialog(iniFileModel);
         String subLayoutHint = subDialog != null ? subDialog.getLayoutHint() : null;
-        JPanel body = prepareTopicHelp(panelWidget, subDialog == null ? null : subDialog.getTopicHelp(), iniFileModel);
+        // [tag:panel_header] a titled panel's header line holds its links, About and panel buttons
+        Card card = subDialog != null && isTitled(subDialog)
+            ? prepareTitledCard(panelWidget, displayName(subDialog), subDialog.getTopicHelp(), iniFileModel) : null;
+        JPanel body = card != null ? card.body
+            : prepareTopicHelp(panelWidget, subDialog == null ? null : subDialog.getTopicHelp(), iniFileModel);
         applyLayout(body, subLayoutHint);
 
         if (subDialog != null) {
@@ -1002,14 +1641,33 @@ public class CalibrationDialogWidget {
             panelWidget.setName(uiName == null || uiName.isEmpty() ? subDialog.getKey() : uiName);
             // Empty INI titles intentionally group controls without a visible heading/frame.
             // Indicator and readout panels use this too; their keys are only internal IDs.
-            if (isTitled(subDialog)) {
-                GradientTitleBorder.installBorder(uiName, panelWidget);
+            GradientTitleBorder outerLinkBorder = headerLinkBorder;
+            JPanel outerLinkGroup = headerLinkGroup;
+            JPanel outerLinkCell = headerLinkCell;
+            headerLinkCell = null;
+            if (card != null) {
+                headerLinkBorder = card.border;
+                headerLinkGroup = panelWidget;
+                headerLinkCell = card.linkCell;
             }
-            fillPanel(body, subDialog, iniFileModel, ci,
-                Math.max(0, fieldLabelWidth - panelWidget.getInsets().left), fieldEditorWidth);
+            // an untitled panel's link line goes to the titled group around it, if any
+            try {
+                fillPanel(body, subDialog, iniFileModel, ci,
+                    Math.max(0, fieldLabelWidth - panelWidget.getInsets().left), fieldEditorWidth);
+            } finally {
+                headerLinkBorder = outerLinkBorder;
+                headerLinkGroup = outerLinkGroup;
+                headerLinkCell = outerLinkCell;
+            }
 
             if (TriggerImageHelper.isTriggerPanel(subDialog.getKey(), uiName) || "Sub Panel".equals(uiName)) {
-                addTriggerImage(body, subDialog.getKey(), uiName);
+                if (!isBorderLayout && body.getLayout() instanceof FillHeight.Column) {
+                    // [tag:trigger_wheel_panel] the wheel on top of the panel's own settings
+                    body.add(triggerWheelStrip(subDialog.getKey(), uiName), 0);
+                    wheelInside = true;
+                } else {
+                    addTriggerImage(body, subDialog.getKey(), uiName);
+                }
             }
         } else {
             panelWidget.setName(panel.getPanelName());
@@ -1018,6 +1676,12 @@ public class CalibrationDialogWidget {
         if (gaugeGroupsRendered > gaugeGroupsBefore) {
             panelWidget.putClientProperty(ConstrainedBorderLayout.GROWS, Boolean.TRUE);
         }
+        if (wheelInside) {
+            // [tag:row_short_of_room] trigger panels share the window's width between them
+            growsWithWindow(panelWidget);
+            viewportPane.fillWidth = true;
+        }
+        markPanelBlock(panelWidget);
         if (constraint != null) targetContainer.add(panelWidget, constraint); else targetContainer.add(panelWidget);
     }
 
@@ -1081,11 +1745,23 @@ public class CalibrationDialogWidget {
      * Re-evaluates all expression-controlled rows against the current workingImage.
      * Called whenever any field value changes.
      */
+    /** Shows and enables the rows their expressions allow, without reporting an edit. */
+    private void applyExpressions() {
+        if (workingImage == null || currentIniFileModel == null) {
+            return;
+        }
+        for (ExpressionRow exprRow : expressionRows) {
+            applyExpressionState(exprRow, currentIniFileModel, workingImage);
+        }
+    }
+
     private void refreshExpressions() {
         if (workingImage == null || currentIniFileModel == null) return;
         for (ExpressionRow exprRow : expressionRows) {
             applyExpressionState(exprRow, currentIniFileModel, workingImage);
         }
+        // [tag:panel_maximize] a setting shown by its expression stays hidden behind the maximized panel
+        maximizer.reapply();
         refreshIndicators();
         if (onConfigChange != null) {
             onConfigChange.accept(workingImage);
@@ -1098,9 +1774,56 @@ public class CalibrationDialogWidget {
         }
     }
 
+    /** A trigger page's own wheel preview: a strip on the right of the page. */
     private void addTriggerImage(JPanel panel, String key, String uiName) {
         TriggerImageHelper helper = new TriggerImageHelper();
-        helper.addTriggerPanelExtras(panel);
+        // the panel's name: a panel with a header row passes its unnamed body
+        helper.addTriggerPanelExtras(panel, uiName == null || uiName.isEmpty() ? key : uiName);
+        showTriggerImage(helper, key, uiName);
+    }
+
+    /** Height of the wheel picture on top of a trigger panel. */
+    static final int WHEEL_HEIGHT = 180;
+    /** Name of the wheel picture on top of a trigger panel. */
+    static final String TRIGGER_WHEEL = "triggerWheel";
+
+    /**
+     * [tag:trigger_wheel_panel] A trigger panel shows its wheel on top of its settings, inside the
+     * same panel: the page keeps one panel per INI panel, and the settings keep their full width.
+     * Cam wheels sit side by side there.
+     */
+    private JComponent triggerWheelStrip(String key, String uiName) {
+        TriggerImageHelper helper = new TriggerImageHelper();
+        helper.setPreviewsSideBySide(true);
+        JComponent wheel = helper.getPanel();
+        JPanel strip = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getPreferredSize() {
+                // as wide as anything: the settings decide the panel's width
+                return new Dimension(0, WHEEL_HEIGHT + getInsets().top + getInsets().bottom);
+            }
+
+            @Override
+            public Dimension getMinimumSize() {
+                return getPreferredSize();
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        strip.setName(TRIGGER_WHEEL);
+        strip.setOpaque(false);
+        strip.setBorder(BorderFactory.createEmptyBorder(0, CalibrationFieldFactory.ROW_INDENT, PanelGap.SIZE / 2,
+            CalibrationFieldFactory.ROW_INDENT));
+        strip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        strip.add(wheel, BorderLayout.CENTER);
+        showTriggerImage(helper, key, uiName);
+        return strip;
+    }
+
+    private void showTriggerImage(TriggerImageHelper helper, String key, String uiName) {
         TriggerImageHelper.Channel channel = TriggerImageHelper.getChannel(key, uiName);
         Runnable updater = channel == TriggerImageHelper.Channel.SECONDARY
             ? () -> helper.updateVvtTriggerImage(currentIniFileModel, workingImage)
@@ -1246,9 +1969,10 @@ public class CalibrationDialogWidget {
         }
     }
 
-    //TODO: inline
+    /** A condition may mix settings with output channels, such as "has ignition voltage". */
     private Boolean evaluateFieldExpression(String expression, IniFileModel iniFileModel, ConfigurationImage ci) {
-        return ExpressionEvaluator.evaluateBooleanExpression(expression, iniFileModel, ci);
+        return ExpressionEvaluator.evaluateBooleanExpression(expression,
+            ExpressionEvaluator.resolveLiveVariables(expression, iniFileModel, ci, name -> liveValue(iniFileModel, name)));
     }
 
     private static void setComponentsEnabled(Container container, boolean enabled) {
@@ -1321,6 +2045,14 @@ public class CalibrationDialogWidget {
     }
 
     /** The framed form excludes the unused tiled viewport background. */
+    PanelMover getMoverForTests() {
+        return mover;
+    }
+
+    PanelMaximizer getMaximizerForTests() {
+        return maximizer;
+    }
+
     JComponent getPanelFrame() {
         return viewportPane.frame;
     }
@@ -1343,6 +2075,8 @@ public class CalibrationDialogWidget {
         private final JPanel frame = new JPanel(new BorderLayout());
         private int preferredWidth = -1;
         private boolean fillWidth;
+        /** [tag:page_fills_window] The card is at least as tall as the viewport; its tables and curves take the rest. */
+        private boolean fillHeight;
         private int backgroundRenderCount;
         private long backgroundCellRenderCount;
         private BufferedImage mosaicCache;
@@ -1359,7 +2093,7 @@ public class CalibrationDialogWidget {
         DialogViewport(JPanel content) {
             setLayout(null);
             // The dialog sits on one white rounded card; its plain panels let the card show through.
-            TuningStyle.styleCard(frame, 10, 10);
+            TuningStyle.styleCard(frame, 10, FRAME_PADDING);
             frame.add(content, BorderLayout.CENTER);
             TransparentPanels.install(frame);
             add(frame);
@@ -1553,8 +2287,9 @@ public class CalibrationDialogWidget {
             }
             int availableWidth = Math.max(0, getWidth() - 2 * MARGIN);
             int width = fillWidth ? availableWidth : Math.min(preferredWidth, availableWidth);
-            frame.setBounds((getWidth() - width) / 2, MARGIN, width,
-                frame.getPreferredSize().height);
+            int preferredHeight = frame.getPreferredSize().height;
+            int height = fillHeight ? Math.max(preferredHeight, getHeight() - 2 * MARGIN) : preferredHeight;
+            frame.setBounds((getWidth() - width) / 2, MARGIN, width, height);
             frame.doLayout();
         }
     }

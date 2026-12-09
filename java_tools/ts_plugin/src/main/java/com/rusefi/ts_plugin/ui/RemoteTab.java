@@ -1,12 +1,49 @@
 package com.rusefi.ts_plugin.ui;
 
+import com.rusefi.NamedThreadFactory;
+import com.rusefi.Timeouts;
+import com.rusefi.UiVersion;
+import com.rusefi.core.Pair;
+import com.rusefi.core.SignatureHelper;
+import com.rusefi.core.ui.AutoupdateUtil;
+import com.rusefi.io.serial.StreamStatistics;
+import com.rusefi.io.tcp.ServerSocketReference;
+import com.rusefi.io.tcp.TcpIoStream;
+import com.rusefi.proxy.NetworkConnector;
+import com.rusefi.proxy.client.LocalApplicationProxy;
+import com.rusefi.proxy.client.LocalApplicationProxyContextImpl;
+import com.rusefi.proxy.client.UpdateType;
+import com.rusefi.server.ApplicationRequest;
+import com.rusefi.server.ControllerInfo;
+import com.rusefi.server.SessionDetails;
+import com.rusefi.server.UserDetails;
+import com.rusefi.tools.online.HttpUtil;
+import com.rusefi.tools.online.ProxyClient;
+import com.rusefi.tools.online.PublicSession;
+import com.rusefi.ts_plugin.auth.InstanceAuthContext;
+import com.rusefi.ts_plugin.auth.SelfInfo;
+import com.rusefi.ui.util.URLLabel;
+import org.jetbrains.annotations.NotNull;
+import org.putgemin.VerticalFlowLayout;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static com.rusefi.core.preferences.storage.PersistentConfiguration.getConfig;
+
 /**
  * remote ECU access & control
  *
  * @see RemoteTabSandbox
  * @see PluginEntry
  */
-/*
 public class RemoteTab {
     private static final String APPLICATION_PORT = "application_port";
     public static final String HOWTO_REMOTE_TUNING = "https://wiki.rusefi.com/HOWTO-Remote-Tuning";
@@ -119,7 +156,7 @@ public class RemoteTab {
                 verticalPanel.add(createControllerRow(user));
             }
         }
-        AutoupdateUtil.trueLayout(list);
+        AutoupdateUtil.trueLayoutAndRepaint(list);
     }
 
     private JComponent createControllerRow(PublicSession publicSession) {
@@ -267,7 +304,7 @@ public class RemoteTab {
                 list.add(component);
             }
         }
-        AutoupdateUtil.trueLayout(list);
+        AutoupdateUtil.trueLayoutAndRepaint(list);
     }
 
     private void runAuthenticator(PublicSession publicSession, LocalApplicationProxy.ConnectionListener connectionListener) {
@@ -305,7 +342,7 @@ public class RemoteTab {
     private ApplicationRequest getApplicationRequest(PublicSession publicSession) {
         SessionDetails sessionDetails = new SessionDetails(NetworkConnector.Implementation.Plugin,
                 publicSession.getControllerInfo(), AuthTokenPanel.getAuthToken(),
-                Integer.parseInt(oneTimePasswordControl.getText()), rusEFIVersion.CONSOLE_VERSION);
+                Integer.parseInt(oneTimePasswordControl.getText()), UiVersion.CONSOLE_VERSION);
 
         return new ApplicationRequest(sessionDetails, publicSession.getVehicleOwner());
     }
@@ -318,4 +355,3 @@ public class RemoteTab {
         void onConnected();
     }
 }
-*/

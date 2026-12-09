@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.net.MalformedURLException;
+import java.net.ServerSocket;
 import java.util.concurrent.CountDownLatch;
 
 import static com.rusefi.TestHelper.assertLatch;
@@ -27,7 +28,6 @@ public class BackendTestHelper {
         assertLatch(applicationServerCreated);
     }
 
-    /*
     public static void runControllerConnectorBlocking(Backend backend, int serverPortForControllers) throws InterruptedException {
         CountDownLatch controllerServerCreated = new CountDownLatch(1);
         try {
@@ -37,7 +37,16 @@ public class BackendTestHelper {
         }
         assertLatch(controllerServerCreated);
     }
-*/
+
+    /**
+     * @return a port which was free a moment ago, for the tests which have to bind the same port twice
+     */
+    public static int findFreePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        }
+    }
+
     @NotNull
     public static UserDetailsResolver createTestUserResolver() {
         return authToken -> new UserDetails(authToken.substring(0, 5), authToken.charAt(6));

@@ -49,6 +49,7 @@ public class PCanRawPort implements RawCanPort {
 
     private PCanApi api;
     private CanAddress receiveAddress;
+    private volatile CanAddress extraReceiveAddress;
     private boolean ownsChannel;
 
     public PCanRawPort() {
@@ -59,6 +60,16 @@ public class PCanRawPort implements RawCanPort {
         this.channel = channel;
         this.apiFactory = apiFactory;
         this.clock = clock;
+    }
+
+    @Override
+    public void acceptAlso(CanAddress address) {
+        extraReceiveAddress = address;
+    }
+
+    @Override
+    public String describe() {
+        return "PCAN " + channel + " at 500 kbit/s";
     }
 
     @Override
@@ -161,7 +172,9 @@ public class PCanRawPort implements RawCanPort {
             }
 
             if (status == TPCANStatus.PCAN_ERROR_OK) {
-                if (matchesAddress(message, expectedReceiveAddress)) {
+                CanAddress extraAddress = extraReceiveAddress;
+                if (matchesAddress(message, expectedReceiveAddress)
+                    || (extraAddress != null && matchesAddress(message, extraAddress))) {
                     return Optional.of(toClassicCanFrame(message));
                 }
                 if (clock.nanoTime() >= deadline) {

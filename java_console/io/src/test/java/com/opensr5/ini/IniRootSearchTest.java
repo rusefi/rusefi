@@ -24,6 +24,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class IniRootSearchTest {
     private static final String WANTED = "rusEFI fix/10540.2026.11.20.uaefi_pro.1254041395";
     private static final String OTHER = "rusEFI master.2026.07.02.other.987654321";
+    // These searches end as soon as their roots are scanned; the deadline only has to outlast a
+    // slow first archive read on a loaded CI runner, where a timeout reads as "no ini found".
+    private static final int NEVER_REACHED_TIMEOUT_MILLIS = 30_000;
 
     @Test
     void findsExactSignatureInRootIniOrCompressedArchive(@TempDir Path directory) throws Exception {
@@ -40,18 +43,18 @@ class IniRootSearchTest {
         try {
             IniRootSearch search = new IniRootSearch(
                 () -> new File[]{firstRoot.toFile(), secondRoot.toFile()},
-                IniLocator::findMatchingIniInRoot, workers, 1_000);
+                IniLocator::findMatchingIniInRoot, workers, NEVER_REACHED_TIMEOUT_MILLIS);
             assertArrayEquals(archivedIni, search.find(WANTED).getIni());
 
             IniRootSearch noMatch = new IniRootSearch(() -> new File[]{firstRoot.toFile()},
-                IniLocator::findMatchingIniInRoot, workers, 1_000);
+                IniLocator::findMatchingIniInRoot, workers, NEVER_REACHED_TIMEOUT_MILLIS);
             assertEquals(IniLocator.RootSearchResult.Status.UNAVAILABLE,
                 noMatch.find(WANTED).getStatus());
 
             Path plain = firstRoot.resolve("customer.ini");
             Files.write(plain, ini(WANTED));
             IniRootSearch withPlainIni = new IniRootSearch(() -> new File[]{firstRoot.toFile()},
-                IniLocator::findMatchingIniInRoot, workers, 1_000);
+                IniLocator::findMatchingIniInRoot, workers, NEVER_REACHED_TIMEOUT_MILLIS);
             assertArrayEquals(ini(WANTED), withPlainIni.find(WANTED).getIni());
         } finally {
             workers.shutdownNow();

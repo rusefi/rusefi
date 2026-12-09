@@ -50,6 +50,24 @@ class PCanIoStreamTest {
     }
 
     @Test
+    void createReportsTransportAndTuningIds() throws Exception {
+        List<String> messages = new java.util.concurrent.CopyOnWriteArrayList<>();
+        PCanIoStream stream = PCanIoStream.createStream(messages::add, new EmptyRawCanPort() {
+            @Override public String describe() {
+                return "test adapter";
+            }
+        });
+        try {
+            String expected = String.format(
+                "CAN tuning stream opened on test adapter: tuner TX (to ECU) SID 0x%X, tuner RX (from ECU) SID 0x%X",
+                VariableRegistryValues.CAN_ECU_SERIAL_RX_ID, VariableRegistryValues.CAN_ECU_SERIAL_TX_ID);
+            assertEquals(expected, messages.get(0));
+        } finally {
+            stream.close();
+        }
+    }
+
+    @Test
     void writeUsesStandardIsoTpRequestAndPropagatesFailure() throws Exception {
         BlockingRawCanPort port = new BlockingRawCanPort();
         PCanIoStream stream = PCanIoStream.createStream(StatusConsumer.VOID, port);
@@ -325,14 +343,15 @@ class PCanIoStreamTest {
             }
         });
 
-        assertThrows(IllegalStateException.class, () -> readers.get(0).run());
+        // The reader reports the failure as status text; it must not throw into the uncaught-exception dialog.
+        readers.get(0).run();
 
         // #10138: close on malformed ISO-TP so a retry cannot mix frames.
         assertEquals(1, received.size());
         assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, received.get(0));
         assertTrue(openAtCallback.get(0));
         assertTrue(stream.isClosed());
-        assertTrue(status.stream().anyMatch(message -> message.contains("PCAN decode failed")));
+        assertTrue(status.stream().anyMatch(message -> message.contains("decode failed")));
     }
 
     @Test

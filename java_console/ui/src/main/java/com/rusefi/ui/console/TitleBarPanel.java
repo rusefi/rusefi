@@ -16,19 +16,28 @@ import java.util.List;
  * (taskbar, Alt+Tab) keeps the full text, which this panel also shows as its tooltip.
  * Colours come from the Console.TitleBar.* keys in the theme files [tag:console_theme].
  */
-class TitleBarPanel extends JPanel {
+public class TitleBarPanel extends JPanel {
     static final int GAP = 8;
     private static final int CORNER_ICON_GAP = 6;
-    private final JLabel name = caption(new JLabel(UiProperties.getDisplayName()));
+    private final JComponent name;
     private final JLabel version = caption(new JLabel());
     private final JLabel leftBranchIcon = branchIcon();
     private final JLabel rightBranchIcon = branchIcon();
 
     TitleBarPanel() {
+        this(caption(new JLabel(UiProperties.getDisplayName())));
+        name.setFont(name.getFont().deriveFont(Font.BOLD));
+    }
+
+    /**
+     * @param name the product name, first and never dropped; both windows pass the rusEFI Tuner button
+     *             ({@link com.rusefi.ui.basic.TunerUpdateButton}), which is a click target, not a caption
+     */
+    public TitleBarPanel(JComponent name) {
         super(new DroppingRowLayout());
+        this.name = name;
         setOpaque(false);
         caption(this);
-        name.setFont(name.getFont().deriveFont(Font.BOLD));
         add(name);
         add(version);
         add(leftBranchIcon);
@@ -51,7 +60,7 @@ class TitleBarPanel extends JPanel {
         repaint();
     }
 
-    void update(String consoleVersion, List<String> chipTexts, String tooltip) {
+    public void update(String consoleVersion, List<String> chipTexts, String tooltip) {
         version.setText(consoleVersion);
         version.setForeground(mutedForeground());
         while (getComponentCount() > 4) {
@@ -63,7 +72,9 @@ class TitleBarPanel extends JPanel {
             }
         }
         setToolTipText(tooltip);
-        name.setToolTipText(tooltip);
+        if (name instanceof JLabel) {
+            name.setToolTipText(tooltip);
+        }
         version.setToolTipText(tooltip);
         revalidate();
         repaint();

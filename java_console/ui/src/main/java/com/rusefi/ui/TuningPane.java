@@ -11,7 +11,9 @@ import com.rusefi.core.SensorCentral;
 import com.rusefi.core.SensorSubscription;
 import com.rusefi.maintenance.OfflineEditMigration;
 import com.rusefi.io.ConnectionStatusLogic;
+import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ui.widgets.HoverCloseLayer;
 import com.rusefi.ui.widgets.TextGaugeStrip;
 import com.rusefi.ui.widgets.SegmentedControl;
 import com.rusefi.ui.widgets.StatusPanel;
@@ -19,6 +21,9 @@ import com.rusefi.ui.widgets.tune.CalibrationDialogWidget;
 import com.rusefi.ui.widgets.tune.CalibrationPanelWorkspace;
 import com.rusefi.ui.widgets.tune.IndicatorStrip;
 import com.rusefi.ui.widgets.tune.PinoutLink;
+import com.rusefi.ui.widgets.tune.RestorePointsWindow;
+import com.rusefi.util.RestorePointStore;
+import com.rusefi.ui.basic.LoadTuneHelper;
 import com.rusefi.ui.widgets.tune.MainMenuTreeWidget;
 import com.rusefi.ui.widgets.tune.SettingHelpCard;
 import com.rusefi.ui.widgets.tune.TuningStyle;
@@ -38,6 +43,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Andrey Belomutskiy, (c) 2013-2026
@@ -55,6 +61,13 @@ public class TuningPane {
     private final UIContext uiContext;
     private final MainMenuTreeWidget left;
     private final TuningToolbarWidget toolbar;
+    private RestorePointsWindow restorePointsWindow;
+    private final Action restorePointsAction = new AbstractAction(LoadTuneHelper.RESTORE_POINTS_TEXT) {
+        @Override
+        public void actionPerformed(java.awt.event.ActionEvent e) {
+            openRestorePoints();
+        }
+    };
     private final TuneOperationStatusPanel loadStatusCard;
     private final CalibrationDialogWidget right;
     private final CalibrationPanelWorkspace workspace;
@@ -73,12 +86,15 @@ public class TuningPane {
     };
     /** [tag:offline_tune] The .ini the offline tune was loaded with — used to migrate edits if a different-signature ECU connects. */
     private IniFileModel offlineIni;
+    private BinaryProtocol remoteWorkingProtocol;
     private volatile boolean firmwareUpdateInProgress;
     /** Fired by the "Show on connector" button beside a pin-enum field. Wired from ConsoleUI after construction. */
     private PinoutLink navigateToPinout;
     private Runnable showTuningTab = () -> { };
     private SensorCentral.ResponseListenerToken eventTriggerToken;
     private IndicatorStrip indicatorStrip;
+    private final Runnable viewListener = this::applyGaugeStripView;
+    static final String HIDE_GAUGES_TOOLTIP = "Hide these live values (View > Tuning Gauges shows them again)";
     private ConnectionStatusLogic.Listener connectionStatusListener;
     private boolean active;
     private boolean destroyed;
@@ -127,9 +143,16 @@ public class TuningPane {
             },
             failed -> {
                 showTuningTab.run();
-                showLoadResult(failed);
+                if (failed == null) {
+                    showTuningContent();
+                } else {
+                    showLoadResult(failed);
+                }
             }
         );
+
+        // [tag:restore_points] the Burn note's link
+        toolbar.setShowRestorePoints(this::openRestorePoints);
 
         if (config != null) {
             gaugeStrip = new TextGaugeStrip(uiContext, config.getChild("gauge_strip"));
@@ -149,6 +172,8 @@ public class TuningPane {
                 return;
             }
 
+            // [tag:setting_entry_accept] a click on the menu can rebuild the page before the field's focus-lost
+            toolbar.acceptTypedSetting();
             // Flush any in-progress debounce window before loading a new section.
             toolbar.flushBeforeNavigate();
 
@@ -169,8 +194,19 @@ public class TuningPane {
         left.setOnSelectField(fieldKey -> SwingUtilities.invokeLater(() -> right.highlightField(fieldKey)));
 
         // All edit events (dialog fields, table cells, curve drags) flow through onConfigChange.
-        // Text fields fire per-keystroke; the toolbar widget coalesces them into one undo point.
+        // A text field fires once its value is accepted ([tag:setting_entry_accept]).
+        // [tag:undo_boundary] one-shot table operations end the current undo step before and after
+        workspace.setOnUndoBoundary(toolbar::flushBeforeNavigate);
+        workspace.setUndoKeys(toolbar::installUndoKeys);
         workspace.setOnConfigChange(image -> {
+            if (!uiContext.getLinkManager().canEditRemoteTune() || toolbar.isReviewInProgress()) {
+                SwingUtilities.invokeLater(() -> {
+                    if (!destroyed) {
+                        right.update(currentKey.get(), uiContext.iniFileState.getIniFileModel(), sessionImage.get());
+                    }
+                });
+                return;
+            }
             toolbar.onEdit(sessionImage.get());
             // Clone because workingImage is mutated in-place by further edits.
             sessionImage.set(image.clone());
@@ -280,29 +316,55 @@ public class TuningPane {
                     if (bp == null || bp.getControllerConfiguration() == null) {
                         return;
                     }
-
+                    boolean remoteReconnected = uiContext.isRemoteOperator() && remoteWorkingProtocol != null
+                        && remoteWorkingProtocol != bp;
+                    if (uiContext.isRemoteOperator()) {
+                        if (ConnectionStatusLogic.INSTANCE.getValue() != ConnectionStatusValue.CONNECTED
+                                || bp.isClosed() || bp == remoteWorkingProtocol) {
+                            return;
+                        }
+                        if (remoteReconnected) {
+                            toolbar.capturePendingRemoteTune(remoteWorkingProtocol.getIniFileNullable());
+                        }
+                        remoteWorkingProtocol = bp;
+                    }
                     // [tag:offline_tune] If we were editing offline and have pending changes, ask the
                     // user what to do before the freshly-read ECU image overwrites their edits. If the
                     // user chose to write/migrate, the helper takes over and we keep their edits.
                     ConfigurationImage offlineEdits = sessionImage.get();
-                    if (uiContext.isOfflineMode() && toolbar.hasUnsavedChanges(offlineEdits)
-                            && reconcileOfflineEditsOnConnect(bp, right, offlineEdits)) {
-                        return;
+                    if (uiContext.isOfflineMode()) {
+                        if (toolbar.hasSecondaryEdits()) {
+                            Object[] options = {"Stay Offline", "Use ECU Tune"};
+                            int choice = JOptionPane.showOptionDialog(content,
+                                "The offline tune has changes on additional pages. Save it as an .msq, then load it "
+                                    + "while connected to review and apply those pages.\n\n"
+                                    + "Use ECU Tune replaces your current offline working copy.",
+                                "ECU Connected", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                                null, options, options[0]);
+                            if (choice != 1) {
+                                return;
+                            }
+                        } else if (toolbar.hasUnsavedChanges(offlineEdits) && reconcileOfflineEditsOnConnect(bp, right, offlineEdits)) {
+                            return;
+                        }
                     }
 
                     // Default: adopt the ECU's current tune; it no longer comes from the loaded file.
-                    if (uiContext.isOfflineMode()) {
-                        uiContext.setTuneFilePath(null);
-                    }
+                    boolean replacingOfflineTune = uiContext.isOfflineMode();
                     uiContext.setOfflineMode(false);
+                    uiContext.setWorkingSecondaryTunePages(java.util.Collections.emptyMap());
                     toolbar.onEcuConnected();
                     sessionImage.set(bp.getControllerConfiguration().clone());
-                    toolbar.setBaselineImage(sessionImage.get().clone());
+                    toolbar.adoptConnectedBaseline(sessionImage.get(), replacingOfflineTune);
                     left.refreshExpressions(sessionImage.get());
                     String key = currentKey.get();
                     right.update(key, uiContext.iniFileState.getIniFileModel(), sessionImage.get());
                     // Refresh config-image-driven panes (e.g. PinoutPane "Tune use") to the adopted ECU tune.
                     uiContext.fireConfigImageChanged(sessionImage.get());
+                    if (remoteReconnected && toolbar.hasPendingRemoteTune()) {
+                        uiContext.setRemoteSupportStatus(uiContext.getRemoteSupportStatus());
+                        reviewPendingRemoteTune();
+                    }
                 });
             }
         };
@@ -318,9 +380,13 @@ public class TuningPane {
         northPanel.add(withHelpChoices(toolbar.getPanel(), config, workspace::rebuildViews));
         indicatorStrip = new IndicatorStrip(() -> uiContext.iniFileState.getIniFileModel(),
             uiContext.indicatorStripSettings);
-        northPanel.add(indicatorStrip.getContent());
+        northPanel.add(HoverCloseLayer.wrap(indicatorStrip.getContent(), IndicatorStrip.HIDE_TOOLTIP,
+            () -> uiContext.indicatorStripSettings.setStripVisible(false)));
         if (gaugeStrip != null) {
-            northPanel.add(gaugeStrip.getContent());
+            northPanel.add(HoverCloseLayer.wrap(gaugeStrip.getContent(), HIDE_GAUGES_TOOLTIP,
+                () -> uiContext.viewSettings.setShown(ViewSettings.Part.TUNING_GAUGES, false)));
+            uiContext.viewSettings.addListener(viewListener);
+            applyGaugeStripView();
         }
 
         tuningContent.add(northPanel, BorderLayout.NORTH);
@@ -330,12 +396,23 @@ public class TuningPane {
         showTuningContent();
         if (baseline != null) {
             sessionImage.set(baseline.clone());
+            if (uiContext.isRemoteOperator()) {
+                remoteWorkingProtocol = uiContext.getBinaryProtocol();
+            }
             right.update((String) null, uiContext.iniFileState.getIniFileModel(), sessionImage.get());
         }
     }
 
     public void restoreDetachedPanels(Window owner) {
         workspace.restore(owner);
+    }
+
+    public boolean hasPendingRemoteTune() {
+        return toolbar.hasPendingRemoteTune();
+    }
+
+    public void reviewPendingRemoteTune() {
+        toolbar.reviewPendingRemoteTune(right, currentKey);
     }
 
     /**
@@ -355,9 +432,63 @@ public class TuningPane {
         return sessionImage.get();
     }
 
+    /** On the EDT: null only when the local tune is settled and belongs to this live ECU connection. */
+    public String remoteTuningBlockReason(BinaryProtocol protocol) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tuning state must be checked on the EDT.");
+        }
+        if (protocol == null || uiContext.getBinaryProtocol() != protocol || protocol.isClosed()
+                || !ConnectionStatusLogic.INSTANCE.isConnected() || uiContext.isOfflineMode()) {
+            return "Connect to the ECU and wait for the tune to load before sharing.";
+        }
+        ConfigurationImage ecuImage = protocol.getControllerConfiguration();
+        ConfigurationImage current = sessionImage.get();
+        if (ecuImage == null || current == null || !java.util.Arrays.equals(ecuImage.getContent(), current.getContent())) {
+            return "The tune in this Console doesn’t match the ECU. Resolve any local edits before sharing.";
+        }
+        return toolbar.remoteTuningBlockReason(current);
+    }
+
+    public void refreshRemoteTuneControls() {
+        toolbar.refreshRemoteTuneControls();
+    }
+
+    /**
+     * Publishes an owner-verified remote snapshot locally. A null burned baseline means the
+     * remote session did not burn, so the existing baseline remains and the UI shows pending edits.
+     */
+    public boolean adoptRemoteTune(BinaryProtocol protocol, ConfigurationImage workingImage,
+                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune,
+                                   ConfigurationImage lastMirroredImage) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tune adoption must run on the EDT.");
+        }
+        if (protocol == null || uiContext.getBinaryProtocol() != protocol || protocol.isClosed()
+                || !ConnectionStatusLogic.INSTANCE.isConnected() || uiContext.isOfflineMode()
+                || workingImage == null || !toolbar.isRemoteTuneAdoptionReady(replaceLocalTune, lastMirroredImage)) {
+            return false;
+        }
+        toolbar.adoptRemoteTune(workingImage, burnedBaseline);
+        left.refreshExpressions(workingImage);
+        right.update(currentKey.get(), uiContext.iniFileState.getIniFileModel(), sessionImage.get());
+        uiContext.fireConfigImageChanged(sessionImage.get());
+        return true;
+    }
+
 
     public JPanel getContent() {
         return content;
+    }
+
+    /** Shows the gauge row as View > Tuning Gauges says; a hidden row polls nothing. */
+    private void applyGaugeStripView() {
+        if (gaugeStrip == null || destroyed) {
+            return;
+        }
+        boolean shown = uiContext.viewSettings.isShown(ViewSettings.Part.TUNING_GAUGES);
+        gaugeStrip.getContent().setVisible(shown);
+        gaugeStrip.setActive(active && shown);
+        gaugeStrip.getContent().revalidate();
     }
 
     public void setActive(boolean active) {
@@ -365,9 +496,7 @@ public class TuningPane {
             return;
         }
         this.active = active;
-        if (gaugeStrip != null) {
-            gaugeStrip.setActive(active);
-        }
+        applyGaugeStripView();
         right.setActive(active);
         indicatorStrip.setActive(active);
         updateEventTriggerDemand();
@@ -385,6 +514,14 @@ public class TuningPane {
         return left.getUnburnedPageKeys();
     }
 
+    JComponent getGaugeStripContentForTests() {
+        return gaugeStrip == null ? null : gaugeStrip.getContent();
+    }
+
+    boolean isMenuPageDisabledForTests(String subMenuKey) {
+        return left.isPageDisabled(subMenuKey);
+    }
+
     public void destroy() {
         if (destroyed) {
             return;
@@ -392,6 +529,7 @@ public class TuningPane {
         destroyed = true;
         active = false;
         if (gaugeStrip != null) {
+            uiContext.viewSettings.removeListener(viewListener);
             gaugeStrip.destroy();
         }
         workspace.destroy();
@@ -427,7 +565,7 @@ public class TuningPane {
     }
 
     private void showLoadResult(boolean failed) {
-        loadStatusCard.showResult("Tune loaded successfully", "Tune load failed", failed);
+        loadStatusCard.showResult("Tune applied", "Tune load failed", failed);
         ((CardLayout) content.getLayout()).show(content, LOAD_CARD);
     }
 
@@ -449,7 +587,7 @@ public class TuningPane {
         JToggleButton descriptions = helpModeSegment("Descriptions", SettingHelpCard.Mode.DESCRIPTIONS,
             "Show a short description under each setting's name", group, config, rebuildViews);
         JToggleButton off = helpModeSegment("Off", SettingHelpCard.Mode.OFF,
-            "No help unless you click a setting's ? icon", group, config, rebuildViews);
+            "No help unless you click a setting's underlined name", group, config, rebuildViews);
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.setOpaque(false);
@@ -480,7 +618,7 @@ public class TuningPane {
                                                  ButtonGroup group, Node config, Runnable rebuildViews) {
         JToggleButton segment = SegmentedControl.segment(text);
         segment.setName("helpMode" + text);
-        segment.setToolTipText(tooltip + ". The ? icon always opens a setting's help.");
+        segment.setToolTipText(tooltip + ". Clicking an underlined setting name, or F1 in its field, always opens its help.");
         segment.setSelected(SettingHelpCard.getMode() == mode);
         group.add(segment);
         segment.addActionListener(e -> {
@@ -525,6 +663,9 @@ public class TuningPane {
      * @return false when there is no tune to edit (not connected and no tune loaded)
      */
     public boolean applyEdit(Consumer<ConfigurationImage> edit) {
+        if (toolbar.isReviewInProgress() || !uiContext.getLinkManager().canEditRemoteTune()) {
+            return false;
+        }
         ConfigurationImage current = sessionImage.get();
         if (current == null) {
             BinaryProtocol bp = uiContext.getBinaryProtocol();
@@ -552,6 +693,15 @@ public class TuningPane {
         return right;
     }
 
+    /** Edit › Undo / Redo of the main window ([tag:tune_undo_keys]). */
+    public Action createUndoMenuAction() {
+        return toolbar.createUndoMenuAction();
+    }
+
+    public Action createRedoMenuAction() {
+        return toolbar.createRedoMenuAction();
+    }
+
     public Action getLoadTuneAction() {
         return toolbar.getLoadTuneAction();
     }
@@ -564,9 +714,72 @@ public class TuningPane {
         return toolbar.getSaveTuneAsAction();
     }
 
-    /** Burn / Discard / Undo / Redo bound to this tune, for screens that open its settings windows. */
-    public JComponent createMirrorTuneControls() {
-        return toolbar.createMirrorControls();
+    public Action getCreateRestorePointAction() {
+        return toolbar.getCreateRestorePointAction();
+    }
+
+    /** File › Restore Points… [tag:restore_points] */
+    public Action getRestorePointsAction() {
+        return restorePointsAction;
+    }
+
+    /** The INI dialog of Setup › Vehicle Information, which holds the Engine Metadata panel with Vehicle Name. */
+    static final String VEHICLE_INFORMATION_PAGE = "engineChars";
+    static final String ENGINE_METADATA_PAGE = "engineMetadata";
+
+    /** Opens the Restore Points window, or brings the open one to the front. */
+    void openRestorePoints() {
+        if (restorePointsWindow != null && restorePointsWindow.isShowing()) {
+            restorePointsWindow.show();
+            return;
+        }
+        Window owner = SwingUtilities.getWindowAncestor(content);
+        if (owner == null) {
+            owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+        }
+        restorePointsWindow = new RestorePointsWindow(owner, toolbar.getRestorePointStore(),
+            () -> uiContext.iniFileState.getIniFileModel(), this::tuneToEdit, this::reviewRestorePoint,
+            toolbar.getCreateRestorePointAction());
+        Window settingsOwner = owner;
+        // Setup › Vehicle Information holds the Engine Metadata panel; its own page as a fallback
+        restorePointsWindow.setOpenVehicleName(() ->
+            openSettingsWindow(settingsOwner, VEHICLE_INFORMATION_PAGE, RestorePointStore.VEHICLE_NAME)
+                || openSettingsWindow(settingsOwner, ENGINE_METADATA_PAGE, RestorePointStore.VEHICLE_NAME));
+        restorePointsWindow.show();
+    }
+
+    /** The tune an edit applies to, as {@link #applyEdit} picks it. */
+    private ConfigurationImage tuneToEdit() {
+        ConfigurationImage current = sessionImage.get();
+        if (current == null) {
+            BinaryProtocol bp = uiContext.getBinaryProtocol();
+            current = bp != null ? bp.getControllerConfiguration() : null;
+        }
+        return current;
+    }
+
+    boolean reviewRestorePoint(RestorePointStore.RestorePoint point) {
+        return toolbar.reviewRestorePoint(point);
+    }
+
+    RestorePointsWindow getRestorePointsWindowForTests() {
+        return restorePointsWindow;
+    }
+
+    void setFocusOwnerForTests(java.util.function.Supplier<java.awt.Component> focusOwner) {
+        toolbar.setFocusOwnerForTests(focusOwner);
+    }
+
+    void setRestorePointStoreForTests(com.rusefi.util.RestorePointStore store) {
+        toolbar.setRestorePointStoreForTests(store);
+    }
+
+    /**
+     * Burn / Discard / Undo / Redo bound to this tune, for screens that open its settings windows; their
+     * undo keys work while {@code undoKeysActive} holds ([tag:tune_undo_keys]).
+     */
+    public JComponent createMirrorTuneControls(java.util.function.BooleanSupplier undoKeysActive) {
+        return toolbar.createMirrorControls(undoKeysActive);
     }
 
     public void setErrorHandler(Consumer<String> errorHandler) {
@@ -575,6 +788,10 @@ public class TuningPane {
 
     public void setDialogOwner(Window owner) {
         toolbar.setDialogOwner(owner);
+    }
+
+    public void setTuneReviewHost(Function<JComponent, Runnable> reviewHost) {
+        toolbar.setTuneReviewHost(reviewHost);
     }
 
     enum ExitPrompt {
@@ -604,9 +821,15 @@ public class TuningPane {
     }
 
     public void requestExit(MainFrame mainFrame, Runnable exit, boolean firmwareUpdateInProgress) {
-        ExitPrompt prompt = exitPrompt(toolbar.hasUnsavedChanges(sessionImage.get()),
-                ConnectionStatusLogic.INSTANCE.isConnected() && uiContext.getBinaryProtocol() != null,
-                firmwareUpdateInProgress);
+        if (toolbar.isReviewInProgress()) {
+            return;
+        }
+        // [tag:setting_entry_accept] a value still being typed counts as a change to burn or save
+        toolbar.acceptTypedSetting();
+        boolean live = !uiContext.isOfflineMode() && ConnectionStatusLogic.INSTANCE.isConnected()
+            && uiContext.getBinaryProtocol() != null && !firmwareUpdateInProgress;
+        ExitPrompt prompt = live && toolbar.hasUnsavedChanges(sessionImage.get()) ? ExitPrompt.BURN
+            : toolbar.hasUnsavedFileChanges(sessionImage.get()) ? ExitPrompt.SAVE : ExitPrompt.NONE;
         if (prompt == ExitPrompt.NONE) {
             exit.run();
             return;
@@ -624,7 +847,7 @@ public class TuningPane {
         mainFrame.showUnsavedTuneChangesOverlay(message, action,
             onSuccess -> {
                 if (burn) {
-                    toolbar.burnToEcuAndThen(right, onSuccess);
+                    toolbar.burnToEcuAndThen(right, () -> requestExit(mainFrame, onSuccess, firmwareUpdateInProgress));
                 } else if (autoSaveOfflineTune) {
                     toolbar.saveTuneToPathAndThen(right, offlineTunePath, onSuccess);
                 } else {
@@ -651,6 +874,9 @@ public class TuningPane {
         toolbar.setBaselineImage(image.clone());
         // Remember which .ini these edits belong to so a different-signature ECU can migrate them.
         offlineIni = uiContext.iniFileState.getIniFileModel();
+        toolbar.resetTuneFileBaseline(image);
+        // Grey out the pages the loaded tune's INI menu conditions disable, as a connect does.
+        left.refreshExpressions(sessionImage.get());
         right.update(currentKey.get(), offlineIni, sessionImage.get());
         // Select the first dialog if none is selected yet
         if (dialogKey != null) {
@@ -693,7 +919,7 @@ public class TuningPane {
         if (firmwareUpdateInProgress) {
             return true;
         }
-        IniFileModel ecuIni = uiContext.iniFileState.getIniFileModel();
+        IniFileModel ecuIni = uiContext.iniFileState.getConnectedIniFileModel();
         String ecuSig = (ecuIni != null) ? ecuIni.getSignature() : bp.signature;
         String offlineSig = (offlineIni != null) ? offlineIni.getSignature() : null;
         boolean sameSignature = offlineSig != null && offlineSig.equals(ecuSig);

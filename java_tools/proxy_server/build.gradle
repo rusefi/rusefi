@@ -1,5 +1,6 @@
 plugins {
     id 'java'
+    id 'jacoco'
 }
 
 dependencies {
@@ -16,4 +17,33 @@ dependencies {
 
     testImplementation testFixtures(project(':ecu_io'))
     testImplementation ts_plugin_libs.httpcore
+}
+
+// run_server.sh starts this one
+shadowJar {
+    archiveBaseName = 'rusefi_server'
+    archiveClassifier = ''
+    archiveVersion = ''
+    manifest {
+        attributes('Main-Class': 'com.rusefi.server.BackendLauncher')
+    }
+}
+
+// Coverage of the server and of the :ecu_io classes it is built from (proxy, simulator, connector):
+// gradlew :proxy_server:test, report goes to build/reports/jacoco/test/html/index.html
+test {
+    finalizedBy jacocoTestReport
+}
+
+jacocoTestReport {
+    dependsOn test
+    def io = project(':ecu_io').sourceSets.main
+    additionalSourceDirs.from(io.allSource.srcDirs)
+    additionalClassDirs.from(files(io.output.classesDirs.collect {
+        fileTree(dir: it, includes: ['com/rusefi/proxy/**', 'com/rusefi/io/tcp/**', 'com/rusefi/server/**'])
+    }))
+    reports {
+        xml.required = true
+        html.required = true
+    }
 }

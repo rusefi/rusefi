@@ -17,6 +17,7 @@ public class OpenBltAutoJob extends AbstractAutoFlashJob {
     private final String firmwareSrecFile;
     private final CalibrationsHelper.FirmwareUpdatePolicy policy;
     @Nullable private FirmwareSelection selection;
+    @Nullable private final BinaryProtocol expectedProtocol;
 
     public OpenBltAutoJob(final PortResult port, final JComponent parent, final ConnectivityContext connectivityContext,
                           final @Nullable LinkManager linkManager) {
@@ -39,15 +40,27 @@ public class OpenBltAutoJob extends AbstractAutoFlashJob {
                           final @Nullable LinkManager linkManager, final @Nullable String firmwareSrecFile,
                           final CalibrationsHelper.FirmwareUpdatePolicy policy,
                           final @Nullable FirmwareSelection selection) {
+        this(port, parent, connectivityContext, linkManager, firmwareSrecFile, policy, selection, null);
+    }
+
+    public OpenBltAutoJob(final PortResult port, final JComponent parent, final ConnectivityContext connectivityContext,
+                          final @Nullable LinkManager linkManager, final @Nullable String firmwareSrecFile,
+                          final CalibrationsHelper.FirmwareUpdatePolicy policy,
+                          final @Nullable FirmwareSelection selection, final @Nullable BinaryProtocol expectedProtocol) {
         super("Update ECU firmware",
             port, parent, connectivityContext, linkManager);
         this.firmwareSrecFile = firmwareSrecFile;
         this.policy = policy;
         this.selection = selection;
+        this.expectedProtocol = expectedProtocol;
     }
 
     @Override
     protected boolean isFlashAllowed(final BinaryProtocol bp, final UpdateOperationCallbacks callbacks) {
+        if (expectedProtocol != null && (bp != expectedProtocol || bp.isClosed())) {
+            callbacks.firmwareUpdateBlocked("The ECU connection changed before the update. Start a new support session.");
+            return false;
+        }
         if (LinkManager.isSlcanPort(context.getPort().port)) {
             callbacks.logLine("Automatic OpenBLT flashing over SLCAN is not supported.");
             return false;
@@ -75,10 +88,11 @@ public class OpenBltAutoJob extends AbstractAutoFlashJob {
                 firmwareSrecFile, policy, selection);
         }
         return FirmwareOperations.flashOpenbltSerialAutomatic(
-            context.getParent(), context.getPort(), bp, lm, callbacks, connectivityContext, firmwareSrecFile, policy, selection);
+            context.getParent(), context.getPort(), bp, lm, callbacks, connectivityContext,
+            firmwareSrecFile, policy, selection, expectedProtocol != null);
     }
 
     private static boolean isAutomaticCanPort(String port) {
-        return LinkManager.PCAN.equals(port) || LinkManager.SOCKET_CAN.equals(port);
+        return LinkManager.isAutomaticOpenBltCanPort(port);
     }
 }

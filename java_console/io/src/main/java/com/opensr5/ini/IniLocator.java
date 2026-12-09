@@ -31,10 +31,15 @@ public class IniLocator {
         DRIVE_ROOTS,
         CONSOLE_CACHE_DOWNLOAD,
         TUNERSTUDIO_CACHE,
+        ECU_IMAGE_SIZE,
+        ECU_IMAGE_DOWNLOAD,
+        ECU_IMAGE_VERIFY,
+        ECU_INI_EXTRACTION,
+        ECU_INI_LOADING,
         COMPLETE
     }
 
-    /** Immutable progress snapshot for one automatic INI lookup. */
+    /** Immutable progress snapshot for one connection's INI resolution. */
     public static final class LookupProgress {
         public final LookupStage stage;
         public final int completedRoots;

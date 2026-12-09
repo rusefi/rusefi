@@ -20,6 +20,9 @@ public interface Timeouts {
     int CMD_TIMEOUT = 20 * SECOND;
     int SET_ENGINE_TIMEOUT = 60 * SECOND;
     int OUTPUT_CHANNEL_PULL_PERIOD = Integer.getInteger("OUTPUT_CHANNEL_PULL_PERIOD", 50);
+    // The same explicit override still applies to all selective reads.
+    int SCATTER_OUTPUT_CHANNEL_PULL_PERIOD = Integer.getInteger("OUTPUT_CHANNEL_PULL_PERIOD", 10);
     int FULL_OUTPUT_CHANNEL_PULL_PERIOD = Integer.getInteger("FULL_OUTPUT_CHANNEL_PULL_PERIOD", 100);
     int TEXT_PULL_PERIOD = Integer.getInteger("TEXT_PULL_PERIOD", 100);
+    int REMOTE_BACKGROUND_TEXT_PULL_PERIOD = Math.max(TEXT_PULL_PERIOD, SECOND);
 }

@@ -56,6 +56,7 @@ public class CommandQueue {
      */
     private void sendCommand(final IMethodInvocation commandRequest) throws InterruptedException {
         String command = commandRequest.getCommand();
+        OwnerMutationGate.Permit permit = linkManager.enterMutationForDispatch(null);
 
         CountDownLatch cl = new CountDownLatch(1);
 
@@ -86,6 +87,7 @@ public class CommandQueue {
             // causing spurious IllegalStateExceptions that cascade into
             // repeated restart loops.
             commandListeners.remove(listener);
+            permit.close();
         }
 
         if (cl.getCount() == 0) {
@@ -122,6 +124,10 @@ public class CommandQueue {
                         }
                     }
                 } catch (Throwable e) {
+                    if (e instanceof OwnerMutationGate.MutationBlockedException) {
+                        // A lease intentionally rejects local queued work; this is not a link failure.
+                        continue;
+                    }
                     log.error("Major connectivity error", e);
                     ERROR_HANDLER.onResult(e);
                 }
@@ -140,7 +146,7 @@ public class CommandQueue {
      * reconnecting after an intentional disconnect so that stale commands
      * queued in the previous session are not replayed in the new one.
      */
-    public void clearPendingCommands() {
+    public synchronized void clearPendingCommands() {
         pendingCommands.clear();
     }
 
@@ -160,20 +166,20 @@ public class CommandQueue {
             linkManager.messageListener.postMessage(CommandQueue.class, "got valid conf! " + confirmation + ", still pending: " + pendingCommands.size());
     }
 
-    public void write(String command) {
-        write(command, DEFAULT_TIMEOUT);
+    public boolean write(String command) {
+        return write(command, DEFAULT_TIMEOUT);
     }
 
-    public void write(String command, int timeout) {
-        write(command, timeout, InvocationConfirmationListener.VOID);
+    public boolean write(String command, int timeout) {
+        return write(command, timeout, InvocationConfirmationListener.VOID);
     }
 
-    public void write(String command, InvocationConfirmationListener listener) {
-        write(command, DEFAULT_TIMEOUT, listener, true);
+    public boolean write(String command, InvocationConfirmationListener listener) {
+        return write(command, DEFAULT_TIMEOUT, listener, true);
     }
 
-    public void write(String command, int timeoutMs, InvocationConfirmationListener listener) {
-        write(command, timeoutMs, listener, true);
+    public boolean write(String command, int timeoutMs, InvocationConfirmationListener listener) {
+        return write(command, timeoutMs, listener, true);
     }
 
     /**
@@ -184,18 +190,28 @@ public class CommandQueue {
      * @param timeoutMs retry timeout
      * @param fireEvent true if we want global even about this comment, i.e. recent commands list to know about this command
      */
-    public void write(String command, int timeoutMs, InvocationConfirmationListener listener, boolean fireEvent) {
-		if (fireEvent) {
-			this.commandListeners.forEach(c -> c.accept(command));
-		}
-
+    public boolean write(String command, int timeoutMs, InvocationConfirmationListener listener, boolean fireEvent) {
         synchronized (this) {
+            String reason = linkManager.localEcuChangeBlockReason();
+            if (reason != null) {
+                log.warn("ECU command not sent (" + command + "). " + reason);
+                return false;
+            }
+            if (fireEvent) {
+                this.commandListeners.forEach(c -> c.accept(command));
+            }
             pendingCommands.add(new MethodInvocation(command, timeoutMs, listener, fireEvent));
             startWorkerIfNeeded();
+            return true;
         }
     }
 
     public synchronized void addIfNotPresent(IMethodInvocation commandSender) {
+        String reason = linkManager.localEcuChangeBlockReason();
+        if (reason != null) {
+            log.warn("ECU command not sent (" + commandSender.getCommand() + "). " + reason);
+            return;
+        }
         if (!pendingCommands.contains(commandSender)) {
             pendingCommands.add(commandSender);
         }

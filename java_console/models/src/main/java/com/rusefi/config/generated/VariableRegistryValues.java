@@ -9,6 +9,8 @@ public class VariableRegistryValues {
 	public static final int accel_enrichment_mode_e_AE_MODE_MS_ADDER = 0;
 	public static final int accel_enrichment_mode_e_AE_MODE_PERCENT_ADDER = 1;
 	public static final int accel_enrichment_mode_e_AE_MODE_PREDICTIVE_MAP = 2;
+	public static final String ACR2_TEST_BUTTON_NAME = "Test ACR #2";
+	public static final String ACR_TEST_BUTTON_NAME = "Test ACR #1";
 	public static final int adc_channel_e_EFI_ADC_0 = 1;
 	public static final int adc_channel_e_EFI_ADC_1 = 2;
 	public static final int adc_channel_e_EFI_ADC_10 = 11;
@@ -1286,8 +1288,8 @@ public class VariableRegistryValues {
 	public static final String INDICATOR_NAME_BRAKE_DOWN = "Brake switch";
 	public static final String INDICATOR_NAME_CLUTCH_DOWN = "Clutch: down";
 	public static final String INDICATOR_NAME_CLUTCH_UP = "Clutch: up";
-	public static final int INJ_PHASE_LOAD_COUNT = 16;
-	public static final int INJ_PHASE_RPM_COUNT = 16;
+	public static final int INJ_PHASE_LOAD_COUNT = 6;
+	public static final int INJ_PHASE_RPM_COUNT = 6;
 	public static final int INJ_STAGING_COUNT = 6;
 	public static final int INJ_STAGING_RPM_SIZE = 6;
 	public static final int injection_mode_e_IM_BATCH = 2;
@@ -1351,8 +1353,8 @@ public class VariableRegistryValues {
 	public static final String MAIN_HELP_URL = "http://www.rusefi.com/";
 	public static final String MAIN_PAGE_GAUGES_FILE = "tunerstudio/main_page_gauges.ini";
 	public static final int MAP_ANGLE_SIZE = 8;
-	public static final int MAP_EST_LOAD_COUNT = 16;
-	public static final int MAP_EST_RPM_COUNT = 16;
+	public static final int MAP_EST_LOAD_COUNT = 6;
+	public static final int MAP_EST_RPM_COUNT = 6;
 	public static final int MAP_sensor_config_s_size = 140;
 	public static final int MAP_UPPER_LIMIT = 650;
 	public static final int MAP_WINDOW_SIZE = 8;
@@ -1418,7 +1420,7 @@ public class VariableRegistryValues {
 	public static final int PEDAL_TO_TPS_SIZE = 8;
 	public static final String pedalSensor_NAME = "Accelerator pedal";
 	public static final String pedalToTpsTbl_NAME = "ETB pedal target";
-	public static final int persistent_config_s_size = 16752;
+	public static final int persistent_config_s_size = 15796;
 	public static final int pid_s_size = 20;
 	public static final int pin_input_mode_e_PI_DEFAULT = 0;
 	public static final int pin_input_mode_e_PI_INVERTED_DEFAULT = 4;
@@ -1541,6 +1543,7 @@ public class VariableRegistryValues {
 	public static final int stft_state_e_stftDisabledCrankingDelay = 4;
 	public static final int stft_state_e_stftDisabledDFCO = 7;
 	public static final int stft_state_e_stftDisabledFuelCut = 9;
+	public static final int stft_state_e_stftDisabledLaunch = 10;
 	public static final int stft_state_e_stftDisabledRPM = 3;
 	public static final int stft_state_e_stftDisabledSettings = 1;
 	public static final int stft_state_e_stftDisabledTpsAccel = 8;
@@ -1585,7 +1588,7 @@ public class VariableRegistryValues {
 	public static final int torqueReductionActivationMode_e_TORQUE_REDUCTION_BUTTON = 0;
 	public static final int torqueReductionActivationMode_e_TORQUE_REDUCTION_CLUTCH_DOWN_SWITCH = 2;
 	public static final int torqueReductionActivationMode_e_TORQUE_REDUCTION_CLUTCH_UP_SWITCH = 3;
-	public static final int TOTAL_CONFIG_SIZE = 16752;
+	public static final int TOTAL_CONFIG_SIZE = 15796;
 	public static final int TPS_2_BYTE_PACKING_MULT = 100;
 	public static final int TPS_PPS_TOO_HIGH_THRESHOLD = 110;
 	public static final int TPS_PPS_TOO_LOW_THRESHOLD = -10;
@@ -1841,7 +1844,7 @@ public class VariableRegistryValues {
 	public static final int TS_RESPONSE_UNRECOGNIZED_COMMAND = 0x83;
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2026.08.03.stm32f767_nucleo.3776772666";
+	public static final String TS_SIGNATURE = "rusEFI migration/lts-26lima-dev-java-20261208.2026.12.09.f407-discovery.2678404957";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
 	public static final int TS_TOTAL_OUTPUT_SIZE = 2196;

@@ -12,11 +12,11 @@ sandbox class also carries a brief comment on top describing what it does.
 
 | Sandbox | Purpose |
 | --- | --- |
-| `BinaryProtocolServerSandbox` | Starts a fake device exposing the TS binary protocol over the default TCP proxy port. |
+| `BinaryProtocolServerSandbox` | Java ECU simulator (`EcuSimulator`, pages and output channels shaped by the generated `.ini`) on the default TCP proxy port 2390. |
 | `SerialSandbox` | Basic binary-protocol client over a serial port. |
 | `SerialWriteTuneBurnCrcSandbox` | Real-ECU round-trip: write a tune field -> burn -> read back page CRC and assert it matches the sent tune. |
 | `TcpClientSandbox` | Connects to a (fake or real) ECU over TCP and pulls its configuration. |
-| `TcpServerSandbox` | Fully self-contained fake TCP/IP "ECU" side of the TS protocol. |
+| `TcpServerSandbox` | Same Java ECU simulator on port 29001, where rusEFI console looks for a simulator. Point TunerStudio or the console at `localhost`. |
 | `Elm327Sandbox` | Talks to an ECU over an ELM327 adapter (body currently disabled). |
 | `SandboxCommon` | Shared helpers used by the binaryprotocol sandboxes (no `main`). |
 | `InspectPortSandbox` | Continuously polls all serial ports and prints their detected type. |
@@ -33,6 +33,7 @@ sandbox class also carries a brief comment on top describing what it does.
 | `SLCANConnectorSandbox` | Uses a standalone SLCAN adapter to verify 17 ECU signatures, read configuration and output channels over CAN/ISO-TP. Run `gradlew :ecu_io:slcanConnectorSandbox -PslcanPort=COM112`; optional `-PslcanBitrate=6` (500 kbit/s) and `"-PslcanExpectedSignature=<full ECU signature>"`. Explicit adapter port required; does not write/burn the tune. Shares the PCAN ISO-TP implementation, so some logs say PCAN. |
 | `SlcanPortScanner` | Continuously scans serial ports and classifies each as SLCAN sniffer VCP / TS console VCP / other. |
 | `SocketCANSandbox` | Reads an ECU signature over Linux SocketCAN. |
+| `CanBusToTcpSandbox` | CAN ECU to TCP/IP TunerStudio bridge with adapter auto-detection: scans SocketCAN interfaces (Linux, including PEAK adapters), PCANBasic (Windows/macOS) and SLCAN serial adapters until a rusEFI ECU answers, fills the console and TunerStudio `.ini` caches when either lacks the ECU's `.ini` (other cache, rusefi.com, then the ECU image over CAN), then proxies on port 29001. Run `gradlew :ecu_io:canBusToTcpSandbox`; optional `-DCAN_DEVICE_NAME=can1` pins the SocketCAN interface. |
 | `PCanIoProxySandbox` | Bridges a PCAN stream through the CAN connector startup. |
 | `M74_9_UdsSandbox` | Exercises UDS communication (incl. security access) with a BMW M74.9 ECU. |
 

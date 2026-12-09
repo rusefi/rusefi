@@ -109,7 +109,7 @@ class RuntimeValueTest {
                     }
                 }
                 assertNotNull(editor);
-                editor.setText("1");
+                SettingFieldInput.type(editor, "1");
                 assertTrue(voltage.getComponent(1).isEnabled());
                 assertTrue(gear.isVisible());
                 assertEquals(1, widget.getWorkingImage().getContent()[0]);

@@ -4,12 +4,14 @@ import com.rusefi.core.OsUtil;
 
 import com.devexperts.logging.Logging;
 import com.rusefi.*;
+import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.FindFileHelper;
 import com.rusefi.core.io.BundleInfo;
 import com.rusefi.core.io.BundleUtil;
 import com.rusefi.core.io.ConnectedEcuTarget;
 import com.rusefi.core.SignatureHelper;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import com.rusefi.core.ui.AutoupdateUtil;
 import com.rusefi.maintenance.jobs.*;
 import com.rusefi.ui.basic.SingleAsyncJobExecutor;
@@ -46,6 +48,8 @@ import static com.rusefi.maintenance.UpdateMode.*;
 public class ProgramSelector {
     private static final Logging log = getLogging(ProgramSelector.class);
     private final JPanel content = new JPanel(new BorderLayout());
+    /** [tag:tuner_vs_ecu_update_wording] Main button while the ECU sits in OpenBLT waiting for firmware. */
+    public static final String INSTALL_FIRMWARE = "Install firmware";
     private final JLabel noHardware = new JLabel("Nothing detected");
     private final JPanel updateModeAndButton = new JPanel(new FlowLayout(FlowLayout.CENTER, 5, 5));
     private final JPanel primaryActionRow = new ResponsiveActionRow();
@@ -66,6 +70,13 @@ public class ProgramSelector {
     @Nullable
     private LinkManager linkManager;
     private BiFunction<JComponent, PortResult, Boolean> firmwareUpdateInterceptor = (source, port) -> false;
+    @FunctionalInterface
+    public interface RemoteFirmwareUpdateInterceptor {
+        boolean start(JComponent source, PortResult port, BinaryProtocol expectedProtocol,
+                      Consumer<FirmwareProgress> progress);
+    }
+
+    private RemoteFirmwareUpdateInterceptor remoteFirmwareUpdateInterceptor = (source, port, protocol, progress) -> false;
     private BooleanSupplier externalBusy = () -> false;
     private BooleanSupplier externalPrimaryActionBusy = () -> false;
     @Nullable
@@ -280,7 +291,7 @@ public class ProgramSelector {
         final UpdateMode mode = mainButtonModeFor(
             resolveFlashPort(), isLiveConnection(), capabilityProvider.get().canUseDfu(),
             isMatchingNoIniFailure(resolveFlashPort()));
-        splitButton.setText(recoveryDefault ? "Recover ECU" : mode == OPENBLT_MANUAL ? OPENBLT_MANUAL.displayText
+        splitButton.setText(recoveryDefault ? "Recover ECU" : mode == OPENBLT_MANUAL ? INSTALL_FIRMWARE
             : mode == OPENBLT_NO_INI ? OPENBLT_NO_INI.displayText
             : confirmedUpToDate ? "Reflash anyway"
             : confirmedNewerBuild ? "Update firmware" : primaryActionBranch == null
@@ -801,6 +812,10 @@ public class ProgramSelector {
         this.firmwareUpdateInterceptor = Objects.requireNonNull(interceptor);
     }
 
+    public void setRemoteFirmwareUpdateInterceptor(RemoteFirmwareUpdateInterceptor interceptor) {
+        remoteFirmwareUpdateInterceptor = Objects.requireNonNull(interceptor);
+    }
+
     void setCapabilityProviderForTests(Supplier<ProgrammingCapabilities> provider) {
         capabilityProvider = Objects.requireNonNull(provider);
     }
@@ -854,6 +869,24 @@ public class ProgramSelector {
             }
             executeJob(splitButton, mode, currentPort);
         });
+    }
+
+    /** Starts only an application update on the exact live serial ECU handed back by remote tuning. */
+    public boolean startRemoteFirmwareUpdate(BinaryProtocol expectedProtocol, Consumer<FirmwareProgress> progress) {
+        if (linkManager == null || expectedProtocol == null || linkManager.getBinaryProtocol() != expectedProtocol
+                || expectedProtocol.isClosed() || linkManager.isLocalTuneEditingPaused()
+                || jobExecutor == null || isJobRunning() || externalPrimaryActionBusy.getAsBoolean()) {
+            return false;
+        }
+        PortResult target = resolveNormalFlashPort();
+        if (!isValidatedLiveEcuTarget(target) || target.type != SerialPortType.EcuWithOpenblt
+                || normalModeFor(target, capabilityProvider.get()) != OPENBLT_AUTO) {
+            return false;
+        }
+        return remoteFirmwareUpdateInterceptor.start(splitButton, target, expectedProtocol, progress)
+            || jobExecutor.startFirmwareJob(new OpenBltAutoJob(target, splitButton, connectivityContext, linkManager, null,
+                CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION, null, expectedProtocol), splitButton,
+                () -> {}, true, progress);
     }
 
     @NotNull
@@ -1269,7 +1302,7 @@ public class ProgramSelector {
 
     /** CAN transports supported by the OpenBLT flasher. */
     private static boolean isAutomaticCanPort(String port) {
-        return LinkManager.PCAN.equals(port) || LinkManager.SOCKET_CAN.equals(port);
+        return LinkManager.isAutomaticOpenBltCanPort(port);
     }
 
 }

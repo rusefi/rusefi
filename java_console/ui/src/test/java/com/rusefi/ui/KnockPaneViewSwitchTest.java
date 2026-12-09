@@ -11,9 +11,12 @@ import com.rusefi.ui.util.UiUtils;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
+import java.nio.ByteOrder;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -28,14 +31,9 @@ class KnockPaneViewSwitchTest {
     void switchingViewDoesNotWriteTheEcuConfiguration() throws Throwable {
         EnumIniField enabled = new EnumIniField("enableKnockSpectrogram", 0, FieldType.INT,
             new EnumIniField.EnumKeyValueMap(Collections.emptyMap()), 0, 0);
-        IniFileModel ini = IniFileModelMocks.empty();
-        when(ini.getIniField("enableKnockSpectrogram")).thenReturn(enabled);
         BinaryProtocol bp = mock(BinaryProtocol.class);
         when(bp.getControllerConfiguration()).thenReturn(ConfigurationImageTestHelper.newLittleEndian(new byte[16]));
-
-        UIContext context = new UIContext();
-        context.iniFileState.setIniFileModelForTest(ini);
-        context.getLinkManager().setBinaryProtocolForTests(bp);
+        UIContext context = contextWithCaptureFlag(enabled, bp);
 
         String[] startStop = new String[2];
         SwingUtilities.invokeAndWait(() -> {
@@ -49,6 +47,46 @@ class KnockPaneViewSwitchTest {
 
         verify(bp, after(500).never()).uploadChanges(any());
         assertEquals(startStop[0], startStop[1], "Switching view leaves capture as it was");
+    }
+
+    /**
+     * The capture flag is read at its INI field width on connect: a one-byte packed flag
+     * (GPEC2A style: big-endian image, U08 bit field) agrees with {@link ConfigurationImage#readNumericValue}.
+     */
+    @Test
+    void readsPackedCaptureFlagOnConnect() throws Exception {
+        EnumIniField enabled = new EnumIniField("enableKnockSpectrogram", 0, FieldType.UINT8,
+            new EnumIniField.EnumKeyValueMap(Collections.emptyMap()), 5, 0);
+        // bit 5 is the capture flag: set in the first image, clear in the second
+        ConfigurationImage captureOn = new ConfigurationImage(new byte[]{0x20}, ByteOrder.BIG_ENDIAN);
+        ConfigurationImage captureOff = new ConfigurationImage(new byte[]{0x10}, ByteOrder.BIG_ENDIAN);
+        BinaryProtocol bp = mock(BinaryProtocol.class);
+        when(bp.getControllerConfiguration()).thenReturn(captureOn, captureOff);
+        UIContext context = contextWithCaptureFlag(enabled, bp);
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, captureOn.readNumericValue(enabled));
+            assertEquals(0, captureOff.readNumericValue(enabled));
+
+            KnockPane pane = new KnockPane(context);
+            AbstractButton captureButton = find(pane, KnockPane.START_CAPTURE);
+            assertFalse(captureButton.isEnabled());
+            pane.initFromEcu();
+            assertEquals(KnockPane.STOP_CAPTURE, captureButton.getText());
+            assertTrue(captureButton.isEnabled());
+            pane.initFromEcu();
+            assertEquals(KnockPane.START_CAPTURE, captureButton.getText());
+            assertTrue(captureButton.isEnabled());
+        });
+    }
+
+    private static UIContext contextWithCaptureFlag(EnumIniField enabled, BinaryProtocol bp) {
+        IniFileModel ini = IniFileModelMocks.empty();
+        when(ini.getIniField("enableKnockSpectrogram")).thenReturn(enabled);
+        UIContext context = new UIContext();
+        context.iniFileState.setIniFileModelForTest(ini);
+        context.getLinkManager().setBinaryProtocolForTests(bp);
+        return context;
     }
 
     private static AbstractButton find(KnockPane pane, String text) {

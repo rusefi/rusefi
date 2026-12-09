@@ -9,6 +9,8 @@ import com.rusefi.binaryprotocol.IniFileProvider;
 import com.rusefi.core.SignatureHelper;
 import com.rusefi.core.io.UnsupportedEcuInfo;
 import com.rusefi.core.RusEfiSignature;
+import com.rusefi.io.ConnectionStatusLogic;
+import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
@@ -153,6 +155,11 @@ public class UnsupportedEcuCardHostTest {
     public void differentCompatibleIdentityClearsStaleSessionMetadata() throws Exception {
         FakePortScanner scanner = new FakePortScanner();
         UnsupportedEcuCardHost host = createHost(scanner, new LinkManager());
+        PortResult old = spy(new PortResult(PORT, SerialPortType.EcuWithOpenblt));
+        doReturn(signature("board-a", "hash-a")).when(old).getSignature();
+        PortResult other = spy(new PortResult("COM8", SerialPortType.EcuWithOpenblt));
+        doReturn(signature("board-a", "hash-b")).when(other).getSignature();
+        scanner.fireHardwareChange(hardware(old, other));
         host.onCompatibleEcu(PORT, signature("board-a", "hash-a"));
         AtomicReference<PortResult> recovered = new AtomicReference<>();
         host.addCompatiblePortListener(recovered::set);
@@ -160,6 +167,48 @@ public class UnsupportedEcuCardHostTest {
         host.onCompatibleEcu(PORT, signature("board-a", "hash-b"));
 
         assertTrue(recovered.get().type == SerialPortType.EcuUnknown);
+    }
+
+    @Test
+    public void reconnectAfterFlashUsesTheNewlyDetectedApplicationOnTheSamePort() throws Exception {
+        // A firmware change need not change the port name or its type, so scanner listeners
+        // may not be notified even though getCurrentHardware() now contains a different build.
+        FakePortScanner scanner = spy(new FakePortScanner());
+        UnsupportedEcuCardHost host = createHost(scanner, new LinkManager());
+        host.onCompatibleEcu(PORT, signature("board-a", "july"));
+        PortResult september = spy(new PortResult(PORT, SerialPortType.EcuWithOpenblt));
+        doReturn(signature("board-a", "september")).when(september).getSignature();
+        doReturn(hardware(september)).when(scanner).getCurrentHardware();
+        AtomicReference<PortResult> recovered = new AtomicReference<>();
+        host.addCompatiblePortListener(recovered::set);
+
+        host.onCompatibleEcu(PORT, signature("board-a", "september"));
+        assertSame(september, recovered.get());
+        assertSame(september, scanner.cachedPorts.get(scanner.cachedPorts.size() - 1));
+    }
+
+    @Test
+    public void reconnectPublishesVerifiedPortWhenScannerAlreadyAnnouncedNewFirmware() throws Exception {
+        FakePortScanner scanner = new FakePortScanner();
+        UnsupportedEcuCardHost host = createHost(scanner, new LinkManager());
+        PortResult july = new PortResult(PORT, SerialPortType.EcuWithOpenblt);
+        DeviceSessionManager session = new DeviceSessionManager(new ConnectivityContext(scanner), july);
+        host.addCompatiblePortListener(session::setSessionPort);
+        host.onCompatibleEcu(PORT, signature("board-a", "july"));
+        PortResult september = spy(new PortResult(PORT, SerialPortType.EcuWithOpenblt));
+        doReturn(signature("board-a", "september")).when(september).getSignature();
+        ConnectionStatusValue previous = ConnectionStatusLogic.INSTANCE.getValue();
+        try {
+            ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.LOADING);
+            scanner.fireHardwareChange(hardware(september));
+            host.onCompatibleEcu(PORT, signature("board-a", "september"));
+            ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.CONNECTED);
+            session.refresh();
+            assertSame(september, scanner.cachedPorts.get(scanner.cachedPorts.size() - 1),
+                "the connected session must not re-cache its pre-flash port");
+        } finally {
+            ConnectionStatusLogic.INSTANCE.setValue(previous);
+        }
     }
 
     private static UnsupportedEcuCardHost createHost(FakePortScanner scanner, LinkManager linkManager)

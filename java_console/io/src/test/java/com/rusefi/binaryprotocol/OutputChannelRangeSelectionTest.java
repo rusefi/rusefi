@@ -126,6 +126,36 @@ public class OutputChannelRangeSelectionTest {
         assertEquals(set("rpm"), selection.getRequestedChannelRoots());
     }
 
+    @Test
+    void scatterUnionsOverlappingBytesAndSkipsGapsInEitherByteOrder() {
+        IniFileModel ini = ini(200, fields(field("flag", 2, 1), field("word", 2, 2),
+                field("array", 4, 9), field("counter", 120, 4)));
+        OutputChannelPollPlan plan = OutputChannelPollPlan.create(ini,
+                OutputChannelDemand.selective(set("counter", "flag", "array", "word"), 1));
+        for (java.nio.ByteOrder order : new java.nio.ByteOrder[]{
+                java.nio.ByteOrder.BIG_ENDIAN, java.nio.ByteOrder.LITTLE_ENDIAN}) {
+            java.nio.ByteBuffer table = java.nio.ByteBuffer.wrap(plan.scatterTable(order)).order(order);
+            for (int entry : new int[]{0x8002, 0x400a, 0x200c, 0x6078}) {
+                assertEquals(entry, Short.toUnsignedInt(table.getShort()));
+            }
+            assertEquals(256, table.capacity());
+            while (table.hasRemaining()) {
+                assertEquals(0, table.getShort());
+            }
+        }
+    }
+
+    @Test
+    void rangesRemainAvailableWhenTheScatterTableCannotRepresentDemand() {
+        for (IniField field : new IniField[]{field("signal", 0x2000, 1), field("signal", 0, 128 * 8 + 1)}) {
+            OutputChannelPollPlan plan = OutputChannelPollPlan.create(ini(10000, fields(field)),
+                    OutputChannelDemand.selective(set("signal"), 1));
+            assertTrue(plan.getScatterEntries().isEmpty());
+            assertEquals(Collections.singletonList(new OutputChannelPollPlan.Range(field.getOffset(), field.getSize())),
+                    plan.getRanges());
+        }
+    }
+
     private static IniFileModel ini(int blockSize, Map<String, IniField> outputChannels) {
         IniFileModel ini = mock(IniFileModel.class);
         IniFileMetaInfo meta = mock(IniFileMetaInfo.class);

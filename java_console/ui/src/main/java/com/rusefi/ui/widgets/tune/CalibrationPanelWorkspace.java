@@ -38,11 +38,13 @@ public final class CalibrationPanelWorkspace {
     private final Node tableOrientationConfig;
     private final CalibrationDialogWidget primary;
     private final JScrollPane primaryScroll;
-    private final DetachPanelLayer layer;
     private final Map<CalibrationPanelKey, DetachedPanel> panels = new LinkedHashMap<>();
     private final WindowFactory windowFactory;
     private final Supplier<List<Rectangle>> screens;
     private Consumer<ConfigurationImage> onConfigChange = image -> { };
+    private Runnable undoBoundary = () -> { };
+    /** [tag:tune_undo_keys] Gives each page window the tune's Ctrl+Z / Ctrl+Y. */
+    private Consumer<JComponent> undoKeys = host -> { };
     private Supplier<ConfigurationImage> burnedImage = () -> null;
     private PinoutLink onShowInPinout = value -> { };
     /** Passes show and preview on to whichever link is set when the button is used. */
@@ -103,10 +105,13 @@ public final class CalibrationPanelWorkspace {
         this.screens = screens;
         primary = new CalibrationDialogWidget(uiContext, this.tableOrientationConfig);
         primaryScroll = new JScrollPane(primary.getViewportPane());
-        layer = new DetachPanelLayer(primaryScroll, primary.getPanelFrame(), this::detachCurrentPanel);
+        primary.setDetachAction(this::detachCurrentPanel);
+        // [tag:page_title_bar] detached windows show the name in their own title bar
+        primary.setPageTitles(CalibrationPanelWorkspace::panelTitle);
         primary.setOnViewChanged(this::primaryViewChanged);
         primary.setOnTableOrientationChange(() -> orientationChanged(primary));
         primary.setOnConfigChange(changed -> edited(primary, changed));
+        primary.setOnUndoBoundary(() -> undoBoundary.run());
         primary.setOnShowInPinout(pinoutLink);
         primary.setSettingOpener(settingOpener);
         for (int i = 0; i < this.config.getIntProperty("count", 0); i++) {
@@ -119,10 +124,10 @@ public final class CalibrationPanelWorkspace {
                     saved.getIntProperty("width", 800), saved.getIntProperty("height", 600))));
             }
         }
-        layer.getContent().addHierarchyListener(event -> {
+        primaryScroll.addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0
-                    && layer.getContent().isShowing()) {
-                restore(SwingUtilities.getWindowAncestor(layer.getContent()));
+                    && primaryScroll.isShowing()) {
+                restore(SwingUtilities.getWindowAncestor(primaryScroll));
             }
         });
     }
@@ -132,11 +137,21 @@ public final class CalibrationPanelWorkspace {
     }
 
     public JComponent getContent() {
-        return layer.getContent();
+        return primaryScroll;
     }
 
     public void setOnConfigChange(Consumer<ConfigurationImage> listener) {
         onConfigChange = listener;
+    }
+
+    /** [tag:undo_boundary] Ends the current undo step, for the main page and every detached panel. */
+    /** [tag:tune_undo_keys] Installs the tune's undo keys on the content of each page window opened from now on. */
+    public void setUndoKeys(Consumer<JComponent> undoKeys) {
+        this.undoKeys = undoKeys == null ? host -> { } : undoKeys;
+    }
+
+    public void setOnUndoBoundary(Runnable undoBoundary) {
+        this.undoBoundary = undoBoundary == null ? () -> { } : undoBoundary;
     }
 
     /** [tag:unburned_marks] The last burned tune, for the main page and every detached panel. */
@@ -212,7 +227,7 @@ public final class CalibrationPanelWorkspace {
         image = currentImage;
         primaryKey = currentKey;
         detachedImageContent = copyContent(currentImage);
-        layer.setAvailable(image != null && new CalibrationPanelKey(primary.getCurrentKey()).isSupported(ini));
+        primary.setDetachAvailable(image != null && new CalibrationPanelKey(primary.getCurrentKey()).isSupported(ini));
         if (!onlyNavigated) {
             refreshDetached(null);
         }
@@ -418,7 +433,10 @@ public final class CalibrationPanelWorkspace {
     private void openPanel(DetachedPanel panel, Point position, Rectangle screen) {
         panel.widget = new CalibrationDialogWidget(uiContext, tableOrientationConfig);
         panel.scroll = new JScrollPane(panel.widget.getViewportPane());
+        // its own window, out of reach of the Tuning toolbar's keys
+        undoKeys.accept(panel.scroll);
         panel.widget.setOnConfigChange(changed -> edited(panel.widget, changed));
+        panel.widget.setOnUndoBoundary(() -> undoBoundary.run());
         CalibrationDialogWidget widget = panel.widget;
         panel.widget.setOnTableOrientationChange(() -> orientationChanged(widget));
         panel.widget.setOnShowInPinout(pinoutLink);
@@ -448,18 +466,19 @@ public final class CalibrationPanelWorkspace {
     }
 
     private String title(CalibrationPanelKey key) {
-        return panelTitle(key.name) + (key.ownContent ? " — General" : "");
+        return panelTitle(ini, key.name) + (key.ownContent ? " — General" : "");
     }
 
-    private String panelTitle(String key) {
+    /** The name a page goes by: its window title, and the title in its header line. */
+    static String panelTitle(IniFileModel ini, String key) {
         if (ini.getDialogs().containsKey(key)) {
-            String title = namedTitle(key);
+            String title = namedTitle(ini, key);
             if (title != null) {
                 return title;
             }
             // Anonymous layout groups still need a useful window title after splitting.
             for (DialogModel parent : ini.getDialogs().values()) {
-                String parentTitle = namedTitle(parent.getKey());
+                String parentTitle = namedTitle(ini, parent.getKey());
                 if (parentTitle == null) {
                     continue;
                 }
@@ -479,7 +498,7 @@ public final class CalibrationPanelWorkspace {
      * A dialog's own title, or else the label of the menu entry that opens it: layout dialogs such as
      * {@code triggerConfiguration} are declared with an empty title and named only by their menu entry.
      */
-    private String namedTitle(String dialogKey) {
+    private static String namedTitle(IniFileModel ini, String dialogKey) {
         DialogModel dialog = ini.getDialogs().get(dialogKey);
         String title = dialog == null ? null : dialog.getUiName();
         if (title != null && !title.trim().isEmpty()) {
@@ -619,7 +638,6 @@ public final class CalibrationPanelWorkspace {
             panel.dispose();
         }
         primary.destroy();
-        layer.getContent().setUI(null);
     }
 
     static Rectangle fitBounds(Rectangle bounds, List<Rectangle> screens) {

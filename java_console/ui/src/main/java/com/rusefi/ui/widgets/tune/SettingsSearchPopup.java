@@ -223,6 +223,8 @@ public final class SettingsSearchPopup {
      * leaves a match below the fold as the last visible row.
      */
     private void showAtTop(TreePath choice) {
+        // Update the filtered tree's size before scrollbar limits can clamp the new position.
+        scroll.getViewport().doLayout();
         Rectangle row = tree.getPathBounds(choice);
         if (row == null) {
             return;

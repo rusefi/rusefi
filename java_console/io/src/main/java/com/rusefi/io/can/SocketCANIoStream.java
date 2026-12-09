@@ -7,7 +7,8 @@ import com.rusefi.uds.CanConnector;
 import com.rusefi.util.HexBinary;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.can.isotp.IsoTpCanDecoder;
-import com.rusefi.io.can.isotp.IsoTpConnector;
+import com.rusefi.io.can.isotp.FlowControlledIsoTpConnector;
+import com.rusefi.io.can.isotp.DefaultFlowControl;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.tcp.BinaryProtocolServer;
 import org.jetbrains.annotations.Nullable;
@@ -29,11 +30,18 @@ public class SocketCANIoStream extends AbstractIoStream {
     private final IsoTpCanDecoder canDecoder = new IsoTpCanDecoder() {
         @Override
         protected void onTpFirstFrame() {
-            sendCanPacket(FLOW_CONTROL);
+            sendCanPacket(DefaultFlowControl.configuredFlowControl());
+        }
+
+        @Override
+        protected int flowControlBlockSize() {
+            return DefaultFlowControl.configuredBlockSize();
         }
     };
 
-    private final IsoTpConnector isoTpConnector = new IsoTpConnector(CAN_ECU_SERIAL_RX_ID) {
+    private final CanTuningAnnouncement tuningAnnouncement = new CanTuningAnnouncement();
+
+    private final FlowControlledIsoTpConnector isoTpConnector = new FlowControlledIsoTpConnector(CAN_ECU_SERIAL_RX_ID) {
         @Override
         public void sendCanData(byte[] total) {
             sendCanPacket(total);
@@ -65,12 +73,19 @@ public class SocketCANIoStream extends AbstractIoStream {
 
     @Nullable
     public static SocketCANIoStream create() {
-        return new SocketCANIoStream();
+        SocketCANIoStream stream = new SocketCANIoStream();
+        log.info(CanTuningIds.openedMessage("SocketCAN " + SocketCANHelper.deviceName()));
+        return stream;
     }
 
     @Override
     public void write(byte[] bytes) throws IOException {
-        IsoTpConnector.sendStrategy(bytes, isoTpConnector);
+        try {
+            isoTpConnector.write(bytes);
+        } catch (IOException | RuntimeException e) {
+            close();
+            throw e;
+        }
     }
 
     @Override
@@ -85,9 +100,17 @@ public class SocketCANIoStream extends AbstractIoStream {
     void readOnePacket(DataListener listener) {
         try {
             CanConnector.CanPacket rx = SocketCANHelper.read(socket);
+            // A 29-bit value: only an extended frame can carry this ID.
+            if (rx.id() == CanTuningAnnouncement.ADDRESS.getId()) {
+                tuningAnnouncement.onFrame(rx.payload());
+                return;
+            }
             if (rx.id() != CAN_ECU_SERIAL_TX_ID) {
                 if (log.debugEnabled())
                     log.debug("Skipping non " + String.format("%X", CAN_ECU_SERIAL_TX_ID) + " packet: " + String.format("%X", rx.id()));
+                return;
+            }
+            if (isoTpConnector.acceptFlowControl(rx.payload())) {
                 return;
             }
             byte[] decode = canDecoder.decodePacket(rx.payload());
@@ -105,6 +128,7 @@ public class SocketCANIoStream extends AbstractIoStream {
         if (isClosed())
             return;
 
+        isoTpConnector.close();
         super.close();
         try {
             socket.close();

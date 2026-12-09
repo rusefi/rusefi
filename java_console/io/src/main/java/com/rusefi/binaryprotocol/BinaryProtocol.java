@@ -6,10 +6,14 @@ import com.opensr5.ConfigurationImageMetaVersion0_0;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageWithMeta;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.field.ArrayIniField;
+import com.opensr5.ini.field.EnumIniField;
+import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.OrdinalOutOfRangeException;
 import com.opensr5.io.DataListener;
 import com.rusefi.ConfigurationImageDiff;
 import com.rusefi.NamedThreadFactory;
+import com.rusefi.config.FieldType;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.test.Bug3923;
@@ -24,8 +28,10 @@ import com.rusefi.core.io.BundleInfo;
 import com.rusefi.core.io.BundleUtil;
 import com.rusefi.core.io.UnsupportedEcuInfo;
 import com.rusefi.core.net.ConnectionAndMeta;
+import com.rusefi.core.net.PropertiesHolder;
 import com.rusefi.io.*;
 import com.rusefi.io.can.PCanIoStream;
+import com.rusefi.io.can.SocketCANIoStream;
 import com.rusefi.io.commands.*;
 import com.rusefi.io.tcp.TcpIoStream;
 import com.rusefi.ui.livedocs.LiveDocsRegistry;
@@ -39,10 +45,14 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.BitSet;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
+import java.util.concurrent.locks.LockSupport;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.binaryprotocol.IoHelper.*;
@@ -63,12 +73,17 @@ public class BinaryProtocol {
     public static final String CONFIG_ERROR_CHANNEL = "hasCriticalError";
     private static final Logging log = getLogging(BinaryProtocol.class);
     private static final ThreadFactory THREAD_FACTORY = new NamedThreadFactory("ECU text pull", true);
+    private static final int REMOTE_OUTPUT_COALESCE_MAX_GAP_BYTES = 96;
     // Intended for high-latency TCP links to firmware built with CUSTOM_TS_BUFFER_SIZE.
     private static final Integer BLOCKING_FACTOR_OVERRIDE = Integer.getInteger("blockingFactorOverride");
     private static final AtomicLong NEXT_CONNECTION_GENERATION = new AtomicLong();
 
     static long nextConnectionGeneration() {
         return NEXT_CONNECTION_GENERATION.incrementAndGet();
+    }
+
+    public long getConnectionGeneration() {
+        return connectionGeneration;
     }
 
     private final LinkManager linkManager;
@@ -79,15 +94,33 @@ public class BinaryProtocol {
     private final Object publicationLock = new Object();
     private final Integer blockingFactorOverride;
     private final LongSupplier currentTimeMillis;
-    private boolean isBurnPending;
+    private boolean mainPageBurnPending;
+    private static final int SCATTER_PAGE = 0x0100;
+    private static final int MAX_FRESH_SCATTER_PROBES = 3;
+    private Boolean scatterSupported;
+    private long scatterRetryAfterMillis;
+    private int freshScatterProbeAttempts;
+    private List<OutputChannelPollPlan.Range> installedScatterEntries;
+    private boolean remoteOutputBatchTimedOut;
+    private boolean remoteOutputTextBatchFailed;
+    private volatile OwnerOutputStream ownerOutputStream;
+    private volatile OutputChannelSnapshot latestStreamSnapshot;
+    private volatile OutputChannelPollPlan operatorStreamPlan;
+    private IniFileModel cachedPlanIni;
+    private OutputChannelDemand cachedPlanDemand;
+    private OutputChannelPollPlan cachedOutputPlan;
+    private OutputChannelPollPlan cachedStreamRequestPlan;
+    private byte[] cachedStreamRequest;
     private long lastOutputFallbackGeneration = Long.MIN_VALUE;
-    private volatile boolean lastOutputPollWasFull = true;
-    private long nextTextPullNanos;
+    private volatile int outputPollPeriodMillis = Timeouts.FULL_OUTPUT_CHANNEL_PULL_PERIOD;
+    private volatile boolean lastOutputPollPacked;
+    private long lastTextPullNanos = System.nanoTime()
+        - TimeUnit.MILLISECONDS.toNanos(Timeouts.REMOTE_BACKGROUND_TEXT_PULL_PERIOD);
     private long nextConfigErrorReadNanos;
     private boolean configErrorReadScheduled;
     private volatile String configErrorMessage;
     public String signature;
-    public boolean isGoodOutputChannels;
+    public volatile boolean isGoodOutputChannels;
     // NotNull once connected
     private IniFileModel iniFile;
 
@@ -177,7 +210,11 @@ public class BinaryProtocol {
         // Scanner probes (notifyGlobalStatusOnClose=false) own neither the global connection
         // status nor its sensor readings. Closing one must leave the active console data intact.
         stream.addCloseListener(() -> {
+            linkManager.stopRemoteOutputs(this);
+            ownerOutputStream = null;
             synchronized (publicationLock) {
+                operatorStreamPlan = null;
+                latestStreamSnapshot = null;
                 if (linkManager.getNotifyGlobalStatusOnClose()) {
                     ConnectionStatusLogic.INSTANCE.setValue(ConnectionStatusValue.NOT_CONNECTED);
                     SensorCentral.getInstance().reset();
@@ -226,6 +263,9 @@ public class BinaryProtocol {
         try {
             f.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof OwnerMutationGate.MutationBlockedException) {
+                throw (OwnerMutationGate.MutationBlockedException) e.getCause();
+            }
             throw new IllegalStateException(e);
         } catch (TimeoutException e) {
             log.error("timeout sending [" + command + "] giving up: " + e);
@@ -290,23 +330,41 @@ public class BinaryProtocol {
             linkManager.getConnectedEcuTarget().set(ecuSignature.getBundleTarget());
         }
 
+        String port = linkManager.getLastTriedPort();
+        java.util.function.BooleanSupplier connectionCurrent = () -> !isClosed()
+            && Objects.equals(port, linkManager.getLastTriedPort());
         try {
-            String port = linkManager.getLastTriedPort();
             linkManager.onIniResolutionStarted(port);
             iniFile = Objects.requireNonNull(
-                iniFileProvider.provide(signature, port, connectionGeneration,
-                    () -> !isClosed()
-                        && Objects.equals(port, linkManager.getLastTriedPort())));
+                iniFileProvider.provide(signature, port, connectionGeneration, connectionCurrent));
             linkManager.clearMissingIniFailure();
             // SensorLogger is in the UI module, we can't easily access it from the IO module if it's not on the classpath
             // However, BinaryProtocol is often used in the context where UI is also present.
             // Let's check if we can use reflection or if there is a better way.
             // For now, let's try to fix the import or use the full name if it's available.
         } catch (IniNotFoundException e) {
-            log.info("INI not found for signature: " + signature);
-            linkManager.recordMissingIniFailure(signature);
-            close();
-            return "Failed to located .ini";
+            // #10349: the usual paths (bundle, cache, download) had no match. Pull the
+            // .ini straight from the ECU's embedded filesystem image over the live link.
+            if (!connectionCurrent.getAsBoolean()
+                    || (e instanceof IniNotFoundException && isIniLookupCancelled((IniNotFoundException) e))) {
+                iniFileProvider.finishProgress(signature, port, connectionGeneration, connectionCurrent);
+                return "INI lookup cancelled because the connection is no longer current";
+            }
+            log.info("INI not found for signature: " + signature + ", pulling it from the ECU");
+            try {
+                iniFile = Objects.requireNonNull(downloadIniFromEcu(signature, port, connectionCurrent));
+                linkManager.clearMissingIniFailure();
+            } catch (Throwable ecuPull) {
+                log.info("Could not pull .ini from the ECU: " + ecuPull);
+                if (!connectionCurrent.getAsBoolean()) {
+                    return "INI lookup cancelled because the connection is no longer current";
+                }
+                iniFileProvider.finishProgress(signature, port, connectionGeneration, connectionCurrent);
+                iniFileProvider.requestManualPicker(signature, port, connectionGeneration, connectionCurrent);
+                linkManager.recordMissingIniFailure(signature);
+                close();
+                return "Failed to located .ini";
+            }
         }
         if (isSinglePageController()) {
             log.info("*** COMPATIBILITY MODE: older single-page firmware");
@@ -336,51 +394,212 @@ public class BinaryProtocol {
         return null;
     }
 
-    private void startPullThread(final DataListener textListener) {
+    /**
+     * #10349: pull the .ini from the ECU's embedded filesystem image over the live
+     * link. The provider caches and resolves the extracted INI.
+     */
+    @NotNull
+    private IniFileModel downloadIniFromEcu(String signature, String port,
+                                            java.util.function.BooleanSupplier connectionCurrent)
+            throws IOException, IniNotFoundException {
+        final com.rusefi.ui.StatusConsumer status = iniFileProvider.getStatusConsumer();
+        checkIniConnectionCurrent(connectionCurrent);
+        status.logLine("No local .ini for " + signature + "; downloading it from the ECU over CAN...");
+        reportIniProgress(signature, port, connectionCurrent,
+            com.opensr5.ini.IniLocator.LookupStage.ECU_IMAGE_SIZE, 0, 0);
+        final int[] lastShownPct = {-1};
+        byte[] image = FsImageReader.readImage(this, new FsImageReader.ProgressListener() {
+            @Override
+            public void onProgress(int bytesRead, int totalBytes) {
+                int pct = totalBytes > 0 ? (int) (bytesRead * 100L / totalBytes) : 0;
+                // throttle to whole-percent changes so the UI isn't flooded (~38 chunks of 4 KB)
+                if (pct != lastShownPct[0]) {
+                    lastShownPct[0] = pct;
+                    status.logLine(String.format("Downloading .ini from ECU: %d%% (%d / %d bytes)",
+                            pct, bytesRead, totalBytes));
+                }
+                reportIniProgress(signature, port, connectionCurrent,
+                    com.opensr5.ini.IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD, bytesRead, totalBytes);
+            }
+
+            @Override
+            public void onVerifying() {
+                reportIniProgress(signature, port, connectionCurrent,
+                    com.opensr5.ini.IniLocator.LookupStage.ECU_IMAGE_VERIFY, 0, 0);
+                status.logLine("Verifying ECU filesystem image CRC...");
+            }
+        });
+        checkIniConnectionCurrent(connectionCurrent);
+        reportIniProgress(signature, port, connectionCurrent,
+            com.opensr5.ini.IniLocator.LookupStage.ECU_INI_EXTRACTION, 0, 0);
+        status.logLine("Extracting .ini from the ECU image...");
+        byte[] iniBytes = CanIniDownloader.extractIni(image);
+        checkIniConnectionCurrent(connectionCurrent);
+        reportIniProgress(signature, port, connectionCurrent,
+            com.opensr5.ini.IniLocator.LookupStage.ECU_INI_LOADING, 0, 0);
+        java.io.File tmp = java.io.File.createTempFile("rusefi_ecu_", ".ini");
+        tmp.deleteOnExit();
+        java.nio.file.Files.write(tmp.toPath(), iniBytes);
+        log.info("Pulled " + iniBytes.length + " .ini bytes from the ECU, caching for " + signature);
+        status.logLine("Got .ini from the ECU (" + iniBytes.length + " bytes), caching for " + signature);
+        // so subsequent connects resolve it without any download or prompt
+        SignatureHelper.importIntoCache(signature, tmp);
+        return iniFileProvider.provide(signature, port, connectionGeneration, connectionCurrent);
+    }
+
+    private static void checkIniConnectionCurrent(java.util.function.BooleanSupplier connectionCurrent)
+            throws IniNotFoundException {
+        if (!connectionCurrent.getAsBoolean()) {
+            throw new IniNotFoundException("INI lookup cancelled because the connection is no longer current");
+        }
+    }
+
+    private static boolean isIniLookupCancelled(IniNotFoundException error) {
+        return error.getMessage() != null && error.getMessage().startsWith("INI lookup cancelled");
+    }
+
+    private void reportIniProgress(String signature, String port,
+                                   java.util.function.BooleanSupplier connectionCurrent,
+                                   com.opensr5.ini.IniLocator.LookupStage stage, int completed, int total) {
+        iniFileProvider.reportProgress(signature, port, connectionGeneration, connectionCurrent, stage, completed, total);
+    }
+
+    Thread startPullThread(final DataListener textListener) {
         if (!linkManager.COMMUNICATION_QUEUE.isEmpty()) {
             log.info("Current queue size: " + linkManager.COMMUNICATION_QUEUE.size());
         }
-        Runnable textPull = new Runnable() {
-            @Override
-            public void run() {
-                Future<?> pendingPoll = null;
+        Thread tr = THREAD_FACTORY.newThread(() -> {
+            Thread schedulerThread = Thread.currentThread();
+            stream.addCloseListener(schedulerThread::interrupt);
+            Future<?> pendingPoll = null;
+            AtomicLong nextPollDeadline = new AtomicLong();
+            try {
                 while (!stream.isClosed()) {
-                    if ((pendingPoll == null || pendingPoll.isDone())
-                            && linkManager.COMMUNICATION_QUEUE.isEmpty() && linkManager.getNeedPullData()) {
-                        pendingPoll = linkManager.submit(new Runnable() {
-                            @Override
-                            public void run() {
-                                isGoodOutputChannels = requestOutputChannels();
-                                log.debug("requestOutputChannels " + isGoodOutputChannels);
-                                if (isGoodOutputChannels)
-                                    HeartBeatListeners.onDataArrived();
-                                binaryProtocolLogger.compositeLogic(BinaryProtocol.this);
-                                long now = System.nanoTime();
-                                if (linkManager.isNeedPullText() && now >= nextTextPullNanos) {
-                                    nextTextPullNanos = now + TimeUnit.MILLISECONDS.toNanos(Timeouts.TEXT_PULL_PERIOD);
-                                    String text = requestPendingTextMessages();
-                                    if (text != null) {
-                                        textListener.onDataArrived((text + "\r\n").getBytes());
-                                        log.debug("textListener");
-                                    }
-                                }
-
-                                if (linkManager.isNeedPullLiveData()) {
-                                    LiveDocsRegistry.LiveDataProvider liveDataProvider = LiveDocsRegistry.getLiveDataProvider();
-                                    LiveDocsRegistry.INSTANCE.refresh(liveDataProvider);
-                                }
-                            }
-                        });
+                    if (!linkManager.getNeedPullData() || !linkManager.COMMUNICATION_QUEUE.isEmpty()) {
+                        TimeUnit.MILLISECONDS.sleep(Math.max(1, getOutputPollPeriodMillis()));
+                        continue;
                     }
-                    sleep(lastOutputPollWasFull
-                        ? Timeouts.FULL_OUTPUT_CHANNEL_PULL_PERIOD
-                        : Timeouts.OUTPUT_CHANNEL_PULL_PERIOD);
+                    long submitted = System.nanoTime();
+                    pendingPoll = linkManager.submit(() -> {
+                        lastOutputPollPacked = false;
+                        long started = System.nanoTime();
+                        try {
+                            pollOutputsAndText(textListener);
+                            if (linkManager.isNeedPullLiveData()) {
+                                LiveDocsRegistry.INSTANCE.refresh(LiveDocsRegistry.getLiveDataProvider());
+                            }
+                        } finally {
+                            long now = System.nanoTime();
+                            long period = TimeUnit.MILLISECONDS.toNanos(getOutputPollPeriodMillis());
+                            // Ordinary polls stay on period ticks. Packed polls never wait for a missed tick.
+                            long deadline = started + period;
+                            if (!lastOutputPollPacked && period > 0) {
+                                deadline = now + period - (now - submitted) % period;
+                            }
+                            nextPollDeadline.set(deadline);
+                        }
+                    });
+                    observePollCompletion(pendingPoll);
+                    pendingPoll = null;
+                    parkUntil(nextPollDeadline.get());
                 }
-                log.info("Port shutdown: Stopping text pull");
+            } catch (InterruptedException ignored) {
+                // Disconnect interrupts scheduler waits, including while the communication worker is stuck.
+            } finally {
+                if (pendingPoll != null && !pendingPoll.isDone()) {
+                    pendingPoll.cancel(true);
+                }
             }
-        };
-        Thread tr = THREAD_FACTORY.newThread(textPull);
+            log.info("Port shutdown: Stopping text pull");
+        });
         tr.start();
+        return tr;
+    }
+
+    void setOutputPollPeriodForUnitTest(int millis) {
+        outputPollPeriodMillis = millis;
+    }
+
+    void markOutputPollPacked() {
+        lastOutputPollPacked = true;
+    }
+
+    private void observePollCompletion(Future<?> poll) throws InterruptedException {
+        try {
+            poll.get();
+        } catch (ExecutionException e) {
+            log.error("Output poll failed", e.getCause());
+        } catch (CancellationException ignored) {
+            // Closing the stream may cancel a queued poll.
+        }
+    }
+
+    private void parkUntil(long deadlineNanos) throws InterruptedException {
+        while (!stream.isClosed()) {
+            long remaining = deadlineNanos - System.nanoTime();
+            if (remaining <= 0) {
+                return;
+            }
+            LockSupport.parkNanos(this, remaining);
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+        }
+    }
+
+    int getOutputPollPeriodMillis() {
+        return outputPollPeriodMillis;
+    }
+
+    private static int normalPollPeriodMillis(OutputChannelPollPlan plan) {
+        return plan.isFull() ? Timeouts.FULL_OUTPUT_CHANNEL_PULL_PERIOD : Timeouts.OUTPUT_CHANNEL_PULL_PERIOD;
+    }
+
+    void pollOutputsAndText(DataListener textListener) {
+        long start = System.nanoTime();
+        OutputChannelDemand demand = currentOutputDemand();
+        if (pollingWithStream(demand)) {
+            outputPollPeriodMillis = normalPollPeriodMillis(streamPlan(demand));
+            // Sample publication continues while the communication executor services text and edits.
+            OutputChannelSnapshot snapshot = latestStreamSnapshot;
+            if (snapshot != null) {
+                updateConfigError(snapshot, start);
+            }
+            binaryProtocolLogger.compositeLogic(this);
+            pollPendingText(textListener, start);
+            return;
+        }
+        boolean canCombine = linkManager.canBatchRemoteOutputText() && !remoteOutputBatchTimedOut && !remoteOutputTextBatchFailed;
+        DataListener batchText = canCombine && isTextDue(start) ? textListener : null;
+        isGoodOutputChannels = requestOutputChannels(demand, batchText);
+        log.debug("requestOutputChannels " + isGoodOutputChannels);
+        if (isGoodOutputChannels) {
+            onConsoleLinkDataArrived();
+        }
+        binaryProtocolLogger.compositeLogic(this);
+        // Use one due-time decision per combined poll, even if the round trip takes longer than the period.
+        pollPendingText(textListener, canCombine ? start : System.nanoTime());
+    }
+
+    private boolean isTextDue(long now) {
+        // Compare with the last request so opening Messages doesn't inherit the background delay.
+        return linkManager.isNeedPullText()
+            && now - lastTextPullNanos >= TimeUnit.MILLISECONDS.toNanos(linkManager.getTextPullPeriodMillis());
+    }
+
+    void pollPendingText(DataListener textListener, long now) {
+        if (!isTextDue(now)) {
+            return;
+        }
+        lastTextPullNanos = now;
+        String text = requestPendingTextMessages();
+        if (text != null) {
+            deliverText(textListener, text);
+        }
+    }
+
+    private static void deliverText(DataListener listener, String text) {
+        listener.onDataArrived((text + "\r\n").getBytes());
     }
 
     private static void dropPending(IoStream stream) {
@@ -398,6 +617,10 @@ public class BinaryProtocol {
      */
     public void uploadChangesWithoutBurn(ConfigurationImage newVersion) {
         ConfigurationImage current = getControllerConfiguration();
+        if (current == null) {
+            throw new IllegalStateException(
+                "ECU configuration is not loaded. Wait for loading to finish or reconnect before applying changes.");
+        }
         if (current.getSize() != newVersion.getSize()) {
             throw new IllegalStateException("Calibration size mismatch: ECU has " + current.getSize()
                 + " bytes but image has " + newVersion.getSize()
@@ -564,9 +787,12 @@ public class BinaryProtocol {
                 if (stream.isClosed()) {
                     return ConfigurationImageWithMeta.VOID;
                 }
-                HeartBeatListeners.onDataArrived();
-                // Stay LOADING until the complete image passes CRC validation.
-                ConnectionStatusLogic.INSTANCE.markConnected();
+                // Scanner probes must not touch the console's watchdog or status. [tag:probe_heartbeat_isolation]
+                if (linkManager.getNotifyGlobalStatusOnClose()) {
+                    HeartBeatListeners.onDataArrived();
+                    // Stay LOADING until the complete image passes CRC validation.
+                    ConnectionStatusLogic.INSTANCE.markConnected();
+                }
             }
             System.arraycopy(response, 1, image.getContent(), offset, requestSize);
 
@@ -734,10 +960,6 @@ public class BinaryProtocol {
             // that's unusual - most of the protocol is LITTLE_ENDIAN
             bb.order(ByteOrder.BIG_ENDIAN);
             int crc32FromController = bb.getInt();
-            short crc16FromController = (short) crc32FromController;
-
-            log.info(String.format("rusEFI says tune CRC32 0x%x %d\n", crc32FromController, crc32FromController));
-            log.info(String.format("rusEFI says tune CRC16 0x%x %d\n", crc16FromController, crc16FromController));
             return crc32FromController;
         } else {
             return null;
@@ -768,14 +990,139 @@ public class BinaryProtocol {
      */
     public byte[] executeCommand(char opcode, byte[] packet, String msg, int timeoutMs) {
         linkManager.assertCommunicationThread();
+        try (OwnerMutationGate.Permit ignored = linkManager.enterBinaryCommandForDispatch(
+                null, opcode)) {
+            return exchangeCommand(opcode, packet, msg, timeoutMs);
+        }
+    }
+
+    private byte[] exchangeCommand(char opcode, byte[] packet, String msg, int timeoutMs) {
         byte[] response = doExecute(opcode, packet, msg, stream, timeoutMs);
         if (response != null) {
-            // any completed binary round trip proves the link is alive; without this a long
-            // operation monopolizing the communication thread (e.g. SD card file transfer)
-            // starves the output-channel poll and ConnectionWatchdog restarts a healthy link
-            HeartBeatListeners.onDataArrived();
+            // A completed round trip keeps the watchdog from restarting a healthy link
+            // during long operations that delay output polling.
+            onConsoleLinkDataArrived();
         }
         return response;
+    }
+
+    /**
+     * Feeds the console reconnect watchdog. Only the console's own link may do this: scanner probes
+     * re-read the ECU every few seconds while the console waits to reconnect, and their traffic would
+     * keep postponing the reconnect forever. [tag:probe_heartbeat_isolation]
+     */
+    private void onConsoleLinkDataArrived() {
+        if (linkManager.getNotifyGlobalStatusOnClose()) {
+            HeartBeatListeners.onDataArrived();
+        }
+    }
+
+    /**
+     * Applies one page-zero tune command using the owner link. A write is acknowledged
+     * only after the ECU confirms the expected RAM CRC. A burn uses the normal ECU reply.
+     */
+    public byte[] executeRemoteTuneCommand(char opcode, byte[] arguments, OwnerMutationGate.Lease lease,
+                                         OwnerMutationGate.OperationAuthorization authorization) {
+        linkManager.assertCommunicationThread();
+        ConfigurationImage expected = getControllerConfiguration();
+        if (authorization == null || lease == null || linkManager.getBinaryProtocol() != this
+                || expected == null || expected.getSize() > 0xffff || getIniFile() == null || isClosed()) {
+            return null;
+        }
+        boolean burn = opcode == Integration.TS_BURN_COMMAND;
+        if (burn) {
+            if (!Arrays.equals(arguments, isSinglePageController() ? new byte[0] : new byte[2])) {
+                return null;
+            }
+        } else if (opcode != Integration.TS_CHUNK_WRITE_COMMAND || !applyRemoteChunk(expected, arguments)) {
+            return null;
+        }
+
+        try (OwnerMutationGate.Permit ignored = linkManager.enterBinaryCommandForDispatch(authorization, opcode)) {
+            boolean confirmed = false;
+            try {
+                byte[] response = exchangeCommand(opcode, arguments, burn ? "remote burn" : "remote write",
+                    Timeouts.BINARY_IO_TIMEOUT);
+                int code = response != null && response.length == 1 ? extractCode(response) : -1;
+                if (code == Integration.TS_RESPONSE_CRC_FAILURE || code == Integration.TS_RESPONSE_FRAMING_ERROR
+                        || code == Integration.TS_RESPONSE_OUT_OF_RANGE || code == Integration.TS_RESPONSE_OVERRUN
+                        || code == Integration.TS_RESPONSE_UNDERRUN || code == Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND) {
+                    // A protocol error is an explicit rejection. Do not retry it here.
+                    confirmed = true;
+                    return response;
+                }
+                if (code != (burn ? Integration.TS_RESPONSE_BURN_OK : Integration.TS_RESPONSE_OK)) {
+                    return null;
+                }
+                if (burn) {
+                    mainPageBurnPending = false;
+                    state.setCachedImage(expected);
+                } else {
+                    if (!matchesEcuRam(expected)) {
+                        return null;
+                    }
+                    state.setConfigurationImage(expected);
+                    mainPageBurnPending = true;
+                }
+                confirmed = true;
+                return response;
+            } finally {
+                if (!confirmed) {
+                    lease.freezeAfterAmbiguousOutcome();
+                }
+            }
+        }
+    }
+
+    public boolean matchesEcuRam(ConfigurationImage expected) {
+        if (expected.getSize() > 0xffff) {
+            return false;
+        }
+        Integer crc = getValidatedCrcFromController(expected.getSize());
+        return crc != null && crc == IoHelper.getCrc32(expected.getContent());
+    }
+
+    public void adoptReviewedTune(ConfigurationImage verified) {
+        linkManager.assertCommunicationThread();
+        state.setConfigurationImage(verified);
+        // The owner reviewed RAM. Flash may still contain the previous tune.
+        mainPageBurnPending = true;
+    }
+
+    private boolean applyRemoteChunk(ConfigurationImage expected, byte[] arguments) {
+        boolean singlePage = isSinglePageController();
+        int headerSize = singlePage ? 4 : 6;
+        if (arguments.length <= headerSize) {
+            return false;
+        }
+        ByteBuffer header = ByteBuffer.wrap(arguments).order(getWireByteOrder());
+        if (!singlePage && header.getShort() != 0) {
+            return false;
+        }
+        int offset = Short.toUnsignedInt(header.getShort());
+        int count = Short.toUnsignedInt(header.getShort());
+        if (count != arguments.length - headerSize || count > getBlockingFactor()
+                || offset > expected.getSize() - count) {
+            return false;
+        }
+        System.arraycopy(arguments, headerSize, expected.getContent(), offset, count);
+        return true;
+    }
+
+    /**
+     * Conservative local read-only admission policy. Unknown and side-effecting
+     * opcodes require an explicit owner authorization while a lease is active.
+     */
+    public static boolean isReadOnlyOpcode(char opcode) {
+        return opcode == Integration.TS_HELLO_COMMAND
+            || opcode == Integration.TS_GET_FIRMWARE_VERSION
+            || opcode == Integration.TS_CRC_CHECK_COMMAND
+            || opcode == Integration.TS_CRC32_CHECK_COMMAND
+            || opcode == Integration.TS_READ_COMMAND
+            || opcode == Integration.TS_READ32_COMMAND
+            || opcode == Integration.TS_OUTPUT_COMMAND
+            || opcode == Integration.TS_GET_TEXT
+            || opcode == Integration.TS_GET_CONFIG_ERROR;
     }
 
     private static byte @Nullable [] doExecute(char opcode, byte[] packet, String msg, IoStream stream, int timeoutMs) {
@@ -821,6 +1168,9 @@ public class BinaryProtocol {
     }
 
     public void writeInBlocks(byte[] content, int contentOffset, int ecuOffset, int size, int page) {
+        if (page == SCATTER_PAGE) {
+            installedScatterEntries = null;
+        }
         int idx = 0;
         int remaining;
         int blockingFactor = getBlockingFactor();
@@ -845,6 +1195,9 @@ public class BinaryProtocol {
 
             byte[] response = executeCommand(Integration.TS_CHUNK_WRITE_COMMAND, packet, "writeImage");
             if (!checkResponseCode(response) || response.length != 1) {
+                if (linkManager.isRemoteSupportOperator()) {
+                    break;
+                }
                 if (response == null) {
                     log.error("writeData: null response Something is wrong, retrying...");
                 } else if (response.length == 0) {
@@ -858,8 +1211,8 @@ public class BinaryProtocol {
                 // Only an acknowledged main-page write advances our RAM comparison image.
                 // The separately cached loaded baseline remains unchanged.
                 state.recordPage0Write(content, contentOffset, ecuOffset, size);
+                mainPageBurnPending = true;
             }
-            isBurnPending = true;
             return;
         }
         stream.close();
@@ -871,7 +1224,7 @@ public class BinaryProtocol {
         if (stream.isClosed()) {
             throw new IllegalStateException("ECU connection is closed; cannot burn configuration");
         }
-        if (!isBurnPending)
+        if (!mainPageBurnPending)
             return;
         log.info("Need to burn");
 
@@ -879,8 +1232,11 @@ public class BinaryProtocol {
         while (!stream.isClosed() && (System.currentTimeMillis() - start < Timeouts.BINARY_IO_TIMEOUT)) {
             if (BurnCommand.execute(this)) {
                 log.info("BURN OK");
-                isBurnPending = false;
+                mainPageBurnPending = false;
                 return;
+            }
+            if (linkManager.isRemoteSupportOperator()) {
+                break;
             }
             log.warn("BURN HAS FAILED?! Will retry");
         }
@@ -893,8 +1249,8 @@ public class BinaryProtocol {
 
     public boolean burnPage(int pageIdentifier) {
         boolean result = BurnCommand.execute(this, pageIdentifier);
-        if (result) {
-            isBurnPending = false;
+        if (result && pageIdentifier == 0) {
+            mainPageBurnPending = false;
         }
         return result;
     }
@@ -985,56 +1341,369 @@ public class BinaryProtocol {
      * @return true if successful
      */
     public boolean requestOutputChannels() {
+        return requestOutputChannels(currentOutputDemand());
+    }
+
+    private OutputChannelDemand currentOutputDemand() {
         OutputChannelDemand demand = SensorCentral.getInstance().getOutputChannelDemand();
         if (linkManager.isNeedPullLiveData() && LiveDocsRegistry.INSTANCE.hasVisible()) {
             demand = OutputChannelDemand.full(demand.getGeneration());
         }
-        return requestOutputChannels(demand);
+        return demand;
+    }
+
+    private OutputChannelPollPlan outputPlan(OutputChannelDemand demand) {
+        if (cachedPlanIni != iniFile || cachedPlanDemand == null
+                || cachedPlanDemand.getGeneration() != demand.getGeneration()
+                || cachedPlanDemand.isFull() != demand.isFull()
+                || !cachedPlanDemand.getChannels().equals(demand.getChannels())) {
+            cachedPlanIni = iniFile;
+            cachedPlanDemand = demand;
+            cachedOutputPlan = OutputChannelPollPlan.create(iniFile, demand);
+            cachedStreamRequestPlan = null;
+            cachedStreamRequest = null;
+        }
+        return cachedOutputPlan;
+    }
+
+    OutputChannelPollPlan getOutputChannelPollPlanForTests(OutputChannelDemand demand) {
+        return outputPlan(demand);
+    }
+
+    /** Accessed only by the communication executor; resolving gauge expressions is unnecessary on every tick. */
+    private OutputChannelPollPlan streamPlan(OutputChannelDemand demand) {
+        OutputChannelPollPlan plan = outputPlan(demand);
+        if (cachedStreamRequestPlan != plan) {
+            List<OutputChannelPollPlan.Range> ranges = plan.getRanges();
+            cachedStreamRequest = RemoteSupportOutputBatch.dataSize(ranges) <= RemoteSupportOutputBatch.MAX_STREAM_DATA_BYTES
+                ? RemoteSupportOutputBatch.encode(ranges) : null;
+            cachedStreamRequestPlan = plan;
+        }
+        return plan;
+    }
+
+    private boolean pollingWithStream(OutputChannelDemand demand) {
+        OwnerOutputStream owner = ownerOutputStream;
+        if (owner != null && System.nanoTime() - owner.lastSuccess < TimeUnit.SECONDS.toNanos(2)) {
+            return true; // The timer samples the union of the local and remote views.
+        }
+        if (linkManager.supportsRemoteStream()) {
+            OutputChannelPollPlan plan = streamPlan(demand);
+            if (cachedStreamRequest != null) {
+                operatorStreamPlan = plan;
+                if (linkManager.streamRemoteOutputs(this, cachedStreamRequest,
+                        (time, bytes) -> acceptStreamSample(plan, demand, time, bytes))) {
+                    return true;
+                }
+            }
+        }
+        if (operatorStreamPlan != null) {
+            synchronized (publicationLock) {
+                operatorStreamPlan = null;
+                latestStreamSnapshot = null;
+            }
+            // Stop on an unsupported plan too. A timed-out subscription remains disabled for this connection.
+            linkManager.streamRemoteOutputs(this, null, null);
+        }
+        return false;
+    }
+
+    private void acceptStreamSample(OutputChannelPollPlan plan, OutputChannelDemand demand, long time, byte[] bytes) {
+        if (bytes.length != RemoteSupportOutputBatch.dataSize(plan.getRanges())) {
+            return;
+        }
+        byte[] outputs = new byte[iniFile.getMetaInfo().getOchBlockSize() + 1];
+        int from = 0;
+        for (OutputChannelPollPlan.Range range : plan.getRanges()) {
+            System.arraycopy(bytes, from, outputs, range.getOffset() + 1, range.getSize());
+            from += range.getSize();
+        }
+        synchronized (publicationLock) {
+            if (operatorStreamPlan != plan || stream.isClosed() || linkManager.getBinaryProtocol() != this
+                    || !linkManager.getNeedPullData()) {
+                return;
+            }
+            publishStreamSample(outputs, plan, demand, time);
+        }
+    }
+
+    /** Caller checks the connection and holds publicationLock, just as for an ordinary poll. */
+    private void publishStreamSample(byte[] outputs, OutputChannelPollPlan plan, OutputChannelDemand demand, long time) {
+        BitSet valid = new BitSet();
+        markRanges(valid, plan.getRanges());
+        OutputChannelSnapshot snapshot = new OutputChannelSnapshot(outputs, valid, demand.getChannels(),
+            plan.getGeneration(), plan.isFull(), time);
+        state.setCurrentOutputs(plan.isFull() ? outputs : null);
+        SensorCentral.getInstance().grabSensorValues(snapshot, getIniFile(), getControllerConfiguration());
+        latestStreamSnapshot = snapshot;
+        outputPollPeriodMillis = normalPollPeriodMillis(plan);
+        isGoodOutputChannels = true;
+        onConsoleLinkDataArrived();
+    }
+
+    private static void markRanges(BitSet valid, List<OutputChannelPollPlan.Range> ranges) {
+        for (OutputChannelPollPlan.Range range : ranges) {
+            valid.set(range.getOffset(), range.getOffset() + range.getSize());
+        }
+    }
+
+    private static final class OwnerOutputStream {
+        final List<OutputChannelPollPlan.Range> ranges;
+        final BiConsumer<Long, byte[]> sink;
+        long lastSuccess = System.nanoTime();
+
+        OwnerOutputStream(List<OutputChannelPollPlan.Range> ranges, BiConsumer<Long, byte[]> sink) {
+            this.ranges = ranges;
+            this.sink = sink;
+        }
+    }
+
+    /** Registers an output-only view on this ECU instance. Closing a retired registration cannot stop its successor. */
+    public AutoCloseable subscribeRemoteOutputs(byte[] request, BiConsumer<Long, byte[]> sink) {
+        if (iniFile == null || stream.isClosed() || request == null || sink == null) {
+            return null;
+        }
+        List<OutputChannelPollPlan.Range> ranges = RemoteSupportOutputBatch.decode(request, iniFile.getMetaInfo().getOchBlockSize());
+        if (ranges == null || RemoteSupportOutputBatch.dataSize(ranges) > RemoteSupportOutputBatch.MAX_STREAM_DATA_BYTES) {
+            return null;
+        }
+        OwnerOutputStream subscription = new OwnerOutputStream(ranges, sink);
+        synchronized (publicationLock) {
+            if (stream.isClosed()) {
+                return null;
+            }
+            ownerOutputStream = subscription;
+            latestStreamSnapshot = null;
+        }
+        return () -> {
+            synchronized (publicationLock) {
+                if (ownerOutputStream == subscription) {
+                    ownerOutputStream = null;
+                    latestStreamSnapshot = null;
+                }
+            }
+        };
+    }
+
+    /** One timer tick, on the owner ECU executor. Each read covers as many requested bytes as fit in one transaction. */
+    public boolean pollRemoteStreamIfDue() {
+        OwnerOutputStream subscription = ownerOutputStream;
+        if (subscription == null || stream.isClosed()) {
+            return false;
+        }
+        int chunk = getBlockingFactor();
+        if (chunk <= 0) {
+            return false;
+        }
+        BitSet needed = new BitSet();
+        markRanges(needed, subscription.ranges);
+        OutputChannelDemand localDemand = currentOutputDemand();
+        OutputChannelPollPlan localPlan = linkManager.getNeedPullData() ? streamPlan(localDemand) : null;
+        if (localPlan != null) {
+            markRanges(needed, localPlan.getRanges());
+        }
+        int blockSize = iniFile.getMetaInfo().getOchBlockSize();
+        byte[] outputs = new byte[blockSize + 1];
+        long time = currentTimeMillis.getAsLong();
+        for (int start = needed.nextSetBit(0); start >= 0;) {
+            int limit = start + Math.min(chunk, blockSize - start);
+            int end = needed.previousSetBit(limit - 1) + 1;
+            OutputChannelPollPlan.Range span = new OutputChannelPollPlan.Range(start, end - start);
+            if (!readOutputRange(span, outputs, start + 1, () -> ownerOutputStream == subscription && !stream.isClosed())) {
+                return false;
+            }
+            start = needed.nextSetBit(end);
+        }
+        byte[] packed = new byte[RemoteSupportOutputBatch.dataSize(subscription.ranges)];
+        int offset = 0;
+        for (OutputChannelPollPlan.Range range : subscription.ranges) {
+            System.arraycopy(outputs, range.getOffset() + 1, packed, offset, range.getSize());
+            offset += range.getSize();
+        }
+        synchronized (publicationLock) {
+            if (ownerOutputStream != subscription || stream.isClosed()) {
+                return false;
+            }
+            subscription.lastSuccess = System.nanoTime();
+            if (localPlan != null && linkManager.getNeedPullData()) {
+                publishStreamSample(outputs, localPlan, localDemand, time);
+            }
+        }
+        subscription.sink.accept(time, packed);
+        return true;
+    }
+
+    boolean supportsScatter() {
+        if (!(stream instanceof SocketCANIoStream || stream instanceof PCanIoStream)) {
+            return false;
+        }
+        return signature != null && signature.equals(iniFile.getSignature())
+            && !isSinglePageController()
+            && iniFile.findIniField("highSpeedOffsets").filter(field -> field instanceof ArrayIniField
+                && ((ArrayIniField) field).getType() == FieldType.UINT16 && field.getPageIndex() == SCATTER_PAGE
+                && field.getOffset() == 0 && field.getSize() == Short.BYTES * Integration.TS_SCATTER_OFFSETS_COUNT)
+                .isPresent();
+    }
+
+    private EnumIniField freshScatterFlag() {
+        IniField field = iniFile.getAllOutputChannels().get("supportsFreshScatter");
+        if (!(field instanceof EnumIniField)) {
+            return null;
+        }
+        EnumIniField bit = (EnumIniField) field;
+        if (!"supportsFreshScatter".equals(bit.getName()) || bit.getType() != FieldType.INT || bit.getBitSize0() != 0
+                || (bit.getEnums().size() != 0 && !bit.getEnums().isBitField())
+                || bit.getBitPosition() < 0 || bit.getBitPosition() >= Integer.SIZE
+                || bit.getOffset() < 0 || bit.getOffset() > iniFile.getMetaInfo().getOchBlockSize() - Integer.BYTES) {
+            return null;
+        }
+        return bit;
+    }
+
+    static boolean isFreshScatterEnabled(byte[] outputs, EnumIniField bit, ByteOrder order) {
+        if (outputs.length < bit.getSize()) {
+            return false;
+        }
+        int packed = ByteBuffer.wrap(outputs, 0, bit.getSize()).order(order).getInt();
+        return (packed & (1 << bit.getBitPosition())) != 0;
+    }
+
+    private boolean hasFreshScatter() {
+        if (scatterSupported != null) {
+            return scatterSupported;
+        }
+        // Older firmware can expose the table and even acknowledge '9' without refreshing its data.
+        EnumIniField bit = supportsScatter() ? freshScatterFlag() : null;
+        if (bit == null) {
+            scatterSupported = false;
+            return false;
+        }
+        freshScatterProbeAttempts++;
+        byte[] outputs = new byte[bit.getSize()];
+        if (!readOutputRange(new OutputChannelPollPlan.Range(bit.getOffset(), bit.getSize()), outputs, 0, () -> true)) {
+            if (freshScatterProbeAttempts == MAX_FRESH_SCATTER_PROBES) {
+                scatterSupported = false;
+            }
+            return false;
+        }
+        scatterSupported = isFreshScatterEnabled(outputs, bit, getWireByteOrder());
+        return scatterSupported;
+    }
+
+    private boolean readScatter(OutputChannelPollPlan plan, byte[] buffer, BitSet valid) {
+        List<OutputChannelPollPlan.Range> entries = plan.getScatterEntries();
+        if (entries.isEmpty() || linkManager.isRemoteSupportOperator()
+                || currentTimeMillis.getAsLong() < scatterRetryAfterMillis) {
+            return false;
+        }
+        int size = entries.stream().mapToInt(OutputChannelPollPlan.Range::getSize).sum();
+        if (size > getBlockingFactor() || !hasFreshScatter()) {
+            return false;
+        }
+        try {
+            if (!entries.equals(installedScatterEntries)) {
+                installedScatterEntries = null;
+                byte[] table = plan.scatterTable(getWireByteOrder());
+                for (int offset = 0; offset < table.length;) {
+                    int count = Math.min(getBlockingFactor(), table.length - offset);
+                    byte[] packet = WriteCommand.getWritePacket(this, table, offset, offset, count, SCATTER_PAGE);
+                    byte[] ack = executeCommand(Integration.TS_CHUNK_WRITE_COMMAND, packet, "configure scatter");
+                    if (!isOutputReply(ack, 0)) {
+                        return scatterFailed(ack);
+                    }
+                    offset += count;
+                }
+                installedScatterEntries = entries;
+            }
+            byte[] response = executeCommand(Integration.TS_GET_SCATTERED_GET_COMMAND, "scatter outputs");
+            if (!isOutputReply(response, size)) {
+                return scatterFailed(response);
+            }
+            int source = 1;
+            for (OutputChannelPollPlan.Range entry : entries) {
+                int offset = entry.getOffset();
+                System.arraycopy(response, source, buffer, 1 + offset, entry.getSize());
+                valid.set(offset, offset + entry.getSize());
+                source += entry.getSize();
+            }
+            return true;
+        } catch (OwnerMutationGate.MutationBlockedException blocked) {
+            // An owner lease can start while the poll is queued. Range reads remain available.
+            return false;
+        }
+    }
+
+    private boolean scatterFailed(byte[] response) {
+        installedScatterEntries = null;
+        if (response != null && response.length == 1
+                && Byte.toUnsignedInt(response[0]) == Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND) {
+            scatterSupported = false;
+            log.warn("ECU rejected scatter command, using output range reads for this connection");
+        }
+        // Flash-busy GPEC2A serves O reads in RAM and rejects scatter until normal service resumes.
+        scatterRetryAfterMillis = currentTimeMillis.getAsLong() + 1000;
+        return false;
     }
 
     boolean requestOutputChannels(OutputChannelDemand demand) {
+        return requestOutputChannels(demand, null);
+    }
+
+    private boolean requestOutputChannels(OutputChannelDemand demand, @Nullable DataListener batchText) {
         if (stream.isClosed())
             return false;
 
-        OutputChannelPollPlan plan = OutputChannelPollPlan.create(iniFile, demand);
-        lastOutputPollWasFull = plan.isFull();
+        OutputChannelPollPlan plan = outputPlan(demand);
         if (plan.isFull() && !demand.isFull() && !demand.getChannels().isEmpty()
                 && demand.getGeneration() != lastOutputFallbackGeneration) {
             lastOutputFallbackGeneration = demand.getGeneration();
             log.warn("Falling back to full output polling for unresolved demand " + demand.getChannels());
         }
+        int ochBlockSize = iniFile.getMetaInfo().getOchBlockSize();
+        byte[] batch = linkManager.canBatchRemoteOutputs() && !remoteOutputBatchTimedOut
+            ? RemoteSupportOutputBatch.encode(plan.getRanges()) : null;
+        if (batch == null && linkManager.isRemoteSupportOperator() && !plan.isFull()) {
+            // Each range requires a relay round trip per chunk. A full poll can be cheaper on that link.
+            plan = plan.withFewerRequests(ochBlockSize, getBlockingFactor());
+        }
         // TODO: Get rid of the +1.  This adds a byte at the front to tack a fake TS response code on the front
         //  of the reassembled packet.
-        int ochBlockSize = iniFile.getMetaInfo().getOchBlockSize();
         byte[] reassemblyBuffer = new byte[ochBlockSize + 1];
         reassemblyBuffer[0] = Integration.TS_RESPONSE_OK;
         BitSet validBytes = new BitSet(ochBlockSize);
 
-        for (OutputChannelPollPlan.Range range : plan.getRanges()) {
-            int reassemblyIdx = range.getOffset();
-            int remaining = range.getSize();
-
-            while (remaining > 0) {
-                // If less than one full chunk left, do a smaller read
-                int chunkSize = Math.min(remaining, getBlockingFactor());
-
-                byte[] response = executeCommand(
-                    Integration.TS_OUTPUT_COMMAND,
-                    GetOutputsCommand.createRequest(reassemblyIdx, chunkSize, getWireByteOrder()),
-                    "output channels"
-                );
-
-                if (stream.isClosed() || response == null || response.length != (chunkSize + 1)
-                        || response[0] != Integration.TS_RESPONSE_OK) {
+        boolean readPacked = batch == null && readScatter(plan, reassemblyBuffer, validBytes);
+        if (readPacked) {
+            markOutputPollPacked();
+        }
+        outputPollPeriodMillis = readPacked ? Timeouts.SCATTER_OUTPUT_CHANNEL_PULL_PERIOD : normalPollPeriodMillis(plan);
+        if (batch != null) {
+            int outputSize = RemoteSupportOutputBatch.dataSize(plan.getRanges());
+            byte[] packed = batchText == null ? requestRemoteOutputBatch(RemoteSupportOutputBatch.COMMAND, batch)
+                : requestRemoteOutputsWithText(batch, outputSize, batchText);
+            if (packed != null && packed.length == 1
+                    && packed[0] == (byte) Integration.TS_RESPONSE_UNDERRUN) {
+                remoteOutputBatchTimedOut = true;
+            }
+            if (!isOutputReply(packed, outputSize)) {
+                if (batchText != null) {
+                    remoteOutputTextBatchFailed = true;
+                }
+                return false;
+            }
+            int packedOffset = 1;
+            for (OutputChannelPollPlan.Range range : plan.getRanges()) {
+                System.arraycopy(packed, packedOffset, reassemblyBuffer, range.getOffset() + 1, range.getSize());
+                packedOffset += range.getSize();
+            }
+            markRanges(validBytes, plan.getRanges());
+        } else if (!readPacked) {
+            for (OutputChannelPollPlan.Range range : plan.getRanges()) {
+                if (!readOutputRange(range, reassemblyBuffer, range.getOffset() + 1, () -> true)) {
                     return false;
                 }
-
-                // Copy this chunk in to the reassembly buffer
-                System.arraycopy(response, 1, reassemblyBuffer, reassemblyIdx + 1, chunkSize);
-                validBytes.set(reassemblyIdx, reassemblyIdx + chunkSize);
-                reassemblyIdx += chunkSize;
-                remaining -= chunkSize;
             }
+            markRanges(validBytes, plan.getRanges());
         }
 
         OutputChannelSnapshot snapshot = new OutputChannelSnapshot(
@@ -1049,6 +1718,135 @@ public class BinaryProtocol {
             SensorCentral.getInstance().grabSensorValues(snapshot, getIniFile(), getControllerConfiguration());
             return true;
         }
+    }
+
+    private byte[] requestRemoteOutputBatch(char command, byte[] batch) {
+        return executeCommand(command, batch, "batched output channels",
+            RemoteSupportOutputBatch.OWNER_REPLY_TIMEOUT_MS + Timeouts.BINARY_IO_TIMEOUT);
+    }
+
+    private byte[] requestRemoteOutputsWithText(byte[] batch, int outputSize, DataListener listener) {
+        lastTextPullNanos = System.nanoTime();
+        byte[] reply = requestRemoteOutputBatch(RemoteSupportOutputBatch.TEXT_COMMAND, batch);
+        if (reply == null || reply.length == 0 || stream.isClosed()) {
+            return null;
+        }
+        if (reply[0] == RemoteSupportOutputBatch.TEXT_ONLY) {
+            if (reply.length + outputSize + 1 <= RemoteSupportOutputBatch.MAX_REPLY_BYTES) {
+                return null;
+            }
+            deliverText(listener, new String(reply, 1, reply.length - 1));
+            return requestRemoteOutputBatch(RemoteSupportOutputBatch.COMMAND, batch);
+        }
+        int textStatus = outputSize + 1;
+        if (reply.length <= textStatus) {
+            return reply; // Outputs only or an ECU error; the caller validates both.
+        }
+        if (reply[0] != Integration.TS_RESPONSE_OK || reply[textStatus] != Integration.TS_RESPONSE_OK
+                || reply.length > RemoteSupportOutputBatch.MAX_REPLY_BYTES) {
+            return null;
+        }
+        deliverText(listener, new String(reply, textStatus + 1, reply.length - textStatus - 1));
+        return Arrays.copyOf(reply, textStatus);
+    }
+
+    public byte[] readRemoteOutputBatch(byte[] arguments, BooleanSupplier batchActive) {
+        return readRemoteOutputBatch(arguments, false, batchActive);
+    }
+
+    /** Private support socket only. The ECU receives ordinary output reads and, when due, one text read. */
+    public byte[] readRemoteOutputBatch(byte[] arguments, boolean includeText, BooleanSupplier batchActive) {
+        List<OutputChannelPollPlan.Range> ranges = RemoteSupportOutputBatch.decode(
+            arguments, iniFile.getMetaInfo().getOchBlockSize());
+        if (ranges == null) {
+            return new byte[]{(byte) Integration.TS_RESPONSE_OUT_OF_RANGE};
+        }
+        byte[] packed = new byte[1 + RemoteSupportOutputBatch.dataSize(ranges)];
+        packed[0] = Integration.TS_RESPONSE_OK;
+        int offset = 1;
+        int blockingFactor = getBlockingFactor();
+        for (int i = 0; i < ranges.size();) {
+            OutputChannelPollPlan.Range range = ranges.get(i);
+            int coalesceEnd = findRemoteOutputCoalesceEnd(ranges, i, blockingFactor);
+            if (coalesceEnd == i) {
+                if (!readOutputRange(range, packed, offset, batchActive)) {
+                    return new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN};
+                }
+                offset += range.getSize();
+                i++;
+                continue;
+            }
+
+            int mergedOffset = range.getOffset();
+            int mergedEnd = ranges.get(coalesceEnd).getOffset() + ranges.get(coalesceEnd).getSize();
+            // Owner-local serial reads have a small overread budget; the operator's WAN batch has its own budget.
+            byte[] merged = new byte[mergedEnd - mergedOffset];
+            if (!readOutputRange(new OutputChannelPollPlan.Range(mergedOffset, merged.length), merged, 0, batchActive)) {
+                return new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN};
+            }
+            for (int mergedIndex = i; mergedIndex <= coalesceEnd; mergedIndex++) {
+                OutputChannelPollPlan.Range requested = ranges.get(mergedIndex);
+                int requestedOffset = requested.getOffset() - mergedOffset;
+                System.arraycopy(merged, requestedOffset, packed, offset, requested.getSize());
+                offset += requested.getSize();
+            }
+            i = coalesceEnd + 1;
+        }
+        if (!batchActive.getAsBoolean()) {
+            return new byte[]{(byte) Integration.TS_RESPONSE_UNDERRUN};
+        }
+        if (!includeText) {
+            return packed;
+        }
+        // GET_TEXT drains the ECU queue. Return a completed read on this socket even if its deadline just elapsed.
+        return RemoteSupportOutputBatch.appendText(packed, executeCommand(Integration.TS_GET_TEXT, "batched text"));
+    }
+
+    private int findRemoteOutputCoalesceEnd(List<OutputChannelPollPlan.Range> ranges, int start, int blockingFactor) {
+        OutputChannelPollPlan.Range first = ranges.get(start);
+        if (blockingFactor <= 0 || first.getSize() > blockingFactor) {
+            return start;
+        }
+        int bestEnd = start;
+        int mergedEnd = first.getOffset() + first.getSize();
+        int totalGap = 0;
+        for (int nextIndex = start + 1; nextIndex < ranges.size(); nextIndex++) {
+            OutputChannelPollPlan.Range next = ranges.get(nextIndex);
+            int gap = next.getOffset() - mergedEnd;
+            int nextEnd = next.getOffset() + next.getSize();
+            if (gap < 0 || totalGap + gap > REMOTE_OUTPUT_COALESCE_MAX_GAP_BYTES
+                    || nextEnd - first.getOffset() > blockingFactor) {
+                break;
+            }
+            totalGap += gap;
+            mergedEnd = nextEnd;
+            bestEnd = nextIndex;
+        }
+        return bestEnd;
+    }
+
+    private boolean readOutputRange(OutputChannelPollPlan.Range range, byte[] destination, int offset,
+                                    BooleanSupplier peerIsOpen) {
+        int blockingFactor = getBlockingFactor();
+        for (int copied = 0; copied < range.getSize();) {
+            if (!peerIsOpen.getAsBoolean()) {
+                return false;
+            }
+            int chunkSize = Math.min(range.getSize() - copied, blockingFactor);
+            byte[] request = GetOutputsCommand.createRequest(range.getOffset() + copied, chunkSize, getWireByteOrder());
+            byte[] response = executeCommand(Integration.TS_OUTPUT_COMMAND, request, "output channels");
+            if (!isOutputReply(response, chunkSize)) {
+                return false;
+            }
+            System.arraycopy(response, 1, destination, offset + copied, chunkSize);
+            copied += chunkSize;
+        }
+        return true;
+    }
+
+    private boolean isOutputReply(byte[] response, int size) {
+        return !stream.isClosed() && response != null && response.length == size + 1
+            && response[0] == Integration.TS_RESPONSE_OK;
     }
 
     /** Read on the communication thread, before publishing the output snapshot to UI listeners. */

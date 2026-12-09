@@ -32,11 +32,15 @@ public class UnburnedRowMarkTest {
         + "enableA = bits, U32, 4, [0:0], \"Disabled\", \"Enabled\"\n"
         + "enableB = bits, U32, 4, [1:1], \"Disabled\", \"Enabled\"\n"
         + "injMode = bits, U08, 8, [0:1], \"Sequential\", \"Batch\", \"Simultaneous\", \"Off\"\n"
+        + "useMetricOnInterface = bits, U08, 9, [0:0], \"Imperial\", \"Metric\"\n"
+        + "cltLow = scalar, F32, 12, {bitStringValue(unitsLabels, useMetricOnInterface)}, 1, 0, -55, 200, 1\n"
+        + "[PcVariables]\nunitsLabels = bits, U08, [0:2], \"F\", \"C\"\n"
         + "[UserDefined]\ndialog = injection, \"Injection\"\n"
         + "field = \"Injector flow\", injectorFlow\n"
         + "field = \"Enable A\", enableA\n"
         + "field = \"Enable B\", enableB\n"
-        + "field = \"Injection mode\", injMode\n";
+        + "field = \"Injection mode\", injMode\n"
+        + "field = \"Lowest temperature\", cltLow\n";
 
     private static IniFileModel ini() throws IniParsingException {
         return IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
@@ -45,8 +49,10 @@ public class UnburnedRowMarkTest {
     }
 
     private static ConfigurationImage burned() {
-        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[12]);
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[16]);
         image.getByteBuffer(0, 4).putFloat(440);
+        image.getByteBuffer(9, 1).put((byte) 1); // metric
+        image.getByteBuffer(12, 4).putFloat(-17.8f);
         return image;
     }
 
@@ -83,7 +89,7 @@ public class UnburnedRowMarkTest {
     @Test
     void editedSettingIsMarkedWithItsBurnedValue() throws Exception {
         onPage(burned(), widget -> {
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
 
             assertEquals(Collections.singletonList("injectorFlow"), widget.getUnburnedFieldKeysForTests());
             String burnedText = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
@@ -93,13 +99,33 @@ public class UnburnedRowMarkTest {
     }
 
     @Test
+    void unitsGivenByAnExpressionAreShownResolved() throws Exception {
+        onPage(burned(), widget -> {
+            SettingFieldInput.type(find(row(widget, "cltLow"), JTextField.class), "10");
+
+            assertEquals("Burned: -17.8 C", find(row(widget, "cltLow"), JLabel.class, "unburnedValue").getText());
+        });
+    }
+
+    @Test
+    void expressionUnitsFollowTheBurnedTune() throws Exception {
+        ConfigurationImage burned = burned();
+        burned.getByteBuffer(9, 1).put((byte) 0); // imperial
+        onPage(burned, widget -> {
+            SettingFieldInput.type(find(row(widget, "cltLow"), JTextField.class), "10");
+
+            assertEquals("Burned: -17.8 F", find(row(widget, "cltLow"), JLabel.class, "unburnedValue").getText());
+        });
+    }
+
+    @Test
     void settingTypedBackToItsBurnedValueIsUnmarked() throws Exception {
         onPage(burned(), widget -> {
             JTextField flow = find(row(widget, "injectorFlow"), JTextField.class);
-            flow.setText("470");
+            SettingFieldInput.type(flow, "470");
             assertFalse(widget.getUnburnedFieldKeysForTests().isEmpty());
 
-            flow.setText("440");
+            SettingFieldInput.type(flow, "440");
             assertEquals(Collections.emptyList(), widget.getUnburnedFieldKeysForTests());
         });
     }
@@ -140,7 +166,7 @@ public class UnburnedRowMarkTest {
         ConfigurationImage burned = burned();
         burned.getByteBuffer(0, 4).putFloat(440.04f); // shown as 440.0 with one digit
         onPage(burned, widget -> {
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             find(row(widget, "injectorFlow"), JButton.class, "unburnedRevert").doClick();
 
             assertEquals(440.04f, widget.getWorkingImage().getByteBuffer(0, 4).getFloat());
@@ -167,7 +193,7 @@ public class UnburnedRowMarkTest {
         AtomicReference<ConfigurationImage> burned = new AtomicReference<>(burned());
         onPage(burned.get(), widget -> {
             widget.setBurnedImage(burned::get);
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             assertFalse(widget.getUnburnedFieldKeysForTests().isEmpty());
 
             burned.set(widget.getWorkingImage().clone()); // as after a burn
@@ -180,7 +206,7 @@ public class UnburnedRowMarkTest {
     void withoutABurnedTuneNothingIsMarked() throws Exception {
         onPage(burned(), widget -> {
             widget.setBurnedImage(null);
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             assertEquals(Collections.emptyList(), widget.getUnburnedFieldKeysForTests());
         });
     }
@@ -197,7 +223,7 @@ public class UnburnedRowMarkTest {
                 IniFileModel ini = ini();
                 widget.setBurnedImage(() -> burned);
                 widget.update(ini.getDialogs().get("injection"), ini, burned.clone());
-                find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+                SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
                 String text = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
                 assertTrue(text.startsWith("Loaded: 440"), text);
                 assertEquals(UnburnedWording.LOADED.revertTooltip,
@@ -221,7 +247,7 @@ public class UnburnedRowMarkTest {
     @Test
     void openInTuningHighlightKeepsTheMark() throws Exception {
         onPage(burned(), widget -> {
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             assertTrue(widget.highlightField("injectorFlow"));
             assertEquals(Collections.singletonList("injectorFlow"), widget.getUnburnedFieldKeysForTests());
         });

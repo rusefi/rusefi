@@ -1,5 +1,6 @@
 package com.rusefi;
 
+import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 
 /**
@@ -17,6 +18,18 @@ public interface PortScanner {
     }
 
     AvailableHardware getCurrentHardware();
+
+    /** Returns the latest confirmed CAN adapter availability without connectable ECU ports. */
+    default AvailableHardware getCurrentCanAdapterHardware() {
+        AvailableHardware hardware = getCurrentHardware();
+        return new AvailableHardware(Collections.emptyList(), false, false,
+            hardware.isPCANConnected(), hardware.isSocketCanAvailable());
+    }
+
+    /** Subscribes to CAN adapter availability; the default falls back to full hardware changes. */
+    default void addCanAdapterListener(Listener listener) {
+        addListener(listener);
+    }
 
     /**
      * Subscribe to hardware-list changes. The production scanner starts its scan thread on the

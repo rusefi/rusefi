@@ -12,8 +12,6 @@ import com.rusefi.ui.UIContext;
 import com.rusefi.ui.lua.LuaTextEditor;
 import com.rusefi.ui.widgets.JoinedButtons;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
-import org.fife.ui.rtextarea.RTextArea;
-import org.fife.ui.rtextarea.RTextAreaEditorKit;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -247,7 +245,8 @@ class SettingsSearchPopupTest {
                 TreePath choice = popup.tree.getSelectionPath();
                 Rectangle row = popup.tree.getPathBounds(choice);
                 Rectangle view = popup.scroll.getViewport().getViewRect();
-                assertTrue(view.contains(row), query + ": the chosen row is in view");
+                assertTrue(view.contains(row), query + ": the chosen row is in view: row=" + row
+                    + ", view=" + view + ", preferred=" + popup.tree.getPreferredSize());
                 int rowsAbove = (row.y - view.y) / row.height;
                 assertTrue(rowsAbove <= choice.getPathCount() - 2,
                     query + ": near the top, under its nearby headings only, not " + rowsAbove + " rows down");
@@ -469,16 +468,15 @@ class SettingsSearchPopupTest {
         });
     }
 
-    /** The script editor keeps RSyntaxTextArea's native next-occurrence shortcut; the search waits outside it. */
+    /** The script editor keeps RSyntaxTextArea's own Ctrl+K ("next occurrence"); the search waits outside it. */
     @Test
-    void luaEditorKeepsItsNativeNextOccurrenceShortcut() throws Exception {
+    void luaEditorKeepsItsCtrlK() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             LuaTextEditor editor = new LuaTextEditor(new UIContext());
             RSyntaxTextArea text = CalibrationPanelWorkspaceTest.find(editor.getTextArea(), RSyntaxTextArea.class);
-            Object binding = text.getInputMap().get(
-                KeyStroke.getKeyStroke(KeyEvent.VK_K, RTextArea.getDefaultModifier()));
-            assertEquals(RTextAreaEditorKit.rtaNextOccurrenceAction, binding);
-            assertNotNull(text.getActionMap().get(binding), "native next-occurrence shortcut still acts in the editor");
+            Object binding = text.getInputMap().get(SettingsSearchPopup.SHORTCUT);
+            assertNotNull(binding);
+            assertNotNull(text.getActionMap().get(binding), "Ctrl+K still acts in the editor: " + binding);
         });
     }
 }

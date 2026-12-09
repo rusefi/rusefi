@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Horizontal strip of 8 text-only gauges for the Tuning view.
- * Always visible so the user has live data while tuning.
+ * Gives live data while tuning; View > Tuning Gauges can hide it (see TuningPane).
  * Defaults are taken from the INI frontpage gauge section.
  */
 public class TextGaugeStrip {

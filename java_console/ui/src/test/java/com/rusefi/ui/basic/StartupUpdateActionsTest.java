@@ -82,10 +82,11 @@ class StartupUpdateActionsTest {
                 .filter(component -> component instanceof JTextArea)
                 .map(component -> ((JTextArea) component).getText())
                 .collect(java.util.stream.Collectors.toList());
-            assertTrue(text.stream().anyMatch(value -> value.contains("Detected uaefi_pro (ECU_NO_INI)")));
+            assertTrue(text.stream().anyMatch(value -> value.contains("uaefi_pro (ECU_NO_INI)")));
             assertTrue(text.stream().anyMatch(value -> value.contains("noini-10540-20261119")));
-            assertTrue(text.stream().anyMatch(value -> value.contains("matching INI unavailable")));
-            assertTrue(text.stream().anyMatch(value -> value.contains("defaults")));
+            assertTrue(text.contains(FirmwareStatusSummaryPanel.MISSING_INI_HEADLINE));
+            assertTrue(text.stream().anyMatch(value -> value.contains("no matching INI file")));
+            assertTrue(text.stream().anyMatch(value -> value.contains("default settings")));
             assertFalse(text.stream().anyMatch(value -> value.toLowerCase().contains("up to date")));
             List<String> labels = components.stream().filter(component -> component instanceof JLabel)
                 .map(component -> ((JLabel) component).getText())
@@ -97,18 +98,19 @@ class StartupUpdateActionsTest {
                 .map(component -> (JCheckBox) component).findFirst().orElseThrow(AssertionError::new);
             assertTrue(keepTune.isSelected());
             assertFalse(keepTune.isEnabled());
+            assertFalse(keepTune.isVisible(), "the tune can't be kept without the INI, so the option is not offered");
 
             // Change the actual program selection; ecuPortToUse is intentionally independent of this UI selection.
             portsRef.get().setSelectedItem(otherPort);
             summaryRef.get().refresh();
-            assertFalse(summaryText(summaryRef.get()).contains("Detected uaefi_pro"));
+            assertFalse(summaryText(summaryRef.get()).contains("uaefi_pro (ECU_NO_INI)"));
 
             portsRef.get().setSelectedItem(port);
             summaryRef.get().refresh();
-            assertTrue(summaryText(summaryRef.get()).contains("Detected uaefi_pro"));
+            assertTrue(summaryText(summaryRef.get()).contains("uaefi_pro (ECU_NO_INI)"));
             connectivity.getMissingIniRecoveryState().clearForPort(port.port);
             summaryRef.get().refresh();
-            assertFalse(summaryText(summaryRef.get()).contains("matching INI unavailable"));
+            assertFalse(summaryText(summaryRef.get()).contains("no matching INI file"));
 
             BinaryProtocol recoveredProtocol = mock(BinaryProtocol.class);
             recoveredProtocol.signature = signature;
@@ -121,8 +123,9 @@ class StartupUpdateActionsTest {
                 .filter(component -> component instanceof JCheckBox).map(component -> (JCheckBox) component)
                 .findFirst().orElseThrow(AssertionError::new);
             assertTrue(recoveredKeepTune.isEnabled());
+            assertTrue(recoveredKeepTune.isVisible());
             assertTrue(recoveredKeepTune.isSelected());
-            assertFalse(summaryText(summaryRef.get()).contains("matching INI unavailable"));
+            assertFalse(summaryText(summaryRef.get()).contains("no matching INI file"));
             assertTrue(summaryText(summaryRef.get()).contains("uaefi_pro"));
         });
     }
@@ -166,28 +169,28 @@ class StartupUpdateActionsTest {
         SwingUtilities.invokeAndWait(() -> {
             FirmwareStatusSummaryPanel summary = summaryRef.get();
             String rendered = summaryText(summary);
-            assertTrue(rendered.contains("OpenBLT bootloader v1.16.0 — uaefi_pro (COM8)"), rendered);
-            assertTrue(rendered.contains("Unavailable in bootloader mode"), rendered);
-            assertTrue(rendered.contains("application branch and firmware dates are unavailable"), rendered);
-            assertTrue(rendered.contains("A fresh tune backup is unavailable in bootloader mode"), rendered);
-            assertTrue(rendered.contains("Manual updates may restore a tune backed up earlier in this session"), rendered);
-            List<String> labels = UiUtils.getAllComponents(summary).stream()
-                .filter(component -> component instanceof JLabel)
-                .map(component -> ((JLabel) component).getText())
-                .collect(java.util.stream.Collectors.toList());
-            assertEquals(2, labels.stream().filter("Not available in bootloader mode"::equals).count(),
-                "application firmware dates are unavailable in bootloader mode");
+            assertTrue(rendered.contains(FirmwareStatusSummaryPanel.BOOTLOADER_HEADLINE), rendered);
+            assertTrue(rendered.contains("Details: OpenBLT bootloader v1.16.0 · uaefi_pro · COM8"), rendered);
+            assertTrue(rendered.contains("A tune saved earlier in this session may be put back after installing"),
+                rendered);
+            assertFalse(rendered.toLowerCase().contains("application"), rendered);
+            JLabel installedLabel = UiUtils.getAllComponents(summary).stream()
+                .filter(component -> component instanceof JLabel
+                    && "Installed firmware".equals(((JLabel) component).getText()))
+                .map(component -> (JLabel) component).findFirst().orElseThrow(AssertionError::new);
+            assertFalse(installedLabel.getParent().isVisible(),
+                "branch and firmware dates are unknown while the ECU waits for firmware, so the rows are hidden");
             JCheckBox keepTune = UiUtils.getAllComponents(summary).stream()
                 .filter(component -> component instanceof JCheckBox).map(component -> (JCheckBox) component)
                 .findFirst().orElseThrow(AssertionError::new);
             assertTrue(keepTune.isSelected());
             assertFalse(keepTune.isEnabled());
-            assertTrue(keepTune.getToolTipText().contains("independently of this option"));
+            assertFalse(keepTune.isVisible());
             assertEquals(Optional.empty(), ecuPort.get());
             assertEquals("COM8 (OpenBLT Bootloader v1.16.0: rusefi.uaefi_pro)", bootloader.toString());
             assertTrue(UiUtils.getAllComponents(selectorRef.get().getControl()).stream()
                 .anyMatch(component -> component instanceof JButton
-                    && "Manual OpenBLT Update".equals(((JButton) component).getText())),
+                    && ProgramSelector.INSTALL_FIRMWARE.equals(((JButton) component).getText())),
                 "the existing guarded primary action is explicitly labeled for OpenBLT");
         });
 
@@ -201,11 +204,11 @@ class StartupUpdateActionsTest {
             summaryRef.get().refresh();
 
             String rendered = summaryText(summaryRef.get());
-            assertTrue(rendered.contains("OpenBLT bootloader v1.16.0 — uaefi_pro (COM8)"), rendered);
+            assertTrue(rendered.contains("Details: OpenBLT bootloader v1.16.0 · uaefi_pro · COM8"), rendered);
             assertFalse(rendered.contains("live_ecu_a"), rendered);
             JTextArea branch = UiUtils.getAllComponents(summaryRef.get()).stream()
                 .filter(component -> component instanceof JTextArea
-                    && "Unavailable in bootloader mode".equals(((JTextArea) component).getText()))
+                    && "—".equals(((JTextArea) component).getText()))
                 .map(component -> (JTextArea) component).findFirst().orElseThrow(AssertionError::new);
             assertNull(branch.getToolTipText(), "a live ECU on another port must not leak its branch into BLT status");
         });
@@ -222,7 +225,7 @@ class StartupUpdateActionsTest {
             selectorRef.get().apply(replacementHardware);
             summaryRef.get().refresh();
             String rendered = summaryText(summaryRef.get());
-            assertTrue(rendered.contains("OpenBLT bootloader v1.15.0 — replacement_board (COM8)"), rendered);
+            assertTrue(rendered.contains("Details: OpenBLT bootloader v1.15.0 · replacement_board · COM8"), rendered);
             assertFalse(rendered.contains("uaefi_pro"), rendered);
         });
 
@@ -329,7 +332,7 @@ class StartupUpdateActionsTest {
             assertTrue(components.stream().filter(component -> component instanceof JTextArea)
                 .map(component -> ((JTextArea) component).getText())
                 .anyMatch(value -> value.contains("Update available")
-                    && value.contains("matching INI unavailable")));
+                    && value.contains("default settings")));
             assertTrue(components.stream().filter(component -> component instanceof JLabel)
                 .map(component -> ((JLabel) component).getText())
                 .anyMatch("2024.01.01"::equals));
@@ -389,92 +392,6 @@ class StartupUpdateActionsTest {
     }
 
     @Test
-    void completedFailureEnablesManualRetry() throws Exception {
-        JButton button = new JButton();
-        button.setVisible(false);
-        button.setEnabled(false);
-        JLabel status = new JLabel();
-        status.setVisible(false);
-        JButton later = hiddenButton();
-        StartupUpdateActions.applySoftwareUpdateOutcome(Autoupdate.UpdateOutcome.FAILED,
-            button, status, later);
-
-        assertTrue(button.isVisible());
-        assertTrue(button.isEnabled());
-        assertTrue(status.isVisible());
-        assertFalse(later.isVisible());
-        assertEquals("Update application", button.getText());
-        assertEquals("Automatic software update check failed. You can retry.", status.getText());
-    }
-
-    @Test
-    void availableUpdateOffersManualInstall() {
-        JButton button = new JButton();
-        button.setVisible(false);
-        button.setEnabled(false);
-        JLabel status = new JLabel();
-        status.setVisible(false);
-        JButton later = hiddenButton();
-        StartupUpdateActions.applySoftwareUpdateOutcome(Autoupdate.UpdateOutcome.AVAILABLE,
-            button, status, later);
-
-        assertTrue(button.isVisible());
-        assertTrue(button.isEnabled());
-        assertTrue(status.isVisible());
-        assertTrue(later.isVisible());
-        assertEquals("Update now", button.getText());
-        assertEquals("Application update available.", status.getText());
-    }
-
-    @Test
-    void completedNoOpDoesNotOfferRetry() {
-        JButton button = new JButton();
-        button.setVisible(false);
-        button.setEnabled(false);
-        JLabel status = new JLabel();
-        status.setVisible(false);
-        JButton later = hiddenButton();
-        StartupUpdateActions.applySoftwareUpdateOutcome(Autoupdate.UpdateOutcome.UP_TO_DATE,
-            button, status, later);
-
-        assertFalse(button.isVisible());
-        assertFalse(button.isEnabled());
-        assertFalse(status.isVisible());
-        assertFalse(later.isVisible());
-    }
-
-    @Test
-    void installedUpdateOffersRestartWithoutClosingApplication() {
-        JButton button = hiddenButton();
-        JLabel status = new JLabel();
-        status.setVisible(false);
-        JButton later = hiddenButton();
-        StartupUpdateActions.applySoftwareRestartRequired(button, status, later);
-
-        assertTrue(button.isVisible());
-        assertEquals("Restart now", button.getText());
-        assertTrue(status.isVisible());
-        assertEquals("Update ready. Restart the application to finish updating.", status.getText());
-        assertTrue(later.isVisible());
-        assertEquals("Restart later", later.getText());
-    }
-
-    @Test
-    void pendingUpdateOnLaunchRestoresRestartOffer() {
-        JButton button = hiddenButton();
-        JLabel status = new JLabel();
-        status.setVisible(false);
-        JButton later = hiddenButton();
-        StartupUpdateActions.applySoftwareUpdateOutcome(Autoupdate.UpdateOutcome.UPDATED,
-            button, status, later);
-
-        assertTrue(button.isVisible());
-        assertEquals("Restart now", button.getText());
-        assertTrue(later.isVisible());
-        assertEquals("Restart later", later.getText());
-    }
-
-    @Test
     void popupChoicesMapToUpdateActionsAndClosingMeansLater() {
         assertEquals(ApplicationUpdatePrompt.Choice.LATER, ApplicationUpdatePrompt.choice(0));
         assertEquals(ApplicationUpdatePrompt.Choice.UPDATE_NOW, ApplicationUpdatePrompt.choice(1));
@@ -482,15 +399,9 @@ class StartupUpdateActionsTest {
             ApplicationUpdatePrompt.choice(JOptionPane.CLOSED_OPTION));
     }
 
-    private static JButton hiddenButton() {
-        JButton button = new JButton();
-        button.setVisible(false);
-        return button;
-    }
-
     private static String releaseStatus(FirmwareStatusSummaryPanel summary) {
         return UiUtils.getAllComponents(summary).stream()
-            .filter(component -> component instanceof JTextArea
+            .filter(component -> component instanceof JTextArea && component.isVisible()
                 && !((JTextArea) component).getText().equals("Dev"))
             .map(component -> ((JTextArea) component).getText())
             .findFirst().orElseThrow(AssertionError::new);

@@ -45,6 +45,64 @@ public class StackUsageReportTest {
     }
 
     @Test
+    void fatalErrorPathIsNotChargedToEveryStack() throws Exception {
+        Map<String, StackUsageReport.Node> nodes = parse(
+            "node: { title: \"worker\" label: \"worker\\nw.cpp:1:1\\n16 bytes (static)\" }\n"
+                + "node: { title: \"check\" label: \"check\\nw.cpp:2:1\\n8 bytes (static)\" }\n"
+                + "node: { title: \"chSysHalt\" label: \"chSysHalt\\nw.cpp:3:1\\n32 bytes (static)\" }\n"
+                + "node: { title: \"firmwareError\" label: \"firmwareError\\nw.cpp:4:1\\n64 bytes (static)\" }\n"
+                + "node: { title: \"report\" label: \"report\\nw.cpp:5:1\\n128 bytes (static)\" }\n"
+                + "edge: { sourcename: \"worker\" targetname: \"check\" }\n"
+                + "edge: { sourcename: \"check\" targetname: \"chSysHalt\" }\n"
+                + "edge: { sourcename: \"chSysHalt\" targetname: \"firmwareError\" }\n"
+                + "edge: { sourcename: \"firmwareError\" targetname: \"report\" }\n"
+                + "edge: { sourcename: \"report\" targetname: \"check\" }\n");
+        nodes.get("firmwareError").function = "firmwareError(ObdCode, char const*, ...)";
+        assertEquals(248, StackUsageReport.analyze(nodes, "worker").stack);
+        assertTrue(StackUsageReport.analyze(nodes, "worker").recursion);
+
+        StackUsageReport.Graph graph = new StackUsageReport.Graph("firmware", nodes,
+            Collections.<StackUsageReport.Root>emptyList(), Collections.<String, Integer>emptyMap());
+        StackUsageReport.separateFatalPaths(graph, StackUsageReport.DEFAULT_FATAL_FUNCTIONS);
+        assertEquals(Arrays.asList("chSysHalt", "firmwareError"), graph.fatalEntries);
+        assertEquals(1, graph.fatalCallSites);
+        StackUsageReport.Analysis worker = StackUsageReport.analyze(nodes, "worker");
+        assertEquals(24, worker.stack);
+        assertFalse(worker.recursion);
+        assertEquals(232, StackUsageReport.analyze(nodes, "chSysHalt").stack);
+
+        String report = StackUsageReport.render("test", Collections.singletonList(graph));
+        assertTrue(report.contains("## Fatal Error Path"));
+        assertTrue(report.contains("| firmware | chSysHalt | 232 | direct graph resolved |"));
+    }
+
+    @Test
+    void reviewedMeasurementWithUnbaselinedProxy() {
+        String profile = "| Image | Entry | Name | Retained | Proxy | Scenario |\n"
+            + "|---|---|---|---:|---:|---|\n"
+            + "| firmware | worker | worker | 240 | - | measured workload |\n";
+        StackUsageReport.ReviewedBaseline baseline = StackUsageReport.parseProfile(profile).get(0).reviewed;
+        assertEquals(240, baseline.retained);
+        assertEquals(null, baseline.directSnapshot);
+        assertEquals("measured workload", baseline.scenario);
+
+        StackUsageReport.Node worker = new StackUsageReport.Node("worker");
+        worker.function = "worker";
+        worker.stack = 80;
+        StackUsageReport.Root root = new StackUsageReport.Root("firmware", "worker", "worker", 256, baseline);
+        StackUsageReport.Graph graph = new StackUsageReport.Graph("firmware",
+            Collections.singletonMap("worker", worker), Collections.singletonList(root),
+            Collections.<String, Integer>emptyMap());
+        StackUsageReport.checkReviewedBudgets(Collections.singletonList(graph));
+        String report = StackUsageReport.render("test", Collections.singletonList(graph));
+        assertTrue(report.contains("| firmware | worker | 256 | 240 | measured workload | - | 80 | "
+            + "PROXY NEEDS REBASELINE, PROXY BELOW REVIEWED |"));
+        worker.stack = 160;
+        assertTrue(StackUsageReport.render("test", Collections.singletonList(graph))
+            .contains("| 240 | measured workload | - | 160 | PROXY NEEDS REBASELINE, PROXY BELOW REVIEWED |"));
+    }
+
+    @Test
     void recursionAndDynamicStackArePartial() throws Exception {
         Map<String, StackUsageReport.Node> nodes = parse(
             "node: { title: \"a\" label: \"a\\na.c:1:1\\n8 bytes (static)\" }\n"

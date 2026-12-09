@@ -111,6 +111,20 @@ class TabReorderTest {
     }
 
     @Test
+    void renamedDeviceTabKeepsItsSavedPlace() throws Exception {
+        // [tag:ecu_firmware_card] "Device" became "ECU Firmware"; an order saved before the rename still applies
+        SwingUtilities.invokeAndWait(() -> {
+            Node config = new Node();
+            config.setProperty(TabReorder.ORDER_KEY, "Device|Gauges");
+            TabbedPanel panel = panel();
+            panel.addTab(com.rusefi.ui.basic.EcuFirmwareTab.TITLE, new JPanel());
+            new TabReorder(panel, config).applySavedOrder();
+            assertEquals(com.rusefi.ui.basic.EcuFirmwareTab.TITLE, panel.tabbedPane.getTitleAt(0));
+            assertEquals("Gauges", panel.tabbedPane.getTitleAt(1));
+        });
+    }
+
+    @Test
     void resetPutsTheTabsBackInTheConsolesOwnOrder() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             Node config = new Node();

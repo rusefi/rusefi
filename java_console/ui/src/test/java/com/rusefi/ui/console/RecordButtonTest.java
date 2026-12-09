@@ -145,6 +145,25 @@ class RecordButtonTest {
     }
 
     @Test
+    void warningNoticeIsPlainTextWithAClose() throws Exception {
+        withConnection(ConnectionStatusValue.CONNECTED, () -> {
+            RecordButton button = new RecordButton(menu(context()));
+            JPanel warning = button.warningPanel(BinaryLoggingMenu.TUNE_NOT_READ_NOTICE);
+            List<String> texts = new ArrayList<>();
+            for (Component component : warning.getComponents()) {
+                if (component instanceof javax.swing.JLabel) {
+                    texts.add(((javax.swing.JLabel) component).getText());
+                } else if (component instanceof JButton) {
+                    texts.add(((JButton) component).getText());
+                }
+            }
+            assertEquals(List.of("<html><b>⚠ Logging without the tune — the ECU didn't send it in time.</b><br>"
+                    + "Stop and start logging again to include it.</html>",
+                    "×"), texts);
+        });
+    }
+
+    @Test
     void loggingMenuShowsAndHidesTheButtonAndRemembersIt() throws Exception {
         withConnection(ConnectionStatusValue.CONNECTED, () -> {
             Node settings = new Node();
@@ -170,7 +189,7 @@ class RecordButtonTest {
             assertTrue(button.getPreferredSize().width > textWidth + button.getIcon().getIconWidth());
             assertEquals(button.getPreferredSize(), button.getMinimumSize(), "a squeezed layout cannot shrink it");
 
-            button.setText("Starting…");
+            button.setText(RecordButton.READING_TUNE);
             assertTrue(button.getPreferredSize().width > textWidth, "a shorter label keeps the width");
         });
     }

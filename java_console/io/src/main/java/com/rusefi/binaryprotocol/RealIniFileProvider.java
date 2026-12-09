@@ -25,11 +25,11 @@ import static com.devexperts.logging.Logging.getLogging;
 
 public class RealIniFileProvider implements IniFileProvider {
     private static final Logging log = getLogging(RealIniFileProvider.class);
+    private static final AtomicLong progressSequence = new AtomicLong();
 
     /**
-     * Last-resort manual .ini source: when download and local lookups all fail, the UI registers
-     * a picker here so the user can point at a local .ini. Kept as an interface so this (io) module
-     * stays Swing-free. See {@link com.rusefi.core.SignatureHelper#importIntoCache}.
+     * Last-resort manual .ini source: the connection flow requests a picker only after automatic
+     * lookups and its ECU-image fallback fail. Kept as an interface so this module stays Swing-free.
      */
     public interface ManualIniPicker {
         void pick(String signature);
@@ -145,6 +145,11 @@ public class RealIniFileProvider implements IniFileProvider {
         this.statusConsumer = statusConsumer;
     }
 
+    @Override
+    public StatusConsumer getStatusConsumer() {
+        return statusConsumer;
+    }
+
     /**
      * @return .ini copied from TunerStudio's cache into ours (so the next connect is a plain cache
      * hit), the TunerStudio file itself if the copy failed, or null if TunerStudio does not have it
@@ -171,7 +176,6 @@ public class RealIniFileProvider implements IniFileProvider {
         private final String signature;
         private final String port;
         private final long generation;
-        private final AtomicLong sequence = new AtomicLong();
         private IniLocator.LookupStage currentStage;
         private boolean active = true;
 
@@ -188,7 +192,7 @@ public class RealIniFileProvider implements IniFileProvider {
             }
             currentStage = stage;
             int totalRoots = stage == IniLocator.LookupStage.DRIVE_ROOTS ? -1 : 0;
-            publish(new IniLocator.LookupProgress(stage, 0, totalRoots, 0, sequence.getAndIncrement()));
+            publish(new IniLocator.LookupProgress(stage, 0, totalRoots, 0, progressSequence.getAndIncrement()));
         }
 
         synchronized void rootProgress(IniLocator.LookupProgress progress) {
@@ -196,7 +200,7 @@ public class RealIniFileProvider implements IniFileProvider {
                 return;
             }
             publish(new IniLocator.LookupProgress(progress.stage, progress.completedRoots,
-                progress.totalRoots, progress.activeWorkers, sequence.getAndIncrement()));
+                progress.totalRoots, progress.activeWorkers, progressSequence.getAndIncrement()));
         }
 
         synchronized void finish() {
@@ -206,7 +210,7 @@ public class RealIniFileProvider implements IniFileProvider {
             active = false;
             if (picker != null) {
                 publish(new IniLocator.LookupProgress(
-                    IniLocator.LookupStage.COMPLETE, 0, 0, 0, sequence.getAndIncrement()));
+                    IniLocator.LookupStage.COMPLETE, 0, 0, 0, progressSequence.getAndIncrement()));
                 picker.lookupFinished(signature, port, generation);
             }
         }
@@ -297,28 +301,36 @@ public class RealIniFileProvider implements IniFileProvider {
     @Override
     @NotNull
     public IniFileModel provide(String signature) throws IniNotFoundException {
-        return provide(signature, null, BinaryProtocol.nextConnectionGeneration(), () -> true);
+        return provide(signature, null, BinaryProtocol.nextConnectionGeneration(), () -> true, false);
     }
 
     @Override
     @NotNull
     public IniFileModel provide(String signature, String port, long connectionGeneration)
             throws IniNotFoundException {
-        return provide(signature, port, connectionGeneration, () -> true);
+        return provide(signature, port, connectionGeneration, () -> true, false);
     }
 
     @Override
     @NotNull
     public IniFileModel provide(String signature, String port, long connectionGeneration,
                                 BooleanSupplier connectionCurrent) throws IniNotFoundException {
+        return provide(signature, port, connectionGeneration, connectionCurrent, true);
+    }
+
+    private IniFileModel provide(String signature, String port, long connectionGeneration,
+                                BooleanSupplier connectionCurrent, boolean deferManualPicker)
+            throws IniNotFoundException {
         ManualIniPicker picker = manualPickerEnabled ? manualPicker : null;
         String promptKey = promptKey(signature, port);
         ProgressReporter progress = new ProgressReporter(picker, signature, port, connectionGeneration);
-        String localIniFile;
+        String localIniFile = null;
         try {
             localIniFile = findAutomaticIni(signature, promptKey, connectionCurrent, progress);
         } finally {
-            progress.finish();
+            if (!deferManualPicker || !connectionCurrent.getAsBoolean()) {
+                progress.finish();
+            }
         }
         if (localIniFile == null) {
             if (!connectionCurrent.getAsBoolean()) {
@@ -329,7 +341,7 @@ public class RealIniFileProvider implements IniFileProvider {
                 log.info(message);
                 statusConsumer.logLine(message);
             }
-            if (picker != null && promptedSignatures.add(promptKey)) {
+            if (!deferManualPicker && picker != null && promptedSignatures.add(promptKey)) {
                 picker.pick(signature, port, connectionGeneration);
             }
         }
@@ -354,7 +366,7 @@ public class RealIniFileProvider implements IniFileProvider {
             }
             // A manually selected file can be cached under another firmware's hash.
             // Its offsets, enum ordinals and table dimensions cannot decode this tune.
-            if (picker != null && promptedSignatures.add(promptKey)) {
+            if (!deferManualPicker && picker != null && promptedSignatures.add(promptKey)) {
                 picker.pick(signature, port, connectionGeneration);
             }
             throw new IniNotFoundException("INI signature mismatch in " + localIniFile
@@ -362,10 +374,34 @@ public class RealIniFileProvider implements IniFileProvider {
                 + "\nSelect the original INI for this firmware; changing its signature does not convert its layout.");
         }
         PrimeTunerStudioCache.prime(iniFileModel, localIniFile);
+        if (deferManualPicker) {
+            progress.finish();
+        }
         if (picker != null && connectionCurrent.getAsBoolean()) {
             picker.resolved(signature, port, connectionGeneration);
         }
         return iniFileModel;
+    }
+
+    @Override
+    public void reportProgress(String signature, String port, long connectionGeneration,
+                               BooleanSupplier connectionCurrent, IniLocator.LookupStage stage,
+                               int completed, int total) {
+        ManualIniPicker picker = manualPickerEnabled ? manualPicker : null;
+        if (picker != null && connectionCurrent.getAsBoolean()) {
+            picker.progress(signature, port, connectionGeneration,
+                new IniLocator.LookupProgress(stage, completed, total, 0, progressSequence.getAndIncrement()));
+        }
+    }
+
+    @Override
+    public void requestManualPicker(String signature, String port, long connectionGeneration,
+                                    BooleanSupplier connectionCurrent) {
+        ManualIniPicker picker = manualPickerEnabled ? manualPicker : null;
+        if (picker != null && connectionCurrent.getAsBoolean()
+                && promptedSignatures.add(promptKey(signature, port))) {
+            picker.pick(signature, port, connectionGeneration);
+        }
     }
 
     private static String promptKey(String signature, String port) {

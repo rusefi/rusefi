@@ -10,16 +10,19 @@ import com.opensr5.ini.TsStringFunction;
 import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.PcVariableArrayIniField;
-import com.rusefi.config.StringFormatter;
+import com.rusefi.ui.util.WrapLayout;
+import com.rusefi.ui.widgets.JoinedButtons;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.AffineTransform;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
@@ -45,7 +48,23 @@ import java.util.function.Supplier;
 public class CurveWidget {
     private final JPanel content = new JPanel(new BorderLayout());
     private final CurveCanvas canvas = new CurveCanvas();
-    private final JTable table = new JTable();
+    private final JTable table = new JTable() {
+        /**
+         * Typing still replaces a cell value (JTable autoStartsEdit), but not with a Δ key: its key
+         * press would open the editor before the typed character applies Δ ([tag:delta_keys_no_cell_edit]).
+         */
+        @Override
+        protected boolean processKeyBinding(KeyStroke stroke, KeyEvent event, int condition, boolean pressed) {
+            if (condition == WHEN_ANCESTOR_OF_FOCUSED_COMPONENT && event != null
+                && event.getID() == KeyEvent.KEY_PRESSED && !isEditing()
+                && (DeltaControls.isDeltaKey(event.getKeyChar())
+                    // [tag:tune_undo_keys] reaches the tune's Undo / Redo instead of opening an editor
+                    || TuningToolbarWidget.isUndoRedoKey(event))) {
+                return false;
+            }
+            return super.processKeyBinding(stroke, event, condition, pressed);
+        }
+    };
     /** Live value of the X axis channel, from {@code xBins = bins, channel} (issue #10670). */
     private final LiveChannelFeed live = new LiveChannelFeed(canvas, () -> {
         canvas.repaint();
@@ -68,6 +87,7 @@ public class CurveWidget {
     private String xLabel;
     private String yLabel;
     private String curveTitle;
+    private boolean titleShown = true;
     private final boolean readOnly;
     private int xDigits;
     private int yDigits;
@@ -80,6 +100,21 @@ public class CurveWidget {
     private Supplier<ConfigurationImage> burnedImage = () -> null;
     private Supplier<UnburnedWording> unburnedWording = () -> UnburnedWording.BURNED;
     private final JLabel unburnedCountLabel = UnburnedCellMark.createCountLabel();
+    /** Plots the whole range the values may take, from the field limits, instead of the INI's suggested range. */
+    private final JToggleButton fitToLimitsButton = new JToggleButton("Fit to limits");
+    /** The row above the plot: Δ and its operators, then the toggle; hidden for read-only curves. */
+    private final JPanel toolbar = new JPanel() {
+        @Override
+        public Dimension getMinimumSize() {
+            // A narrow curve lays out at minimum sizes: the toolbar still needs every wrapped line.
+            Dimension preferred = getPreferredSize();
+            return new Dimension(Math.min(super.getMinimumSize().width, preferred.width), preferred.height);
+        }
+    };
+    private final JoinedButtons fitToLimitsGroup = new JoinedButtons(fitToLimitsButton);
+    /** Δ with + − × ÷ =, as in tables; applies to the selected Y values. */
+    private final DeltaControls delta = new DeltaControls(this::applyDeltaOperation);
+    private Runnable onUndoBoundary = () -> { };
 
     public CurveWidget(CurveModel curveModel, IniFileModel iniFileModel, ConfigurationImage ci) {
         this(curveModel, iniFileModel, ci, ci, false);
@@ -108,6 +143,18 @@ public class CurveWidget {
                 return editor;
             }
         });
+        // [tag:tune_undo_keys] Ctrl+Z first drops the typed value; the next one undoes the tune
+        Runnable cancelEntry = () -> {
+            if (table.isEditing()) {
+                table.getCellEditor().cancelCellEditing();
+            }
+            table.requestFocusInWindow();
+        };
+        TuningToolbarWidget.bindUndoCancelsEntry(table, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
+            table::isEditing, cancelEntry);
+        TuningToolbarWidget.bindUndoCancelsEntry(
+            (JComponent) ((DefaultCellEditor) table.getDefaultEditor(Object.class)).getComponent(),
+            JComponent.WHEN_FOCUSED, table::isEditing, cancelEntry);
         table.setCellSelectionEnabled(true);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.setToolTipText(readOnly ? "ECU page values are read-only" :
@@ -124,7 +171,21 @@ public class CurveWidget {
         // so it does not need (and must not get) a separate NORTH slot here.
         rightPanel.add(new JScrollPane(table), BorderLayout.CENTER);
         unburnedCountLabel.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-        rightPanel.add(unburnedCountLabel, BorderLayout.SOUTH);
+        // The count's line is reserved while it is hidden: the plot shares this row, and appearing on
+        // the first edit made the window grow the row and stretch the curve.
+        JPanel countLine = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension size = super.getPreferredSize();
+                Insets insets = unburnedCountLabel.getInsets();
+                size.height = Math.max(size.height, unburnedCountLabel.getFontMetrics(unburnedCountLabel.getFont()).getHeight()
+                    + insets.top + insets.bottom);
+                return size;
+            }
+        };
+        countLine.setOpaque(false);
+        countLine.add(unburnedCountLabel, BorderLayout.CENTER);
+        rightPanel.add(countLine, BorderLayout.SOUTH);
 
         content.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
@@ -132,6 +193,7 @@ public class CurveWidget {
         gbc.weighty = 1.0;
 
         gbc.gridx = 0;
+        gbc.gridy = 1;
         gbc.weightx = 0.8;
         content.add(canvas, gbc);
 
@@ -140,7 +202,95 @@ public class CurveWidget {
         gbc.insets = new Insets(0, 8, 0, 0);
         content.add(rightPanel, gbc);
 
+        // Added last so the canvas stays the first component; laid out above the plot.
+        fitToLimitsButton.setToolTipText("Plot the whole range the values may take, not only the usual range");
+        fitToLimitsButton.addActionListener(e -> {
+            fitScale();
+            canvas.repaint();
+            table.repaint();
+        });
+        // A narrow curve, such as beside a VE blend table, wraps its buttons onto more lines; a
+        // FlowLayout stayed one line tall and cut off the buttons that wrapped.
+        toolbar.setLayout(new WrapLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, JoinedButtons.ROW_GAP).gapsBetweenOnly());
+        toolbar.setOpaque(false);
+        toolbar.setBorder(BorderFactory.createEmptyBorder(0, 0, JoinedButtons.ROW_GAP, 0));
+        if (!readOnly) {
+            for (JComponent part : delta.toolbarParts()) {
+                toolbar.add(part);
+            }
+            delta.bindOperatorKeys(table, () -> !this.readOnly, this::applyDeltaOperation);
+            delta.bindFocusKey(table, () -> !this.readOnly);
+            toolbar.add(createInterpolateSmoothButtons());
+        }
+        toolbar.add(fitToLimitsGroup);
+        gbc.gridx = 0;
+        gbc.gridy = 0;
+        gbc.gridwidth = 2;
+        gbc.weightx = 1;
+        gbc.weighty = 0;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        content.add(toolbar, gbc);
+
         update(curveModel, iniFileModel, valuesImage, configImage);
+    }
+
+    /** Interpolate and Smooth, as on tables, with the same I and S keys while the curve grid has focus. */
+    private JoinedButtons createInterpolateSmoothButtons() {
+        Action interpolate = new AbstractAction("Interpolate") {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                interpolateSelection();
+            }
+        };
+        Action smooth = new AbstractAction("Smooth") {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                smoothSelection();
+            }
+        };
+        JButton interpolateButton = new JButton(interpolate);
+        interpolateButton.setToolTipText("Straight line between the first and last selected values - Key: I");
+        JButton smoothButton = new JButton(smooth);
+        smoothButton.setToolTipText("Smooth selected values - Key: S");
+        // Only while the grid has focus, so typing in Δ never interpolates; never during a cell edit.
+        InputMap inputMap = table.getInputMap(JComponent.WHEN_FOCUSED);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_I, 0), "interpolateSelection");
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, 0), "smoothSelection");
+        table.getActionMap().put("interpolateSelection", gridShortcut(interpolate));
+        table.getActionMap().put("smoothSelection", gridShortcut(smooth));
+        return new JoinedButtons(interpolateButton, smoothButton);
+    }
+
+    private Action gridShortcut(Action action) {
+        return new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (!table.isEditing()) {
+                    action.actionPerformed(e);
+                }
+            }
+        };
+    }
+
+    JToggleButton getFitToLimitsButtonForTests() {
+        return fitToLimitsButton;
+    }
+
+    /**
+     * The scale when the curve opens or "Fit to limits" changes: the INI's suggested range, or the
+     * field limits where they are finite, widened to show every value.
+     */
+    private void fitScale() {
+        boolean limits = fitToLimitsButton.isSelected();
+        xAxis = fitAxis(limits ? limitsAxis(configuredXAxis, xMin, xMax) : configuredXAxis, xValues);
+        yAxis = fitAxis(limits ? limitsAxis(configuredYAxis, yMin, yMax) : configuredYAxis, yValues);
+    }
+
+    private static AxisModel limitsAxis(AxisModel configured, double min, double max) {
+        if (!Double.isFinite(min) || !Double.isFinite(max) || min >= max) {
+            return configured;
+        }
+        return new AxisModel(min, max, configured.getStep());
     }
 
     private void update(CurveModel curveModel, IniFileModel iniFile, ConfigurationImage valuesImage,
@@ -172,7 +322,11 @@ public class CurveWidget {
 
         this.xValues = readArray(curveModel.getxBins(), iniFile, valuesImage);
         this.yValues = readArray(curveModel.getyBins(), iniFile, valuesImage);
-        updatePlotAxes();
+        // Only where a field has both limits is there a whole range to show.
+        toolbar.setVisible(!readOnly);
+        fitToLimitsGroup.setVisible(Double.isFinite(yMin) && Double.isFinite(yMax) && yMin < yMax
+            || !xBinsFixed && Double.isFinite(xMin) && Double.isFinite(xMax) && xMin < xMax);
+        fitScale();
 
         canvas.setCurve(curveModel, xValues, yValues);
         table.setModel(new CurveTableModel());
@@ -218,7 +372,7 @@ public class CurveWidget {
         if (!UnburnedChanges.of(imageTarget, burned).isCellChanged(field, storedRow, storedColumn)) {
             return null;
         }
-        return StringFormatter.niceToString(UnburnedCellMark.burnedValue(field, storedRow, storedColumn, burned),
+        return formatValue(UnburnedCellMark.burnedValue(field, storedRow, storedColumn, burned),
             column == 0 ? xDigits : yDigits);
     }
 
@@ -262,6 +416,153 @@ public class CurveWidget {
         this.onEdit = onEdit;
     }
 
+    /** [tag:undo_boundary] Ends the tune's current undo step, around each Δ operation. */
+    public void setOnUndoBoundary(Runnable onUndoBoundary) {
+        this.onUndoBoundary = onUndoBoundary == null ? () -> { } : onUndoBoundary;
+    }
+
+    /** The node where this curve's Δ is remembered; without one Δ starts at 1 each time. */
+    public void setPreferences(com.rusefi.core.preferences.storage.Node preferences) {
+        delta.load(preferences);
+    }
+
+    DeltaControls getDeltaControlsForTests() {
+        return delta;
+    }
+
+    JTable getTableForTests() {
+        return table;
+    }
+
+    /**
+     * Applies Δ to the selected Y values, within the field limits; X breakpoints are left alone, as
+     * a table's axis column is. One edit with one {@code onEdit}, its own undo step; the selection stays.
+     */
+    void applyDeltaOperation(DeltaOperation operation) {
+        double value = delta.value();
+        if (readOnly || Double.isNaN(value) || yValues == null
+            || table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+            return;
+        }
+        boolean changed = false;
+        for (int row : selectedYRows()) {
+            double old = yValues[row];
+            double result = operation.apply(old, value);
+            if (Double.isFinite(result)) {
+                setYValue(row, result);
+                changed |= Double.compare(old, yValues[row]) != 0;
+            }
+        }
+        if (changed) {
+            commitYEdit();
+        }
+    }
+
+    /**
+     * Sets the selected Y values on the straight line between the first and the last selected one.
+     * The line is straight on the plot: each point is placed by its X value, so unevenly spaced
+     * breakpoints get no kink. Where the X values between the two ends do not rise strictly
+     * (an axis being edited, repeated breakpoints), points are placed evenly by index instead.
+     */
+    void interpolateSelection() {
+        if (!canEditYValues()) {
+            return;
+        }
+        int[] rows = selectedYRows();
+        if (rows.length < 3) {
+            return;
+        }
+        int first = rows[0];
+        int last = rows[rows.length - 1];
+        double firstValue = yValues[first];
+        double lastValue = yValues[last];
+        boolean byX = xRisesStrictly(first, last);
+        boolean changed = false;
+        for (int row : rows) {
+            double position = byX
+                ? (xValues[row] - xValues[first]) / (xValues[last] - xValues[first])
+                : (double) (row - first) / (last - first);
+            double old = yValues[row];
+            setYValue(row, firstValue + position * (lastValue - firstValue));
+            changed |= Double.compare(old, yValues[row]) != 0;
+        }
+        if (changed) {
+            commitYEdit();
+        }
+    }
+
+    /**
+     * Pulls each selected Y value toward the average of the points just before and after it, as
+     * a table's Smooth does with its neighbouring cells; neighbours outside the selection count too.
+     * Each point uses the values from before the click, and one click is one gentle pass.
+     */
+    void smoothSelection() {
+        if (!canEditYValues()) {
+            return;
+        }
+        Double[] source = yValues.clone();
+        boolean changed = false;
+        for (int row : selectedYRows()) {
+            double sum = 0;
+            int count = 0;
+            for (int neighbour : new int[]{row - 1, row + 1}) {
+                if (neighbour >= 0 && neighbour < source.length && source[neighbour] != null) {
+                    sum += source[neighbour];
+                    count++;
+                }
+            }
+            if (count == 0) {
+                continue;
+            }
+            double old = yValues[row];
+            setYValue(row, (1 - TuningTableView.SMOOTHING_FACTOR) * source[row]
+                + TuningTableView.SMOOTHING_FACTOR * sum / count);
+            changed |= Double.compare(old, yValues[row]) != 0;
+        }
+        if (changed) {
+            commitYEdit();
+        }
+    }
+
+    private boolean canEditYValues() {
+        return !readOnly && yValues != null
+            && !(table.isEditing() && !table.getCellEditor().stopCellEditing());
+    }
+
+    /** The rows whose Y cell is selected and has a value, in order; a selected X cell alone counts for nothing. */
+    private int[] selectedYRows() {
+        return Arrays.stream(table.getSelectedRows())
+            .filter(row -> row < yValues.length && table.isCellSelected(row, 1) && yValues[row] != null)
+            .toArray();
+    }
+
+    private boolean xRisesStrictly(int first, int last) {
+        if (xValues == null || last >= xValues.length) {
+            return false;
+        }
+        for (int row = first; row <= last; row++) {
+            if (xValues[row] == null || !Double.isFinite(xValues[row])
+                || row > first && !(xValues[row] > xValues[row - 1])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** One edit with one {@code onEdit}, its own undo step; the selection stays. */
+    private void commitYEdit() {
+        onUndoBoundary.run();
+        updatePlotAxes();
+        // rows updated, not the whole table: that would clear the selection
+        ((AbstractTableModel) table.getModel()).fireTableRowsUpdated(0, yValues.length - 1);
+        canvas.repaint();
+        writeBackToImage();
+        if (onEdit != null) {
+            onEdit.run();
+        }
+        onUndoBoundary.run();
+    }
+
     private static double resolveLimit(String raw, IniFileModel ini, ConfigurationImage image, double fallback) {
         Double value = ExpressionEvaluator.evaluateNumericExpression(raw, ini, image);
         if (value == null) {
@@ -270,9 +571,23 @@ public class CurveWidget {
         return value != null && Double.isFinite(value) ? value : fallback;
     }
 
+    /**
+     * After an edit the plot only grows, when a value leaves it: a scale that shrank or moved with
+     * every edit made the points that were not edited jump on screen. Opening the curve fits it tightly.
+     */
     private void updatePlotAxes() {
-        xAxis = fitAxis(configuredXAxis, xValues);
-        yAxis = fitAxis(configuredYAxis, yValues);
+        xAxis = growAxis(xAxis, configuredXAxis, xValues);
+        yAxis = growAxis(yAxis, configuredYAxis, yValues);
+    }
+
+    private static AxisModel growAxis(AxisModel current, AxisModel configured, Double[] values) {
+        for (Double value : values) {
+            if (value != null && Double.isFinite(value) && (value < current.getMin() || value > current.getMax())) {
+                // Refit around the values and everything shown now, with the INI's tick count.
+                return fitAxis(new AxisModel(current.getMin(), current.getMax(), configured.getStep()), values);
+            }
+        }
+        return current;
     }
 
     private static AxisModel fitAxis(AxisModel configured, Double[] values) {
@@ -345,6 +660,14 @@ public class CurveWidget {
         return t;
     }
 
+    /** A curve value with the INI's digits every time, like table values, so a column's decimals line up. */
+    static String formatValue(double value, int digits) {
+        if (digits <= 0) {
+            return Long.toString(Math.round(value));
+        }
+        return String.format(Locale.ROOT, "%." + digits + "f", value);
+    }
+
     private int parseDigits(String digits) {
         if (digits == null || digits.isEmpty()) {
             return 1;
@@ -385,8 +708,26 @@ public class CurveWidget {
         return new Double[0];
     }
 
+    /** The curve's title with its INI expressions resolved. */
+    public String getTitle() {
+        return curveTitle;
+    }
+
+    /** [tag:panel_header] Leaves the title out of the chart when the panel's header shows it. */
+    public void setTitleShown(boolean shown) {
+        titleShown = shown;
+        canvas.repaint();
+    }
+
     public JPanel getContentPane() {
         return content;
+    }
+
+    static final Color LIVE_POINT_COLOR = Surface3DView.LIVE_POINT_COLOR;
+
+    /** Grid lines of the curve plot. */
+    public static Color gridColor() {
+        return TuningStyle.color("Console.Tuning.curve.grid", new Color(0xdfe3e9));
     }
 
     public class CurveCanvas extends JPanel {
@@ -396,10 +737,11 @@ public class CurveWidget {
 
         private Integer draggingIndex = null;
         private boolean dragged = false;
+        /** Where the drag started, and from the mouse to the grabbed point's centre. */
+        private Point pressPoint;
+        private Point grabOffset;
 
         public CurveCanvas() {
-            // [tag:fixed_color] the curve plot is a black scope in every theme, with bright marks on it
-            setBackground(Color.BLACK);
             // An empty JPanel reports a near-zero preferred width, so GridBagLayout has no canvas baseline
             // to defend while shrinking and the plot collapses to a sliver on small windows (issue #9635).
             // A real preferred size lets the 0.8 weight keep the canvas usefully wide as the window resizes.
@@ -411,6 +753,13 @@ public class CurveWidget {
                 public void mousePressed(MouseEvent e) {
                     draggingIndex = readOnly ? null : findIndex(e.getPoint());
                     dragged = false;
+                    if (draggingIndex != null) {
+                        // The point moves by as much as the mouse does: snapping its centre to the
+                        // mouse changed its X on a straight vertical drag.
+                        pressPoint = e.getPoint();
+                        Point centre = worldToCanvas(x[draggingIndex], y[draggingIndex]);
+                        grabOffset = new Point(centre.x - pressPoint.x, centre.y - pressPoint.y);
+                    }
                 }
 
                 @Override
@@ -430,7 +779,7 @@ public class CurveWidget {
                 @Override
                 public void mouseDragged(MouseEvent e) {
                     if (draggingIndex != null) {
-                        updatePoint(draggingIndex, e.getPoint());
+                        updatePoint(draggingIndex, e.getPoint(), pressPoint, grabOffset);
                         dragged = true;
                         repaint();
                         table.repaint();
@@ -439,6 +788,20 @@ public class CurveWidget {
             };
             addMouseListener(mouseAdapter);
             addMouseMotionListener(mouseAdapter);
+        }
+
+        /** The plot follows the theme, on the same surface as the 3D table view [tag:console_theme]. */
+        @Override
+        public Color getBackground() {
+            return TuningStyle.color("Console.Tuning.surface.background", Color.WHITE);
+        }
+
+        private Color labelColor() {
+            return TuningStyle.color("Console.Tuning.curve.label", new Color(0x586273));
+        }
+
+        private Color lineColor() {
+            return TuningStyle.color("Console.Tuning.curve.line", new Color(0xc2410c));
         }
 
         public void setCurve(CurveModel curve, Double[] x, Double[] y) {
@@ -459,10 +822,19 @@ public class CurveWidget {
             return null;
         }
 
-        private void updatePoint(int index, Point p) {
-            Point2D world = canvasToWorld(p);
-            setXValue(index, world.x);
-            setYValue(index, world.y);
+        /**
+         * Moves a point by the drag; an axis the mouse has not moved along keeps its exact value. The point
+         * stays inside the plot: past its edge it left the screen and the scale grew on release. Values
+         * beyond the plot are typed in the table, or reached with "Fit to limits".
+         */
+        private void updatePoint(int index, Point mouse, Point press, Point offset) {
+            Point2D world = canvasToWorld(new Point(mouse.x + offset.x, mouse.y + offset.y));
+            if (mouse.x != press.x) {
+                setXValue(index, Math.max(xAxis.getMin(), Math.min(xAxis.getMax(), world.x)));
+            }
+            if (mouse.y != press.y) {
+                setYValue(index, Math.max(yAxis.getMin(), Math.min(yAxis.getMax(), world.y)));
+            }
         }
 
         @Override
@@ -483,11 +855,17 @@ public class CurveWidget {
                 plotGraphics.dispose();
             }
 
-            g2.setColor(Color.WHITE); // [tag:fixed_color] on the black scope
+            Font font = g2.getFont();
+            g2.setFont(font.deriveFont(Font.BOLD));
+            g2.setColor(TuningStyle.color("Console.Tuning.curve.title", Color.DARK_GRAY));
             String title = curveTitle;
-            int titleWidth = g2.getFontMetrics().stringWidth(title);
-            g2.drawString(title, (getWidth() - titleWidth) / 2, 15);
+            if (titleShown) {
+                int titleWidth = g2.getFontMetrics().stringWidth(title);
+                g2.drawString(title, (getWidth() - titleWidth) / 2, 15);
+            }
+            g2.setFont(font);
 
+            g2.setColor(labelColor());
             if (xUnits != null && !xUnits.isEmpty()) {
                 int unitsWidth = g2.getFontMetrics().stringWidth(xUnits);
                 g2.drawString(xUnits, (getWidth() - unitsWidth) / 2, getHeight() - 5);
@@ -503,8 +881,9 @@ public class CurveWidget {
         }
 
         public void drawGrid(Graphics2D g2) {
-            Color gridColor = new Color(200, 200, 200, 100); // light grey, semi-transparent // [tag:fixed_color] on the black scope
-            g2.setStroke(new BasicStroke(0.5f));
+            Color gridColor = gridColor();
+            Color labelColor = labelColor();
+            g2.setStroke(new BasicStroke(1f));
 
             FontMetrics fm = g2.getFontMetrics();
 
@@ -525,7 +904,7 @@ public class CurveWidget {
                 int labelWidth = fm.stringWidth(label);
                 int labelLeft = p1.x - labelWidth / 2;
                 if (labelLeft > lastXLabelRight) {
-                    g2.setColor(Color.RED); // [tag:fixed_color] on the black scope
+                    g2.setColor(labelColor);
                     g2.drawString(label, labelLeft, p1.y + fm.getAscent() + 2);
                     lastXLabelRight = labelLeft + labelWidth + 4; // 4px minimum gap between labels
                 }
@@ -540,7 +919,7 @@ public class CurveWidget {
                 g2.setColor(gridColor);
                 g2.drawLine(p1.x, p1.y, p2.x, p2.y);
 
-                g2.setColor(Color.RED); // [tag:fixed_color] on the black scope
+                g2.setColor(labelColor);
                 String label = String.format(Locale.ROOT, "%." + yDigits + "f", val);
                 int labelWidth = fm.stringWidth(label);
                 g2.drawString(label, p1.x - labelWidth - 5, p1.y + fm.getAscent() / 2);
@@ -551,22 +930,34 @@ public class CurveWidget {
         private void drawCurve(Graphics2D g2) {
             if (x == null || y == null || x.length == 0) return;
 
-            g2.setColor(Color.ORANGE); // [tag:fixed_color] on the black scope
+            Color line = lineColor();
+            Color background = getBackground();
+            Stroke stroke = g2.getStroke();
+            g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(line);
             for (int i = 0; i < x.length - 1; i++) {
                 Point p1 = worldToCanvas(x[i], y[i]);
                 Point p2 = worldToCanvas(x[i + 1], y[i + 1]);
                 g2.drawLine(p1.x, p1.y, p2.x, p2.y);
             }
 
-            g2.setColor(Color.GREEN); // [tag:fixed_color] on the black scope
+            // Points are hollow rings on the line, the handles to drag.
             for (int i = 0; i < x.length; i++) {
                 Point p = worldToCanvas(x[i], y[i]);
+                g2.setColor(background);
                 g2.fillOval(p.x - 4, p.y - 4, 8, 8);
+                g2.setColor(line);
+                g2.drawOval(p.x - 4, p.y - 4, 8, 8);
             }
+            g2.setStroke(stroke);
 
-            g2.setColor(Color.MAGENTA); // [tag:fixed_color] on the black scope
+            // Selected points in the selection colour, as in tables, ringed in the plot colour to stand off the line.
+            Color selection = CalibrationColorPalette.selection();
             for (int row : table.getSelectedRows()) {
                 Point p = worldToCanvas(x[row], y[row]);
+                g2.setColor(background);
+                g2.fillOval(p.x - 7, p.y - 7, 14, 14);
+                g2.setColor(selection);
                 g2.fillOval(p.x - 5, p.y - 5, 10, 10);
             }
             drawLivePoint(g2);
@@ -586,13 +977,16 @@ public class CurveWidget {
             Point p = worldToCanvas(liveX, liveY);
             Rectangle plot = getPlotBounds();
             Stroke stroke = g2.getStroke();
-            g2.setColor(Color.CYAN); // [tag:fixed_color] live point on the black scope
+            g2.setColor(labelColor());
             g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{4f, 4f}, 0f));
             g2.drawLine(p.x, plot.y, p.x, plot.y + plot.height);
-            g2.setStroke(stroke);
+            // The live point looks as in the 3D view: white ringed in black, visible in every theme.
+            g2.setStroke(new BasicStroke(2f));
+            g2.setColor(LIVE_POINT_COLOR);
             g2.fillOval(p.x - 6, p.y - 6, 12, 12);
-            g2.setColor(Color.WHITE); // [tag:fixed_color] live point outline on the black scope
+            g2.setColor(Color.BLACK); // [tag:fixed_color] live point outline, as in the 3D view
             g2.drawOval(p.x - 6, p.y - 6, 12, 12);
+            g2.setStroke(stroke);
         }
 
         private Rectangle getPlotBounds() {
@@ -654,7 +1048,7 @@ public class CurveWidget {
         public Object getValueAt(int rowIndex, int columnIndex) {
             double val = columnIndex == 0 ? xValues[rowIndex] : yValues[rowIndex];
             int digits = columnIndex == 0 ? xDigits : yDigits;
-            return StringFormatter.niceToString(val, digits);
+            return formatValue(val, digits);
         }
 
         @Override
@@ -668,7 +1062,7 @@ public class CurveWidget {
                 return;
             }
             try {
-                double val = Double.parseDouble(aValue.toString());
+                double val = DecimalInput.parse(aValue.toString());
                 if (!Double.isFinite(val)) {
                     return;
                 }
@@ -695,6 +1089,11 @@ public class CurveWidget {
     }
 
     private class GradientRenderer extends DefaultTableCellRenderer {
+        GradientRenderer() {
+            // centred, like table values
+            setHorizontalAlignment(SwingConstants.CENTER);
+        }
+
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
             Component c = renderCell(table, value, isSelected, hasFocus, row, column);
@@ -706,11 +1105,9 @@ public class CurveWidget {
         private Component renderCell(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
             Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
             if (row == liveRow()) {
-                // The row sits on the theme-independent value gradient, so the outline is fixed too.
+                // Black stays visible on the light and the dark value gradient alike.
                 setBorder(BorderFactory.createLineBorder(Color.BLACK, 2)); // [tag:fixed_color] live row outline
             }
-            if (isSelected) return c;
-
             double doubleValue;
             if (value instanceof Double) {
                 doubleValue = (Double) value;
@@ -730,14 +1127,16 @@ public class CurveWidget {
                 min = yAxis.getMin();
                 max = yAxis.getMax();
             }
-            applyGradient(c, doubleValue, min, max);
-            return c;
-        }
-
-        private void applyGradient(Component c, double value, double minVal, double maxVal) {
-            Color background = CalibrationColorPalette.background(value, minVal, maxVal);
+            Color background = CalibrationColorPalette.background(doubleValue, min, max);
+            if (isSelected) {
+                // As in tables: the value colour under the selection tint, an outline around the block.
+                background = CalibrationColorPalette.selected(background);
+                setBorder(BorderFactory.createCompoundBorder(
+                    CalibrationColorPalette.selectionEdges(table, row, column, 0), getBorder()));
+            }
             c.setBackground(background);
             c.setForeground(CalibrationColorPalette.foreground(background));
+            return c;
         }
     }
 }
