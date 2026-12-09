@@ -243,7 +243,7 @@ class TuningUndoKeysTest {
 
     private static JButton button(Component root, String text) {
         for (JButton button : components(root, JButton.class)) {
-            if (text.equals(button.getText())) {
+            if (text.equals(button.getAccessibleContext().getAccessibleName())) {
                 return button;
             }
         }

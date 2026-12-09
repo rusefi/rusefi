@@ -43,7 +43,7 @@ final class UnburnedRowMark {
     @Nullable
     private final IniFileModel ini;
     private final JPanel slot;
-    private final JButton revertButton = new JButton(new RevertIcon());
+    private final JButton revertButton = new JButton(TuneControlIcons.revert(16));
     private boolean changed;
 
     private UnburnedRowMark(JComponent row, IniField field, @Nullable IniFileModel ini, JPanel slot) {
@@ -220,40 +220,6 @@ final class UnburnedRowMark {
 
     static Color foreground() {
         return TuningStyle.color("Console.Tuning.unburned.foreground", TuningStyle.dirty());
-    }
-
-    /** An arrow turning back anticlockwise: put the earlier value back. */
-    private static final class RevertIcon implements Icon {
-        @Override
-        public int getIconWidth() {
-            return 16;
-        }
-
-        @Override
-        public int getIconHeight() {
-            return 16;
-        }
-
-        @Override
-        public void paintIcon(Component component, Graphics graphics, int x, int y) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            try {
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-                g2.setColor(component.getForeground());
-                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g2.translate(x, y);
-                // most of a circle, open at the top left, where the arrow head points back
-                g2.draw(new java.awt.geom.Arc2D.Float(3f, 3f, 10f, 10f, 135, -300, java.awt.geom.Arc2D.OPEN));
-                java.awt.geom.Path2D head = new java.awt.geom.Path2D.Float();
-                head.moveTo(2.5, 3.0);
-                head.lineTo(4.5, 5.0);
-                head.lineTo(7.2, 3.6);
-                g2.draw(head);
-            } finally {
-                g2.dispose();
-            }
-        }
     }
 
     /** A warning-tinted rounded box with a bar on the left, around the row's own border, while changed. */

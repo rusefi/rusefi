@@ -167,7 +167,7 @@ public class TuningUnburnedChangesTest {
 
     private static JButton button(TuningPane pane, String text) {
         for (Component c : all(pane.getContent())) {
-            if (c instanceof JButton && text.equals(((JButton) c).getText())) {
+            if (c instanceof JButton && text.equals(((JButton) c).getAccessibleContext().getAccessibleName())) {
                 return (JButton) c;
             }
         }

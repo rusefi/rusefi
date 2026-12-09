@@ -15,6 +15,7 @@ import com.rusefi.ui.widgets.GaugeMenuSearch;
 import com.rusefi.ui.widgets.SensorGauge;
 import com.rusefi.ui.widgets.tune.IndicatorStrip;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
+import com.rusefi.ui.widgets.tune.TuneControlIcons;
 import com.rusefi.ui.widgets.tune.TuningToolbarWidget;
 import org.jetbrains.annotations.NotNull;
 
@@ -91,8 +92,10 @@ public class GaugesPanel {
     private final JMenuItem indicatorsHiddenItem = new JMenuItem(INDICATORS);
     private final JButton editDashboardButton = new JButton(EDIT_DASHBOARD, new EditIcon());
     private final JButton doneEditingButton = new JButton(DONE_EDITING);
-    private final JButton undoButton = new JButton(UNDO);
-    private final JButton redoButton = new JButton(REDO);
+    private final JButton undoButton = TuneControlIcons.iconButton(UNDO,
+        TuneControlIcons.undo(TuneControlIcons.TOOLBAR_SIZE), "Take back the last layout change (Ctrl+Z)");
+    private final JButton redoButton = TuneControlIcons.iconButton(REDO,
+        TuneControlIcons.redo(TuneControlIcons.TOOLBAR_SIZE), "Put back the last undone layout change (Ctrl+Y)");
     private final JButton resetArrangeButton = new JButton(RESET_ARRANGE);
     private final JLabel layoutModeLabel = new JLabel();
     private final JPanel tuneControls = new JPanel(new BorderLayout());
@@ -266,12 +269,10 @@ public class GaugesPanel {
         rightUpperPanel.add(layoutModeLabel);
 
         // shown only while gauges are being arranged; return focus to the editor so its keys keep working
-        undoButton.setToolTipText("Undo the last layout change (Ctrl+Z)");
         undoButton.addActionListener(e -> {
             freeArea.undo();
             freeArea.getEditor().requestFocusInWindow();
         });
-        redoButton.setToolTipText("Redo the last undone layout change (Ctrl+Y)");
         redoButton.addActionListener(e -> {
             freeArea.redo();
             freeArea.getEditor().requestFocusInWindow();
@@ -281,6 +282,10 @@ public class GaugesPanel {
             freeArea.resetToGrid();
             freeArea.getEditor().requestFocusInWindow();
         });
+        // icon-only Undo / Redo as on the tune controls; Reset keeps its words
+        Dimension square = new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT);
+        undoButton.setPreferredSize(square);
+        redoButton.setPreferredSize(square);
         rightUpperPanel.add(new JoinedButtons(undoButton, redoButton, resetArrangeButton));
 
         // shown only while gauges are being arranged: the way out of that mode (Esc works too)

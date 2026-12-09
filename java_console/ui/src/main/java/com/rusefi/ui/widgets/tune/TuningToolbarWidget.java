@@ -59,6 +59,13 @@ public class TuningToolbarWidget {
     private static final int MAX_UNDO = 15;
     private static final int IDLE_TIMEOUT_MS = 300;
     private static final int UPLOAD_DELAY_MS = 100;
+    /** Names of the icon-only tune controls: their accessible names and the bold start of their tooltips. */
+    static final String BURN = "Burn to ECU";
+    static final String DISCARD = "Discard changes";
+    static final String UNDO = "Undo";
+    static final String REDO = "Redo";
+    private static final String BURN_WHAT = "Save the current tune to persistent ECU memory";
+    private static final String DISCARD_WHAT = "Restore the tune from the last load or burn";
     static final String BURN_NOTE = "Burned. Previous tune kept as a restore point";
     /** Long enough to read the Burn note and click its link. */
     private static final int NOTE_MS = 8000;
@@ -114,8 +121,8 @@ public class TuningToolbarWidget {
         }
     }
 
-    private final JButton undoButton = new JButton("Undo");
-    private final JButton redoButton = new JButton("Redo");
+    private final JButton undoButton = undoButton();
+    private final JButton redoButton = redoButton();
 
     private AbstractAction loadTuneAction;
     /** Where the tune is kept before each Burn and Load tune. */
@@ -209,8 +216,6 @@ public class TuningToolbarWidget {
         stateLabel.addMouseListener(noteClick);
         undoButton.setEnabled(false);
         redoButton.setEnabled(false);
-        undoButton.setToolTipText("Undo the last tune change (Ctrl+Z)");
-        redoButton.setToolTipText("Redo the last undone tune change (Ctrl+Y)");
 
         Runnable updateButtons = this::updateUndoButtons;
 
@@ -278,7 +283,8 @@ public class TuningToolbarWidget {
 
         // sits on the Tuning tab's toolbar strip (TuningPane), which supplies the colour
         panel = layOut(CONTROLS_TOP, stateLabel, burnButton, discardButton, undoButton, redoButton);
-        panel.add(new JoinedButtons(new JButton(loadTuneAction)), 2);
+        // Load Tune after the icon buttons, before the state label
+        panel.add(new JoinedButtons(new JButton(loadTuneAction)), 3);
         installUndoKeys(panel, () -> true);
 
         // [tag:offline_tune] Refresh the state label whenever offline mode toggles (e.g. Load Tune
@@ -307,15 +313,19 @@ public class TuningToolbarWidget {
     }
 
     /**
-     * Same controls as the Tuning toolbar [tag:console_theme]: 36 px tall, primary Burn, outlined
-     * groups, Undo and Redo joined as one control, then the state label.
+     * Same controls as the Tuning toolbar [tag:console_theme]: 36 px square icon buttons (primary Burn
+     * flame, outlined Discard, Undo and Redo joined as one control), then the state label in words.
      * [tag:tune_controls_position] Burn sits {@link #CONTROLS_LEFT} px from the screen edge and
      * {@link #CONTROLS_TOP} px below the tab row on both Tuning and Gauges, so switching tabs never moves it.
      */
     private static JPanel layOut(int vgap, JLabel label, JButton burn, JButton discard, JButton undo, JButton redo) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, vgap));
         row.setOpaque(false);
-        burn.setPreferredSize(new Dimension(burn.getPreferredSize().width + 24, JoinedButtons.HEIGHT));
+        // icon-only: square buttons, Burn as tall as the joined groups
+        Dimension square = new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT);
+        for (JButton button : new JButton[]{burn, discard, undo, redo}) {
+            button.setPreferredSize(square);
+        }
         row.add(burn);
         row.add(new JoinedButtons(discard));
         row.add(new JoinedButtons(undo, redo));
@@ -334,9 +344,9 @@ public class TuningToolbarWidget {
      * their place on another screen until the Tuning pane (built on first use) supplies the live ones.
      */
     public static JComponent createPlaceholderControls() {
-        JButton burn = new JButton("Burn to ECU");
+        JButton burn = burnButton();
         burn.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
-        JButton[] buttons = {burn, new JButton("Discard changes"), new JButton("Undo"), new JButton("Redo")};
+        JButton[] buttons = {burn, discardButton(), undoButton(), redoButton()};
         for (JButton button : buttons) {
             button.setEnabled(false);
         }
@@ -520,7 +530,8 @@ public class TuningToolbarWidget {
     }
 
     private static JButton mirrorOf(JButton original) {
-        JButton mirror = new JButton(original.getText());
+        JButton mirror = new JButton(original.getText(), original.getIcon());
+        mirror.getAccessibleContext().setAccessibleName(original.getAccessibleContext().getAccessibleName());
         mirror.setToolTipText(original.getToolTipText());
         mirror.putClientProperty(FlatClientProperties.STYLE_CLASS,
             original.getClientProperty(FlatClientProperties.STYLE_CLASS));
@@ -586,11 +597,29 @@ public class TuningToolbarWidget {
         return offline ? "Offline tune" : "";
     }
 
+    private static JButton burnButton() {
+        return TuneControlIcons.iconButton(BURN, TuneControlIcons.flame(TuneControlIcons.TOOLBAR_SIZE), BURN_WHAT);
+    }
+
+    private static JButton undoButton() {
+        return TuneControlIcons.iconButton(UNDO, TuneControlIcons.undo(TuneControlIcons.TOOLBAR_SIZE),
+            "Take back the last tune change (Ctrl+Z)");
+    }
+
+    private static JButton redoButton() {
+        return TuneControlIcons.iconButton(REDO, TuneControlIcons.redo(TuneControlIcons.TOOLBAR_SIZE),
+            "Put back the last undone tune change (Ctrl+Y)");
+    }
+
+    private static JButton discardButton() {
+        return TuneControlIcons.iconButton(DISCARD, TuneControlIcons.revert(TuneControlIcons.TOOLBAR_SIZE),
+            DISCARD_WHAT);
+    }
+
     private @NotNull JButton getBurnToEcuButton(UIContext uiContext,
                                                 CalibrationDialogWidget right,
                                                 AtomicReference<ConfigurationImage> sessionImage) {
-        JButton burnButton = new JButton("Burn to ECU");
-        burnButton.setToolTipText("Save the current tune to persistent ECU memory");
+        JButton burnButton = burnButton();
         burnButton.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
         burnButton.addActionListener(e -> burnToEcuAndThen(right, null));
         return burnButton;
@@ -724,8 +753,7 @@ public class TuningToolbarWidget {
                                               AtomicReference<ConfigurationImage> sessionImage,
                                               AtomicReference<String> currentKey,
                                               Runnable updateButtons) {
-        JButton discardButton = new JButton("Discard changes");
-        discardButton.setToolTipText("Restore the tune from the last load or burn");
+        JButton discardButton = discardButton();
 
         discardButton.addActionListener(e -> {
             if (burnInProgress || loadInProgress || baselineImage == null
