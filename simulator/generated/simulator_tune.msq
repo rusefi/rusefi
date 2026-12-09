@@ -590,8 +590,8 @@
          900
          1050
 </constant>
-        <constant digits="0" name="byFirmwareVersion" units="index">20261208</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261208</constant>
+        <constant digits="0" name="byFirmwareVersion" units="index">20261209</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20261209</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -5480,7 +5480,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261207" nPages="1" signature="rusEFI master.2026.12.08.f407-discovery.4259496723" version="5.0"/>
+    <versionInfo firmwareInfo="20261207" nPages="1" signature="rusEFI master.2026.12.09.f407-discovery.1420556050" version="5.0"/>
     <bibliography author="rusEFI 20261207" writeDate="date"/>
     <settings/>
     <userComments/>
