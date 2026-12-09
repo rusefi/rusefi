@@ -5,6 +5,7 @@ import com.opensr5.ini.*;
 import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
+import com.opensr5.ini.field.PcVariableArrayIniField;
 import com.opensr5.ini.field.ScalarIniField;
 import com.rusefi.config.FieldType;
 import com.rusefi.ini.reader.IniFileReaderUtil;
@@ -13,6 +14,7 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +37,20 @@ public class IniFileReaderTest {
         assertEquals(0.1, IniField.parseDouble("{1/10}"), EPS);
         assertEquals(0.1, IniField.parseDouble("{0.1}"), EPS);
         assertEquals(0.1, IniField.parseDouble("0.1"), EPS);
+    }
+
+    @Test
+    public void pcVariableArrayWithSpacedDimensionsKeepsDefaults() {
+        String ini = "[PcVariables]\n"
+            + "wueAfrTargetOffset = array, S16, [ 2], \":1\", 0.1, 0.0, -3.0, 3.0, 1\n"
+            + "[ConstantsExtensions]\n"
+            + "defaultValue = wueAfrTargetOffset, -1.5 0\n";
+        IniFileModel model = readLines(fromString(ini));
+
+        PcVariableArrayIniField field = (PcVariableArrayIniField) model.findIniField("wueAfrTargetOffset").get();
+        assertEquals(2, field.getRows());
+        assertEquals(-1.5, field.getValues()[0][0], EPS);
+        assertEquals(0.0, field.getValues()[1][0], EPS);
     }
 
     @Test
@@ -1030,12 +1046,28 @@ public class IniFileReaderTest {
 
     @Test
     public void testParsePageIdentifier() {
-        // The generator emits each identifier little-endian as two \xNN byte escapes.
-        assertEquals(0x0000, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x00"));
-        assertEquals(0x0100, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x01"));
-        assertEquals(0x0400, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x04")); // Lua page
+        // The generator emits each little-endian identifier as two \xNN byte escapes.
+        assertEquals(0x0000, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x00", ByteOrder.LITTLE_ENDIAN));
+        assertEquals(0x0100, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x01", ByteOrder.LITTLE_ENDIAN));
+        assertEquals(0x0400, IniFileMetaInfoImpl.parsePageIdentifier("\\x00\\x04", ByteOrder.LITTLE_ENDIAN)); // Lua page
         // plain numeric fallback
-        assertEquals(7, IniFileMetaInfoImpl.parsePageIdentifier("7"));
+        assertEquals(7, IniFileMetaInfoImpl.parsePageIdentifier("7", ByteOrder.LITTLE_ENDIAN));
+    }
+
+    @Test
+    public void testBigEndianPageIdentifier() {
+        String ini = "nPages = 2\n" + SIGNATURE_UNIT_TEST +
+            "endianness = big\n" +
+            "pageReadCommand = \"X\", \"X\"\n" +
+            "ochBlockSize = 1\n" +
+            "pageSize = 100, 256\n" +
+            "pageIdentifier = \"\\x00\\x00\", \"\\x01\\x00\"\n";
+        RawIniFile lines = IniFileReaderUtil.read(new ByteArrayInputStream(ini.getBytes()));
+        IniFileMetaInfo metaInfo = new IniFileMetaInfoImpl(lines);
+
+        assertEquals(0x0000, metaInfo.getPageIdentifier(0));
+        // The parser decodes 01 00 in the INI's declared byte order.
+        assertEquals(0x0100, metaInfo.getPageIdentifier(1));
     }
 
     @Test

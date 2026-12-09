@@ -13,4 +13,16 @@ public interface RawCanPort extends AutoCloseable {
 
     @Override
     void close() throws IOException;
+
+    /**
+     * Also deliver frames with this address from {@link #receive}, in addition to the address given
+     * to {@link #open}. Ports that do not filter received frames may ignore the call.
+     */
+    default void acceptAlso(CanAddress address) {
+    }
+
+    /** Transport and endpoint for log messages, for example the adapter channel or serial port. */
+    default String describe() {
+        return getClass().getSimpleName();
+    }
 }

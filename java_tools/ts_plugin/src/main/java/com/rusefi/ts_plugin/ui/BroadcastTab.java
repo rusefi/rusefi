@@ -1,9 +1,25 @@
 package com.rusefi.ts_plugin.ui;
 
+import com.rusefi.auth.AuthTokenUtil;
+import com.rusefi.autodetect.PortDetector;
+import com.rusefi.core.ui.AutoupdateUtil;
+import com.rusefi.proxy.NetworkConnector;
+import com.rusefi.proxy.NetworkConnectorContext;
+import com.rusefi.tools.VehicleToken;
+import com.rusefi.ts_plugin.TsPluginUiImpl;
+import com.rusefi.ui.util.URLLabel;
+import org.putgemin.VerticalFlowLayout;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+
 /**
  * @see PluginEntry
  */
-/*
 public class BroadcastTab {
     private final JComponent content = new JPanel(new VerticalFlowLayout());
 
@@ -45,9 +61,9 @@ public class BroadcastTab {
         content.add(status);
         content.add(disconnect);
         content.add(new URLLabel(RemoteTab.HOWTO_REMOTE_TUNING));
-        content.add(new JLabel(PluginEntry.LOGO));
+        content.add(new JLabel(TsPluginUiImpl.LOGO));
 
-        AutoupdateUtil.trueLayout(content);
+        AutoupdateUtil.trueLayoutAndRepaint(content);
     }
 
     private Component createVehicleTokenPanel() {
@@ -102,11 +118,10 @@ public class BroadcastTab {
 
             }).start();
         }
-        AutoupdateUtil.trueLayout(content);
+        AutoupdateUtil.trueLayoutAndRepaint(content);
     }
 
     public JComponent getContent() {
         return content;
     }
 }
-*/

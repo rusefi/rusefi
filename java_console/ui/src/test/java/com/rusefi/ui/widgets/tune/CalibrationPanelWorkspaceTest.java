@@ -32,6 +32,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -72,7 +74,7 @@ class CalibrationPanelWorkspaceTest {
                 assertTrue(sense.canSplit, "Sense has its own controls and a nested cylinder-mapping panel");
                 assertFalse(response.canSplit);
                 find(sense.content, JCheckBox.class).doClick();
-                find(sense.content, JTextField.class).setText("92");
+                SettingFieldInput.type(find(sense.content, JTextField.class), "92");
                 assertEquals("92.0", ConfigurationImageGetterSetter.getStringValue(
                     ini.findIniField("cylinderBore").get(), fixture.primary.getWorkingImage()));
             }
@@ -83,6 +85,64 @@ class CalibrationPanelWorkspaceTest {
                 assertTrue(restored.windows.stream().noneMatch(window -> "Software Knock".equals(window.title)));
             }
         });
+    }
+
+    /**
+     * [tag:page_title_bar] The page's header line names it on the left: by its title, or by its
+     * menu entry when the dialog has none. A detached window names it in its own title bar.
+     */
+    @Test
+    void pageHeaderLineShowsThePageName() throws Throwable {
+        IniFileModel ini = ini();
+        SwingUtilities.invokeAndWait(() -> {
+            try (Fixture fixture = new Fixture(ini, new Node())) {
+                fixture.select("first");
+                assertEquals("First", pageTitle(fixture.primary.getContentPane()));
+                fixture.select("untitled");
+                assertEquals("Trigger", pageTitle(fixture.primary.getContentPane()), "named by its menu entry");
+                fixture.select("table");
+                assertEquals("Table", pageTitle(fixture.primary.getContentPane()));
+                assertFalse(labelShown(fixture.primary.getContentPane(), "Table", CalibrationDialogWidget.PAGE_TITLE),
+                    "the table's toolbar does not repeat the name");
+
+                fixture.select("first");
+                fixture.workspace.detachCurrentPanel();
+                assertNull(pageTitle(fixture.windows.get(0).content), "the window's title bar names it");
+            }
+        });
+    }
+
+    private static String pageTitle(Component component) {
+        if (CalibrationDialogWidget.PAGE_TITLE.equals(component.getName()) && component.isVisible()) {
+            return ((JLabel) component).getText();
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                String title = pageTitle(child);
+                if (title != null) {
+                    return title;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A visible label with this text, other than the one named {@code except}. */
+    private static boolean labelShown(Component component, String text, String except) {
+        if (!component.isVisible()) {
+            return false;
+        }
+        if (component instanceof JLabel && text.equals(((JLabel) component).getText()) && !except.equals(component.getName())) {
+            return true;
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                if (labelShown(child, text, except)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** [tag:unburned_marks] #10671: a detached panel marks an edit made elsewhere and clears after a burn. */
@@ -99,7 +159,7 @@ class CalibrationPanelWorkspaceTest {
                 assertFalse(hasVisibleUnburnedMark(first.content));
 
                 fixture.select("second");
-                find(fixture.primary.getContentPane(), JTextField.class).setText("44");
+                SettingFieldInput.type(find(fixture.primary.getContentPane(), JTextField.class), "44");
                 assertEquals("44", find(first.content, JTextField.class).getText());
                 assertTrue(hasVisibleUnburnedMark(first.content), "the detached copy of the setting is marked");
                 assertTrue(hasVisibleUnburnedMark(fixture.primary.getContentPane()));
@@ -140,6 +200,35 @@ class CalibrationPanelWorkspaceTest {
         });
     }
 
+    /** [tag:tune_undo_keys] Every page window, detached, split or restored, gets the tune's undo keys. */
+    @Test
+    void pageWindowsGetTheUndoKeys() throws Throwable {
+        IniFileModel ini = ini();
+        SwingUtilities.invokeAndWait(() -> {
+            Node config = new Node();
+            List<JComponent> hosts = new ArrayList<>();
+            try (Fixture fixture = new Fixture(ini, config)) {
+                fixture.workspace.setUndoKeys(hosts::add);
+                fixture.select("combined");
+                fixture.workspace.detachCurrentPanel();
+                assertEquals(List.of(fixture.windows.get(0).content), hosts);
+                fixture.windows.get(0).split.run();
+                for (FakeWindow window : fixture.windows.subList(1, fixture.windows.size())) {
+                    assertTrue(hosts.contains(window.content), window.title + " has the keys");
+                }
+            }
+            hosts.clear();
+            try (Fixture restored = new Fixture(ini, roundTrip(config))) {
+                restored.workspace.setUndoKeys(hosts::add);
+                restored.workspace.restoreWindows();
+                assertFalse(restored.windows.isEmpty());
+                for (FakeWindow window : restored.windows) {
+                    assertTrue(hosts.contains(window.content), "restored " + window.title + " has the keys");
+                }
+            }
+        });
+    }
+
     @Test
     void splitPreservesParentControlsReusesOpenChildrenAndRestoresGeneralWindow() throws Throwable {
         IniFileModel ini = ini();
@@ -161,7 +250,7 @@ class CalibrationPanelWorkspaceTest {
                 assertEquals("Combined — General", general.title);
                 assertFalse(general.canSplit);
                 assertNull(find(general.content, JTable.class), "General excludes the child curve");
-                find(general.content, JTextField.class).setText("44");
+                SettingFieldInput.type(find(general.content, JTextField.class), "44");
                 assertEquals("44", find(first.content, JTextField.class).getText());
                 assertEquals("44", find(fixture.primary.getContentPane(), JTextField.class).getText());
                 assertTrue(config.getChild("panel1").getBoolProperty("ownContent"));
@@ -215,8 +304,7 @@ class CalibrationPanelWorkspaceTest {
             try (Fixture fixture = new Fixture(ini, new Node())) {
                 fixture.primary.update("multisparkSettings", ini,
                     ConfigurationImageTestHelper.newLittleEndian(ini.getMetaInfo().getPageSize(0)));
-                DetachPanelLayer ui = (DetachPanelLayer) ((JLayer<?>) fixture.workspace.getContent()).getUI();
-                JLayer<JScrollPane> layer = ui.getContent();
+                JComponent layer = fixture.workspace.getContent();
                 layer.setSize(1500, 900);
                 layout(layer);
                 // The form's deferred wrapping/layout pass is also used when shown on a desktop.
@@ -225,12 +313,13 @@ class CalibrationPanelWorkspaceTest {
                 Rectangle bounds = SwingUtilities.convertRectangle(form, new Rectangle(form.getSize()), layer);
                 assertTrue(bounds.width < 1500);
                 assertTrue(bounds.height < 900);
-                layer.getUI().eventDispatched(new MouseEvent(form, MouseEvent.MOUSE_ENTERED,
-                    0, 0, 20, 20, 0, false), layer);
-                JButton detach = find(layer.getGlassPane(), JButton.class);
-                assertTrue(detach.isVisible());
-                assertEquals(bounds.x + bounds.width - 34, detach.getX());
-                assertEquals(bounds.y + 6, detach.getY());
+                // [tag:page_detach_button] always shown, at the right end of the page's header line
+                JButton detach = fixture.primary.getDetachButtonForTests();
+                assertTrue(detach.isShowing() || detach.isVisible());
+                Rectangle button = SwingUtilities.convertRectangle(detach.getParent(), detach.getBounds(), layer);
+                assertTrue(bounds.contains(button), "inside the page's card");
+                assertTrue(bounds.x + bounds.width - (button.x + button.width) < 36, "at its right end");
+                assertTrue(button.y - bounds.y < 24, "in its first line");
                 detach.doClick();
                 FakeWindow window = fixture.windows.get(0);
                 assertEquals("Multispark", window.title);
@@ -322,7 +411,7 @@ class CalibrationPanelWorkspaceTest {
             Robot robot = new Robot();
             robot.setAutoDelay(60);
             robot.setAutoWaitForIdle(true);
-            robot.waitForIdle();
+            bringToFront(robot, original[0]);
             Point[] point = new Point[1];
             SwingUtilities.invokeAndWait(() -> {
                 JButton split = namedButton(original[0], "Split panel");
@@ -340,6 +429,8 @@ class CalibrationPanelWorkspaceTest {
             robot.mouseMove(point[0].x, point[0].y);
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+            awaitOnEdt("Split replaces the window with three compact ones", () -> !original[0].isDisplayable()
+                && Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing).count() == 3);
             SwingUtilities.invokeAndWait(() -> {
                 assertFalse(original[0].isDisplayable());
                 Window[] children = Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing)
@@ -353,17 +444,18 @@ class CalibrationPanelWorkspaceTest {
                 }
                 JDialog general = (JDialog) Arrays.stream(children)
                     .filter(child -> "Combined — General".equals(((JDialog) child).getTitle())).findFirst().get();
-                find(general, JTextField.class).setText("48");
+                SettingFieldInput.type(find(general, JTextField.class), "48");
                 assertEquals("48", find(workspace[0].getPrimary().getContentPane(), JTextField.class).getText());
                 general.toFront();
                 JButton close = namedButton(general, "Close");
                 point[0] = close.getLocationOnScreen();
                 point[0].translate(close.getWidth() / 2, close.getHeight() / 2);
             });
+            robot.waitForIdle();
             robot.mouseMove(point[0].x, point[0].y);
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-            SwingUtilities.invokeAndWait(() -> assertEquals(2, config.getIntProperty("count", 0)));
+            awaitOnEdt("Close removes the window from the layout", () -> config.getIntProperty("count", 0) == 2);
         } finally {
             SwingUtilities.invokeAndWait(() -> {
                 if (workspace[0] != null) {
@@ -378,6 +470,38 @@ class CalibrationPanelWorkspaceTest {
                     throw new AssertionError(e);
                 }
             });
+        }
+    }
+
+    /**
+     * Robot input goes to whatever is on screen at that point, and Windows may open a test window
+     * behind the IDE: keep the window on top for the test (its windows are disposed afterwards).
+     */
+    private static void bringToFront(Robot robot, Window window) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            window.setAlwaysOnTop(true);
+            window.toFront();
+        });
+        robot.waitForIdle();
+        awaitOnEdt("The test window is on screen", window::isShowing);
+    }
+
+    /**
+     * Robot returns before the OS has delivered its native input to Java, so a check made straight
+     * away can run first on a busy machine: check on the EDT until it holds, for up to 3 s.
+     */
+    private static void awaitOnEdt(String message, BooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        boolean[] holds = new boolean[1];
+        while (true) {
+            SwingUtilities.invokeAndWait(() -> holds[0] = condition.getAsBoolean());
+            if (holds[0]) {
+                return;
+            }
+            if (System.nanoTime() > deadline) {
+                fail(message);
+            }
+            Thread.sleep(20);
         }
     }
 
@@ -421,25 +545,22 @@ class CalibrationPanelWorkspaceTest {
             Robot robot = new Robot();
             robot.setAutoDelay(60);
             robot.setAutoWaitForIdle(true);
+            bringToFront(robot, owner[0]);
             Point[] point = new Point[1];
             SwingUtilities.invokeAndWait(() -> {
                 JTextField field = find(workspace[0].getPrimary().getContentPane(), JTextField.class);
                 point[0] = field.getLocationOnScreen();
             });
-            robot.mouseMove(point[0].x + 5, point[0].y + 5);
+            awaitOnEdt("The page's detach button shows in its header line", () ->
+                workspace[0].getPrimary().getDetachButtonForTests().isShowing());
             SwingUtilities.invokeAndWait(() -> {
-                JLayer<?> layer = (JLayer<?>) workspace[0].getContent();
-                JButton detach = find(layer.getGlassPane(), JButton.class);
-                assertTrue(detach.isShowing(), "Native hover reveals the button over nested editors");
-                JComponent form = workspace[0].getPrimary().getPanelFrame();
-                Rectangle bounds = SwingUtilities.convertRectangle(form, new Rectangle(form.getSize()), layer);
-                assertEquals(bounds.x + bounds.width - 34, detach.getX());
-                assertEquals(bounds.y + 6, detach.getY());
-                point[0] = detach.getLocationOnScreen();
+                point[0] = workspace[0].getPrimary().getDetachButtonForTests().getLocationOnScreen();
             });
             robot.mouseMove(point[0].x + 14, point[0].y + 14);
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+            awaitOnEdt("The click detaches the panel into its own window", () ->
+                Arrays.stream(owner[0].getOwnedWindows()).anyMatch(Window::isShowing));
             SwingUtilities.invokeAndWait(() -> {
                 Window detached = Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing).findFirst().get();
                 assertTrue(detached.getWidth() < owner[0].getWidth());
@@ -447,7 +568,7 @@ class CalibrationPanelWorkspaceTest {
                 JScrollPane scroll = find(detached, JScrollPane.class);
                 assertEquals(scroll.getPreferredSize(), ((JDialog) detached).getContentPane().getSize(),
                     "Pack around the form, with native window decorations outside the preferred content size");
-                find(detached, JTextField.class).setText("58");
+                SettingFieldInput.type(find(detached, JTextField.class), "58");
                 assertEquals("58", find(workspace[0].getPrimary().getContentPane(), JTextField.class).getText());
                 packedHeight[0] = detached.getHeight();
                 detached.setBounds(savedBounds);
@@ -468,6 +589,8 @@ class CalibrationPanelWorkspaceTest {
                 owner[0].setVisible(true);
             });
             robot.waitForIdle();
+            awaitOnEdt("The detached window is restored", () ->
+                Arrays.stream(owner[0].getOwnedWindows()).anyMatch(Window::isShowing));
             SwingUtilities.invokeAndWait(() -> {
                 Window detached = Arrays.stream(owner[0].getOwnedWindows()).filter(Window::isShowing).findFirst().get();
                 // [tag:table_window_fit] The saved size was taller than the form: the restored window
@@ -511,7 +634,7 @@ class CalibrationPanelWorkspaceTest {
                 fixture.workspace.setOnConfigChange(image -> edits.incrementAndGet());
 
                 JTextField source = find(first.content, JTextField.class);
-                source.setText("37");
+                SettingFieldInput.type(source, "37");
                 assertSame(source, find(first.content, JTextField.class));
                 assertEquals("37", find(second.content, JTextField.class).getText());
                 assertEquals("37", find(fixture.primary.getContentPane(), JTextField.class).getText());
@@ -525,8 +648,8 @@ class CalibrationPanelWorkspaceTest {
                 assertEquals("Gamma", find(fixture.primary.getContentPane(), JComboBox.class).getSelectedItem());
 
                 fixture.select("other");
-                find(fixture.primary.getContentPane(), JTextField.class).setText("62");
-                find(first.content, JTextField.class).setText("41");
+                SettingFieldInput.type(find(fixture.primary.getContentPane(), JTextField.class), "62");
+                SettingFieldInput.type(find(first.content, JTextField.class), "41");
                 assertEquals("62", find(fixture.primary.getContentPane(), JTextField.class).getText());
                 assertEquals(62, fixture.primary.getWorkingImage().getContent()[3]);
                 fixture.select("first");
@@ -597,7 +720,7 @@ class CalibrationPanelWorkspaceTest {
                 fixture.select("first");
                 fixture.workspace.detachCurrentPanel();
                 JTextField edited = find(fixture.windows.get(0).content, JTextField.class);
-                edited.setText("38");
+                SettingFieldInput.type(edited, "38");
 
                 fixture.select("second");
 
@@ -649,7 +772,7 @@ class CalibrationPanelWorkspaceTest {
                     session.set(image.clone());
                 });
                 try {
-                    find(detached.content, JTextField.class).setText("45");
+                    SettingFieldInput.type(find(detached.content, JTextField.class), "45");
                     toolbar.flushBeforeNavigate();
                     button(toolbar.getPanel(), "Undo").doClick();
                     assertEquals("10", find(detached.content, JTextField.class).getText());
@@ -665,7 +788,7 @@ class CalibrationPanelWorkspaceTest {
                     // Restored detached windows also work before a primary menu page is selected.
                     key.set(null);
                     fixture.primary.update((String) null, ini, session.get());
-                    find(detached.content, JTextField.class).setText("29");
+                    SettingFieldInput.type(find(detached.content, JTextField.class), "29");
                     toolbar.flushBeforeNavigate();
                     button(toolbar.getPanel(), "Undo").doClick();
                     assertEquals("10", find(detached.content, JTextField.class).getText());

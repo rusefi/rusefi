@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 
 /** Explicit confirmation for a user-requested firmware branch change. */
 public final class FirmwareBranchSwitchPanel extends JPanel {
+    private final JButton limaButton = new JButton("Upgrade to Lima (stable)");
     private final JButton limaDevButton = new JButton("Switch to Lima-dev");
     private final JButton developmentButton = new JButton("Switch to dev");
     private final JButton cancelButton = new JButton("Cancel");
@@ -15,9 +16,12 @@ public final class FirmwareBranchSwitchPanel extends JPanel {
     public FirmwareBranchSwitchPanel(String sourceBranch, Consumer<String> confirm, Runnable cancel) {
         super(new BorderLayout());
 
-        JTextArea warning = new JTextArea("Development firmware is unstable.\nSettings may need migration.\n"
-            + ("Lima-Dev".equals(sourceBranch) ? "This updater cannot return to Lima-Dev."
-                : "This updater cannot return to stable firmware."));
+        boolean kansas = "Kansas".equals(sourceBranch);
+        JTextArea warning = new JTextArea(kansas
+            ? "Settings may need migration.\nThis updater cannot return to Kansas."
+            : "Development firmware is unstable.\nSettings may need migration.\n"
+                + ("Lima-Dev".equals(sourceBranch) ? "This updater cannot return to Lima-Dev."
+                    : "This updater cannot return to stable firmware."));
         JPanel choices = new JPanel(new WrapLayout(FlowLayout.LEFT, WizardStyle.GAP, 0));
         JPanel card = new JPanel() {
             @Override
@@ -73,15 +77,21 @@ public final class FirmwareBranchSwitchPanel extends JPanel {
         card.add(warningSection);
         card.add(Box.createVerticalStrut(WizardStyle.GAP));
 
+        AbstractWizardStep.styleChoiceAction(limaButton);
         AbstractWizardStep.styleChoiceAction(limaDevButton);
         AbstractWizardStep.styleChoiceAction(developmentButton);
         choices.setAlignmentX(Component.LEFT_ALIGNMENT);
-        developmentButton.addActionListener(e -> confirm.accept("development"));
-        if (!"Lima-Dev".equals(sourceBranch)) {
-            limaDevButton.addActionListener(e -> confirm.accept("lts-26lima-dev"));
-            addChoice(choices, limaDevButton, "Development builds for LTS Lima.");
+        if (kansas) {
+            limaButton.addActionListener(e -> confirm.accept("lts-26lima"));
+            addChoice(choices, limaButton, "Install stable LTS Lima firmware.");
+        } else {
+            if (!"Lima-Dev".equals(sourceBranch)) {
+                limaDevButton.addActionListener(e -> confirm.accept("lts-26lima-dev"));
+                addChoice(choices, limaDevButton, "Development builds for LTS Lima.");
+            }
+            developmentButton.addActionListener(e -> confirm.accept("development"));
+            addChoice(choices, developmentButton, "Latest development builds.");
         }
-        addChoice(choices, developmentButton, "Latest development builds.");
         card.add(choices);
 
         AbstractWizardStep.styleFooterAction(cancelButton);
@@ -131,6 +141,7 @@ public final class FirmwareBranchSwitchPanel extends JPanel {
     }
 
     public void clickLimaDevForTests() { limaDevButton.doClick(); }
+    public void clickLimaForTests() { limaButton.doClick(); }
     public void clickDevelopmentForTests() { developmentButton.doClick(); }
     public void clickCancelForTests() { cancelButton.doClick(); }
 }

@@ -193,7 +193,7 @@ public class OpenBltWipeArtifact {
         return "ECU: " + bundleTarget + "\n\n"
             + "This will permanently erase the ECU firmware and all internal settings, including the current tune.\n\n"
             + "The ECU will remain in recovery mode and cannot run the engine until firmware is installed again.\n"
-            + "Next, run Manual OpenBLT Update. The previous tune will not be restored automatically.\n\n"
+            + "Next, click Install firmware. The previous tune will not be restored automatically.\n\n"
             + "SD card and external storage will not be erased.";
     }
 

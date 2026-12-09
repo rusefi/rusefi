@@ -146,6 +146,37 @@ class AutoupdateFirmwareDownloadTest {
     }
 
     @Test
+    void returnsOnlyUnambiguousMatchingSignatureFromTopLevelBoardIni() throws Exception {
+        BundleInfo wanted = new BundleInfo("development", null, "board-x");
+        String signature = "rusEFI development.2026.02.03.board-x.1234";
+
+        Autoupdate.FirmwareArtifacts matching = downloadWithIni(wanted,
+            "[MegaTune]\nsignature = \"" + signature + "\"\n"
+                + "[TunerStudio]\nsignature= \"" + signature + "\" ; signature is expected after INI parsing\n"
+                + "[Other]\nsignature = \"rusEFI development.2026.02.03.other.1234\"\n");
+        assertEquals(signature, matching.getFirmwareSignature());
+
+        for (String ini : Arrays.asList(
+            "[MegaTune]\nsignature = \"rusEFI development.2026.02.03.other.1234\"\n",
+            "[MegaTune]\nsignature = \"rusEFI lts-26lima.2026.02.03.board-x.1234\"\n",
+            "[MegaTune]\nsignature = \"" + signature + "\"\nsignature = \"rusEFI development.2026.02.03.other.1234\"\n",
+            "[MegaTune]\nsignature = \"not-a-firmware-signature\"\n",
+            "[Other]\nsignature = \"" + signature + "\"\n"
+        )) {
+            Autoupdate.FirmwareArtifacts noSignature = downloadWithIni(wanted, ini);
+            assertNull(noSignature.getFirmwareSignature(), ini);
+            assertTrue(noSignature.getBinPath().isPresent(), "INI signature must not change artifact extraction");
+        }
+    }
+
+    private Autoupdate.FirmwareArtifacts downloadWithIni(BundleInfo wanted, String ini) throws Exception {
+        return Autoupdate.downloadFirmwareForBranch(wanted,
+            ignored -> {}, ignored -> {}, tempDir.resolve("ini-" + Math.abs(ini.hashCode())),
+            (info, destination, obfuscated, progress, logger) -> obfuscated ? null
+                : branchZipWithIni(destination.resolve("firmware.zip"), "board-x", "development", ini));
+    }
+
+    @Test
     void devMetadataUsesBoardSpecificUpdaterUrlAndPublicThenObfuscatedNames() throws Exception {
         List<String> requests = new ArrayList<>();
         long published = 1_800_000_000_000L;
@@ -440,6 +471,20 @@ class AutoupdateFirmwareDownloadTest {
             add(output, "rusefi_" + branch + "_2026-02-03_" + srecPlatform + "_1234_hash_update.srec");
             add(output, "rusefi.bin", binContents);
             add(output, "openblt.bin");
+        }
+        return zip;
+    }
+
+    private static Path branchZipWithIni(Path zip, String platform, String branch, String... inis) throws IOException {
+        try (ZipOutputStream output = new ZipOutputStream(Files.newOutputStream(zip))) {
+            add(output, "console/release.txt", "platform=" + platform + "\nrelease=" + branch + "\n");
+            add(output, "rusefi_" + branch + "_2026-02-03_" + platform + "_1234_hash_update.srec");
+            add(output, "rusefi.bin");
+            for (int i = 0; i < inis.length; i++) {
+                add(output, i == 0 ? "rusefi_board-x.ini" : "rusefi_other-board.ini", inis[i]);
+            }
+            add(output, "unrelated.ini",
+                "[MegaTune]\nsignature = \"rusEFI development.2026.02.03.other.1234\"\n");
         }
         return zip;
     }

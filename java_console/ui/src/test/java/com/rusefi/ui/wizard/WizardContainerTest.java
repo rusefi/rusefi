@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import javax.swing.*;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -209,18 +210,28 @@ public class WizardContainerTest {
     }
 
     @Test
-    public void incompleteFlagsControlAutoLaunchEligibility() {
+    public void incompleteFlagsControlAutoLaunchEligibility() throws Exception {
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[4]);
+        SwingUtilities.invokeAndWait(() -> assertWizardFlagControlsAutoLaunch(FieldType.INT, image, 0));
+    }
+
+    @Test
+    public void gpec2aWizardReadsPackedByteFlagOnConnect() throws Exception {
+        ConfigurationImage image = new ConfigurationImage(new byte[]{0x7f}, ByteOrder.BIG_ENDIAN);
+        SwingUtilities.invokeAndWait(() -> assertWizardFlagControlsAutoLaunch(FieldType.UINT8, image, 7));
+    }
+
+    private void assertWizardFlagControlsAutoLaunch(FieldType type, ConfigurationImage image, int bitPosition) {
         Map<Integer, String> flagValues = new TreeMap<>();
         flagValues.put(0, "no");
         flagValues.put(1, "yes");
         EnumIniField flag = new EnumIniField(
-            "wizardNumberOfCylinders", 0, FieldType.INT, new EnumKeyValueMap(flagValues), 0, 0);
+            "wizardNumberOfCylinders", 0, type, new EnumKeyValueMap(flagValues), bitPosition, 0);
 
         IniFileModel ini = mock(IniFileModel.class);
         when(ini.findIniField(anyString())).thenReturn(Optional.empty());
         when(ini.findIniField("wizardNumberOfCylinders")).thenReturn(Optional.of(flag));
 
-        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[4]);
         BinaryProtocol binaryProtocol = mock(BinaryProtocol.class);
         when(binaryProtocol.getControllerConfiguration()).thenReturn(image);
 
@@ -233,6 +244,45 @@ public class WizardContainerTest {
         image.setBitValue(flag, 1);
 
         assertFalse(container.hasIncompleteSteps());
+        container.startSingleStep(new StubStep());
+    }
+
+    /**
+     * Wizard progress flags are read at their INI field width: a one-byte packed flag
+     * (GPEC2A style: big-endian image, U08 bit field) agrees with {@link ConfigurationImage#readNumericValue}.
+     */
+    @Test
+    public void wizardReadsPackedByteFlag() throws Exception {
+        Map<Integer, String> flagValues = new TreeMap<>();
+        flagValues.put(0, "no");
+        flagValues.put(1, "yes");
+        EnumIniField flag = new EnumIniField(
+            "wizardNumberOfCylinders", 0, FieldType.UINT8, new EnumKeyValueMap(flagValues), 7, 0);
+
+        IniFileModel ini = mock(IniFileModel.class);
+        when(ini.findIniField(anyString())).thenReturn(Optional.empty());
+        when(ini.findIniField("wizardNumberOfCylinders")).thenReturn(Optional.of(flag));
+
+        // every other bit of the byte is set: only bit 7 is the wizard flag
+        ConfigurationImage image = new ConfigurationImage(new byte[]{0x7f}, ByteOrder.BIG_ENDIAN);
+        BinaryProtocol binaryProtocol = mock(BinaryProtocol.class);
+        when(binaryProtocol.getControllerConfiguration()).thenReturn(image);
+
+        UIContext context = new UIContext();
+        context.iniFileState.setIniFileModelForTest(ini);
+        context.getLinkManager().setBinaryProtocolForTests(binaryProtocol);
+
+        SwingUtilities.invokeAndWait(() -> {
+            WizardContainer container = new WizardContainer(context);
+            assertEquals(0, image.readNumericValue(flag));
+            assertTrue(container.hasIncompleteSteps());
+
+            image.setBitValue(flag, 1);
+            assertEquals(1, image.readNumericValue(flag));
+            assertFalse(container.hasIncompleteSteps());
+            // debug flag labels use the same reader
+            assertDoesNotThrow(() -> container.startSingleStep(new StubStep()));
+        });
     }
 
     @Test

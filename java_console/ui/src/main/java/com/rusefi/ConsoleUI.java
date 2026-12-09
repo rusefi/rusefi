@@ -5,6 +5,7 @@ import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
+import com.rusefi.ui.basic.EcuFirmwareTab;
 import com.rusefi.autodetect.PortDetector;
 import com.rusefi.autoupdate.Autoupdate;
 import com.rusefi.binaryprotocol.BinaryProtocol;
@@ -76,8 +77,10 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.StartupFrame.setFrameIcon;
@@ -109,6 +112,10 @@ public class ConsoleUI {
     public final UIContext uiContext;
     private final ConnectivityContext connectivityContext;
 
+    public ConnectivityContext getConnectivityContext() {
+        return connectivityContext;
+    }
+
     /**
      * We can listen to tab activation event if we so desire
      */
@@ -120,8 +127,57 @@ public class ConsoleUI {
     private final JTextField settingsSearchBox = SettingsSearchPopup.createSearchBox();
     private Component gaugesTab;
     private Component tuningTab;
+    private JComponent messagesTab;
+    private JComponent luaTab;
     private SensorCentral.FullOutputLease unclassifiedTabLease;
     private boolean nonTabContentActive;
+    private Runnable buildTuningWorkspace = () -> { };
+
+    /** On the EDT: null means the current Tuning workspace is safe to grant to a remote editor. */
+    public String remoteTuningBlockReason() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tuning state must be checked on the EDT.");
+        }
+        BinaryProtocol protocol = uiContext.getBinaryProtocol();
+        if (uiContext.getLinkManager().needsRemoteTuneReview()) {
+            return "Review the current ECU tune before sharing it again.";
+        }
+        if (tuningPane == null) {
+            buildTuningWorkspace.run();
+        }
+        return tuningPane == null ? "Wait for the tune to finish loading, then try again."
+            : tuningPane.remoteTuningBlockReason(protocol);
+    }
+
+    public void refreshRemoteTuneControls() {
+        if (tuningPane != null) {
+            tuningPane.refreshRemoteTuneControls();
+        }
+    }
+
+    public boolean hasPendingRemoteTune() {
+        return tuningPane != null && tuningPane.hasPendingRemoteTune();
+    }
+
+    public void reviewPendingRemoteTune() {
+        if (tuningPane != null) {
+            tuningPane.reviewPendingRemoteTune();
+        }
+    }
+
+    /**
+     * On the EDT, adopts a verified remote snapshot without echoing it to the ECU or creating undo
+     * history. Pass null for {@code burnedBaseline} when the remote session did not burn.
+     */
+    public boolean adoptRemoteTune(BinaryProtocol protocol, ConfigurationImage workingImage,
+                                   ConfigurationImage burnedBaseline, boolean replaceLocalTune,
+                                   ConfigurationImage lastMirroredImage) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Remote tune adoption must run on the EDT.");
+        }
+        return tuningPane != null && tuningPane.adoptRemoteTune(protocol, workingImage, burnedBaseline, replaceLocalTune,
+            lastMirroredImage);
+    }
 
     public ConsoleUI(String port, SerialPortType serialPortType, ConnectivityContext connectivityContext) {
         this(new UIContext(connectivityContext.getConnectedEcuTarget()), port, serialPortType, false,
@@ -221,6 +277,27 @@ public class ConsoleUI {
      * <p>
      * Package-private static so ConsoleUiEcuPortToFollowTest can drive it directly.
      */
+    /**
+     * The ECU is back on the port the console lost, for example after the USB cable was replugged.
+     * Reconnect at once instead of waiting up to {@code CONNECTION_RESTART_DELAY} for the
+     * {@link com.rusefi.io.ConnectionWatchdog}. Fires once per disappearance: the port must have gone
+     * missing first, and the scanner must have identified an ECU on it again (its probe has finished).
+     */
+    static boolean shouldReconnectReturnedPort(final @Nullable String currentPort,
+                                               final boolean currentPortWentMissing,
+                                               final Collection<String> commPorts,
+                                               final java.util.List<PortResult> ecuPorts,
+                                               final boolean autoReconnectPending,
+                                               final boolean connected) {
+        if (currentPort == null || !currentPortWentMissing || !autoReconnectPending || connected) {
+            return false;
+        }
+        if (LinkManager.isSpecialNotSerial(currentPort) || !commPorts.contains(currentPort)) {
+            return false;
+        }
+        return ecuPorts.stream().anyMatch(p -> currentPort.equals(p.port));
+    }
+
     static Optional<String> ecuPortToFollow(final @Nullable String currentPort,
                                             final Collection<String> commPorts,
                                             final java.util.List<PortResult> ecuPorts,
@@ -287,16 +364,37 @@ public class ConsoleUI {
         // retries the original port name (isPortAvailableAgain=false forever), so the live session would
         // never come back. When the scanner has classified exactly one ECU on a new port and the port we
         // were on has vanished, repoint the LinkManager there. [tag:better_ux_for_flashing]
-        if (!isOffline) {
+        if (!isOffline && !uiContext.isRemoteOperator()) {
+            final AtomicBoolean currentPortWentMissing = new AtomicBoolean();
             connectivityContext.getPortScanner().addListener(currentHardware -> {
                 final String currentPort = linkManager.getLastTriedPort();
                 final java.util.List<PortResult> ecuPorts = currentHardware.getKnownPorts(
                     CompatibilitySet.of(SerialPortType.Ecu, SerialPortType.EcuWithOpenblt));
-                ecuPortToFollow(currentPort, LinkManager.getCommPorts(), ecuPorts, linkManager.isDisconnectedByUser())
-                    .ifPresent(newPort -> {
-                        log.info("ECU reappeared on " + newPort + " (was " + currentPort + ") — following renumbered port");
-                        linkManager.execute(() -> linkManager.reconnect(newPort));
+                final Set<String> commPorts = LinkManager.getCommPorts();
+                if (currentPort != null && !commPorts.contains(currentPort)) {
+                    currentPortWentMissing.set(true);
+                } else if (ConnectionStatusLogic.INSTANCE.isConnected()) {
+                    // the watchdog got there first
+                    currentPortWentMissing.set(false);
+                }
+                final Optional<String> followPort =
+                    ecuPortToFollow(currentPort, commPorts, ecuPorts, linkManager.isDisconnectedByUser());
+                if (followPort.isPresent()) {
+                    final String newPort = followPort.get();
+                    log.info("ECU reappeared on " + newPort + " (was " + currentPort + ") — following renumbered port");
+                    currentPortWentMissing.set(false);
+                    linkManager.execute(() -> linkManager.reconnect(newPort));
+                } else if (shouldReconnectReturnedPort(currentPort, currentPortWentMissing.get(), commPorts, ecuPorts,
+                        linkManager.isAutoReconnectPending(), ConnectionStatusLogic.INSTANCE.isConnected())) {
+                    log.info("ECU is back on " + currentPort + " — reconnecting now instead of waiting for the watchdog");
+                    currentPortWentMissing.set(false);
+                    linkManager.execute(() -> {
+                        // the watchdog may have reconnected while this task waited in the queue
+                        if (!ConnectionStatusLogic.INSTANCE.isConnected() && linkManager.isAutoReconnectPending()) {
+                            linkManager.restart();
+                        }
                     });
+                }
             });
         }
 
@@ -311,6 +409,9 @@ public class ConsoleUI {
         // on-screen log buffer size is the Messages tab's setting.
         Node messagesConfig = getConfig().getRoot().getChild("messages");
         WarningPanel statusStrip = new WarningPanel(messagesConfig, uiContext);
+        // The startup content is replaced during handoff; keep ECU INI lookup status in this visible owner.
+        StartupFrame.registerConsoleIniProgressHost(mainFrame.getFrame().getFrame(),
+            statusStrip::setIniLookupProgress);
         consoleCard.add(statusStrip.getPanel(messagesConfig), BorderLayout.SOUTH);
 
         WizardContainer wizardContainer = new WizardContainer(uiContext);
@@ -408,6 +509,7 @@ public class ConsoleUI {
         ToolTabs toolTabs = new ToolTabs(tabbedPane);
         // before the Gauges and Tuning tabs build their indicator strips
         uiContext.indicatorStripSettings.bind(getConfig().getRoot().getChild(IndicatorStripSettings.NODE));
+        uiContext.viewSettings.bind(getConfig().getRoot().getChild(ViewSettings.NODE));
         if (isOffline || !linkManager.isLogViewer()) {
             gaugesPanel = new GaugesPanel(uiContext, getConfig().getRoot().getChild("gauges"));
             gaugesTab = gaugesPanel.getContent();
@@ -435,24 +537,27 @@ public class ConsoleUI {
             setForwardedLogOpener(openLog);
 
             MessagesPane messagesPane = new MessagesPane(uiContext, getConfig().getRoot().getChild("messages"));
-            installTextZoom(messagesPane.getContent(), "messages", messagesPane.getZoomableText());
-            toolTabAdd(toolTabs, "Messages", messagesPane.getContent(), messagesPane.getTabSelectedListener());
+            messagesTab = messagesPane.getContent();
+            installTextZoom(messagesTab, "messages", messagesPane.getZoomableText());
+            toolTabAdd(toolTabs, MessagesPane.TITLE, messagesTab, messagesPane.getTabSelectedListener());
 
             int luaIndex = tabbedPane.tabbedPane.getTabCount();
             if (savedTab.is("Lua Scripting", luaIndex)) {
                 LuaScriptPanel luaScriptPanel = new LuaScriptPanel(uiContext, getConfig().getRoot().getChild("lua"));
-                installTextZoom(luaScriptPanel.getPanel(), "lua", luaScriptPanel.getZoomableText());
-                tabbedPaneAdd("Lua Scripting", luaScriptPanel.getPanel(), luaScriptPanel.getTabSelectedListener());
+                luaTab = luaScriptPanel.getPanel();
+                installTextZoom(luaTab, "lua", luaScriptPanel.getZoomableText());
+                tabbedPaneAdd("Lua Scripting", luaTab, luaScriptPanel.getTabSelectedListener());
             } else {
                 // Build the (heavy) Lua editor only when its tab is first shown (#9715).
-                tabbedPane.addTab("Lua Scripting", new InitOnFirstPaintPanel() {
+                luaTab = new InitOnFirstPaintPanel() {
                     @Override
                     protected JPanel createContent() {
                         LuaScriptPanel lua = new LuaScriptPanel(uiContext, getConfig().getRoot().getChild("lua"));
                         installTextZoom(lua.getPanel(), "lua", lua.getZoomableText());
                         return lua.getPanel();
                     }
-                }.getContent());
+                }.getContent();
+                tabbedPane.addTab("Lua Scripting", luaTab);
             }
         }
 
@@ -507,6 +612,20 @@ console live data tab is broken #8402
                 rootCardLayout.show(rootPanel, "console");
                 setNonTabContentActive(false);
             };
+            Function<JComponent, Runnable> openFullScreenModal = panel -> {
+                if (nonTabContentActive) {
+                    return null;
+                }
+                showFullScreenPanel.accept(panel);
+                return () -> {
+                    // A newer firmware panel or wizard may have displaced this card.
+                    if (rollbackPicker.isVisible() && panel.getParent() == rollbackPicker) {
+                        closeFullScreenPanel.run();
+                    }
+                    rollbackPicker.remove(panel);
+                };
+            };
+            mainFrame.setSupportPairingHost(openFullScreenModal);
             StatusPanelWithProgressBar deviceStatusPanel = new StatusPanelWithProgressBar(
                 reason -> showFullScreenPanel.accept(new com.rusefi.ui.wizard.FirmwareUpdateBlockedPanel(
                     reason, closeFullScreenPanel)));
@@ -531,6 +650,7 @@ console live data tab is broken #8402
                 }
                 TuningPane tp = new TuningPane(uiContext, offlineImage, getConfig().getRoot().getChild("tuning"));
                 tp.setDialogOwner(mainFrame.getFrame().getFrame());
+                tp.setTuneReviewHost(openFullScreenModal);
                 tuningHolder[0] = tp;
                 tuningPane = tp;
                 tp.setErrorHandler(mainFrame::showMessageOverlay);
@@ -543,8 +663,12 @@ console live data tab is broken #8402
                         tp.requestExit(mainFrame, exit,
                             deviceSessionManager.getState() == SessionState.FLASHING));
                 mainFrame.setTuneActions(tp.getLoadTuneAction(), tp.getSaveTuneAction(), tp.getSaveTuneAsAction());
+                mainFrame.setEditActions(tp.createUndoMenuAction(), tp.createRedoMenuAction());
+                mainFrame.setRestorePointActions(tp.getCreateRestorePointAction(), tp.getRestorePointsAction());
                 if (gaugesPanel != null) {
-                    gaugesPanel.setTuneControls(tp.createMirrorTuneControls());
+                    // [tag:tune_undo_keys] while gauges are arranged, Ctrl+Z belongs to the layout
+                    GaugesPanel gauges = gaugesPanel;
+                    gaugesPanel.setTuneControls(tp.createMirrorTuneControls(() -> !gauges.isArrangingGauges()));
                 }
                 if (UiProperties.isPinoutEnabled()) {
                     tp.setNavigateToPinout(new PinoutLink() {
@@ -562,6 +686,7 @@ console live data tab is broken #8402
                 }
                 updateOutputPollingForSelectedTab();
             };
+            buildTuningWorkspace = buildTuning;
 
             // second, right after Gauges; built here because it needs the Pinout and Device objects
             int tuningIndex = gaugesTab != null ? tabbedPane.tabbedPane.indexOfComponent(gaugesTab) + 1
@@ -582,6 +707,11 @@ console live data tab is broken #8402
                 lazyTuneAction(LoadTuneHelper.LOAD_TUNE_TEXT, buildTuning, () -> tuningHolder[0].getLoadTuneAction()),
                 lazyTuneAction(LoadTuneHelper.SAVE_TUNE_TEXT, buildTuning, () -> tuningHolder[0].getSaveTuneAction()),
                 lazyTuneAction(LoadTuneHelper.SAVE_TUNE_AS_TEXT, buildTuning, () -> tuningHolder[0].getSaveTuneAsAction()));
+            mainFrame.setRestorePointActions(
+                lazyTuneAction(LoadTuneHelper.CREATE_RESTORE_POINT_TEXT, buildTuning,
+                    () -> tuningHolder[0].getCreateRestorePointAction()),
+                lazyTuneAction(LoadTuneHelper.RESTORE_POINTS_TEXT, buildTuning,
+                    () -> tuningHolder[0].getRestorePointsAction()));
 
             // Ctrl+K: search the Tuning pages from any tab and open one floating over it, without
             // switching to Tuning (built in the background when needed).
@@ -639,18 +769,25 @@ console live data tab is broken #8402
 
             // Single-session device manager [tag:better_ux_for_flashing]: the scanner is kept alive for the whole console
             // lifetime so this one instance can hook / remove / re-connect / DFU / OpenBLT the board.
-            DevicePane devicePane = new DevicePane(
-                uiContext, connectivityContext, deviceSessionManager, tabbedPane.tabbedPane,
-                consoleJobExecutor, deviceStatusPanel,
-                showFullScreenPanel, closeFullScreenPanel);
-            tabbedPane.addTab("Device", devicePane.getContent());
-            if (devicePane.getContent() instanceof JComponent) {
-                installTextZoom((JComponent) devicePane.getContent(), "device", deviceStatusPanel.getLogTextArea());
+            if (!uiContext.isRemoteOperator()) {
+                DevicePane devicePane = new DevicePane(
+                    uiContext, connectivityContext, deviceSessionManager, tabbedPane.tabbedPane,
+                    consoleJobExecutor, deviceStatusPanel,
+                    showFullScreenPanel, closeFullScreenPanel);
+                tabbedPane.addTab(EcuFirmwareTab.TITLE, devicePane.getContent());
+                mainFrame.setCheckedFirmwareListener(devicePane::setCheckedFirmware);
+                if (devicePane.getContent() instanceof JComponent) {
+                    installTextZoom((JComponent) devicePane.getContent(), "device", deviceStatusPanel.getLogTextArea());
+                }
+                mainFrame.setUpdateEcuAction(() -> {
+                    tabbedPane.selectTab(EcuFirmwareTab.TITLE);
+                    devicePane.triggerAutoUpdate();
+                });
+                mainFrame.setRemoteFirmwareUpdateAction((ecu, progress) -> {
+                    tabbedPane.selectTab(EcuFirmwareTab.TITLE);
+                    return devicePane.startRemoteFirmwareUpdate(ecu, progress);
+                });
             }
-            mainFrame.setUpdateEcuAction(() -> {
-                tabbedPane.selectTab("Device");
-                devicePane.triggerAutoUpdate();
-            });
 
             if (!isOffline && UiProperties.isObdCodesEnabled()) {
                 // the last built-in tab, so a tab index saved by older consoles still finds its tab (SavedTab)
@@ -762,6 +899,7 @@ console live data tab is broken #8402
         mainFrame.getFrame().getFrame().addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
+                StartupFrame.unregisterConsoleIniProgressHost(mainFrame.getFrame().getFrame());
                 releaseOutputPolling();
             }
         });
@@ -963,6 +1101,8 @@ console live data tab is broken #8402
         Component selected = tabbedPane.tabbedPane.getSelectedComponent();
         boolean gaugesActive = !nonTabContentActive && selected != null && selected == gaugesTab;
         boolean tuningActive = !nonTabContentActive && selected != null && selected == tuningTab;
+        uiContext.getLinkManager().setRemoteTextViewActive(
+            !nonTabContentActive && selected != null && (selected == messagesTab || selected == luaTab));
 
         if (gaugesPanel != null) {
             gaugesPanel.setActive(gaugesActive);

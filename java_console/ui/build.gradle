@@ -41,6 +41,15 @@ tasks.register('runTopLevelMenuSandbox', JavaExec) {
     mainClass = 'com.rusefi.ui.TopLevelMenuSandbox'
 }
 
+// Share ECU connection on another GUI, local or remote
+tasks.register('runLocalSupportTwoGuiSmoke', JavaExec) {
+    dependsOn testClasses
+    group = 'Verification'
+    description = 'Opt-in two-GUI-process read-only support smoke against a local Worker and simulated ECU'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.rusefi.LocalSupportTwoGuiSmoke'
+}
+
 // Auth/UI development without opening an ECU port. Use Console for live tools.
 tasks.register('runLLMTabSandbox', JavaExec) {
     dependsOn testClasses

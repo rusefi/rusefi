@@ -3,11 +3,15 @@ package com.rusefi.ui.widgets.tune;
 import com.opensr5.ConfigurationImageTestHelper;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
+import com.opensr5.ini.IniFileMetaInfoImpl;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.RawIniFile;
 import com.opensr5.ini.TableModel;
 import com.opensr5.ini.field.ArrayIniField;
 import com.rusefi.config.FieldType;
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ini.reader.IniFileReaderUtil;
+import com.rusefi.ini.reader.IniParsingException;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -23,6 +27,7 @@ import java.beans.XMLDecoder;
 import java.beans.XMLEncoder;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -88,6 +93,8 @@ public class TuningTableViewTest {
             when(definition.getZBinsConstant()).thenReturn("timing");
             when(definition.getXBinsConstant()).thenReturn("rpm");
             when(definition.getYBinsConstant()).thenReturn("load");
+            when(definition.getXLabel()).thenReturn("RPM");
+            when(definition.getYLabel()).thenReturn("Load");
             when(ini.findIniField("timing")).thenReturn(Optional.of(timing));
             when(ini.findIniField("rpm")).thenReturn(Optional.of(rpm));
             when(ini.findIniField("load")).thenReturn(Optional.of(load));
@@ -99,11 +106,15 @@ public class TuningTableViewTest {
             JTable table = findTable(view.getContent());
             assertNull(view.orientationMenuFor(1), "Only the top-left header opens orientation settings");
             JPopupMenu menu = view.orientationMenuFor(0);
-            assertEquals(3, menu.getComponentCount());
-            for (Component component : menu.getComponents()) {
-                assertInstanceOf(JCheckBoxMenuItem.class, component);
-                assertFalse(((JCheckBoxMenuItem) component).isSelected());
+            // three orientation options, then [tag:page_fills_window] the row stretch, which starts on
+            assertEquals(5, menu.getComponentCount());
+            for (int i = 0; i < 3; i++) {
+                assertInstanceOf(JCheckBoxMenuItem.class, menu.getComponent(i));
+                assertFalse(((JCheckBoxMenuItem) menu.getComponent(i)).isSelected());
             }
+            assertInstanceOf(JPopupMenu.Separator.class, menu.getComponent(3));
+            assertEquals("Stretch rows to fill the window", ((JCheckBoxMenuItem) menu.getComponent(4)).getText());
+            assertTrue(((JCheckBoxMenuItem) menu.getComponent(4)).isSelected());
             assertEquals("Flip X/Y axes", ((JCheckBoxMenuItem) menu.getComponent(0)).getText());
             assertEquals("Invert X axis", ((JCheckBoxMenuItem) menu.getComponent(1)).getText());
             assertEquals("Invert Y axis", ((JCheckBoxMenuItem) menu.getComponent(2)).getText());
@@ -126,6 +137,21 @@ public class TuningTableViewTest {
             assertArrayEquals(originalTiming, timingImage.getContent(), "Display options do not edit the tune");
             assertArrayEquals(originalAxes, axisImage.getContent());
             assertEquals(3, orientationChanges.get());
+
+            ConfigurationImage xPage = ConfigurationImageTestHelper.newLittleEndian(6);
+            ConfigurationImage yPage = ConfigurationImageTestHelper.newLittleEndian(10);
+            ConfigurationImageGetterSetter.setArrayValues(rpm, xPage, new Double[][]{{1000.0, 2500.0, 6000.0}});
+            ConfigurationImageGetterSetter.setArrayValues(load, yPage, new Double[][]{{40.0}, {120.0}});
+            TuningTableView mixedPages = new TuningTableView("Ignition timing", true, new Node());
+            mixedPages.displayTable(ini, "ignition", timingImage, xPage, yPage);
+            JTable mixedTable = findTable(mixedPages.getContent());
+            assertEquals("1000", mixedTable.getColumnName(1));
+            ((JCheckBoxMenuItem) mixedPages.orientationMenuFor(0).getComponent(0)).doClick(0);
+            assertEquals("40", mixedTable.getColumnName(1), "flipping keeps the Y-axis image");
+            assertEquals("6000", mixedTable.getValueAt(0, 0), "flipping keeps the X-axis image");
+            ((JCheckBoxMenuItem) mixedPages.orientationMenuFor(0).getComponent(1)).doClick(0);
+            assertEquals("120", mixedTable.getColumnName(1), "inverting after a flip keeps the Y page");
+            assertEquals("6000", mixedTable.getValueAt(0, 0), "inverting after a flip keeps the X page");
 
             table.setValueAt("77", 0, 1);
             table.setValueAt("88", 2, 2);
@@ -153,7 +179,9 @@ public class TuningTableViewTest {
             assertArrayEquals(new Object[]{"1100", "77", "11"}, tableRow(reopenedTable, 0));
             assertEquals("130", reopenedTable.getColumnName(1));
             for (Component component : reopened.orientationMenuFor(0).getComponents()) {
-                assertTrue(((JCheckBoxMenuItem) component).isSelected());
+                if (component instanceof JCheckBoxMenuItem) {
+                    assertTrue(((JCheckBoxMenuItem) component).isSelected());
+                }
             }
             when(ini.getTable("other")).thenReturn(definition);
             reopened.displayTable(ini, "other", timingImage, axisImage);
@@ -172,6 +200,173 @@ public class TuningTableViewTest {
             assertArrayEquals(new Object[]{"40", "11", "22", "88"}, tableRow(reopenedTable, 0));
             assertArrayEquals(new Object[]{"130", "77", "55", "66"}, tableRow(reopenedTable, 1));
         });
+    }
+
+    /** The corner names the row axis, then the column axis, from the table's INI xyLabels. */
+    @Test
+    public void cornerNamesTheTableAxesFromTheIni() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            IniFileModel ini = mock(IniFileModel.class);
+            TableModel idle = axisTable(ini, "idle");
+            when(idle.getXLabel()).thenReturn("\"Coolant\"");
+            when(idle.getYLabel()).thenReturn("\"RPM\"");
+
+            Node settings = new Node();
+            TuningTableView view = new TuningTableView("Idle", false, settings);
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(10);
+            view.displayTable(ini, "idle", image, image);
+            JTable table = findTable(view.getContent());
+            assertEquals("RPM \\ Coolant", table.getColumnName(0), "rows are RPM, columns are coolant");
+
+            ((JCheckBoxMenuItem) view.orientationMenuFor(0).getComponent(0)).doClick();
+            assertEquals("Coolant \\ RPM", table.getColumnName(0), "flipping swaps the corner too");
+
+            TableModel unlabelled = axisTable(ini, "tpsTps");
+            when(unlabelled.getXBinsChannel()).thenReturn("tpsFrom");
+            when(unlabelled.getYBinsChannel()).thenReturn("tpsTo");
+            when(unlabelled.getYLabel()).thenReturn("\"\"");
+            TuningTableView other = new TuningTableView("TPS/TPS", false, new Node());
+            other.displayTable(ini, "tpsTps", image, image);
+            assertEquals("tpsTo \\ tpsFrom", findTable(other.getContent()).getColumnName(0),
+                "missing or empty labels fall back to the axis channel");
+
+            axisTable(ini, "bare");
+            TuningTableView bare = new TuningTableView("Bare", false, new Node());
+            bare.displayTable(ini, "bare", image, image);
+            assertEquals("bareY \\ bareX", findTable(bare.getContent()).getColumnName(0),
+                "without labels or channels the bins constants name the axes");
+        });
+    }
+
+    /**
+     * The VE table names its load axis with an expression that follows the fuel algorithm, the same
+     * chain as the real INI; the corner shows the chosen load, not the axis channel.
+     */
+    @Test
+    public void cornerResolvesExpressionAxisLabels() throws Exception, IniParsingException {
+        String text = "signature = \"test\"\n"
+            + "nPages = 1\npageSize = 20\npageReadCommand = \"R\"\nochBlockSize = 1\n"
+            + "[PcVariables]\n"
+            + "veAxisLabels = bits, U08, [0:1], \"MAP\", \"TPS\", \"Air Charge\", \"Lua\"\n"
+            + "veLoadSrc = scalar, U08, \"\", 1, 0, 0, 5, 0, noMsqSave\n"
+            + "[Constants]\npage = 1\n"
+            + "fuelAlgorithm = bits, U08, 0, [0:1], \"Speed Density\", \"MAF\", \"Alpha-N\", \"Lua\"\n"
+            + "veRpmBins = array, U16, 2, [3], \"RPM\", 1, 0, 0, 8000, 0\n"
+            + "veLoadBins = array, U16, 8, [2], \"kPa\", 1, 0, 0, 400, 0\n"
+            + "veTable = array, U08, 12, [3x2], \"%\", 1, 0, 0, 255, 0\n"
+            + "[ConstantsExtensions]\n"
+            + "defaultValue = veLoadSrc, 0\n"
+            + "maintainConstantValue = veLoadSrc, { fuelAlgorithm == 0 ? 0 : fuelAlgorithm == 2 ? 1 : fuelAlgorithm == 1 ? 2 : 3 }\n"
+            + "[TableEditor]\n"
+            + "table = veTableTbl, veTableMap, \"VE\", 1\n"
+            + "xyLabels = \"RPM\", {bitStringValue(veAxisLabels, veLoadSrc)}\n"
+            + "xBins = veRpmBins, RPMValue\n"
+            + "yBins = veLoadBins, veTableYAxisDisplay\n"
+            + "zBins = veTable\n";
+        RawIniFile lines = IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+        IniFileModel ini = IniFileReaderUtil.readIniFile(lines, "synthetic.ini", new IniFileMetaInfoImpl(lines));
+
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(20);
+            TuningTableView view = new TuningTableView("VE", false, new Node());
+            view.displayTable(ini, "veTableTbl", image, image);
+            JTable table = findTable(view.getContent());
+            assertEquals("MAP \\ RPM", table.getColumnName(0), "Speed Density loads by MAP");
+
+            image.getContent()[0] = 2;
+            view.displayTable(ini, "veTableTbl", image, image);
+            assertEquals("TPS \\ RPM", table.getColumnName(0), "Alpha-N loads by TPS");
+        });
+    }
+
+    /**
+     * Users with regional settings type a comma as the decimal separator: cells, the cell editor,
+     * axis values, the Δ field and the comma key.
+     */
+    @Test
+    public void commaDecimalSeparator() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = new TuningTableView("Comma");
+            IniFileModel ini = mock(IniFileModel.class);
+            TableModel definition = mock(TableModel.class);
+            ArrayIniField z = new ArrayIniField("z", 0, FieldType.UINT8, 2, 2, "", 0.1, "0", "25", "1");
+            ArrayIniField x = new ArrayIniField("x", 4, FieldType.UINT16, 2, 1, "", 0.5, "0", "1000", "1");
+            ArrayIniField y = new ArrayIniField("y", 8, FieldType.UINT16, 1, 2, "", 0.5, "0", "1000", "1");
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(12);
+            ConfigurationImageGetterSetter.setArrayValues(z, image, new Double[][]{{1.0, 2.0}, {3.0, 4.0}});
+            ConfigurationImageGetterSetter.setArrayValues(x, image, new Double[][]{{100.0, 200.0}});
+            ConfigurationImageGetterSetter.setArrayValues(y, image, new Double[][]{{10.0}, {20.0}});
+            when(ini.getTable("table")).thenReturn(definition);
+            when(definition.getZBinsConstant()).thenReturn("z");
+            when(definition.getXBinsConstant()).thenReturn("x");
+            when(definition.getYBinsConstant()).thenReturn("y");
+            when(ini.findIniField("z")).thenReturn(Optional.of(z));
+            when(ini.findIniField("x")).thenReturn(Optional.of(x));
+            when(ini.findIniField("y")).thenReturn(Optional.of(y));
+            view.displayTable(ini, "table", image, image);
+            JTable table = findTable(view.getContent());
+            // Table row 0 is the top row, the last Y bin: data row 1.
+
+            table.setValueAt("2,5", 0, 1);
+            assertEquals(2.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[1][0], 0.001, "cell");
+
+            table.setValueAt("12,5", 1, 0);
+            assertEquals(12.5, ConfigurationImageGetterSetter.getArrayValues(y, image)[0][0], 0.001, "Y axis");
+
+            table.changeSelection(1, 1, false, false);
+            view.getDeltaFieldForTests().setText("0,5");
+            findButton(view.getContent(), "+").doClick();
+            assertEquals(1.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[0][0], 0.001, "delta");
+
+            table.changeSelection(1, 2, false, false);
+            view.getDeltaFieldForTests().setText("7,5");
+            findButton(view.getContent(), "=").doClick();
+            assertEquals(7.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[0][1], 0.001, "= sets Δ");
+
+            table.changeSelection(0, 2, false, false);
+            assertTrue(table.editCellAt(0, 2));
+            ((JTextField) table.getEditorComponent()).setText("2,5");
+            assertTrue(table.getCellEditor().stopCellEditing(), "the editor accepts a comma");
+            assertEquals(2.5, ConfigurationImageGetterSetter.getArrayValues(z, image)[1][1], 0.001, "editor");
+
+            // The comma key types the decimal point into a multi-cell entry, like the period.
+            table.changeSelection(0, 1, false, false);
+            table.changeSelection(0, 2, false, true);
+            pressKey(table, "typed 3");
+            pressKey(table, "typed ,");
+            pressKey(table, "typed 5");
+            pressKey(table, "typed ,");
+            assertEquals("3.5", cellText(table, 0, 1), "a second separator is ignored");
+            pressKey(table, "ENTER");
+            Double[][] typed = ConfigurationImageGetterSetter.getArrayValues(z, image);
+            assertEquals(3.5, typed[1][0], 0.001, "comma key");
+            assertEquals(3.5, typed[1][1], 0.001, "comma key");
+
+            table.getTableHeader().setSize(300, 30);
+            Rectangle header = table.getTableHeader().getHeaderRect(2);
+            table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, header.x + 5, 10, 2, false, MouseEvent.BUTTON1));
+            JTextField axisEditor = findTextField(table.getTableHeader(), "200");
+            assertNotNull(axisEditor);
+            axisEditor.setText("150,5");
+            pressKey(axisEditor, "ENTER");
+            assertEquals(150.5, ConfigurationImageGetterSetter.getArrayValues(x, image)[0][1], 0.001, "X axis");
+        });
+    }
+
+    private static TableModel axisTable(IniFileModel ini, String name) {
+        TableModel definition = mock(TableModel.class);
+        ArrayIniField z = new ArrayIniField(name + "Z", 0, FieldType.UINT8, 3, 2, "", 1, "0", "255", "0");
+        ArrayIniField x = new ArrayIniField(name + "X", 0, FieldType.UINT16, 3, 1, "", 1, "0", "8000", "0");
+        ArrayIniField y = new ArrayIniField(name + "Y", 6, FieldType.UINT16, 1, 2, "", 1, "0", "8000", "0");
+        when(ini.getTable(name)).thenReturn(definition);
+        when(definition.getZBinsConstant()).thenReturn(z.getName());
+        when(definition.getXBinsConstant()).thenReturn(x.getName());
+        when(definition.getYBinsConstant()).thenReturn(y.getName());
+        when(ini.findIniField(z.getName())).thenReturn(Optional.of(z));
+        when(ini.findIniField(x.getName())).thenReturn(Optional.of(x));
+        when(ini.findIniField(y.getName())).thenReturn(Optional.of(y));
+        return definition;
     }
 
     private Node roundTrip(Node node) {
@@ -205,6 +400,8 @@ public class TuningTableViewTest {
             when(definition.getZBinsConstant()).thenReturn("timing");
             when(definition.getXBinsConstant()).thenReturn("rpm");
             when(definition.getYBinsConstant()).thenReturn("load");
+            when(definition.getXLabel()).thenReturn("RPM");
+            when(definition.getYLabel()).thenReturn("Load");
             when(ini.findIniField("timing")).thenReturn(Optional.of(timing));
             when(ini.findIniField("rpm")).thenReturn(Optional.of(rpm));
             when(ini.findIniField("load")).thenReturn(Optional.of(load));
@@ -220,7 +417,7 @@ public class TuningTableViewTest {
             assertArrayEquals(new Object[]{"40", "11", "22", "33"}, tableRow(table, 1));
             assertEquals(CalibrationColorPalette.background(44, 11, 66), cellBackground(table, 0, 1));
             assertEquals(CalibrationColorPalette.background(33, 11, 66), cellBackground(table, 1, 3));
-            assertEquals(table.getBackground(), cellBackground(table, 0, 0),
+            assertEquals(CalibrationColorPalette.axisBackground(), cellBackground(table, 0, 0),
                 "Axis labels are not shaded as timing values");
 
             table.setValueAt("77", 0, 1);
@@ -268,6 +465,45 @@ public class TuningTableViewTest {
             assertFalse(table.isEditing(), "A selection must not open a single-cell editor");
             assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent());
         });
+    }
+
+    /** [tag:tune_undo_keys] Ctrl+Z in a cell being typed in drops the typing; otherwise the key is passed on. */
+    @Test
+    public void testUndoKeyCancelsTypedValue() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            JTable table = findTable(editableView(false, image).getContent());
+            table.changeSelection(0, 1, false, false);
+            assertFalse(undoKeyEnabled(table, "ctrl Z"), "no typing: Ctrl+Z goes on to the tune's Undo");
+
+            pressKey(table, "typed 6");
+            assertTrue(table.isEditing());
+            JTextField editor = (JTextField) table.getEditorComponent();
+            assertTrue(undoKeyEnabled(editor, "ctrl Y"), "Ctrl+Y is kept from the tune's Redo while typing");
+            pressKey(editor, "ctrl Y");
+            assertTrue(table.isEditing(), "and does nothing");
+            assertEquals("6", editor.getText());
+            pressKey(editor, "ctrl Z");
+            assertFalse(table.isEditing(), "Ctrl+Z drops the typed value");
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent());
+
+            pressKey(table, "typed 7");
+            pressKey(table, "meta Z");
+            assertFalse(table.isEditing(), "so does Cmd+Z, also with focus left on the table");
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent());
+            assertFalse(undoKeyEnabled(table, "ctrl Z"));
+        });
+    }
+
+    /** Whether the component's own binding takes the key; Swing passes a disabled action's key on. */
+    private static boolean undoKeyEnabled(JComponent component, String key) {
+        KeyStroke stroke = KeyStroke.getKeyStroke(key);
+        Object name = component.getInputMap(JComponent.WHEN_FOCUSED).get(stroke);
+        if (name == null) {
+            name = component.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(stroke);
+        }
+        Action action = name == null ? null : component.getActionMap().get(name);
+        return action != null && action.isEnabled();
     }
 
     @Test
@@ -361,8 +597,9 @@ public class TuningTableViewTest {
         });
     }
 
+    /** [tag:pending_selection_entry] */
     @Test
-    public void testSelectedCellsAcceptDigitsImmediatelyAndEscapeDoesNotUndo() throws Exception {
+    public void testSelectedCellsWaitForEnterAndEscapeDropsTypedNumber() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
             TuningTableView view = editableView(false, image);
@@ -374,23 +611,48 @@ public class TuningTableViewTest {
             Object axis = table.getValueAt(0, 0);
             pressKey(table, "typed 6");
             assertFalse(table.isEditing());
-            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
             pressKey(table, "typed 4");
-            assertArrayEquals(new byte[]{64, 64, 64, 64}, image.getContent());
-            assertEquals(2, edits.get(), "Notify once per key, not once per cell");
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent(), "Typed digits are not yet applied");
+            assertEquals(0, edits.get());
+            assertEquals("64", cellText(table, 0, 1), "The selected cells show the typed number");
+            pressKey(table, "BACK_SPACE");
+            assertEquals("6", cellText(table, 1, 2));
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
+            assertEquals(1, edits.get(), "One write for the accepted number, not per key or cell");
             assertEquals(axis, table.getValueAt(0, 0), "Bulk numeric entry excludes the axis column");
             assertArrayEquals(new int[]{0, 1}, table.getSelectedRows());
             assertArrayEquals(new int[]{0, 1, 2}, table.getSelectedColumns());
-            pressKey(table, "BACK_SPACE");
-            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
-            pressKey(table, "ESCAPE");
-            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
+
             pressKey(table, "typed 2");
-            assertArrayEquals(new byte[]{2, 2, 2, 2}, image.getContent(), "Escape resets the entry buffer");
-            table.setRowSelectionInterval(0, 0);
+            pressKey(table, "ESCAPE");
+            assertEquals("6", cellText(table, 0, 1), "Escape drops the typed number");
             pressKey(table, "typed 3");
-            assertArrayEquals(new byte[]{2, 2, 3, 3}, image.getContent(), "A new selection starts a new number");
+            pressKey(table, "ctrl Z");
+            assertEquals("6", cellText(table, 0, 1), "so does Ctrl+Z");
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{6, 6, 6, 6}, image.getContent());
+            assertEquals(1, edits.get());
+
+            pressKey(table, "typed 2");
+            table.setRowSelectionInterval(0, 0);
+            assertEquals("6", cellText(table, 0, 1), "A selection changed by code drops the typed number");
+            pressKey(table, "typed 3");
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{6, 6, 3, 3}, image.getContent(), "A new selection starts a new number");
+
+            pressKey(table, "typed 7");
+            table.changeSelection(1, 1, false, false);
+            assertArrayEquals(new byte[]{6, 6, 7, 7}, image.getContent(),
+                "Moving the selection, as a click does, accepts the typed number first");
+            assertEquals(3, edits.get());
         });
+    }
+
+    /** The text a cell is painted with, selected. */
+    private static String cellText(JTable table, int row, int column) {
+        return ((JLabel) table.getCellRenderer(row, column).getTableCellRendererComponent(
+            table, table.getValueAt(row, column), true, false, row, column)).getText();
     }
 
     @Test
@@ -446,13 +708,17 @@ public class TuningTableViewTest {
             assertArrayEquals(new int[]{0, 1}, table.getSelectedRows());
             assertArrayEquals(new int[]{0, 1, 2}, table.getSelectedColumns());
 
-            for (String key : new String[]{"typed +", "typed -"}) {
-                pressKey(table, "typed 6");
-                pressKey(table, key);
-                pressKey(table, "typed 2");
-                assertArrayEquals(new byte[]{2, 2, 2, 2}, image.getContent(),
-                    "Adjustment ends the previous bulk number entry");
-            }
+            pressKey(table, "typed 6");
+            pressKey(table, "typed +");
+            assertArrayEquals(new byte[]{7, 7, 7, 7}, image.getContent(),
+                "Adjustment accepts the typed number, then adjusts it");
+            pressKey(table, "typed 2");
+            assertArrayEquals(new byte[]{7, 7, 7, 7}, image.getContent(), "A digit after it starts a new number");
+            pressKey(table, "ENTER");
+            assertArrayEquals(new byte[]{2, 2, 2, 2}, image.getContent());
+            pressKey(table, "typed 6");
+            pressKey(table, "typed -");
+            assertArrayEquals(new byte[]{5, 5, 5, 5}, image.getContent());
         });
     }
 
@@ -498,6 +764,9 @@ public class TuningTableViewTest {
             pressKey(table, "typed .");
             pressKey(table, "typed .");
             pressKey(table, "typed 5");
+            assertEquals(6.4, ConfigurationImageGetterSetter.getArrayValues(field, image)[1][0], 0.00001,
+                "pending until Enter");
+            pressKey(table, "ENTER");
             Double[][] values = ConfigurationImageGetterSetter.getArrayValues(field, image);
             assertEquals(7.5, values[1][0], 0.00001);
             assertEquals(7.5, values[1][1], 0.00001);
@@ -582,6 +851,7 @@ public class TuningTableViewTest {
             table.setRowSelectionInterval(0, 0);
             table.setColumnSelectionInterval(1, 2);
             pressKey(table, "typed 2");
+            pressKey(table, "ENTER");
             assertArrayEquals(new byte[]{10, 20, 2, 2}, next.getContent());
         });
     }
@@ -602,6 +872,109 @@ public class TuningTableViewTest {
                 }
             }
         });
+    }
+
+    @Test
+    public void testCopyPasteBlockStartsAtSelectedCell() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            TuningTableView view = editableView(false, image);
+            java.awt.datatransfer.Clipboard clipboard = new java.awt.datatransfer.Clipboard("test");
+            view.clipboard = () -> clipboard;
+            AtomicInteger edits = new AtomicInteger();
+            view.setOnEdit(edits::incrementAndGet);
+            JTable table = findTable(view.getContent());
+
+            // the axis column is never copied
+            table.setRowSelectionInterval(0, 1);
+            table.setColumnSelectionInterval(0, 2);
+            pressKey(table, "ctrl C");
+            assertEquals("3\t4\n1\t2\n", clipboardText(clipboard));
+
+            table.changeSelection(0, 1, false, false);
+            pressKey(table, "ctrl C");
+            assertEquals("3\n", clipboardText(clipboard));
+            table.changeSelection(1, 2, false, false);
+            pressKey(table, "ctrl V");
+            assertArrayEquals(new byte[]{1, 3, 3, 4}, image.getContent());
+            assertEquals(1, edits.get());
+
+            // a block pastes from the selected cell; what falls outside the table is dropped
+            clipboard.setContents(new java.awt.datatransfer.StringSelection("7\t8\t99\n9\t10\n"), null);
+            table.changeSelection(1, 1, false, false);
+            pressKey(table, "ctrl V");
+            assertArrayEquals(new byte[]{7, 8, 3, 4}, image.getContent());
+            assertEquals(2, edits.get(), "One notification per paste");
+            assertArrayEquals(new int[]{1}, table.getSelectedRows());
+            assertArrayEquals(new int[]{1, 2}, table.getSelectedColumns(), "The pasted cells stay selected");
+
+            // copied from a table and pasted back unchanged
+            table.setRowSelectionInterval(0, 1);
+            table.setColumnSelectionInterval(1, 2);
+            pressKey(table, "ctrl C");
+            table.changeSelection(0, 1, false, false);
+            pressKey(table, "ctrl V");
+            assertArrayEquals(new byte[]{7, 8, 3, 4}, image.getContent());
+            assertEquals(2, edits.get(), "An unchanged paste does not write");
+        });
+    }
+
+    @Test
+    public void testPasteFillsSelectionSkipsEmptyCellsAndRejectsText() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            TuningTableView view = editableView(false, image);
+            JTable table = findTable(view.getContent());
+
+            table.setRowSelectionInterval(0, 1);
+            table.setColumnSelectionInterval(1, 2);
+            assertTrue(view.pasteCells("9\r\n"), "A single value fills the selection");
+            assertArrayEquals(new byte[]{9, 9, 9, 9}, image.getContent());
+
+            table.changeSelection(1, 1, false, false);
+            assertTrue(view.pasteCells("\t5"), "An empty cell keeps its value");
+            assertArrayEquals(new byte[]{9, 5, 9, 9}, image.getContent());
+
+            table.changeSelection(0, 1, false, false);
+            assertTrue(view.pasteCells("6 7"), "Spaces separate cells when a line has no tab");
+            assertArrayEquals(new byte[]{9, 5, 6, 7}, image.getContent());
+
+            assertFalse(view.pasteCells("1\tRPM"));
+            assertFalse(view.pasteCells("NaN"));
+            assertFalse(view.pasteCells(""));
+            assertArrayEquals(new byte[]{9, 5, 6, 7}, image.getContent());
+
+            table.changeSelection(0, 0, false, false);
+            assertTrue(view.pasteCells("1\t2"), "An axis cell pastes into the values beside it");
+            assertArrayEquals(new byte[]{9, 5, 1, 2}, image.getContent());
+        });
+    }
+
+    @Test
+    public void testPasteParsesCommaDecimalsAndReadOnlyTableOnlyCopies() throws Exception {
+        assertArrayEquals(new Double[]{2.5, null, 3.0}, TuningTableView.parseCellBlock("2,5\t\t3\n")[0]);
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+            TuningTableView view = editableView(true, image);
+            java.awt.datatransfer.Clipboard clipboard = new java.awt.datatransfer.Clipboard("test");
+            view.clipboard = () -> clipboard;
+            JTable table = findTable(view.getContent());
+            table.changeSelection(1, 1, false, false);
+            pressKey(table, "ctrl C");
+            assertEquals("1\n", clipboardText(clipboard));
+            clipboard.setContents(new java.awt.datatransfer.StringSelection("9"), null);
+            pressKey(table, "ctrl V");
+            assertFalse(view.pasteCells("9"));
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, image.getContent());
+        });
+    }
+
+    private static String clipboardText(java.awt.datatransfer.Clipboard clipboard) {
+        try {
+            return (String) clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
     }
 
     private void loseFocus(Component component, Component opposite) {
@@ -888,14 +1261,7 @@ public class TuningTableViewTest {
     @Test
     public void testAxisEditingWritesSeparateAxisImage() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            AtomicInteger headerDialogs = new AtomicInteger();
-            TuningTableView view = new TuningTableView("Axes") {
-                @Override
-                protected int showConfirmDialog(JPanel panel) {
-                    headerDialogs.incrementAndGet();
-                    return JOptionPane.CANCEL_OPTION;
-                }
-            };
+            TuningTableView view = new TuningTableView("Axes");
             IniFileModel ini = mock(IniFileModel.class);
             TableModel definition = mock(TableModel.class);
             ArrayIniField z = new ArrayIniField("z", 0, FieldType.UINT8, 2, 2, "", 1, "0", "255", "0");
@@ -923,7 +1289,6 @@ public class TuningTableViewTest {
             Rectangle header = table.getTableHeader().getHeaderRect(1);
             table.getTableHeader().dispatchEvent(new MouseEvent(table.getTableHeader(), MouseEvent.MOUSE_CLICKED,
                 System.currentTimeMillis(), 0, header.x + 5, 10, 2, false, MouseEvent.BUTTON1));
-            assertEquals(0, headerDialogs.get(), "Axis editing must not open a dialog");
             JTextField inlineAxis = findTextField(table.getTableHeader(), table.getColumnName(1));
             assertNotNull(inlineAxis);
             assertTrue(inlineAxis.isVisible());
@@ -1008,7 +1373,6 @@ public class TuningTableViewTest {
                 System.currentTimeMillis(), 0, header.x + 5, 10, 2, false, MouseEvent.BUTTON1));
             assertArrayEquals(afterEdits, axisImage.getContent());
             assertFalse(findTextField(comparison.getTableHeader(), "").isVisible());
-            assertEquals(0, headerDialogs.get());
         });
     }
 
@@ -1031,18 +1395,13 @@ public class TuningTableViewTest {
 
         assertTrue(table.isCellSelected(0, 1));
 
-        // Apply delta
-        JTextField deltaField = findTextField(view.getContent(), "0.5");
-        assertNotNull(deltaField);
-
-        // Simulate click Up (via private method access or just calling it if it was public,
-        // but since I'm testing the behavior I'll use the buttons)
-        JButton upButton = findButton(view.getContent(), "Up");
-        assertNotNull(upButton);
-        upButton.doClick();
+        view.getDeltaFieldForTests().setText("0.5");
+        JButton addButton = findButton(view.getContent(), "+");
+        assertNotNull(addButton);
+        addButton.doClick();
 
         // Check selection still exists
-        assertTrue(table.isCellSelected(0, 1), "Selection should be preserved after Up");
+        assertTrue(table.isCellSelected(0, 1), "Selection should be preserved after +");
 
         // Check value updated
         // rowIndex 0 in table is reversedRowIndex 1 in data (data.length - 1 - 0)
@@ -1086,11 +1445,10 @@ public class TuningTableViewTest {
         table.setRowSelectionInterval(0, 0);
         table.setColumnSelectionInterval(1, 1);
 
-        // We can't easily test JOptionPane.showConfirmDialog in a headless unit test
-        // but we can test the underlying logic if we extract it or if we mock JOptionPane.
-        // For now, I'll just verify the button exists.
-        JButton equalsButton = findButton(view.getContent(), "=");
-        assertNotNull(equalsButton);
+        view.getDeltaFieldForTests().setText("7");
+        findButton(view.getContent(), "=").doClick();
+        assertEquals(7.0, data[1][0], 0.001, "= sets the selection to Δ, without a dialog");
+        assertEquals(1.0, data[0][0], 0.001);
     }
 
     @Test
@@ -1109,15 +1467,15 @@ public class TuningTableViewTest {
         assertTrue(interpolateButton.getParent().isVisible());
         assertEquals("Interpolate Horizontal - Key: H", horizontalButton.getToolTipText());
         assertEquals("Interpolate Vertical - Key: V", verticalButton.getToolTipText());
-        assertEquals("Interpolate selected cells - Key: /", interpolateButton.getToolTipText());
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_H, 0)));
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_V, 0)));
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, 0)));
-        assertNotNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_S, 0)));
+        assertEquals("Interpolate selected cells - Key: I", interpolateButton.getToolTipText());
+        // grid focus only: typing in Δ or another field never interpolates
+        for (int key : new int[]{KeyEvent.VK_H, KeyEvent.VK_V, KeyEvent.VK_I, KeyEvent.VK_S}) {
+            assertNotNull(table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(key, 0)));
+            assertNull(view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .get(KeyStroke.getKeyStroke(key, 0)));
+        }
+        assertEquals("deltaOperationDIVIDE",
+            table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke("typed /")), "/ now divides");
     }
 
     @Test
@@ -1147,10 +1505,7 @@ public class TuningTableViewTest {
         table.setRowSelectionInterval(0, 1);
         table.setColumnSelectionInterval(1, 3);
 
-        Object actionKey = view.getContent().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-            .get(KeyStroke.getKeyStroke(KeyEvent.VK_H, 0));
-        view.getContent().getActionMap().get(actionKey).actionPerformed(
-            new ActionEvent(table, ActionEvent.ACTION_PERFORMED, "H"));
+        pressKey(table, "H");
 
         Double[][] encoded = ConfigurationImageGetterSetter.getArrayValues(zField, image);
         assertArrayEquals(new Double[]{40.0, 61.0, 81.0}, encoded[0]);
@@ -1200,6 +1555,99 @@ public class TuningTableViewTest {
         assertArrayEquals(new Double[]{40.0, 50.0, 60.0}, data[2]);
     }
 
+    /** The firmware interpolates by axis value, so a ramp across uneven RPM bins is spaced by RPM. */
+    @Test
+    public void testHorizontalInterpolationFollowsUnevenAxisValues() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        Double[][] data = {{10.0, 0.0, 0.0, 45.0}};
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{500.0, 1000.0, 2000.0, 4000.0}, new Double[]{1.0}, 1));
+        table.setRowSelectionInterval(0, 0);
+        table.setColumnSelectionInterval(1, 4);
+
+        pressKey(table, "H");
+
+        assertValues(new double[]{10, 15, 25, 45}, data[0]);
+    }
+
+    @Test
+    public void testVerticalInterpolationFollowsUnevenAxisValues() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        // low loads at the bottom: view row 0 shows data row 3 (load 100)
+        Double[][] data = {{0.0}, {99.0}, {99.0}, {80.0}};
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{1.0}, new Double[]{20.0, 30.0, 60.0, 100.0}, 1));
+        table.setRowSelectionInterval(0, 3);
+        table.setColumnSelectionInterval(1, 1);
+
+        findButton(view.getContent(), "V").doClick();
+
+        assertValues(new double[]{0, 10, 40, 80}, new double[]{data[0][0], data[1][0], data[2][0], data[3][0]});
+    }
+
+    @Test
+    public void testBilinearInterpolationFollowsUnevenAxisValues() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        // corners of 10 * x + 100 * y: the fill must reproduce it at every breakpoint
+        Double[][] data = {
+            {0.0, 99.0, 40.0},
+            {99.0, 99.0, 99.0},
+            {400.0, 99.0, 440.0}
+        };
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{0.0, 1.0, 4.0}, new Double[]{0.0, 3.0, 4.0}, 1));
+        table.setRowSelectionInterval(0, 2);
+        table.setColumnSelectionInterval(1, 3);
+
+        findButton(view.getContent(), "Interpolate").doClick();
+
+        assertValues(new double[]{0, 10, 40}, data[0]);
+        assertValues(new double[]{300, 310, 340}, data[1]);
+        assertValues(new double[]{400, 410, 440}, data[2]);
+    }
+
+    @Test
+    public void testInterpolationSpacesCellsEvenlyWhenTheAxisDoesNotRise() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        Double[][] data = {{10.0, 0.0, 0.0, 40.0}};
+        table.setModel(new TuningTableView.TuningTableModel(
+            data, new Double[]{500.0, 1000.0, 1000.0, 4000.0}, new Double[]{1.0}, 1));
+        table.setRowSelectionInterval(0, 0);
+        table.setColumnSelectionInterval(1, 4);
+
+        findButton(view.getContent(), "Interpolate").doClick();
+
+        assertValues(new double[]{10, 20, 30, 40}, data[0]);
+    }
+
+    @Test
+    public void testAxisPositionsFollowEitherDirection() {
+        assertArrayEquals(new double[]{0, 0.4, 0.5, 1},
+            TuningTableView.axisPositions(new Double[]{100.0, 60.0, 50.0, 0.0}, new int[]{0, 1, 2, 3}), 1e-9,
+            "a falling axis");
+        assertArrayEquals(new double[]{0, 0.4, 0.5, 1},
+            TuningTableView.axisPositions(new Double[]{0.0, 50.0, 60.0, 100.0}, new int[]{3, 2, 1, 0}), 1e-9,
+            "a rising axis selected from its end, as table rows are");
+        assertArrayEquals(new double[]{0, 0.5, 1},
+            TuningTableView.axisPositions(null, new int[]{0, 1, 2}), 1e-9, "no axis: evenly");
+    }
+
+    private static void assertValues(double[] expected, Double[] actual) {
+        double[] values = new double[actual.length];
+        for (int i = 0; i < actual.length; i++) {
+            values[i] = actual[i];
+        }
+        assertValues(expected, values);
+    }
+
+    private static void assertValues(double[] expected, double[] actual) {
+        assertArrayEquals(expected, actual, 1e-9);
+    }
+
     @Test
     public void testSmoothUsesSnapshotAndTwentyFivePercentBlend() {
         TuningTableView view = new TuningTableView("Test");
@@ -1247,38 +1695,75 @@ public class TuningTableViewTest {
         TuningTableView.TuningTableModel model = new TuningTableView.TuningTableModel(data, new Double[]{100.0, 200.0}, new Double[]{10.0, 20.0}, 2);
         table.setModel(model);
 
-        // Whole numbers omit an all-zero decimal part.
-        assertEquals("3", table.getValueAt(0, 1));
-        assertEquals("1", table.getValueAt(1, 1));
-        // Non-zero decimal parts keep the configured precision.
+        // Every value shows the configured precision, so the decimals line up down a column.
+        assertEquals("3.00", table.getValueAt(0, 1));
+        assertEquals("1.00", table.getValueAt(1, 1));
         assertEquals("1.20", table.getValueAt(0, 2));
         // data[0][1] is 2.55, with precision 2 it should be "2.55"
         assertEquals("2.55", table.getValueAt(1, 2));
     }
 
     @Test
-    public void testNumbersAreCentered() {
+    public void testValuesAndAxisAreCentered() {
         TuningTableView view = new TuningTableView("Test");
         JTable table = findTable(view.getContent());
         table.setModel(new TuningTableView.TuningTableModel(
             new Double[][]{{1.0}}, new Double[]{100.0}, new Double[]{10.0}, 1));
 
-        Component renderer = table.prepareRenderer(table.getCellRenderer(0, 1), 0, 1);
-        assertTrue(renderer instanceof JLabel);
-        assertEquals(SwingConstants.CENTER, ((JLabel) renderer).getHorizontalAlignment());
+        Component value = table.prepareRenderer(table.getCellRenderer(0, 1), 0, 1);
+        assertTrue(value instanceof JLabel);
+        assertEquals(SwingConstants.CENTER, ((JLabel) value).getHorizontalAlignment());
+        Component axis = table.prepareRenderer(table.getCellRenderer(0, 0), 0, 0);
+        assertEquals(SwingConstants.CENTER, ((JLabel) axis).getHorizontalAlignment());
+    }
+
+    @Test
+    public void cellsAreTilesWithGapsAndNoGridLines() {
+        JTable table = findTable(new TuningTableView("Test").getContent());
+        assertEquals(new Dimension(2, 2), table.getIntercellSpacing());
+        assertFalse(table.getShowHorizontalLines());
+        assertFalse(table.getShowVerticalLines());
+    }
+
+    @Test
+    public void selectionTintsTheValueColourAndOutlinesTheBlock() {
+        TuningTableView view = new TuningTableView("Test");
+        JTable table = findTable(view.getContent());
+        table.setModel(new TuningTableView.TuningTableModel(
+            new Double[][]{{10.0, 20.0, 30.0}, {40.0, 50.0, 60.0}}, new Double[]{1.0, 2.0, 3.0}, new Double[]{1.0, 2.0}, 0));
+        Color unselected = ((JLabel) table.prepareRenderer(table.getCellRenderer(0, 1), 0, 1)).getBackground();
+
+        table.changeSelection(0, 1, false, false);
+        table.changeSelection(1, 2, false, true);
+
+        JLabel corner = (JLabel) table.prepareRenderer(table.getCellRenderer(0, 1), 0, 1);
+        assertEquals(CalibrationColorPalette.selected(unselected), corner.getBackground(),
+            "the value colour shows through the tint");
+        assertEquals(new Insets(2, 2, 0, 0), outline(corner), "top-left cell: outline on its outer sides only");
+        assertEquals(new Insets(0, 0, 2, 2), outline((JLabel) table.prepareRenderer(table.getCellRenderer(1, 2), 1, 2)));
+        JLabel outside = (JLabel) table.prepareRenderer(table.getCellRenderer(0, 3), 0, 3);
+        assertFalse(outside.getBorder() instanceof javax.swing.border.CompoundBorder
+            && ((javax.swing.border.CompoundBorder) outside.getBorder()).getOutsideBorder() instanceof javax.swing.border.MatteBorder);
+    }
+
+    private static Insets outline(JLabel cell) {
+        javax.swing.border.Border outside = ((javax.swing.border.CompoundBorder) cell.getBorder()).getOutsideBorder();
+        assertTrue(outside instanceof javax.swing.border.MatteBorder);
+        assertEquals(CalibrationColorPalette.selection(), ((javax.swing.border.MatteBorder) outside).getMatteColor());
+        return outside.getBorderInsets(cell);
     }
 
     @Test
     public void testViewModeHidesButtons() {
         TuningTableView view = new TuningTableView("Test", true);
-        assertNull(findButton(view.getContent(), "Up"), "Up button should be hidden in viewMode");
-        assertNull(findButton(view.getContent(), "Down"), "Down button should be hidden in viewMode");
-        assertNull(findButton(view.getContent(), "="), "Equals button should be hidden in viewMode");
+        for (String operator : new String[]{"+", "−", "×", "÷", "="}) {
+            assertNull(findButton(view.getContent(), operator), operator + " should be hidden in viewMode");
+        }
         assertNull(findButton(view.getContent(), "H"), "Horizontal interpolate should be hidden in viewMode");
         assertNull(findButton(view.getContent(), "V"), "Vertical interpolate should be hidden in viewMode");
         assertNull(findButton(view.getContent(), "Interpolate"), "Interpolate should be hidden in viewMode");
         assertNull(findButton(view.getContent(), "Smooth"), "Smooth should be hidden in viewMode");
-        assertNull(findTextField(view.getContent(), "0.5"), "Delta field should be hidden in viewMode");
+        assertNull(findTextField(view.getContent(), "1"), "Δ field should be hidden in viewMode");
     }
 
     @Test
@@ -1340,7 +1825,7 @@ public class TuningTableViewTest {
             JTable table = findTable(view.getContent());
             pressKey(table, "F2");
             JTextField editor = (JTextField) table.getEditorComponent();
-            pressKey(view.getContent(), "S");
+            pressKey(table, "S");
             assertEquals(0, edits.get(), "Bulk shortcuts must not change values while typing an edit");
             for (String invalid : new String[]{"abc", "", "NaN", "Infinity"}) {
                 editor.setText(invalid);

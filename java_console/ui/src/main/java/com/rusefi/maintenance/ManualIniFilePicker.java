@@ -19,9 +19,9 @@ import static com.devexperts.logging.Logging.getLogging;
 
 /**
  * Swing .ini picker registered into the (Swing-free) io module via
- * {@link RealIniFileProvider#manualPicker}. Fires when a connect cannot download or locate the
-  * matching .ini (internet down / custom board, see issue #9774); a selected INI or 7z archive is cached so a
- * later port-scanner probe can connect without blocking on user input.
+ * {@link RealIniFileProvider#manualPicker}. Fires after automatic lookup and the ECU-image fallback
+ * cannot provide a matching .ini (internet down / custom board, see issue #9774); a selected INI or
+ * 7z archive is cached so a later port-scanner probe can connect without blocking on user input.
  */
 public class ManualIniFilePicker {
     private static final Logging log = getLogging(ManualIniFilePicker.class);
@@ -40,6 +40,7 @@ public class ManualIniFilePicker {
         final Consumer<IniLocator.LookupProgress> lookupProgress;
         final Predicate<String> ownsPort;
         final Supplier<AvailableHardware> latestHardware;
+        boolean useGlassPanePicker;
         JPanel activePicker;
         int connectIndex = -1;
         int previousIndex = -1;
@@ -133,6 +134,14 @@ public class ManualIniFilePicker {
         rootPane.putClientProperty(STARTUP_HOST_PROPERTY,
             new StartupHost(tabs, connectContent, revealControls, ignored -> {}, lookupProgress,
                 ownsPort, latestHardware));
+    }
+
+    /** Keep progress ownership but use a visible glass-pane picker after the splash tabs are replaced. */
+    public static void useConsoleGlassPanePicker(JRootPane rootPane) {
+        StartupHost host = (StartupHost) rootPane.getClientProperty(STARTUP_HOST_PROPERTY);
+        if (host != null) {
+            host.useGlassPanePicker = true;
+        }
     }
 
     public static void register() {
@@ -230,6 +239,21 @@ public class ManualIniFilePicker {
                 return "Checking console cache / downloading INI…";
             case TUNERSTUDIO_CACHE:
                 return "Checking TunerStudio cache…";
+            case ECU_IMAGE_SIZE:
+                return "Querying ECU filesystem image size…";
+            case ECU_IMAGE_DOWNLOAD:
+                if (progress.totalRoots <= 0) {
+                    return "Downloading ECU filesystem image…";
+                }
+                return "Downloading ECU filesystem image… "
+                    + progress.completedRoots * 100L / progress.totalRoots + "% ("
+                    + progress.completedRoots + " / " + progress.totalRoots + " bytes)";
+            case ECU_IMAGE_VERIFY:
+                return "Verifying ECU filesystem image…";
+            case ECU_INI_EXTRACTION:
+                return "Extracting ECU INI…";
+            case ECU_INI_LOADING:
+                return "Validating and loading ECU INI…";
             case COMPLETE:
                 return "";
             default:
@@ -535,7 +559,7 @@ public class ManualIniFilePicker {
         Component previousGlassPane = rootPane.getGlassPane();
         boolean previousVisible = previousGlassPane.isVisible();
         Runnable[] startupRestore = {null};
-        if (host != null) {
+        if (host != null && !host.useGlassPanePicker) {
             startupRestore[0] = showInStartup(host, content);
         }
         JPanel overlay = null;
@@ -659,7 +683,7 @@ public class ManualIniFilePicker {
             host.previousIndex = host.tabs.getSelectedIndex();
             host.revealControls.run();
         }
-        JButton updateFirmware = new JButton("Go to Update ECU firmware");
+        JButton updateFirmware = new JButton("Go to " + com.rusefi.ui.basic.EcuFirmwareTab.TITLE);
         updateFirmware.addActionListener(e -> host.tabs.setSelectedIndex(0));
         content.add(Box.createVerticalStrut(12));
         content.add(updateFirmware);

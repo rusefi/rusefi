@@ -28,9 +28,10 @@ public class CalibrationFieldFactoryTest {
         JLabel label = findLabel(row);
         assertNotNull(label);
         assertEquals("ECU reboot needed", label.getText());
-        // the marker still drives the styling
-        assertEquals(Color.RED, label.getBackground());
-        assertEquals(Color.WHITE, label.getForeground());
+        // the marker makes it a warning callout
+        assertTrue(((CalibrationFieldFactory.CalloutIcon) label.getIcon()).isWarning());
+        assertEquals(CalibrationFieldFactory.CALLOUT_NAME, label.getParent().getName());
+        assertNotEquals(Color.RED, label.getParent().getBackground(), "no longer a red block");
     }
 
     @Test
@@ -41,7 +42,26 @@ public class CalibrationFieldFactoryTest {
         JLabel label = findLabel(row);
         assertNotNull(label);
         assertEquals("Batch injection", label.getText());
-        assertEquals(Color.BLUE, label.getBackground());
+        // the marker makes it an info callout
+        assertFalse(((CalibrationFieldFactory.CalloutIcon) label.getIcon()).isWarning());
+        assertEquals(CalibrationFieldFactory.CALLOUT_NAME, label.getParent().getName());
+        assertNotEquals(Color.BLUE, label.getParent().getBackground(), "no longer a blue block");
+    }
+
+    @Test
+    public void linkOnlyLinesAreNamed() {
+        assertEquals("https://rusefi.com/s/fuel", CalibrationFieldFactory.linkUrl("!https://rusefi.com/s/fuel"));
+        assertEquals("https://rusefi.com/s/vvt",
+            CalibrationFieldFactory.linkUrl("!<html><a href=https://rusefi.com/s/vvt>https://rusefi.com/s/vvt</a></html>"));
+        assertNull(CalibrationFieldFactory.linkUrl("!See https://rusefi.com/s/fuel for details"));
+        assertNull(CalibrationFieldFactory.linkUrl("plain text"));
+        assertNull(CalibrationFieldFactory.linkUrl(null));
+
+        assertEquals("Fuel guide ↗", CalibrationFieldFactory.linkName("!https://rusefi.com/s/fuel", "Fuel"));
+        assertEquals("Guide ↗", CalibrationFieldFactory.linkName("https://rusefi.com/s/fuel", null));
+        assertEquals("VVT wiki ↗",
+            CalibrationFieldFactory.linkName("<a href=https://rusefi.com/s/vvt>VVT wiki</a>", "Cams"),
+            "the INI's own link text is kept");
     }
 
     @Test

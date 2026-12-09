@@ -37,6 +37,7 @@ public class IndicatorStrip {
     public static final String EDIT_INDICATOR = "Edit indicator\u2026";
     public static final String RENAME_INDICATOR = "Rename indicator…";
     public static final String DELETE_INDICATOR = "Delete indicator";
+    public static final String HIDE_TOOLTIP = "Hide the indicators (View > Indicators shows them again)";
     static final String CHIP_HINT = "Drag to move · right-click to hide, edit or add indicators";
     public static final String ALL_HIDDEN = "All indicators are hidden. Right-click to show them";
     /** Larger than a twitch during a click, so a click never moves a chip (as for the main tabs). */
@@ -162,6 +163,12 @@ public class IndicatorStrip {
             entries.add(customEntry(indicator));
         }
         shown = new ArrayList<>();
+        if (!settings.isStripVisible()) {
+            // hidden from the View menu: no chips, so nothing is polled either
+            content.setVisible(false);
+            content.revalidate();
+            return;
+        }
         for (Entry entry : settings.arrange(entries, e -> e.key)) {
             if (!settings.isHidden(entry.key)) {
                 shown.add(entry);

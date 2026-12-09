@@ -3,6 +3,8 @@ package com.rusefi.ui.widgets.tune;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
+import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.TsStringFunction;
 import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.ScalarIniField;
@@ -37,14 +39,17 @@ final class UnburnedRowMark {
 
     private final JComponent row;
     private final IniField field;
+    @Nullable
+    private final IniFileModel ini;
     private final JPanel slot;
     private final JLabel burnedLabel = new JLabel();
     private final JButton revertButton = new JButton("Revert");
     private boolean changed;
 
-    private UnburnedRowMark(JComponent row, IniField field, JPanel slot) {
+    private UnburnedRowMark(JComponent row, IniField field, @Nullable IniFileModel ini, JPanel slot) {
         this.row = row;
         this.field = field;
+        this.ini = ini;
         this.slot = slot;
     }
 
@@ -62,18 +67,20 @@ final class UnburnedRowMark {
      * Installs the mark on a row made by {@link CalibrationFieldFactory#createFieldRow}; null when the row
      * has no slot (a label-only row).
      *
+     * @param ini          resolves units given by an expression, such as C or F; may be null
      * @param workingImage the image the row's editor writes to
      * @param burned       the last burned tune, or null
      * @param onReverted   called after Revert put the burned value back, like an edit of the row
      */
     @Nullable
-    static UnburnedRowMark install(JComponent row, IniField field, Supplier<ConfigurationImage> workingImage,
+    static UnburnedRowMark install(JComponent row, IniField field, @Nullable IniFileModel ini,
+                                   Supplier<ConfigurationImage> workingImage,
                                    Supplier<ConfigurationImage> burned, Runnable onReverted) {
         Object slot = row.getClientProperty(SLOT);
         if (!(slot instanceof JPanel)) {
             return null;
         }
-        UnburnedRowMark mark = new UnburnedRowMark(row, field, (JPanel) slot);
+        UnburnedRowMark mark = new UnburnedRowMark(row, field, ini, (JPanel) slot);
         mark.build(workingImage, burned, onReverted);
         row.setBorder(mark.new Mark(row.getBorder()));
         return mark;
@@ -104,7 +111,7 @@ final class UnburnedRowMark {
     void refresh(UnburnedChanges changes, @Nullable ConfigurationImage burned, UnburnedWording wording) {
         boolean nowChanged = burned != null && changes.isChanged(field);
         if (nowChanged) {
-            burnedLabel.setText(wording.reference + ": " + burnedText(field, burned));
+            burnedLabel.setText(wording.reference + ": " + burnedText(field, ini, burned));
             revertButton.setToolTipText(wording.revertTooltip);
             revertButton.getAccessibleContext().setAccessibleName("Revert to " + burnedLabel.getText());
         }
@@ -121,8 +128,11 @@ final class UnburnedRowMark {
         return changed;
     }
 
-    /** The burned value as the row shows values: units for numbers, On/Off for check boxes. */
-    static String burnedText(IniField field, ConfigurationImage burned) {
+    /**
+     * The burned value as the row shows values: units for numbers, On/Off for check boxes. Units given by
+     * an expression are resolved against the burned tune, so they match the burned value.
+     */
+    static String burnedText(IniField field, @Nullable IniFileModel ini, ConfigurationImage burned) {
         String raw = ConfigurationImageGetterSetter.getStringValue(field, burned);
         if (field instanceof EnumIniField) {
             EnumIniField enumField = (EnumIniField) field;
@@ -132,6 +142,9 @@ final class UnburnedRowMark {
             return raw.replace("\"", "");
         }
         String units = field instanceof ScalarIniField ? field.getUnits() : null;
+        if (units != null) {
+            units = ini != null ? CurveWidget.resolveUnits(units, ini, burned) : TsStringFunction.containsStringFunction(units) ? "" : units;
+        }
         return units == null || units.trim().isEmpty() ? raw : raw + " " + units.replace("\"", "").trim();
     }
 

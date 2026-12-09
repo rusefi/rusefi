@@ -16,6 +16,7 @@ import java.awt.event.ActionListener;
  * @see MessagesPanel
  */
 public class MessagesPane {
+    public static final String TITLE = "Messages";
     private static final String HELP_URL = "http://rusefi.com/wiki/index.php?title=Manual:Software:dev_console_commands";
     static final String HELP_TEXT = "Command reference";
 
@@ -30,7 +31,8 @@ public class MessagesPane {
     private final MessagesPanel messages;
 
     public MessagesPane(UIContext uiContext, final Node config) {
-        command = AnyCommand.createArea(uiContext, config, config.getProperty(AnyCommand.KEY), true, false);
+        command = uiContext.isRemoteOperator() ? null
+            : AnyCommand.createArea(uiContext, config, config.getProperty(AnyCommand.KEY), true, false);
         messages = new MessagesPanel(null, config);
         messages.loadFont(config);
         messages.getMessagesScroll().setBorder(BorderFactory.createEmptyBorder());
@@ -38,7 +40,9 @@ public class MessagesPane {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 0));
         actions.setOpaque(false);
         actions.add(new RpmLabel(uiContext, 2).getContent());
-        actions.add(command.getContent());
+        if (command != null) {
+            actions.add(command.getContent());
+        }
         actions.add(new JoinedButtons(messages.getButtons()));
         // GridBagLayout centres the link vertically in the toolbar
         JPanel help = new JPanel(new GridBagLayout());
@@ -53,7 +57,9 @@ public class MessagesPane {
 
         JPanel middlePanel = new JPanel(new BorderLayout());
         middlePanel.add(messages.getMessagesScroll(), BorderLayout.CENTER);
-        middlePanel.add(new RecentCommands(uiContext).getContent(), BorderLayout.EAST);
+        if (command != null) {
+            middlePanel.add(new RecentCommands(uiContext).getContent(), BorderLayout.EAST);
+        }
         content.add(middlePanel, BorderLayout.CENTER);
     }
 
@@ -67,6 +73,6 @@ public class MessagesPane {
     }
 
     public ActionListener getTabSelectedListener() {
-        return e -> command.requestFocus();
+        return command == null ? null : e -> command.requestFocus();
     }
 }

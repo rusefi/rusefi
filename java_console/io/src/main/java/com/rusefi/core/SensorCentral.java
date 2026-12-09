@@ -81,7 +81,7 @@ public class SensorCentral implements ISensorCentral {
     // "coolant", "COOLANT", "Coolant" all resolve to the same listener list.
     private final Map<String, List<SensorListenerHolder>> sensorListeners = new HashMap<>();
     private final List<ResponseListenerHolder> listeners = new CopyOnWriteArrayList<>();
-    private final List<SnapshotListener> snapshotListeners = new CopyOnWriteArrayList<>();
+    private final List<SnapshotListenerToken> snapshotListeners = new CopyOnWriteArrayList<>();
     private final AtomicInteger fullOutputLeases = new AtomicInteger();
     private final AtomicLong outputDemandGeneration = new AtomicLong();
     private final Object snapshotMonitor = new Object();
@@ -165,8 +165,8 @@ public class SensorCentral implements ISensorCentral {
                 holder.listener.onSensorUpdate();
             }
         }
-        for (SnapshotListener listener : snapshotListeners) {
-            listener.onSnapshot(snapshot);
+        for (SnapshotListenerToken token : snapshotListeners) {
+            token.listener.onSnapshot(snapshot);
         }
     }
 
@@ -375,7 +375,15 @@ public class SensorCentral implements ISensorCentral {
                 channels.addAll(subscription.getSensorNames());
             }
         }
-        return new OutputChannelDemand(channels, full, outputDemandGeneration.get());
+        synchronized (snapshotListeners) {
+            for (SnapshotListenerToken token : snapshotListeners) {
+                if (token.subscription != null) {
+                    channels.addAll(token.subscription.getSensorNames());
+                    full |= token.subscription.getSensorNames().isEmpty();
+                }
+            }
+            return new OutputChannelDemand(channels, full, outputDemandGeneration.get());
+        }
     }
 
     public FullOutputLease acquireFullOutput() {
@@ -394,8 +402,16 @@ public class SensorCentral implements ISensorCentral {
     }
 
     public SnapshotListenerToken addSnapshotListener(SnapshotListener listener) {
-        snapshotListeners.add(listener);
-        return new SnapshotListenerToken(snapshotListeners, listener);
+        return addSnapshotListener(listener, null);
+    }
+
+    /** A null subscription observes existing polls. An empty subscription requests full output. */
+    public SnapshotListenerToken addSnapshotListener(SnapshotListener listener, SensorSubscription subscription) {
+        synchronized (snapshotListeners) {
+            SnapshotListenerToken token = new SnapshotListenerToken(listener, subscription);
+            snapshotListeners.add(token);
+            return token;
+        }
     }
 
     public OutputChannelSnapshot getCurrentSnapshot() {
@@ -498,19 +514,24 @@ public class SensorCentral implements ISensorCentral {
         }
     }
 
-    public static final class SnapshotListenerToken {
-        private final List<SnapshotListener> listeners;
+    public final class SnapshotListenerToken {
         private final SnapshotListener listener;
-        private final AtomicBoolean removed = new AtomicBoolean();
+        private final SensorSubscription subscription;
+        private final long generation;
 
-        private SnapshotListenerToken(List<SnapshotListener> listeners, SnapshotListener listener) {
-            this.listeners = listeners;
+        private SnapshotListenerToken(SnapshotListener listener, SensorSubscription subscription) {
             this.listener = listener;
+            this.subscription = subscription;
+            generation = subscription == null ? outputDemandGeneration.get() : outputDemandGeneration.incrementAndGet();
+        }
+
+        public long getGeneration() {
+            return generation;
         }
 
         public void remove() {
-            if (removed.compareAndSet(false, true)) {
-                listeners.remove(listener);
+            if (snapshotListeners.remove(this) && subscription != null) {
+                outputDemandGeneration.incrementAndGet();
             }
         }
     }

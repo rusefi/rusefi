@@ -41,7 +41,7 @@ class CalibrationDialogTitlesTest {
                 for (String key : Arrays.asList("dwellSettings", "veTableTbl", "engineChars", "dwellSettings")) {
                     widget.update(key, ini, image);
                     JPanel viewport = widget.getViewportPane();
-                    JPanel frame = (JPanel) viewport.getComponent(0);
+                    JPanel frame = (JPanel) widget.getPanelFrame();
                     int preferredWidth = frame.getPreferredSize().width;
                     viewport.setSize(preferredWidth + 400, viewport.getPreferredSize().height);
                     viewport.doLayout();
@@ -66,7 +66,7 @@ class CalibrationDialogTitlesTest {
                 JPanel dialog = widget.getContentPane();
                 dialog.add(new JLabel("Vehicle information"));
                 JPanel viewport = widget.getViewportPane();
-                JPanel frame = (JPanel) viewport.getComponent(0);
+                JPanel frame = (JPanel) widget.getPanelFrame();
                 int preferredWidth = frame.getPreferredSize().width;
                 JScrollPane scroll = new JScrollPane(viewport);
                 scroll.setSize(preferredWidth + 400, 300);

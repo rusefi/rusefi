@@ -124,17 +124,19 @@ public class KnockCanvas {
     }
 
     public void setFrequencyStart(int start) {
-        boolean needSetup = this.yAxisFrequencyStart < 0;
+        boolean changed = this.yAxisFrequencyStart != start;
         this.yAxisFrequencyStart = start;
-        if (needSetup)
+        if (changed) {
             setupFrequencyYAxis();
+        }
     }
 
     public void setFrequencyStep(float step) {
-        boolean needSetup = this.yAxisFrequencyStep < 0;
+        boolean changed = this.yAxisFrequencyStep != step;
         this.yAxisFrequencyStep = step;
-        if (needSetup)
+        if (changed) {
             setupFrequencyYAxis();
+        }
     }
 
     public void setupFrequencyYAxis() {

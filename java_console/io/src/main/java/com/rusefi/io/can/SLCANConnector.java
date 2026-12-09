@@ -21,6 +21,7 @@ public final class SLCANConnector implements RawCanPort {
     private final StringBuilder line = new StringBuilder();
     private volatile IoStream serial;
     private CanAddress receiveAddress;
+    private volatile CanAddress extraReceiveAddress;
     private boolean canable;
 
     private SLCANConnector(String port, int bitrate) {
@@ -42,6 +43,16 @@ public final class SLCANConnector implements RawCanPort {
             throw new IOException("Cannot initialize SLCAN on " + port);
         }
         return stream;
+    }
+
+    @Override
+    public void acceptAlso(CanAddress address) {
+        extraReceiveAddress = address;
+    }
+
+    @Override
+    public String describe() {
+        return "SLCAN " + port + " (bitrate S" + bitrate + ")";
     }
 
     @Override
@@ -155,8 +166,9 @@ public final class SLCANConnector implements RawCanPort {
                 throw new IOException("SLCAN adapter reported an error");
             }
             Optional<ClassicCanFrame> frame = decode(response);
-            if (frame.isPresent() && frame.get().getAddress().equals(receiveAddress)
-                    && frame.get().getPayload().length > 0) {
+            if (frame.isPresent() && frame.get().getPayload().length > 0
+                    && (frame.get().getAddress().equals(receiveAddress)
+                    || frame.get().getAddress().equals(extraReceiveAddress))) {
                 return frame;
             }
             // Ignore acknowledgements and unrelated bus traffic.

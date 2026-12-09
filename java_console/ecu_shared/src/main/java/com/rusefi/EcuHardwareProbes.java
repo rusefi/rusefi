@@ -129,8 +129,18 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
     }
 
     @Override
+    public PortResult inspectSocketCan(Runnable onAdapterOpened) {
+        return inspectSocketCan(REAL_SOCKET_CAN_PROBE, onAdapterOpened);
+    }
+
+    @Override
     public PortResult inspectPcan() {
         return inspectPcan(REAL_PCAN_PROBE);
+    }
+
+    @Override
+    public PortResult inspectPcan(Runnable onAdapterOpened) {
+        return inspectPcan(REAL_PCAN_PROBE, onAdapterOpened);
     }
 
     @Override
@@ -216,11 +226,24 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
         return inspectCan(LinkManager.SOCKET_CAN, "SocketCAN", probe);
     }
 
+    static PortResult inspectSocketCan(SocketCanProbe probe, Runnable onAdapterOpened) {
+        return inspectCan(LinkManager.SOCKET_CAN, "SocketCAN", probe, onAdapterOpened);
+    }
+
     static PortResult inspectPcan(PCanProbe probe) {
         return inspectCan(LinkManager.PCAN, "PCAN", probe);
     }
 
+    static PortResult inspectPcan(PCanProbe probe, Runnable onAdapterOpened) {
+        return inspectCan(LinkManager.PCAN, "PCAN", probe, onAdapterOpened);
+    }
+
     private static PortResult inspectCan(String portName, String displayName, CanProbe probe) {
+        return inspectCan(portName, displayName, probe, () -> {});
+    }
+
+    private static PortResult inspectCan(String portName, String displayName,
+                                         CanProbe probe, Runnable onAdapterOpened) {
         if (!probe.isSupported()) {
             return null;
         }
@@ -228,6 +251,7 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
             if (stream == null) {
                 return null;
             }
+            onAdapterOpened.run();
             String signature = probe.readSignature(stream);
             return new PortResult(portName,
                 signature == null ? SerialPortType.CAN : SerialPortType.Ecu);

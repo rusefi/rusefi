@@ -93,9 +93,11 @@ final class EcuFirmwareUpdater {
     private static void runProductionJob(LinkManager lm, String firmware, UpdateOperationCallbacks callbacks)
         throws Exception {
         String port = lm.getLastTriedPort();
-        boolean socketCan = LinkManager.SOCKET_CAN.equals(port);
-        if (port == null || (!socketCan && LinkManager.isSpecialNotSerial(port))) {
-            throw new IllegalArgumentException("OpenBLT update requires a serial or SocketCAN ECU connection");
+        // PCAN and SocketCAN are both driven through the automatic CAN OpenBLT flash path; a
+        // plain serial port goes through the serial path. SLCAN and other special ports are rejected.
+        boolean canOpenBlt = port != null && LinkManager.isAutomaticOpenBltCanPort(port);
+        if (port == null || (!canOpenBlt && LinkManager.isSpecialNotSerial(port))) {
+            throw new IllegalArgumentException("OpenBLT update requires a serial, PCAN, or SocketCAN ECU connection");
         }
         BinaryProtocol bp = lm.getBinaryProtocol();
         if (bp == null || bp.isClosed()) {
@@ -125,7 +127,7 @@ final class EcuFirmwareUpdater {
         callbacks.logLine("Firmware image: " + image);
         SerialPortScanner scanner = new SerialPortScanner(new EcuHardwareProbes(lm.getConnectedEcuTarget()), true);
         ConnectivityContext context = new ConnectivityContext(scanner, lm.getConnectedEcuTarget());
-        PortResult original = new PortResult(port, socketCan ? SerialPortType.Ecu : SerialPortType.EcuWithOpenblt);
+        PortResult original = new PortResult(port, canOpenBlt ? SerialPortType.Ecu : SerialPortType.EcuWithOpenblt);
         // Never let the scanner probe the port already owned by the MCP connection.
         scanner.cachePort(original);
         scanner.addListener(hardware -> { });

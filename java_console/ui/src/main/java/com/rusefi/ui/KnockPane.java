@@ -9,6 +9,7 @@ import com.opensr5.ini.IniMemberNotFound;
 import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.ISensorCentral;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.core.ui.AutoupdateUtil;
 import com.rusefi.io.ConnectionStatusLogic;
@@ -90,7 +91,7 @@ public class KnockPane {
     private final JButton resetPeakButton = new JButton(RESET_PEAK);
     private final StatusChip statusChip = new StatusChip();
 
-    private boolean started = false;
+    private volatile boolean started = false;
     private boolean connected = false;
     /** Whether the connected firmware streams the spectrum; null while not yet known. */
     private Boolean supported = null;
@@ -107,6 +108,8 @@ public class KnockPane {
     private CanvasType canvasType = CanvasType.COMBINED;
 
     private final java.util.List<KnockCanvas> canvases = new CopyOnWriteArrayList<>();
+    private final java.util.List<ISensorCentral.ListenerToken> spectrumListeners = new java.util.ArrayList<>(19);
+    private final Object spectrumMetadataLock = new Object();
     private final KnockMagnitudeCanvas magnitudes = new KnockMagnitudeCanvas();
     private boolean darkPlot = PersistentConfiguration.getConfig().getRoot()
         .getBoolProperty(UiHelper.plotThemeKey(DARK_PLOT_KEY), UiHelper.isDarkTheme());
@@ -171,7 +174,6 @@ public class KnockPane {
         page.add(plotsOrMessage, BorderLayout.CENTER);
         content.add(page, BorderLayout.CENTER);
 
-        subscribe();
         createCanvas();
         updateStatus();
 
@@ -442,7 +444,7 @@ public class KnockPane {
 
     // ---- ECU init (called on connect) ----------------------------------------
 
-    private void initFromEcu() {
+    void initFromEcu() {
         BinaryProtocol bp = uiContext.getBinaryProtocol();
         if (bp == null) return;
         IniFileModel ini = uiContext.iniFileState.getIniFileModel();
@@ -478,12 +480,7 @@ public class KnockPane {
 
     private boolean readKnockEnabled(IniFileModel ini, ConfigurationImage image) {
         IniField field = ini.getIniField("enableKnockSpectrogram");
-        if (!(field instanceof EnumIniField)) return false;
-        EnumIniField ef = (EnumIniField) field;
-        int raw = image.getByteBuffer(ef).getInt();
-        int ordinal = ConfigurationImage.getBitRange(raw, ef.getBitPosition(), ef.getBitSize0() + 1);
-        // ordinal 0 = "no" (disabled), 1 = "yes" (enabled)
-        return ordinal == 1;
+        return field instanceof EnumIniField && image.readNumericValue(field) == 1;
     }
 
     private void toggleStartStop() {
@@ -510,28 +507,36 @@ public class KnockPane {
     private void subscribe() {
         SensorCentral sc = SensorCentral.getInstance();
 
-        sc.addListener("m_knockFrequencyStart", v -> {
-            int freq = (int) v;
-            canvases.forEach(c -> c.setFrequencyStart(freq));
-            magnitudes.setFrequencyStart(freq);
-        });
+        spectrumListeners.add(sc.addListener("m_knockFrequencyStart", v -> {
+            synchronized (spectrumMetadataLock) {
+                int freq = (int) v;
+                canvases.forEach(c -> c.setFrequencyStart(freq));
+                magnitudes.setFrequencyStart(freq);
+            }
+        }));
 
-        sc.addListener("m_knockFrequencyStep", v -> {
-            float step = (float) v;
-            canvases.forEach(c -> c.setFrequencyStep(step));
-            magnitudes.setFrequencyStep(step);
-        });
+        spectrumListeners.add(sc.addListener("m_knockFrequencyStep", v -> {
+            synchronized (spectrumMetadataLock) {
+                float step = (float) v;
+                canvases.forEach(c -> c.setFrequencyStep(step));
+                magnitudes.setFrequencyStep(step);
+            }
+        }));
 
-        sc.addListener("m_knockSpectrumChannelCyl", v -> {
-            long packed = (long) v;
-            flush();
-            currentChannel = (int) (packed >>> 8) & 0xFF;
-            currentCylinder = (int) (packed & 0xFF);
-        });
+        spectrumListeners.add(sc.addListener("m_knockSpectrumChannelCyl", v -> {
+            synchronized (spectrumMetadataLock) {
+                long packed = (long) v;
+                flush();
+                currentChannel = (int) (packed >>> 8) & 0xFF;
+                currentCylinder = (int) (packed & 0xFF);
+            }
+        }));
 
+        // Seed routing and axis before spectrum listeners can accept a line.
+        updateMetadataFromSensorCentral(sc);
         for (int i = 0; i < COMPRESSED_SPECTRUM_PROTOCOL_SIZE; ++i) {
             final int idx = i;
-            sc.addListener("m_knockSpectrum" + (i + 1), v -> {
+            spectrumListeners.add(sc.addListener("m_knockSpectrum" + (i + 1), v -> {
                 if (!started) {
                     return;
                 }
@@ -546,7 +551,33 @@ public class KnockPane {
                     flush();
                     line_sum_index[0] = 0;
                 }
-            });
+            }));
+        }
+    }
+
+    private void unsubscribe() {
+        spectrumListeners.forEach(ISensorCentral.ListenerToken::remove);
+        spectrumListeners.clear();
+    }
+
+    private void updateMetadataFromSensorCentral(SensorCentral sc) {
+        synchronized (spectrumMetadataLock) {
+            double frequencyStart = sc.getValue("m_knockFrequencyStart");
+            if (!Double.isNaN(frequencyStart)) {
+                canvases.forEach(c -> c.setFrequencyStart((int) frequencyStart));
+                magnitudes.setFrequencyStart((int) frequencyStart);
+            }
+            double frequencyStep = sc.getValue("m_knockFrequencyStep");
+            if (!Double.isNaN(frequencyStep)) {
+                canvases.forEach(c -> c.setFrequencyStep((float) frequencyStep));
+                magnitudes.setFrequencyStep((float) frequencyStep);
+            }
+            double channelCylinder = sc.getValue("m_knockSpectrumChannelCyl");
+            if (!Double.isNaN(channelCylinder)) {
+                long packed = (long) channelCylinder;
+                currentChannel = (int) (packed >>> 8) & 0xFF;
+                currentCylinder = (int) (packed & 0xFF);
+            }
         }
     }
 
@@ -608,6 +639,7 @@ public class KnockPane {
                 default:
                     throw new IllegalStateException("Unknown CanvasType");
             }
+            updateMetadataFromSensorCentral(SensorCentral.getInstance());
             canvasesPanel.revalidate();
             canvasesPanel.repaint();
         });
@@ -645,6 +677,18 @@ public class KnockPane {
         return magnitudes.getMagnitudes();
     }
 
+    double[] getFrequencyAxisForTests() {
+        return canvases.isEmpty() ? new double[0] : canvases.get(0).yAxisHz;
+    }
+
+    double getMagnitudeFrequencyForTests(int bin) {
+        return magnitudes.getFrequencyAtBin(bin);
+    }
+
+    int getCurrentCylinderForTests() {
+        return currentCylinder;
+    }
+
     public void simulateConnected(int cylinders) {
         cylindersCount = cylinders;
         connected = true;
@@ -656,10 +700,19 @@ public class KnockPane {
     }
 
     public void setStartState(boolean enabled) {
-        started = enabled;
+        line_sum_index[0] = 0;
+        if (started != enabled) {
+            if (enabled) {
+                Arrays.fill(values, 0);
+                subscribe();
+                started = true;
+            } else {
+                started = false;
+                unsubscribe();
+            }
+        }
         buttonStartStop.setText(started ? STOP_CAPTURE : START_CAPTURE);
         buttonStartStop.setIcon(started ? CommandIcon.STOP : CommandIcon.PLAY);
-        line_sum_index[0] = 0;
         if (started)
             canvases.forEach(KnockCanvas::resetPeak);
         updateStatus();

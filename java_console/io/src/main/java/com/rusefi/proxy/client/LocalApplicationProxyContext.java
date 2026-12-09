@@ -24,4 +24,11 @@ public interface LocalApplicationProxyContext {
     default int gaugePokingPeriod() {
         return 5 * Timeouts.SECOND;
     }
+
+    /**
+     * Tuning application which was silent for this long gets replaced by us as the one who pokes the controller
+     */
+    default int gaugePokingIdle() {
+        return Timeouts.BINARY_IO_TIMEOUT / 2;
+    }
 }

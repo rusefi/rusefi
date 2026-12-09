@@ -1,8 +1,22 @@
 plugins {
+  id 'idea'
   id 'com.gradleup.shadow' version "${shadowVersion}"  apply false
 }
 
 apply from: 'dependencies.gradle'
+
+// Only the Gradle/IntelliJ module excludes these; CLion's CMake project still indexes them.
+// Keep firmware config, integration and TunerStudio inputs available to Java tooling.
+idea.module {
+    excludeDirs += files(
+        '.pixi',
+        'firmware/ChibiOS', 'firmware/ChibiOS-Contrib',
+        'firmware/ext',
+        'firmware/libfirmware',
+        'firmware/live_data_generated', 'firmware/pch',
+        'simulator', 'unit_tests'
+    )
+}
 
 allprojects {
     repositories {
@@ -29,12 +43,20 @@ allprojects {
       test {
         // Enable JUnit 5
         useJUnitPlatform()
+        // [tag:restore_points_dir] tests that Burn or Load a tune write their restore points here, never to ~/.rusEFI
+        systemProperty 'rusefi.restore_points.dir',
+            layout.buildDirectory.dir('test-restore-points').get().asFile.absolutePath
+        // [tag:ts_ecudef_dir] tests never read or prime the real ~/.efiAnalytics ecuDef cache
+        systemProperty 'rusefi.ts.ecudef.dir',
+            layout.buildDirectory.dir('test-ts-ecudef').get().asFile.absolutePath
       }
     }
 
     gradle.projectsEvaluated {
         tasks.withType(JavaCompile) {
-            // [tag:java_source_encoding] Keep non-ASCII Java literals portable across host platforms.
+            // [tag:java_source_encoding] Sources are UTF-8. Without this, javac uses the platform
+            // charset (windows-1252 on Windows), so a literal like an ellipsis compiles into three
+            // garbled characters in Windows builds only. Covered by SourceEncodingTest.
             options.encoding = 'UTF-8'
             options.compilerArgs << "-Xlint:unchecked" << "-Xlint:deprecation"
         }

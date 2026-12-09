@@ -395,7 +395,7 @@ public class DfuRecoveryPreparationLifecycleTest {
                         JTabbedPane tabbedPane = new JTabbedPane();
                         DevicePane device = new DevicePane(ui, context, manager, tabbedPane, executor, status,
                             ignored -> {}, () -> {});
-                        tabbedPane.addTab("Device", device.getContent());
+                        tabbedPane.addTab(com.rusefi.ui.basic.EcuFirmwareTab.TITLE, device.getContent());
                         single.set(executor);
                         session.set(manager);
                         tabs.set(tabbedPane);

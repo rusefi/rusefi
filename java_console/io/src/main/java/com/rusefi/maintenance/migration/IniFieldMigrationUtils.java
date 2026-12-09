@@ -5,9 +5,11 @@ import com.opensr5.ini.field.ArrayIniField;
 import com.rusefi.CompatibilitySet;
 import com.rusefi.config.FieldType;
 import com.rusefi.tune.xml.Constant;
+import com.rusefi.tune.xml.SavedTuneValues;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -49,7 +51,8 @@ public class IniFieldMigrationUtils {
             }
             final String lcPrevUnits = prevUnits.toLowerCase();
             final String lcNewUnits = newUnits.toLowerCase();
-            if (lcPrevUnits.equals(lcNewUnits)) {
+            if (lcPrevUnits.equals(lcNewUnits) || isMisdecodedUtf8(prevUnits, newUnits)
+                    || isMisdecodedUtf8(newUnits, prevUnits)) {
                 return true;
             } else {
                 for (final Set<String> synonyms: UNITS_SYNONYMS) {
@@ -62,8 +65,13 @@ public class IniFieldMigrationUtils {
         return false;
     }
 
-    private static boolean isUnitsExpression(final String units) {
-        return units.trim().startsWith("{");
+    // Either the MSQ or the INI can have had its UTF-8 unit label read as Latin-1 (#10741).
+    private static boolean isMisdecodedUtf8(String decoded, String original) {
+        return decoded.equals(new String(original.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1));
+    }
+
+    public static boolean isUnitsExpression(@Nullable final String units) {
+        return SavedTuneValues.isUnitsExpression(units);
     }
 
     //TODO: reuse on BattLagCorrExtensionMigrator.java

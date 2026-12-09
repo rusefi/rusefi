@@ -19,6 +19,8 @@ import com.rusefi.core.preferences.storage.PersistentConfiguration;
 import com.rusefi.core.ui.AutoupdateUtil;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareUpdateStage;
 import com.rusefi.maintenance.CalibrationsHelper;
 import com.rusefi.maintenance.FirmwareSelection;
 import com.rusefi.maintenance.jobs.AsyncJob;
@@ -29,6 +31,7 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
+import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.time.DateTimeException;
@@ -101,6 +104,7 @@ public final class FirmwareRollbackController {
 
     private volatile List<FirmwareRollbackResolver.Build> builds = Collections.emptyList();
     private volatile String catalogKey;
+    private volatile @Nullable Autoupdate.FirmwareArtifacts checkedArtifacts;
     private volatile String discoveryKey;
     private volatile long discoveryGeneration;
     private volatile boolean discoveryInProgress;
@@ -230,7 +234,8 @@ public final class FirmwareRollbackController {
         if (!key.equals(catalogKey) || builds.isEmpty()) {
             return releaseStatus(firmware.getBranchName(), true, false, false, false, false, false);
         }
-        Optional<String> observedSha = Optional.ofNullable(selectedPort).flatMap(PortResult::getFirmwareHash);
+        Optional<String> observedSha = Optional.ofNullable(selectedPort).flatMap(PortResult::getFirmwareHash)
+            .map(String::trim).filter(hash -> !hash.isEmpty());
         if (!observedSha.isPresent()) {
             return signatureMatchedReleaseStatus(firmware, signature);
         }
@@ -271,6 +276,8 @@ public final class FirmwareRollbackController {
                     signature.getBundleTarget(), signature.getBranch()) && date != null
                     && !date.isAfter(LocalDate.now(ZoneOffset.UTC))) {
                     latestDate = date;
+                } else if (latest.getFirmwareSignature() == null) {
+                    latestDate = checkedArtifactDate(latest, checkedArtifacts);
                 }
             }
         } else if (firmware != null && isDevelopmentBundle(firmware)) {
@@ -324,9 +331,20 @@ public final class FirmwareRollbackController {
                 scopedBuilds.add(build);
             }
         }
+        FirmwareRollbackResolver.Build latest = resolver.latest(scopedBuilds).orElse(null);
+        Autoupdate.FirmwareArtifacts artifacts = checkedArtifacts;
         List<FirmwareRollbackResolver.Build> matches = new ArrayList<>();
         for (FirmwareRollbackResolver.Build build : scopedBuilds) {
-            if (connectedSignature.equals(build.getFirmwareSignature())) {
+            String buildSignature = build.getFirmwareSignature();
+            if (buildSignature == null && build == latest && artifacts != null
+                && connectedSignature.equals(artifacts.getFirmwareSignature())) {
+                // A hash-only catalog can still identify its latest build via the INI in its checked SREC bundle.
+                LocalDate date = checkedArtifactDate(build, artifacts);
+                if (date != null && date.equals(parseSignatureDate(SignatureHelper.parse(connectedSignature)))) {
+                    buildSignature = artifacts.getFirmwareSignature();
+                }
+            }
+            if (connectedSignature.equals(buildSignature)) {
                 matches.add(build);
             }
         }
@@ -334,7 +352,6 @@ public final class FirmwareRollbackController {
             return "Couldn't check for updates. Try again later.";
         }
         FirmwareRollbackResolver.Build installed = matches.get(0);
-        FirmwareRollbackResolver.Build latest = resolver.latest(scopedBuilds).orElse(null);
         if (latest == null || scopedBuilds.stream()
             .filter(build -> build.getLastModified() == latest.getLastModified()).count() != 1) {
             return "Couldn't compare firmware versions.";
@@ -393,26 +410,36 @@ public final class FirmwareRollbackController {
 
     /** A confirmed UI selection must not be replaced by the startup controller's independent provider. */
     public boolean startLatestUpdate(JComponent source, PortResult expectedPort) {
+        return startLatestUpdate(source, expectedPort, null, null);
+    }
+
+    public boolean startLatestUpdate(JComponent source, PortResult expectedPort, @Nullable BinaryProtocol expectedProtocol,
+                                     @Nullable Consumer<FirmwareProgress> progress) {
         if (!enabled || !isLtsBundle(connectedFirmware()) || !isSerialFirmwareUpdateSupported(expectedPort)) {
             return false;
         }
         final Optional<PortResult> port = portProvider.get();
         final LinkManager lm = linkManager;
-        if (!matchesExpectedUpdateTarget(expectedPort, port.orElse(null),
+        if ((expectedProtocol != null && (lm == null || lm.getBinaryProtocol() != expectedProtocol || expectedProtocol.isClosed()))
+            || !matchesExpectedUpdateTarget(expectedPort, port.orElse(null),
             hasLiveConnection(), lm == null ? null : lm.getLastTriedPort())) {
             callbacks.logLine("ECU selection changed; update cancelled.");
+            failRemoteUpdate(progress);
             return true; // Consumed, not a request to fall back to another update path.
         }
         if (isBusy()) {
+            failRemoteUpdate(progress);
             return true;
         }
         if (!externallyIdle.getAsBoolean()) {
+            failRemoteUpdate(progress);
             return true;
         }
         if (builds.isEmpty()) {
             return false;
         }
-        startFirmwareJob(builds, CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION, source, true, expectedPort);
+        startFirmwareJob(builds, CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION, source, true, expectedPort,
+            expectedProtocol, progress);
         return true;
     }
 
@@ -438,6 +465,7 @@ public final class FirmwareRollbackController {
         synchronized (this) {
             builds = Collections.emptyList();
             catalogKey = null;
+            checkedArtifacts = null;
             sessionInstalledSha = null;
             discoveryKey = null;
             discoveryGeneration++;
@@ -931,7 +959,7 @@ public final class FirmwareRollbackController {
         final JComponent source,
         final boolean tryNextBuild
     ) {
-        startFirmwareJob(candidates, policy, source, tryNextBuild, null);
+        startFirmwareJob(candidates, policy, source, tryNextBuild, null, null, null);
     }
 
     private void startFirmwareJob(
@@ -939,19 +967,24 @@ public final class FirmwareRollbackController {
         final CalibrationsHelper.FirmwareUpdatePolicy policy,
         final JComponent source,
         final boolean tryNextBuild,
-        @Nullable PortResult expectedPort
+        @Nullable PortResult expectedPort,
+        @Nullable BinaryProtocol expectedProtocol,
+        @Nullable Consumer<FirmwareProgress> progress
     ) {
         final Optional<PortResult> port = portProvider.get();
         final LinkManager lm = linkManager;
         if (!port.isPresent() || (expectedPort != null && !matchesExpectedUpdateTarget(expectedPort, port.get(),
             hasLiveConnection(), lm == null ? null : lm.getLastTriedPort()))) {
+            failRemoteUpdate(progress);
             return;
         }
         if (!jobExecutor.isNotInProgress() || !externallyIdle.getAsBoolean()) {
+            failRemoteUpdate(progress);
             return;
         }
         synchronized (this) {
             if (downloadInProgress) {
+                failRemoteUpdate(progress);
                 return;
             }
             downloadInProgress = true;
@@ -961,34 +994,43 @@ public final class FirmwareRollbackController {
         final String requestedSignature = connectedSignature();
         notifyStateChanged();
         callbacks.clear();
-        callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, 0);
+        publishDownloadProgress(0, progress);
         final Thread download = new Thread(() -> {
             AsyncJob selectedJob = null;
             FirmwareRollbackResolver.Build selectedBuild = null;
-            for (int i = 0; i < candidates.size(); i++) {
-                FirmwareRollbackResolver.Build candidate = candidates.get(i);
-                final int candidateStart = 100 * i / candidates.size();
-                final int candidateWidth = 100 * (i + 1) / candidates.size() - candidateStart;
-                final Optional<Autoupdate.FirmwareArtifacts> artifacts = firmwareDownloader.download(
-                    candidate,
-                    percent -> callbacks.updateFirmwareProgress(
-                        UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD,
-                        candidateStart + candidateWidth * percent / 100),
-                    callbacks::logLine);
-                callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD,
-                    candidateStart + candidateWidth);
-                selectedJob = artifacts.map(value ->
-                    createFirmwareJob(port.get(), requestedSignature, value, policy, source)).orElse(null);
-                if (selectedJob != null || !tryNextBuild) {
-                    selectedBuild = selectedJob == null ? null : candidate;
-                    break;
+            try {
+                for (int i = 0; i < candidates.size(); i++) {
+                    FirmwareRollbackResolver.Build candidate = candidates.get(i);
+                    final int candidateStart = 100 * i / candidates.size();
+                    final int candidateWidth = 100 * (i + 1) / candidates.size() - candidateStart;
+                    final Optional<Autoupdate.FirmwareArtifacts> artifacts = firmwareDownloader.download(
+                        candidate,
+                        percent -> publishDownloadProgress(candidateStart + candidateWidth * percent / 100, progress),
+                        callbacks::logLine);
+                    publishDownloadProgress(candidateStart + candidateWidth, progress);
+                    selectedJob = artifacts.map(value ->
+                        createFirmwareJob(port.get(), requestedSignature, value, policy, source, expectedProtocol)).orElse(null);
+                    if (selectedJob != null || !tryNextBuild) {
+                        selectedBuild = selectedJob == null ? null : candidate;
+                        break;
+                    }
+                    callbacks.logLine("Skipping incomplete firmware build " + candidate.getSha().substring(0, 10));
                 }
-                callbacks.logLine("Skipping incomplete firmware build " + candidate.getSha().substring(0, 10));
+            } catch (RuntimeException e) {
+                SwingUtilities.invokeLater(() -> {
+                    downloadInProgress = false;
+                    callbacks.logLine("Couldn’t prepare the firmware download: " + e.getMessage());
+                    callbacks.error();
+                    failRemoteUpdate(progress);
+                    notifyStateChanged();
+                });
+                return;
             }
             final AsyncJob job = selectedJob;
             final FirmwareRollbackResolver.Build build = selectedBuild;
             SwingUtilities.invokeLater(() -> acceptDownloadedJob(
-                port.get(), requestedSignature, requestedCatalogKey, requestedGeneration, job, build, source));
+                port.get(), requestedSignature, requestedCatalogKey, requestedGeneration, job, build, source,
+                expectedProtocol, progress));
         }, "lts-firmware-download");
         download.setDaemon(true);
         download.start();
@@ -1001,7 +1043,9 @@ public final class FirmwareRollbackController {
         long requestedGeneration,
         @Nullable AsyncJob job,
         @Nullable FirmwareRollbackResolver.Build build,
-        JComponent source
+        JComponent source,
+        @Nullable BinaryProtocol expectedProtocol,
+        @Nullable Consumer<FirmwareProgress> progress
     ) {
         downloadInProgress = false;
         final Optional<PortResult> currentPort = portProvider.get();
@@ -1012,21 +1056,41 @@ public final class FirmwareRollbackController {
             || !externallyIdle.getAsBoolean()
             || !hasLiveConnection()
             || linkManager == null || !currentPort.get().port.equals(linkManager.getLastTriedPort())
+            || (expectedProtocol != null && (linkManager.getBinaryProtocol() != expectedProtocol || expectedProtocol.isClosed()))
             || !Objects.equals(requestedSignature, connectedSignature())
             || requestedGeneration != discoveryGeneration
             || !Objects.equals(requestedCatalogKey, catalogKey)) {
             callbacks.logLine("ECU changed while firmware was downloading; update cancelled.");
+            failRemoteUpdate(progress);
             notifyStateChanged();
             return;
         }
         if (job == null || build == null) {
             callbacks.logLine("Selected firmware build has no artifact for this bootloader.");
             callbacks.error();
+            failRemoteUpdate(progress);
             notifyStateChanged();
             return;
         }
-        if (!jobExecutor.startJobContinuingProgress(job, source, () -> pendingInstalledBuild = build)) {
+        Runnable onAccepted = () -> pendingInstalledBuild = build;
+        boolean started = progress == null ? jobExecutor.startJobContinuingProgress(job, source, onAccepted)
+            : jobExecutor.startFirmwareJob(job, source, onAccepted, false, progress);
+        if (!started) {
+            failRemoteUpdate(progress);
             notifyStateChanged();
+        }
+    }
+
+    private void publishDownloadProgress(int percent, @Nullable Consumer<FirmwareProgress> progress) {
+        callbacks.updateFirmwareProgress(FirmwareUpdateStage.DOWNLOAD, percent);
+        if (progress != null) {
+            progress.accept(new FirmwareProgress(FirmwareUpdateStage.DOWNLOAD.name(), FirmwareUpdateStage.DOWNLOAD.map(percent)));
+        }
+    }
+
+    private static void failRemoteUpdate(@Nullable Consumer<FirmwareProgress> progress) {
+        if (progress != null) {
+            progress.accept(new FirmwareProgress("FAILED", 0));
         }
     }
 
@@ -1049,7 +1113,8 @@ public final class FirmwareRollbackController {
         @Nullable String requestedSignature,
         Autoupdate.FirmwareArtifacts artifacts,
         CalibrationsHelper.FirmwareUpdatePolicy policy,
-        JComponent source
+        JComponent source,
+        @Nullable BinaryProtocol expectedProtocol
     ) {
         if (!isSerialFirmwareUpdateSupported(port)) {
             return null;
@@ -1068,7 +1133,7 @@ public final class FirmwareRollbackController {
         if (port.type == SerialPortType.EcuWithOpenblt) {
             return artifacts.getSrecPath()
                 .map(path -> (AsyncJob) new OpenBltAutoJob(
-                    port, source, connectivityContext, linkManager, path, policy, selection))
+                    port, source, connectivityContext, linkManager, path, policy, selection, expectedProtocol))
                 .orElse(null);
         }
         return null;
@@ -1188,6 +1253,34 @@ public final class FirmwareRollbackController {
 
     void setFirmwareDownloaderForTests(FirmwareDownloader downloader) {
         firmwareDownloader = downloader;
+    }
+
+    public void setCheckedArtifacts(@Nullable Autoupdate.FirmwareArtifacts artifacts) {
+        checkedArtifacts = artifacts;
+        notifyStateChanged();
+    }
+
+    private static @Nullable LocalDate checkedArtifactDate(FirmwareRollbackResolver.Build latest,
+            @Nullable Autoupdate.FirmwareArtifacts artifacts) {
+        if (artifacts == null || artifacts.getBundleInfo() == null || !artifacts.getSrecPath().isPresent()
+            || !sameReleaseIdentity(latest.getBoard(), latest.getBranch(),
+                artifacts.getBundleInfo().getTarget(), artifacts.getBundleInfo().getBranchName())) {
+            return null;
+        }
+        String srecName = new File(artifacts.getSrecPath().get()).getName();
+        String stem = srecName.replaceFirst("(_obfuscated|_update)?\\.srec$", "");
+        if (!stem.endsWith("_" + latest.getSha())) {
+            return null;
+        }
+        RusEfiSignature signature = SignatureHelper.parseSrec(srecName);
+        if (signature == null || !FirmwareBranch.isSameBranch(latest.getBranch(), signature.getBranch())
+            || (Boolean.TRUE.equals(signature.getIsLegacyFormat())
+                ? !"lts-25kansas".equals(FirmwareBranch.normalize(latest.getBranch()))
+                : !latest.getBoard().equalsIgnoreCase(signature.getBundleTarget()))) {
+            return null;
+        }
+        LocalDate date = parseSignatureDate(signature);
+        return date == null || date.isAfter(LocalDate.now(ZoneOffset.UTC)) ? null : date;
     }
 
     /** Cross-package seam for exercising a live Device card with deterministic LTS history. */

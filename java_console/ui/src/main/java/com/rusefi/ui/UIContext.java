@@ -2,19 +2,27 @@ package com.rusefi.ui;
 
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
+import com.rusefi.UiProperties;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ini.IniFileState;
 import com.rusefi.io.CommandQueue;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.UpdateOperationCallbacks.FirmwareProgress;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.sensor_logs.SensorLogger;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
 import com.rusefi.ui.wizard.WizardStepDescriptor;
+import com.rusefi.ui.RemoteSupportOperatorSession;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 import java.util.HashSet;
 import java.util.Set;
@@ -26,6 +34,11 @@ import java.util.function.Function;
  */
 public class UIContext {
     private final LinkManager linkManager;
+    private volatile RemoteSupportOperatorSession remoteSupportSession;
+    private volatile boolean remoteOperator;
+    private volatile String remoteSupportStatus;
+    private volatile FirmwareProgress remoteFirmwareProgress;
+    private final List<Consumer<String>> remoteSupportStatusListeners = new CopyOnWriteArrayList<>();
     private BinaryProtocol standaloneWizardProtocol;
     private final Set<WizardStepDescriptor> shownStandaloneWizards = new HashSet<>();
 
@@ -35,6 +48,9 @@ public class UIContext {
      * offer the prompts again; this never persists a dismissal.
      */
     public boolean shouldSkipStandaloneWizard(WizardStepDescriptor step) {
+        if (isRemoteOperator()) {
+            return true;
+        }
         BinaryProtocol protocol = getBinaryProtocol();
         if (protocol == null) {
             return true;
@@ -57,6 +73,10 @@ public class UIContext {
      */
     public UIContext(com.rusefi.core.io.ConnectedEcuTarget connectedEcuTarget) {
         this.linkManager = new LinkManager(connectedEcuTarget);
+        if (UiProperties.getRemoteRelayUrl() != null) {
+            // Composite reads enable ECU logging and are rejected by the read-only support endpoint.
+            this.linkManager.setCompositeLogicEnabled(false);
+        }
     }
 
     public SensorLogger sensorLogger = new SensorLogger(this::getBinaryProtocol);
@@ -66,10 +86,12 @@ public class UIContext {
     public IniFileState iniFileState = new IniFileState(this);
     /** Order and hidden chips of the indicator strip, shared by the Gauges and Tuning tabs; ConsoleUI binds it to the saved preferences. */
     public final IndicatorStripSettings indicatorStripSettings = new IndicatorStripSettings(new Node());
+    /** Parts of the window shown or hidden from the View menu; ConsoleUI binds it to the saved preferences. */
+    public final ViewSettings viewSettings = new ViewSettings(new Node());
     public GaugesPanel.DetachedRepository DetachedRepositoryINSTANCE = new GaugesPanel.DetachedRepository(this);
 
     /** [tag:offline_tune] True when the console was opened in offline mode (no ECU connection, tune loaded from file). */
-    private boolean offlineMode;
+    private volatile boolean offlineMode;
     private String tuneFilePath;
     private final List<Runnable> tuneFileListeners = new ArrayList<>();
 
@@ -85,6 +107,98 @@ public class UIContext {
 
     public CommandQueue getCommandQueue() {
         return linkManager.getCommandQueue();
+    }
+
+    /** True only for an explicitly attached support-operator session, never inferred from TCP. */
+    public boolean isRemoteOperator() {
+        return remoteOperator;
+    }
+
+    /**
+     * Remote operators may edit only while the relay reports a current owner grant.
+     * Local/non-operator consoles are not restricted by this support-session policy.
+     */
+    public boolean isRemoteTuningAllowed() {
+        if (!remoteOperator) {
+            return true;
+        }
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        return session != null && session.isTuningAllowed();
+    }
+
+    public String getRemoteSupportStatus() {
+        return remoteSupportStatus;
+    }
+
+    public FirmwareProgress getRemoteFirmwareProgress() {
+        return remoteFirmwareProgress;
+    }
+
+    public boolean hasRemoteSupportSession() {
+        return remoteSupportSession != null;
+    }
+
+    public boolean canRequestFirmwareReview() {
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        return session != null && session.canRequestFirmwareReview();
+    }
+
+    public void requestFirmwareReview() {
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        if (session != null) {
+            session.requestFirmwareReview();
+        }
+    }
+
+    public void addRemoteSupportStatusListener(Consumer<String> listener) {
+        remoteSupportStatusListeners.add(listener);
+    }
+
+    /** Called before StartupFrame hands the shared context to ConsoleUI. */
+    public void attachRemoteOperator(RemoteSupportOperatorSession session) {
+        remoteOperator = true;
+        remoteSupportSession = session;
+        session.setFirmwareProgressListener(progress -> remoteFirmwareProgress = progress);
+        session.setEcuTransportListener(connected -> SwingUtilities.invokeLater(() -> {
+            if (remoteSupportSession != session) {
+                return;
+            }
+            if (connected) {
+                linkManager.reconnectRemoteSupport();
+            } else {
+                linkManager.disconnect();
+            }
+        }));
+        linkManager.setRemoteSupportOperator(session.getLocalPort(), this::isRemoteTuningAllowed,
+            session::supportsOutputBatch, session::canBatchRemoteOutputText);
+        linkManager.setRemoteTelemetryTransport(session::supportsTelemetryStream, session::subscribeTelemetry);
+        setRemoteSupportStatus("Connecting to the remote ECU…");
+    }
+
+    /** Intentional detach or main-window disposal. */
+    public void closeRemoteSupportSession() {
+        RemoteSupportOperatorSession session = remoteSupportSession;
+        if (session != null) {
+            session.close();
+            remoteSupportSession = null;
+        }
+        linkManager.disconnect();
+        setRemoteSupportStatus("Disconnected from the remote ECU.");
+    }
+
+    /** Relay callbacks may arrive from its WebSocket thread. */
+    public void setRemoteSupportStatus(String status) {
+        remoteSupportStatus = status;
+        for (Consumer<String> listener : remoteSupportStatusListeners) {
+            listener.accept(status);
+        }
+    }
+
+    /** A lost owner/relay ends the operator transport; do not let the TCP watchdog reconnect it. */
+    public void remoteSupportEnded(String reason) {
+        remoteSupportSession = null;
+        setRemoteSupportStatus(reason);
+        SwingUtilities.invokeLater(linkManager::disconnect);
     }
 
     private final List<Consumer<Boolean>> offlineModeListeners = new ArrayList<>();
@@ -126,7 +240,7 @@ public class UIContext {
      * [tag:offline_tune] Sets the INI model directly for offline editing (no ECU connection).
      */
     public void setIniFileModelForOffline(IniFileModel ini) {
-        iniFileState.setIniFileModelForTest(ini);
+        iniFileState.setIniFileModelForOffline(ini);
     }
 
     // ---- Config-image change notifications ----
@@ -134,6 +248,10 @@ public class UIContext {
     private final List<Consumer<ConfigurationImage>> configImageListeners = new ArrayList<>();
     private ConfigurationImage currentConfigurationImage;
     private IniFileModel configurationImageIni;
+    private Map<Integer, ConfigurationImage> workingSecondaryTunePages = Collections.emptyMap();
+    private volatile boolean tuneReviewInProgress;
+    private java.util.function.BiConsumer<Integer, ConfigurationImage> secondaryEditListener = (page, before) -> {};
+    private Consumer<Integer> secondaryBurnListener = page -> {};
     private Function<Consumer<ConfigurationImage>, Boolean> tuneEditor = edit -> false;
 
     /** Edits from auxiliary tabs share Tuning's working image, undo history and upload queue. */
@@ -169,5 +287,40 @@ public class UIContext {
         }
         BinaryProtocol protocol = getBinaryProtocol();
         return protocol == null ? null : protocol.getControllerConfiguration();
+    }
+
+    /** On the EDT: working images for available secondary tune pages in the current session. */
+    public Map<Integer, ConfigurationImage> getWorkingSecondaryTunePages() {
+        return workingSecondaryTunePages;
+    }
+
+    /** On the EDT: replace secondary page images after staging or adopting a tune. */
+    public void setWorkingSecondaryTunePages(Map<Integer, ConfigurationImage> pages) {
+        workingSecondaryTunePages = Collections.unmodifiableMap(new HashMap<>(pages));
+    }
+
+    public boolean isTuneReviewInProgress() {
+        return tuneReviewInProgress;
+    }
+
+    public void setTuneReviewInProgress(boolean inProgress) {
+        tuneReviewInProgress = inProgress;
+    }
+
+    public void setSecondaryTuneListeners(java.util.function.BiConsumer<Integer, ConfigurationImage> edited,
+                                          Consumer<Integer> burned) {
+        secondaryEditListener = edited;
+        secondaryBurnListener = burned;
+    }
+
+    public void publishSecondaryTuneEdit(int page, ConfigurationImage before, ConfigurationImage after) {
+        Map<Integer, ConfigurationImage> pages = new HashMap<>(workingSecondaryTunePages);
+        pages.put(page, after);
+        setWorkingSecondaryTunePages(pages);
+        secondaryEditListener.accept(page, before);
+    }
+
+    public void publishSecondaryTuneBurn(int page) {
+        secondaryBurnListener.accept(page);
     }
 }

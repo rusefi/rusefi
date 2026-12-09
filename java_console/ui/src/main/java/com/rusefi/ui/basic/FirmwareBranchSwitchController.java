@@ -4,11 +4,13 @@ import com.rusefi.ConnectivityContext;
 import com.rusefi.PortResult;
 import com.rusefi.SerialPortType;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.RusEfiSignature;
 import com.rusefi.core.SignatureHelper;
 import com.rusefi.core.io.FirmwareBranch;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.maintenance.CalibrationsHelper;
+import com.rusefi.maintenance.FirmwareFlashEligibility;
 import com.rusefi.maintenance.FirmwareSelection;
 import com.rusefi.maintenance.jobs.AsyncJob;
 import com.rusefi.maintenance.jobs.DfuAutoJob;
@@ -23,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Explicitly switches a connected Lima or Lima-Dev ECU to a development firmware branch. */
+/** Explicitly switches a connected ECU along a supported forward firmware branch path. */
 public final class FirmwareBranchSwitchController {
     public interface BranchSwitchJobMarker { }
 
@@ -46,6 +48,9 @@ public final class FirmwareBranchSwitchController {
     private final Supplier<String> liveSignatureProvider;
     private final JButton button = new JButton("Switch firmware branch");
     private volatile @Nullable LinkManager linkManager;
+    private @Nullable String cachedBoard;
+    private @Nullable ClassLoader cachedCapabilityClassLoader;
+    private @Nullable Boolean cachedCapability;
     private long generation;
 
     public FirmwareBranchSwitchController(ConnectivityContext connectivityContext,
@@ -96,7 +101,10 @@ public final class FirmwareBranchSwitchController {
             SwingUtilities.invokeLater(this::refreshButton);
             return;
         }
-        boolean eligible = currentSnapshot() != null && executor.isNotInProgress();
+        Snapshot snapshot = currentSnapshot();
+        boolean eligible = snapshot != null && executor.isNotInProgress();
+        button.setText(snapshot != null && "lts-25kansas".equals(snapshot.parsed.getBranch())
+            ? "Upgrade to Lima (stable)" : "Switch firmware branch");
         button.setVisible(eligible);
         button.setEnabled(eligible);
     }
@@ -109,7 +117,7 @@ public final class FirmwareBranchSwitchController {
         }
         final long opened = ++generation;
         showPanel.accept(new FirmwareBranchSwitchPanel(
-            label(SignatureHelper.parse(snapshot.signature).getBranch()),
+            label(snapshot.parsed.getBranch()),
             branch -> confirmSwitch(opened, snapshot, branch),
             () -> cancel(opened)));
     }
@@ -121,13 +129,13 @@ public final class FirmwareBranchSwitchController {
         ++generation;
         closePanel.run();
         if (!isCurrent(expected, true)
-            || !FirmwareBranch.canSwitch(SignatureHelper.parse(expected.signature).getBranch(), targetBranch)
+            || !canSwitch(expected.parsed, targetBranch)
             || !executor.isNotInProgress()) {
             callbacks.logLine("ECU changed or is busy; branch switch cancelled.");
             refreshButton();
             return;
         }
-        jobStarter.start(new BranchSwitchJob(expected.port, expected.signature, targetBranch));
+        jobStarter.start(new BranchSwitchJob(expected, targetBranch));
         refreshButton();
     }
 
@@ -152,7 +160,8 @@ public final class FirmwareBranchSwitchController {
             return null;
         }
         String signature = liveSignatureProvider.get();
-        return isSwitchSourceSignature(signature) ? new Snapshot(port, signature) : null;
+        RusEfiSignature parsed = SignatureHelper.parse(signature);
+        return isSwitchSource(parsed) ? new Snapshot(port, signature, parsed) : null;
     }
 
     private boolean isCurrent(Snapshot expected, boolean requireConnected) {
@@ -183,9 +192,35 @@ public final class FirmwareBranchSwitchController {
         return result.get();
     }
 
-    private static boolean isSwitchSourceSignature(@Nullable String signature) {
-        com.rusefi.core.RusEfiSignature parsed = SignatureHelper.parse(signature);
-        return parsed != null && FirmwareBranch.canSwitch(parsed.getBranch(), "development");
+    private boolean isSwitchSource(@Nullable RusEfiSignature parsed) {
+        if (parsed == null) {
+            return false;
+        }
+        String branch = FirmwareBranch.normalize(parsed.getBranch());
+        return FirmwareBranch.canSwitch(branch, "development")
+            || ("lts-25kansas".equals(branch)
+                && supportsKansasToLima(parsed.getBundleTarget()));
+    }
+
+    private boolean supportsKansasToLima(String board) {
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        if (cachedCapability != null && Objects.equals(board, cachedBoard)
+            && classLoader == cachedCapabilityClassLoader) {
+            return cachedCapability;
+        }
+        boolean supported = FirmwareFlashEligibility.supportsKansasToLima(board);
+        cachedBoard = board;
+        cachedCapabilityClassLoader = classLoader;
+        cachedCapability = supported;
+        return supported;
+    }
+
+    private boolean canSwitch(RusEfiSignature source, String targetBranch) {
+        String from = FirmwareBranch.normalize(source.getBranch());
+        String to = FirmwareBranch.normalize(targetBranch);
+        return FirmwareBranch.canSwitch(from, to)
+            || ("lts-25kansas".equals(from) && "lts-26lima".equals(to)
+                && FirmwareFlashEligibility.supportsKansasToLima(source.getBundleTarget()));
     }
 
     private @Nullable String readLiveSignature() {
@@ -197,10 +232,12 @@ public final class FirmwareBranchSwitchController {
     private static final class Snapshot {
         final PortResult port;
         final String signature;
+        final RusEfiSignature parsed;
 
-        Snapshot(PortResult port, String signature) {
+        Snapshot(PortResult port, String signature, RusEfiSignature parsed) {
             this.port = port;
             this.signature = signature;
+            this.parsed = parsed;
         }
     }
 
@@ -209,15 +246,13 @@ public final class FirmwareBranchSwitchController {
     }
 
     private final class BranchSwitchJob extends AsyncJob implements BranchSwitchJobMarker {
-        private final PortResult expectedPort;
-        private final String expectedSignature;
+        private final Snapshot expected;
         private final String targetBranch;
         private AsyncJob selectedJob;
 
-        private BranchSwitchJob(PortResult expectedPort, String expectedSignature, String targetBranch) {
+        private BranchSwitchJob(Snapshot expected, String targetBranch) {
             super("Switch firmware branch to " + label(targetBranch));
-            this.expectedPort = expectedPort;
-            this.expectedSignature = expectedSignature;
+            this.expected = expected;
             this.targetBranch = targetBranch;
         }
 
@@ -227,7 +262,7 @@ public final class FirmwareBranchSwitchController {
                 callbacks.logLine("ECU changed before branch switch; operation cancelled.");
                 return false;
             }
-            selectedJob = jobFactory.create(expectedPort, expectedSignature, targetBranch, callbacks);
+            selectedJob = jobFactory.create(expected.port, expected.signature, targetBranch, callbacks);
             if (selectedJob == null) {
                 callbacks.logLine("Firmware selection failed; operation cancelled.");
                 return false;
@@ -255,7 +290,7 @@ public final class FirmwareBranchSwitchController {
         }
 
         private boolean validateCurrent(boolean requireConnected) {
-            return isCurrent(new Snapshot(expectedPort, expectedSignature), requireConnected);
+            return isCurrent(expected, requireConnected);
         }
     }
 
