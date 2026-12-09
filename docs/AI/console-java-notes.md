@@ -165,6 +165,12 @@ are never squeezed. Once wrapped, a drop-down still narrows on its second line s
 button after it keeps its whole width. Callout rows ('!' and '#' INI lines) use `CalibrationFieldFactory.ROW_INDENT`
 on both sides, so the box starts where setting names start, with `CALLOUT_GAP` between callouts.
 
+`[tag:unburned_revert_slot]` Every editable setting row ends in a fixed-width slot
+(`UnburnedRowMark.createSlot`) that is always present; an edit changed since the last burn only
+shows the ↺ revert icon inside it. The burned (or loaded) value is in the icon's tooltip and
+accessible description, not in visible text, so editing never changes a row's width or makes it
+wrap. Detect a marked row with `UnburnedRowMark.isMarked(row)`, not with the slot's visibility.
+
 ### Button labels must never end in "..."
 
 A button laid out at exactly its preferred width can still paint a shortened label such as

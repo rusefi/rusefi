@@ -83,8 +83,10 @@ class CalibrationDialogLabelWidthTest {
                 } else {
                     wrappedSeen = true;
                     assertEquals(label.getX(), combo.getX(), "The editor lines up with its label");
-                    // The titled panel and scroll pane can leave less than the editor's preferred width.
-                    int available = row.getWidth() - row.getInsets().right - label.getX();
+                    // The titled panel and scroll pane can leave less than the editor's preferred width,
+                    // and the revert icon's slot keeps its place after the editor [tag:unburned_revert_slot].
+                    Component slot = (Component) row.getClientProperty(UnburnedRowMark.SLOT);
+                    int available = row.getWidth() - row.getInsets().right - label.getX() - slot.getWidth();
                     assertEquals(Math.min(combo.getPreferredSize().width, available), combo.getWidth(),
                         width + ": the wrapped editor only shrinks when necessary");
                 }
