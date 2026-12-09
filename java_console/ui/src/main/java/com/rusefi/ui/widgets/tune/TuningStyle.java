@@ -150,6 +150,57 @@ public final class TuningStyle {
             }
         }
 
+        /** How wide the text is on one line, with the padding, whatever preferred size was set. */
+        int oneLineWidth() {
+            return getUI().getPreferredSize(this).width;
+        }
+
+        /**
+         * How tall the chip is when it gets {@code width}: one line if the text fits, else as many lines
+         * as the text wraps into, so a narrow strip never cuts a label short.
+         */
+        int heightForWidth(int width) {
+            int oneLine = getPreferredSize().height;
+            if (oneLineWidth() <= width) {
+                return oneLine;
+            }
+            Insets insets = getInsets();
+            int lines = wrap(getText(), getFontMetrics(getFont()), width - insets.left - insets.right).size();
+            return oneLine + (lines - 1) * getFontMetrics(getFont()).getHeight();
+        }
+
+        /** Breaks {@code text} at spaces into lines no wider than {@code width}; a longer word is split. */
+        static java.util.List<String> wrap(String text, FontMetrics metrics, int width) {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            StringBuilder line = new StringBuilder();
+            for (String word : text.trim().split("\\s+")) {
+                String candidate = line.length() == 0 ? word : line + " " + word;
+                if (metrics.stringWidth(candidate) <= width) {
+                    line.setLength(0);
+                    line.append(candidate);
+                    continue;
+                }
+                if (line.length() > 0) {
+                    lines.add(line.toString());
+                    line.setLength(0);
+                }
+                // a word wider than the line on its own goes over as many lines as it needs
+                while (word.length() > 1 && metrics.stringWidth(word) > width) {
+                    int cut = word.length() - 1;
+                    while (cut > 1 && metrics.stringWidth(word.substring(0, cut)) > width) {
+                        cut--;
+                    }
+                    lines.add(word.substring(0, cut));
+                    word = word.substring(cut);
+                }
+                line.append(word);
+            }
+            if (line.length() > 0 || lines.isEmpty()) {
+                lines.add(line.toString());
+            }
+            return lines;
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -160,7 +211,35 @@ public final class TuningStyle {
             } finally {
                 g2.dispose();
             }
-            super.paintComponent(g);
+            // wrap only where the layout made room for the lines (ChipGridLayout); a fixed-size
+            // dialog chip keeps the label's own one-line painting
+            if (oneLineWidth() <= getWidth() || heightForWidth(getWidth()) > getHeight()) {
+                super.paintComponent(g);
+            } else {
+                paintWrapped(g);
+            }
+        }
+
+        /** The text over several lines, left-aligned like the one-line label. */
+        private void paintWrapped(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                Object hints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+                if (hints instanceof java.util.Map) {
+                    g2.addRenderingHints((java.util.Map<?, ?>) hints);
+                }
+                g2.setFont(getFont());
+                g2.setColor(getForeground());
+                FontMetrics metrics = g2.getFontMetrics();
+                Insets insets = getInsets();
+                int y = insets.top + metrics.getAscent();
+                for (String line : wrap(getText(), metrics, getWidth() - insets.left - insets.right)) {
+                    g2.drawString(line, insets.left, y);
+                    y += metrics.getHeight();
+                }
+            } finally {
+                g2.dispose();
+            }
         }
     }
 

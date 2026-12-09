@@ -197,6 +197,8 @@ public class IndicatorStrip {
                 }
             }
             indicators.setHint(CHIP_HINT);
+            indicators.setHideBlankChips(true);
+            indicators.useCellGrid();
             indicators.setActive(active);
             content.add(panel, BorderLayout.CENTER);
         } else if (!entries.isEmpty()) {
@@ -287,6 +289,10 @@ public class IndicatorStrip {
         Component nearest = null;
         int nearestDistance = Integer.MAX_VALUE;
         for (Component chip : chips) {
+            if (!chip.isVisible()) {
+                // a hidden chip keeps its old bounds
+                continue;
+            }
             int distance = Math.abs(point.y - (chip.getY() + chip.getHeight() / 2));
             if (distance < nearestDistance) {
                 nearest = chip;
@@ -300,7 +306,7 @@ public class IndicatorStrip {
         }
         int lastInRow = -1;
         for (int i = 0; i < chips.length; i++) {
-            if (chips[i].getY() != nearest.getY()) {
+            if (!chips[i].isVisible() || chips[i].getY() != nearest.getY()) {
                 continue;
             }
             Rectangle bounds = chips[i].getBounds();

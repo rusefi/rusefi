@@ -21,7 +21,8 @@ import java.util.List;
  * A self-contained panel that displays a group of {@link IndicatorModel} labels.
  * <p>
  * Labels are pre-sized to the widest text they can ever show (both on/off states and all
- * enum options for bitStringValue expressions), so the layout never shifts when the state changes.
+ * enum options for bitStringValue expressions), so the layout never shifts when the state changes;
+ * a strip on {@link #useCellGrid()} sizes them by their current text instead.
  * <p>
  * The panel self-registers with {@link SensorCentral} to refresh whenever output-channel data
  * arrives. Call {@link #refresh(ConfigurationImage)} to push an updated config image when
@@ -29,6 +30,11 @@ import java.util.List;
  */
 public class IndicatorPanel {
     static final int GRID_INDICATOR_WIDTH = 110;
+    /** Gaps between strip chips, as the {@link WrapLayout} strip had them. */
+    static final int CHIP_HGAP = 6;
+    static final int CHIP_VGAP = 4;
+    /** The widest a grid cell gets, in multiples of the font size: a longer label takes two cells. */
+    static final int MAX_CELL_EMS = 11;
     private final JPanel panel;
     private final List<IndicatorModel> indicators;
     private final IniFileModel ini;
@@ -40,6 +46,8 @@ public class IndicatorPanel {
     private final String[] titles;
     /** A second tooltip line on every chip, or null. */
     private String hint;
+    /** Hide a chip while the label it would show is empty, instead of showing a blank pill. */
+    private boolean hideBlankChips;
     private ConfigurationImage currentImage;
 
     /**
@@ -65,7 +73,7 @@ public class IndicatorPanel {
             panel.setAlignmentX(Component.LEFT_ALIGNMENT);
         } else {
             // chips wrap onto further rows instead of running off the right edge of a narrow window
-            panel = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4));
+            panel = new JPanel(new WrapLayout(FlowLayout.LEFT, CHIP_HGAP, CHIP_VGAP));
             panel.addComponentListener(new ComponentAdapter() {
                 @Override
                 public void componentResized(ComponentEvent e) {
@@ -128,6 +136,64 @@ public class IndicatorPanel {
         applyAll(currentImage);
     }
 
+    /**
+     * Lines the chips up on a grid of equal cells that fill the width (see {@link ChipGridLayout}),
+     * for strips; a dialog keeps its own layout. Chips are sized by their current text, not the
+     * longest they can show: the grid keeps the columns aligned when one grows. The cell fits the plain labels, the everyday
+     * "OK"/"off" texts, up to {@link #MAX_CELL_EMS}; a chip that needs more takes whole extra cells.
+     */
+    public void useCellGrid() {
+        if (panel.getLayout() instanceof ChipGridLayout) {
+            return;
+        }
+        panel.setLayout(new ChipGridLayout(cellWidth(), CHIP_HGAP, CHIP_VGAP));
+        // each chip is as wide as what it says now, in whole cells, instead of keeping room for its
+        // longest text: "Injection OK" takes one cell and grows when it shows a fuel cut reason
+        for (Component chip : panel.getComponents()) {
+            chip.setPreferredSize(null);
+            chip.setMinimumSize(null);
+            chip.setMaximumSize(null);
+        }
+        panel.revalidate();
+    }
+
+    int cellWidth() {
+        JLabel probe = makeLabel();
+        // measure in bold, as fixPreferredSize does: a solid chip shows its text in bold
+        Font font = probe.getFont();
+        if (font != null) {
+            probe.setFont(font.deriveFont(Font.BOLD));
+        }
+        int widest = 0;
+        for (IndicatorModel model : indicators) {
+            for (String raw : new String[]{model.getOnLabel(), model.getOffLabel()}) {
+                if (raw == null || TsStringFunction.containsStringFunction(raw)) {
+                    // a computed label such as "Fuel cut: <reason>" is the long exception, not the norm
+                    continue;
+                }
+                String text = resolveLabel(raw, ini, Collections.emptyMap());
+                probe.setText(text.isEmpty() ? " " : text);
+                widest = Math.max(widest, probe.getPreferredSize().width);
+            }
+        }
+        Insets insets = probe.getInsets();
+        int fontSize = font == null ? 12 : font.getSize();
+        int max = fontSize * MAX_CELL_EMS + insets.left + insets.right;
+        if (widest == 0) {
+            widest = max;
+        }
+        return Math.min(widest, max);
+    }
+
+    /**
+     * Hides each chip while its current label is empty (e.g. an INI off label of {@code ""}),
+     * so the strip shows nothing there rather than a blank pill; it comes back once it has text.
+     */
+    public void setHideBlankChips(boolean hide) {
+        hideBlankChips = hide;
+        applyAll(currentImage);
+    }
+
     public void setActive(boolean active) {
         listenerToken.setActive(active && hasDemand);
     }
@@ -151,6 +217,11 @@ public class IndicatorPanel {
             if (children[i] instanceof JLabel) {
                 JLabel label = (JLabel) children[i];
                 applyState(label, indicators.get(i), ini, image);
+                boolean visible = !hideBlankChips || !label.getText().trim().isEmpty();
+                if (label.isVisible() != visible) {
+                    // JComponent.setVisible revalidates, so the wrapped rows close the gap
+                    label.setVisible(visible);
+                }
                 String tooltip = label.getText().trim();
                 if (titles[i] != null) {
                     tooltip = titles[i] + ": " + tooltip;
