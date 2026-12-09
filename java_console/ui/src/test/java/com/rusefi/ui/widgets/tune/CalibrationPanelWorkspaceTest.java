@@ -174,7 +174,7 @@ class CalibrationPanelWorkspaceTest {
 
     private static boolean hasVisibleUnburnedMark(Container parent) {
         for (Component child : parent.getComponents()) {
-            if ("unburnedSlot".equals(child.getName()) && child.isVisible()) {
+            if ("unburnedRevert".equals(child.getName()) && child.isVisible()) {
                 return true;
             }
             if (child instanceof Container && hasVisibleUnburnedMark((Container) child)) {

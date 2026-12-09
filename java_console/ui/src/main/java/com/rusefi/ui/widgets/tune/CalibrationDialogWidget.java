@@ -196,8 +196,7 @@ public class CalibrationDialogWidget {
         List<String> keys = new ArrayList<>();
         for (Component component : UiUtils.getAllComponents(contentPane)) {
             if (component instanceof JComponent && ((JComponent) component).getClientProperty(FIELD_KEY) != null) {
-                Object slot = ((JComponent) component).getClientProperty(UnburnedRowMark.SLOT);
-                if (slot instanceof JComponent && ((JComponent) slot).isVisible()) {
+                if (UnburnedRowMark.isMarked((JComponent) component)) {
                     keys.add((String) ((JComponent) component).getClientProperty(FIELD_KEY));
                 }
             }

@@ -116,10 +116,10 @@ public class TuningUnburnedChangesTest {
                 assertEquals(Collections.singletonList("injectorFlow"),
                     pane.getDialogForTests().getUnburnedFieldKeysForTests());
                 assertEquals(Collections.singleton("injection"), pane.getUnburnedPageKeysForTests());
-                JLabel loaded = (JLabel) all(pane.getDialogForTests().getContentPane()).stream()
-                    .filter(c -> "unburnedValue".equals(c.getName())).findFirst().orElseThrow(AssertionError::new);
-                assertTrue(loaded.getText().startsWith("Loaded: 440"),
-                    "offline the reference is the loaded tune: " + loaded.getText());
+                JButton revert = (JButton) all(pane.getDialogForTests().getContentPane()).stream()
+                    .filter(c -> "unburnedRevert".equals(c.getName()) && c.isVisible()).findFirst().orElseThrow(AssertionError::new);
+                String loaded = revert.getAccessibleContext().getAccessibleDescription();
+                assertTrue(loaded.startsWith("Loaded: 440"), "offline the reference is the loaded tune: " + loaded);
 
                 button(pane, "Undo").doClick();
                 assertEquals("Offline tune", stateLabel(pane).getText(), "Undo back to the loaded tune");

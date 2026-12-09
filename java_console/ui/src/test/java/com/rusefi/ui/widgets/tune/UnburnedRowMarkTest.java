@@ -86,13 +86,58 @@ public class UnburnedRowMarkTest {
         onPage(burned(), widget -> assertEquals(Collections.emptyList(), widget.getUnburnedFieldKeysForTests()));
     }
 
+    /**
+     * [tag:unburned_revert_slot] An edit shows the revert icon in room the row always keeps: the row
+     * keeps its size and its editor does not move, so the page does not jump.
+     */
+    @Test
+    void anEditDoesNotMoveTheRow() throws Exception {
+        onPage(burned(), widget -> {
+            JComponent row = row(widget, "injectorFlow");
+            JTextField editor = find(row, JTextField.class);
+            JButton revert = find(row, JButton.class, "unburnedRevert");
+            Dimension before = row.getPreferredSize();
+            assertFalse(revert.isVisible());
+
+            SettingFieldInput.type(editor, "470");
+            assertTrue(revert.isVisible(), "the revert icon shows");
+            invalidateTree(row);
+            assertEquals(before, row.getPreferredSize(), "the row wants the same room as before");
+            assertEquals(editor.getPreferredSize().height + 2 * 3, before.height,
+                "the empty slot does not make the row taller than its editor and margins");
+            row.setSize(before);
+            layOut(row);
+            Rectangle slot = ((JComponent) row.getClientProperty(UnburnedRowMark.SLOT)).getBounds();
+            assertTrue(editor.getX() + editor.getWidth() <= slot.x, "the icon sits after the editor");
+            assertEquals(UnburnedRowMark.BUTTON_SIZE, revert.getWidth());
+        });
+    }
+
+    private static void invalidateTree(Container container) {
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                invalidateTree((Container) child);
+            }
+        }
+        container.invalidate();
+    }
+
+    private static void layOut(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                layOut((Container) child);
+            }
+        }
+    }
+
     @Test
     void editedSettingIsMarkedWithItsBurnedValue() throws Exception {
         onPage(burned(), widget -> {
             SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
 
             assertEquals(Collections.singletonList("injectorFlow"), widget.getUnburnedFieldKeysForTests());
-            String burnedText = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
+            String burnedText = UnburnedRowMark.referenceText(row(widget, "injectorFlow"));
             assertTrue(burnedText.startsWith("Burned: 440"), burnedText);
             assertTrue(burnedText.endsWith("cc/min"), burnedText);
         });
@@ -103,7 +148,7 @@ public class UnburnedRowMarkTest {
         onPage(burned(), widget -> {
             SettingFieldInput.type(find(row(widget, "cltLow"), JTextField.class), "10");
 
-            assertEquals("Burned: -17.8 C", find(row(widget, "cltLow"), JLabel.class, "unburnedValue").getText());
+            assertEquals("Burned: -17.8 C", UnburnedRowMark.referenceText(row(widget, "cltLow")));
         });
     }
 
@@ -114,7 +159,7 @@ public class UnburnedRowMarkTest {
         onPage(burned, widget -> {
             SettingFieldInput.type(find(row(widget, "cltLow"), JTextField.class), "10");
 
-            assertEquals("Burned: -17.8 F", find(row(widget, "cltLow"), JLabel.class, "unburnedValue").getText());
+            assertEquals("Burned: -17.8 F", UnburnedRowMark.referenceText(row(widget, "cltLow")));
         });
     }
 
@@ -136,7 +181,7 @@ public class UnburnedRowMarkTest {
             find(row(widget, "enableB"), JCheckBox.class).doClick();
 
             assertEquals(Collections.singletonList("enableB"), widget.getUnburnedFieldKeysForTests());
-            assertEquals("Burned: Off", find(row(widget, "enableB"), JLabel.class, "unburnedValue").getText());
+            assertEquals("Burned: Off", UnburnedRowMark.referenceText(row(widget, "enableB")));
         });
     }
 
@@ -180,7 +225,7 @@ public class UnburnedRowMarkTest {
             @SuppressWarnings("unchecked")
             JComboBox<Object> mode = find(row(widget, "injMode"), JComboBox.class);
             mode.setSelectedItem("Batch");
-            assertEquals("Burned: Sequential", find(row(widget, "injMode"), JLabel.class, "unburnedValue").getText());
+            assertEquals("Burned: Sequential", UnburnedRowMark.referenceText(row(widget, "injMode")));
 
             find(row(widget, "injMode"), JButton.class, "unburnedRevert").doClick();
             assertEquals("Sequential", mode.getSelectedItem());
@@ -224,14 +269,14 @@ public class UnburnedRowMarkTest {
                 widget.setBurnedImage(() -> burned);
                 widget.update(ini.getDialogs().get("injection"), ini, burned.clone());
                 SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
-                String text = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
+                String text = UnburnedRowMark.referenceText(row(widget, "injectorFlow"));
                 assertTrue(text.startsWith("Loaded: 440"), text);
-                assertEquals(UnburnedWording.LOADED.revertTooltip,
-                    find(row(widget, "injectorFlow"), JButton.class, "unburnedRevert").getToolTipText());
+                String tooltip = find(row(widget, "injectorFlow"), JButton.class, "unburnedRevert").getToolTipText();
+                assertTrue(tooltip.contains("Loaded: 440") && tooltip.contains(UnburnedWording.LOADED.revertTooltip), tooltip);
 
                 context.setOfflineMode(false); // connected: the reference is the burned tune again
                 widget.refreshUnburnedMarks();
-                text = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
+                text = UnburnedRowMark.referenceText(row(widget, "injectorFlow"));
                 assertTrue(text.startsWith("Burned: 440"), text);
             } catch (Throwable t) {
                 failure.set(t);
