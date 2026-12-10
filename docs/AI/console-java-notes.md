@@ -34,6 +34,26 @@ The indicator strip has one position for both tabs, although each tab owns its o
 - Painting a window into a `BufferedImage` can measure small text wider than the screen does, so a
   label may look clipped in such a capture while it fits on screen; check with a `Robot` capture.
 
+### Indicator strip filter ("Only active & recent changes")
+
+- "Active" is the INI expression being true (`IndicatorPanel.isChipOn`), never the chip colour:
+  "Fan on" is active although it is grey.
+- `IndicatorPanel` reports changes only after a baseline: the first live output channels
+  (`onLiveData`), so chips already on when the ECU connects are not changes. `IndicatorStrip`
+  re-baselines on every connection status change (`resetBaseline`, `ChipActivityTracker.forget`).
+  Every settings change rebuilds the strip with a new panel; a rebuild calls `takeBaselineNow`,
+  otherwise the first change after ticking the filter would be lost as a baseline.
+- `ChipActivityTracker` is keyed by strip key, not chip index, so a recent change survives the
+  rebuild that hiding, moving or adding a chip causes. Its clock is `System.nanoTime`.
+- The visibility pass runs after the change listener, so a chip that just turned off is already
+  recent when the filter decides.
+- Docked at the top or bottom (`setOneRowWhenFiltered`, from `StripDock.isRowEdge`), a filtered strip
+  keeps one row: `fitOneRow` counts `ChipGridLayout` whole cells with its `columns`/`span`, seats
+  active chips first and folds the rest into "+N more" (`BorderLayout.EAST`); the quiet chip moves to
+  `WEST`. It refits when the strip's width changes.
+- The filter is stored in `IndicatorStripSettings` (`filter`, absent for All) and travels with
+  `.gauges` files; unknown values load as All.
+
 ### Swing startup readiness in tests
 
 An enabled control can be a transient state between startup operations. In

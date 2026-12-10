@@ -665,6 +665,7 @@ public class TuningPane {
             northPanel.remove(strip);
         }
         ViewSettings view = uiContext.viewSettings;
+        indicatorStrip.setOneRowWhenFiltered(StripDock.isRowEdge(view.getEdge(ViewSettings.Strip.INDICATORS)));
         for (JComponent strip : StripDock.componentsAt(ViewSettings.Edge.TOP, strips, view, TuningStyle::barBackground)) {
             northPanel.add(strip);
         }

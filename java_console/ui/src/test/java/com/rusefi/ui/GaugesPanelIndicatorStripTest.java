@@ -87,7 +87,9 @@ class GaugesPanelIndicatorStripTest {
                     listener.menuSelected(new MenuEvent(indicators));
                 }
                 assertTrue(indicators.getItemCount() > 0);
-                assertEquals(IndicatorStrip.NEW_INDICATOR, indicators.getItem(0).getText());
+                // the strip's own menu: the filter first, then a separator, then adding indicators
+                assertEquals(IndicatorStrip.ONLY_ACTIVE_AND_RECENT, indicators.getItem(0).getText());
+                assertEquals(IndicatorStrip.NEW_INDICATOR, indicators.getItem(2).getText());
             });
 
             assertFalse(hasDemand());

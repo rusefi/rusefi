@@ -15,6 +15,11 @@ final class StripDock {
     private StripDock() {
     }
 
+    /** Top and bottom hold strips as rows; a side holds columns, and a detached window lays itself out. */
+    static boolean isRowEdge(ViewSettings.Edge edge) {
+        return edge == ViewSettings.Edge.TOP || edge == ViewSettings.Edge.BOTTOM;
+    }
+
     /**
      * The components to put at {@code edge}, in layout order (top to bottom, or left to right).
      * [tag:strip_edge_order] the indicators stay on the outside: first at the top and left, last at the
