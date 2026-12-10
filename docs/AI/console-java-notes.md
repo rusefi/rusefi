@@ -46,6 +46,21 @@ the Windows check suite, but its failing XML and logs came from the Linux
 console workflow (run 37950058647); inspect the producing workflow rather
 than inferring the host from the report association.
 
+### Swing tests that touch components run on the EDT
+
+A test that drives components from the JUnit thread races the EDT even when
+nothing is displayed. Resizing a component posts a component event, and the
+listeners handling it run on the EDT concurrently with the test; a
+`JScrollPane` syncing its scroll bar with the viewport can then write a stale
+view position back over the one the test (or the code under test) just set.
+The symptom is a rare assertion failure that is off by a whole row or scroll
+step.
+
+Annotate such a test class with `@ExtendWith(RunOnEdtExtension.class)`
+(`java_console/ui/src/test/java/com/rusefi/ui/RunOnEdtExtension.java`), which
+runs every test method on the EDT. Tests in such a class must not call
+`invokeAndWait` or wait on a latch that the EDT releases.
+
 ### Java tests run headless on CI
 
 The console workflow's `./gradlew test` step runs on Ubuntu without

@@ -1,7 +1,9 @@
 package com.rusefi.ui.logview;
 
 import com.rusefi.logview.CsvLogReader;
+import com.rusefi.ui.RunOnEdtExtension;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import javax.swing.JList;
 import javax.swing.TransferHandler;
@@ -17,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@ExtendWith(RunOnEdtExtension.class)
 class LogViewerPanelTest {
     /** Samples one second apart over 0..20 s; a log opens with RPM plotted (it has no TPS). */
     private static CsvLogReader log() throws IOException {
