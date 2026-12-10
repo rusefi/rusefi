@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import tel.schich.javacan.RawCanChannel;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -36,6 +37,11 @@ public class SocketCANIoStream extends AbstractIoStream {
         @Override
         protected int flowControlBlockSize() {
             return DefaultFlowControl.configuredBlockSize();
+        }
+
+        @Override
+        protected void onTpDecodeError(String message) {
+            throw new UncheckedIOException(new IOException(message));
         }
     };
 
@@ -115,7 +121,7 @@ public class SocketCANIoStream extends AbstractIoStream {
             }
             byte[] decode = canDecoder.decodePacket(rx.payload());
             listener.onDataArrived(decode);
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
             if (isClosed())
                 return;
             log.warn("SocketCAN read failed, closing stream: " + e.getMessage());

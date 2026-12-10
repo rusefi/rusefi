@@ -71,6 +71,12 @@ public abstract class IsoTpCanDecoder {
         } else {
             lastSegmentFrame = null;
         }
+        // A tuning reader may already have delivered the prefix to its binary-protocol caller.
+        // Check after duplicate suppression so a retransmitted first frame is still harmless.
+        if (waitingForNumBytes > 0 && (frameType == IsoTpConstants.ISO_TP_FRAME_SINGLE
+                || frameType == IsoTpConstants.ISO_TP_FRAME_FIRST)) {
+            return malformedFrame("New ISO-TP message with " + waitingForNumBytes + " bytes outstanding");
+        }
         int numBytesAvailable;
         int frameIdx;
         int dataOffset;
@@ -182,6 +188,7 @@ public abstract class IsoTpCanDecoder {
     }
 
     private void reset() {
+        lastSegmentFrame = null;
         waitingForNumBytes = 0;
         waitingForFrameIndex = 0;
         framesInBlock = 0;

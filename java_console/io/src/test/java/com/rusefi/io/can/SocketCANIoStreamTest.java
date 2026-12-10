@@ -51,34 +51,28 @@ class SocketCANIoStreamTest {
     }
 
     @Test
-    void wrongSequenceCurrentlyLeavesAbandonedPrefixInNextResponse() throws IOException {
-        assertMixedResponse(new byte[]{0x22, 7, 8}, new byte[]{2, 9, 10});
+    void wrongSequenceClosesStreamBeforeNextResponse() throws IOException {
+        assertInterruptedResponse(new byte[]{0x22, 7, 8});
     }
 
     @Test
-    void singleFrameCurrentlyAppendsToAbandonedResponse() throws IOException {
-        assertMixedResponse(new byte[]{2, 9, 10});
+    void singleFrameDuringSegmentedResponseClosesStream() throws IOException {
+        assertInterruptedResponse(new byte[]{2, 9, 10});
     }
 
     @Test
-    void replacementFirstFrameCurrentlyAppendsToAbandonedResponse() throws IOException {
-        try (ReaderFixture reader = new ReaderFixture()) {
-            reader.script(new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6},
-                new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14}, new byte[]{0x21, 15, 16});
-            reader.tasks.get(0).run();
-            assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16},
-                reader.bufferedBytes());
-        }
+    void replacementFirstFrameDuringSegmentedResponseClosesStream() throws IOException {
+        assertInterruptedResponse(new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14});
     }
 
-    private static void assertMixedResponse(byte[]... subsequentFrames) throws IOException {
+    private static void assertInterruptedResponse(byte[] interruption) throws IOException {
         try (ReaderFixture reader = new ReaderFixture()) {
-            byte[][] frames = new byte[subsequentFrames.length + 1][];
-            frames[0] = new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6};
-            System.arraycopy(subsequentFrames, 0, frames, 1, subsequentFrames.length);
-            reader.script(frames);
+            reader.script(new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6}, interruption, new byte[]{2, 42, 43});
             reader.tasks.get(0).run();
-            assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6, 9, 10}, reader.bufferedBytes());
+            assertTrue(reader.stream.isClosed());
+            verify(reader.socket, times(2)).read();
+            verify(reader.socket).close();
+            assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, reader.bufferedBytes());
         }
     }
 

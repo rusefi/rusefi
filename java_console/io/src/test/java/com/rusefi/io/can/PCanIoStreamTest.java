@@ -457,35 +457,32 @@ class PCanIoStreamTest {
     }
 
     @Test
-    void singleFrameCurrentlyAppendsToAbandonedResponseInBuffer() {
-        assertReplacementBuffered(new byte[]{1, 2, 3, 4, 5, 6, 9, 10}, new byte[]{2, 9, 10});
+    void singleFrameDuringSegmentedResponseClosesStream() {
+        assertInterruptedResponse(new byte[]{2, 9, 10});
     }
 
     @Test
-    void replacementFirstFrameCurrentlyAppendsToAbandonedResponseInBuffer() {
-        assertReplacementBuffered(new byte[]{1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16},
-            new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14}, new byte[]{0x21, 15, 16});
+    void replacementFirstFrameDuringSegmentedResponseClosesStream() {
+        assertInterruptedResponse(new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14});
     }
 
-    private static void assertReplacementBuffered(byte[] expected, byte[]... replacement) {
+    private static void assertInterruptedResponse(byte[] interruption) {
         ScriptedRawCanPort port = new ScriptedRawCanPort();
+        port.failOnExtraRead = true;
         CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
         port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6})));
-        for (byte[] frame : replacement) {
-            port.frames.add(Optional.of(new ClassicCanFrame(ecu, frame)));
-        }
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, interruption)));
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{2, 42, 43})));
         List<Runnable> readers = new ArrayList<>();
         PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID, () -> readers::add, ms -> {});
-        port.onReceive = () -> {
-            if (port.frames.isEmpty()) {
-                stream.close();
-            }
-        };
         try {
             readers.get(0).run();
+            assertTrue(stream.isClosed());
+            assertEquals(2, port.reads);
+            assertEquals(1, port.closeCalls);
             byte[] buffered = new byte[stream.getDataBuffer().getPendingCount()];
             stream.getDataBuffer().getData(buffered);
-            assertArrayEquals(expected, buffered);
+            assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, buffered);
         } finally {
             stream.close();
         }
