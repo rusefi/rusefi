@@ -25,19 +25,17 @@ public class MetaHelper {
     @NotNull
     static ReaderStateImpl getReaderState(String boardPath) throws IOException {
         List<String> options = FileLinesHelper.readAllLinesWithRoot("/../" + ConfigDefinition.CONFIG_PATH);
-        List<String> boardOptions = FileLinesHelper.readAllLines2(boardPath + "board_config.txt");
+
+        // The first definition wins, so load board overrides before shared defaults.
+        options.add(ConfigDefinition.KEY_PREPEND);
+        options.add(boardPath + "prepend.txt");
 
         options.add(ConfigDefinition.KEY_PREPEND);
         options.add("integration/rusefi_config_shared.txt");
         options.add(ConfigDefinition.KEY_PREPEND);
         options.add("integration/fields_api.txt");
 
-        // add board prepend
-        options.add(ConfigDefinition.KEY_PREPEND);
-        options.add(boardPath + "prepend.txt");
-
         // add board config
-        // TODO: this is not correctly registered, see hack below on "state.getVariableRegistry().register"
         options.add(ConfigDefinition.READFILE_OPTION);
         options.add(BoardConfigStrategy.BOARD_CONFIG_FROM_FILE);
         options.add(boardPath + "board_config.txt");
@@ -52,8 +50,6 @@ public class MetaHelper {
         ReaderStateImpl state = new ReaderStateImpl();
         if (TuneContext.boardPrepend != null)
             state.getVariableRegistry().readPrependValues(TuneContext.boardPrepend, false);
-
-        state.getVariableRegistry().register(BoardConfigStrategy.BOARD_CONFIG_FROM_FILE, String.join("\n", boardOptions));
 
         ConfigDefinition.doJob(totalArgs, state);
         return state;

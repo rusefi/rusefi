@@ -16,6 +16,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.ConfigFieldImpl.unquote;
@@ -34,17 +35,21 @@ public class TuneCanToolTest {
 
     @Test
     public void boardVoltageScaleUsesSharedMultiplier(@TempDir Path board) throws IOException {
-        Files.writeString(board.resolve("prepend.txt"), "#define GEAR_POSITION_COUNT 7\n");
+        Path prepend = board.resolve("prepend.txt");
+        Files.writeString(prepend, "#define GEAR_POSITION_COUNT 7\n");
         Files.writeString(board.resolve("board_config.txt"),
             "uint16_t[GEAR_POSITION_COUNT] autoscale gearPositionVoltage;;\"V\", {1/@@PACK_MULT_VOLTAGE@@}, 0, 0, 5, 3\n");
 
         String previousBoard = TuneCanTool.boardPath;
         try {
             TuneCanTool.boardPath = board.toString() + File.separator;
-            // TODO: Board fields should resolve shared scale constants when the tune metadata is read.
-            IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> TuneCanTool.getReaderState("gearPositionVoltage"));
-            assertEquals("No such variable: [PACK_MULT_VOLTAGE]", error.getCause().getMessage());
+            ConfigField field = TuneCanTool.getReaderState("gearPositionVoltage");
+            assertNotNull(field);
+            assertArrayEquals(new int[]{7}, field.getArraySizes());
+            assertEquals(0.001, field.autoscaleSpecNumber());
+
+            Files.writeString(prepend, "#define PACK_MULT_VOLTAGE 2000\n", StandardOpenOption.APPEND);
+            assertEquals(0.0005, TuneCanTool.getReaderState("gearPositionVoltage").autoscaleSpecNumber());
         } finally {
             TuneCanTool.boardPath = previousBoard;
         }
