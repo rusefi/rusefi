@@ -1,9 +1,11 @@
 package com.rusefi.io.can;
 
+import com.rusefi.binaryprotocol.IncomingDataBuffer;
 import com.rusefi.config.generated.VariableRegistryValues;
 import com.rusefi.ui.StatusConsumer;
 import org.junit.jupiter.api.Test;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +19,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -349,6 +352,9 @@ class PCanIoStreamTest {
         // #10138: close on malformed ISO-TP so a retry cannot mix frames.
         assertEquals(1, received.size());
         assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, received.get(0));
+        byte[] buffered = new byte[stream.getDataBuffer().getPendingCount()];
+        stream.getDataBuffer().getData(buffered);
+        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, buffered);
         assertTrue(openAtCallback.get(0));
         assertTrue(stream.isClosed());
         assertTrue(status.stream().anyMatch(message -> message.contains("decode failed")));
@@ -447,6 +453,66 @@ class PCanIoStreamTest {
         } finally {
             executor.shutdownNow();
             port.close();
+        }
+    }
+
+    @Test
+    void singleFrameCurrentlyAppendsToAbandonedResponseInBuffer() {
+        assertReplacementBuffered(new byte[]{1, 2, 3, 4, 5, 6, 9, 10}, new byte[]{2, 9, 10});
+    }
+
+    @Test
+    void replacementFirstFrameCurrentlyAppendsToAbandonedResponseInBuffer() {
+        assertReplacementBuffered(new byte[]{1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16},
+            new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14}, new byte[]{0x21, 15, 16});
+    }
+
+    private static void assertReplacementBuffered(byte[] expected, byte[]... replacement) {
+        ScriptedRawCanPort port = new ScriptedRawCanPort();
+        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6})));
+        for (byte[] frame : replacement) {
+            port.frames.add(Optional.of(new ClassicCanFrame(ecu, frame)));
+        }
+        List<Runnable> readers = new ArrayList<>();
+        PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID, () -> readers::add, ms -> {});
+        port.onReceive = () -> {
+            if (port.frames.isEmpty()) {
+                stream.close();
+            }
+        };
+        try {
+            readers.get(0).run();
+            byte[] buffered = new byte[stream.getDataBuffer().getPendingCount()];
+            stream.getDataBuffer().getData(buffered);
+            assertArrayEquals(expected, buffered);
+        } finally {
+            stream.close();
+        }
+    }
+
+    @Test
+    void closedStreamCurrentlyLeavesBinaryReadWaitingForMissingByte() throws Exception {
+        PCanIoStream stream = newStream(new EmptyRawCanPort());
+        IncomingDataBuffer buffer = stream.getDataBuffer();
+        CountDownLatch started = new CountDownLatch(1);
+        FutureTask<Byte> read = new FutureTask<>(() -> {
+            started.countDown();
+            return buffer.readByte(30_000);
+        });
+        Thread worker = new Thread(read);
+        worker.start();
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            stream.close();
+            assertThrows(TimeoutException.class, () -> read.get(200, TimeUnit.MILLISECONDS));
+            buffer.markClosed();
+            assertTrue(assertThrows(ExecutionException.class,
+                () -> read.get(5, TimeUnit.SECONDS)).getCause() instanceof EOFException);
+        } finally {
+            buffer.markClosed();
+            stream.close();
+            worker.join(5000);
         }
     }
 

@@ -9,11 +9,67 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * @see IsoTpConnectorTest for opposite
  */
 public class IsoTpCanDecoderTest {
+    private static class SingleFrameBlockDecoder extends TestIsoTpCanDecoder {
+        int clearToSend;
+        int errors;
+
+        @Override
+        protected int flowControlBlockSize() {
+            return 1;
+        }
+
+        @Override
+        protected void onTpFirstFrame() {
+            clearToSend++;
+        }
+
+        @Override
+        protected void onTpDecodeError(String message) {
+            errors++;
+        }
+    }
+
+    @Test
+    void smallFirstFrameCurrentlyDeliversDataAndSendsClearToSend() {
+        SingleFrameBlockDecoder decoder = new SingleFrameBlockDecoder();
+        byte[] frame = {0x10, 3, 1, 2, 3, 0, 0, 0};
+        assertArrayEquals(new byte[]{1, 2, 3}, decoder.decodePacket(frame, frame.length));
+        assertEquals(1, decoder.clearToSend);
+        assertEquals(0, decoder.errors);
+        assertFalse(decoder.isComplete());
+    }
+
+    @Test
+    void headerOnlyConsecutiveFrameCurrentlyConsumesSequenceAndBlockCredit() {
+        assertShortMiddleFrameAccepted(1, new byte[0]);
+    }
+
+    @Test
+    void shortNonFinalConsecutiveFrameCurrentlyConsumesSequenceAndBlockCredit() {
+        assertShortMiddleFrameAccepted(2, new byte[]{7});
+    }
+
+    private static void assertShortMiddleFrameAccepted(int dlc, byte[] expectedChunk) {
+        SingleFrameBlockDecoder decoder = new SingleFrameBlockDecoder();
+        decoder.decodePacket(new byte[]{0x10, 12, 1, 2, 3, 4, 5, 6}, 8);
+        // Only DLC bytes are valid even when the driver supplies a larger backing array.
+        assertArrayEquals(expectedChunk, decoder.decodePacket(new byte[]{0x21, 7, 99, 99, 99, 99, 99, 99}, dlc));
+        assertEquals(2, decoder.clearToSend);
+        byte[] finalFrame = {0x22, 10, 11, 12, 13, 14, 15, 99};
+        int remaining = 6 - expectedChunk.length;
+        assertArrayEquals(Arrays.copyOfRange(finalFrame, 1, remaining + 1),
+            decoder.decodePacket(finalFrame, remaining + 1));
+        assertTrue(decoder.isComplete());
+        assertEquals(0, decoder.errors);
+        assertEquals(2, decoder.clearToSend);
+    }
+
     @Test
     void retransmittedFramesAreDroppedWithoutBreakingTheMessage() {
         class CountingDecoder extends IsoTpCanDecoder {
