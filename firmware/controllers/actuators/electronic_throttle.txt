@@ -7,9 +7,9 @@ struct_no_prefix electronic_throttle_s
 	float targetWithIdlePosition;"target with idle";"%", 1, 0, 0, 100, 2,@@GAUGE_CATEGORY_ETB@@
 	float luaAdjustment;"luaAdjustment";"%", 1, 0, -100, 100, 2,@@GAUGE_CATEGORY_ETB@@
 	float trim;"trim";"%", 1, 0, -100, 100, 2,@@GAUGE_CATEGORY_ETB@@
-	int16_t autoscale adjustedEtbTarget;target with adjustments;"%", 0.01, 0, 0, 100, 2,@@GAUGE_CATEGORY_ETB@@
+	int16_t autoscale adjustedEtbTarget;target with adjustments;"%", {1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 2,@@GAUGE_CATEGORY_ETB@@
 	! final position after rev limiter and min max position clamping
-	int16_t autoscale m_adjustedTarget;final target;"%", 0.01, 0, 0, 100, 2,@@GAUGE_CATEGORY_ETB@@
+	int16_t autoscale m_adjustedTarget;final target;"%", {1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 2,@@GAUGE_CATEGORY_ETB@@
 
 	float m_wastegatePosition;"DC: wastegatePosition";"%", 1,0, 0,3, 2,@@GAUGE_CATEGORY_ETB@@
 
