@@ -8,13 +8,29 @@ import java.awt.*;
  * 2/9/2016
  */
 public class GaugesGrid {
+    /**
+     * Space between neighbouring gauges; dials scale to the smaller cell side, so without it
+     * the rows touch each other on wide windows.
+     */
+    static final int GAP = 16;
+    /**
+     * Space between the outer gauges and the bars above and below (and the side rail).
+     */
+    static final int MARGIN = 12;
+
     public final JPanel panel;
+
     public GaugesGrid(int rows, int cols) {
-        panel = new JPanel(new GridLayout(rows, cols));
+        panel = new JPanel(createLayout(rows, cols));
+        panel.setBorder(BorderFactory.createEmptyBorder(MARGIN, MARGIN, MARGIN, MARGIN));
     }
 
     public void setLayout(int rows, int columns) {
-        panel.setLayout(new GridLayout(rows, columns));
+        panel.setLayout(createLayout(rows, columns));
         panel.removeAll();
+    }
+
+    private static GridLayout createLayout(int rows, int columns) {
+        return new GridLayout(rows, columns, GAP, GAP);
     }
 }
