@@ -368,8 +368,8 @@ struct stft_s
 	uint8_t autoscale deadband;When close to correct AFR, pause correction. This can improve stability by not changing the adjustment if the error is extremely small, but is not required.;"%", 0.1, 0, 0, 3, 1
 
 	int8_t minClt;Minimum coolant temperature before closed loop operation is allowed.;{bitStringValue(unitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 1 : 1.8}, {useMetricOnInterface ? 0 : 17.77777}, {useMetricOnInterface ? -20 : -4}, {useMetricOnInterface ? 100 : 212}, 0
-	uint8_t autoscale minAfr;Below this AFR, correction is paused;"afr", 0.1, 0, 10, 20, 1
-	uint8_t autoscale maxAfr;Above this AFR, correction is paused;"afr", 0.1, 0, 10, 20, 1
+	uint8_t autoscale minAfr;Below this AFR, correction is paused;"afr", {1/@@PACK_MULT_AFR_CFG@@}, 0, 10, 20, 1
+	uint8_t autoscale maxAfr;Above this AFR, correction is paused;"afr", {1/@@PACK_MULT_AFR_CFG@@}, 0, 10, 20, 1
 	uint8_t startupDelay;Time after startup before closed loop operation is allowed.;"seconds", 1, 0, 0, 250, 0
 
 	stft_cell_cfg_s[STFT_CELL_COUNT iterate] cellCfgs;
@@ -1919,7 +1919,7 @@ uint8_t autoscale knockFuelTrim;Maximum Amount of Fuel trim when knock;"%", 1, 0
 	int nitrousMinimumTps;;"", 1, 0, 0, 20000, 0
 	int16_t nitrousMinimumClt;;{bitStringValue(unitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 1 : 1.8}, {useMetricOnInterface ? 0 : 17.77777}, {useMetricOnInterface ? 0 : 32}, {useMetricOnInterface ? @@CLT_UPPER_LIMIT@@ : @@CLT_UPPER_LIMIT@@ * 1.8 + 32}, 0
 	int16_t nitrousMaximumMap;;{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 1 : @@UNITS_KPA_TO_PSI@@}, 0, {useMetricOnInterface ? 0 : 0}, {useMetricOnInterface ? @@MAP_UPPER_LIMIT@@ : @@MAP_UPPER_LIMIT@@ * @@UNITS_KPA_TO_PSI@@}, 0
-	uint8_t autoscale nitrousMaximumAfr;;"afr", 0.1, 0, 10, 20, 1
+	uint8_t autoscale nitrousMaximumAfr;;"afr", {1/@@PACK_MULT_AFR_CFG@@}, 0, 10, 20, 1
 
 	uint16_t nitrousActivationRpm;;"rpm", 1, 0, 0, 20000, 0
 	uint16_t nitrousDeactivationRpm;;"rpm", 1, 0, 0, 20000, 0
@@ -1983,7 +1983,7 @@ struct vvl_s
 	int minimumTps;;"", 1, 0, 0, 20000, 0
     int16_t minimumClt;;{bitStringValue(unitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 1 : 1.8}, {useMetricOnInterface ? 0 : 17.77777}, {useMetricOnInterface ? 0 : 32}, {useMetricOnInterface ? @@CLT_UPPER_LIMIT@@ : @@CLT_UPPER_LIMIT@@ * 1.8 + 32}, 0
     int16_t maximumMap;;{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 1 : @@UNITS_KPA_TO_PSI@@}, 0, {useMetricOnInterface ? 0 : 0}, {useMetricOnInterface ? @@MAP_UPPER_LIMIT@@ : @@MAP_UPPER_LIMIT@@ * @@UNITS_KPA_TO_PSI@@}, 0
-    uint8_t autoscale maximumAfr;;"afr", 0.1, 0, 0, 20, 1
+    uint8_t autoscale maximumAfr;;"afr", {1/@@PACK_MULT_AFR_CFG@@}, 0, 0, 20, 1
 
     uint16_t activationRpm;;"rpm", 1, 0, 0, 20000, 0
     uint16_t deactivationRpm;;"rpm", 1, 0, 0, 20000, 0
@@ -2086,7 +2086,7 @@ float[TMF_RATIO_SIZE x TMF_SIZE] tmfTable;;"", 1, 0, 0, 255, 2
 		float[ETB_BIAS_CURVE_LENGTH] etbBiasValues;PWM bias, open loop component of PID closed loop control;"ETB duty cycle bias", 1, 0, -100, 100, 2
 
         int8_t[ETB_BIAS_CURVE_LENGTH] dcWastegateBiasBins;target Wastegate value, 0 to 100%;"target DC position", 1, 0, 0, 100, 0
-        int16_t[ETB_BIAS_CURVE_LENGTH] autoscale dcWastegateBiasValues;PWM bias, open loop component of PID closed loop control;"DC wastegate duty cycle bias", 0.01, 0, -100, 100, 2
+        int16_t[ETB_BIAS_CURVE_LENGTH] autoscale dcWastegateBiasValues;PWM bias, open loop component of PID closed loop control;"DC wastegate duty cycle bias", {1/@@PACK_MULT_PERCENT@@}, 0, -100, 100, 2
 
 #define IAC_PID_MULT_SIZE 8
 #define IAC_PID_MULT_RPM_SIZE 8
@@ -2431,15 +2431,15 @@ uint16_t[HPFP_COMPENSATION_SIZE] autoscale hpfpCompensationLoadBins;;"cc/lobe", 
 uint8_t[HPFP_COMPENSATION_RPM_SIZE] autoscale hpfpCompensationRpmBins;;"RPM", 50, 0, 0, 12500, 0
 
 uint16_t[HPFP_FUEL_MASS_COMPENSATION_SIZE x HPFP_FUEL_MASS_COMPENSATION_SIZE] autoscale hpfpFuelMassCompensation;;"%", 0.01, 0, 1, 10, 2
-uint16_t[HPFP_FUEL_MASS_COMPENSATION_SIZE] autoscale hpfpFuelMassCompensationFuelMass;;"fuel mass/mg", 0.01, 0, 0, 650, 2
-uint16_t[HPFP_FUEL_MASS_COMPENSATION_SIZE] autoscale hpfpFuelMassCompensationFuelPressure;;"bar", 0.1, 0, 0, 300, 1
+uint16_t[HPFP_FUEL_MASS_COMPENSATION_SIZE] autoscale hpfpFuelMassCompensationFuelMass;;"fuel mass/mg", {1/@@PACK_MULT_FUEL_MASS@@}, 0, 0, 650, 2
+uint16_t[HPFP_FUEL_MASS_COMPENSATION_SIZE] autoscale hpfpFuelMassCompensationFuelPressure;;"bar", {1/@@PACK_MULT_HIGH_PRESSURE@@}, 0, 0, 300, 1
 
 #define FLOW_LINEARIZATION_MASS_SIZE 2
 #define FLOW_LINEARIZATION_PRESSURE_SIZE 2
 
 uint16_t[FLOW_LINEARIZATION_PRESSURE_SIZE x FLOW_LINEARIZATION_MASS_SIZE] autoscale injectorFlowLinearization;;"ms", 0.01, 0, 0, 600, 2
-uint16_t[FLOW_LINEARIZATION_MASS_SIZE] autoscale injectorFlowLinearizationFuelMassBins;;"fuel mass/mg", 0.01, 0, 0, 650, 2
-uint16_t[FLOW_LINEARIZATION_PRESSURE_SIZE] autoscale injectorFlowLinearizationPressureBins;;"bar", 0.1, 0, 0, 300, 1
+uint16_t[FLOW_LINEARIZATION_MASS_SIZE] autoscale injectorFlowLinearizationFuelMassBins;;"fuel mass/mg", {1/@@PACK_MULT_FUEL_MASS@@}, 0, 0, 650, 2
+uint16_t[FLOW_LINEARIZATION_PRESSURE_SIZE] autoscale injectorFlowLinearizationPressureBins;;"bar", {1/@@PACK_MULT_HIGH_PRESSURE@@}, 0, 0, 300, 1
 
 uint16_t[ENGINE_NOISE_CURVE_SIZE] knockNoiseRpmBins;;"RPM", 1, 0, 0, 30000, 0
 int8_t[ENGINE_NOISE_CURVE_SIZE] autoscale knockBaseNoise;Knock sensor output knock detection threshold depending on current RPM.;"dB", 0.5, 0, -64, 10, 1

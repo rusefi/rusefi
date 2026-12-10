@@ -281,7 +281,7 @@ int16_t rpmAcceleration;dRPM;"RPM acceleration/Rate of Change/ROC",1, 0, 0, 5, 2
 
 	int16_t[VE_BLEND_COUNT iterate] autoscale veBlendParameter;;"", 0.1, 0, -1000, 1000, 1
 	uint8_t[VE_BLEND_COUNT iterate] autoscale veBlendBias;;"%", 0.5, 0, 0, 100, 1
-	int16_t[VE_BLEND_COUNT iterate] autoscale veBlendOutput;;"%", 0.01, 0, -50, 50, 2
+	int16_t[VE_BLEND_COUNT iterate] autoscale veBlendOutput;;"%", {1/@@PACK_MULT_PERCENT@@}, 0, -50, 50, 2
 	int16_t[VE_BLEND_COUNT iterate] autoscale veBlendYAxis;;"", 0.1, 0, -1000, 1000, 1
 
 	int16_t autoscale secondVeBlendParameter;;"", 0.1, 0, -1000, 1000, 1
@@ -353,7 +353,7 @@ float mapFast
 	uint16_t autoscale vehicleSpeedKph;@@GAUGE_NAME_VVS@@;"kph",{1/@@PACK_MULT_VSS@@}, 0, 0, 0, 2
 
 ! todo: document if name is odd due to being a magic variable for TS VEAnalyzer integration or not
-	uint16_t autoscale Gego;;"%",0.01,0,50,150,2
+	uint16_t autoscale Gego;;"%",{1/@@PACK_MULT_PERCENT@@},0,50,150,2
 
 	int16_t autoscale oilTemp;;"deg C",{1/@@PACK_MULT_TEMPERATURE@@}, 0, 0, 0, 1
 	int16_t autoscale fuelTemp;;"deg C",{1/@@PACK_MULT_TEMPERATURE@@}, 0, 0, 0, 1

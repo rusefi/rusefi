@@ -3,7 +3,7 @@ set_prefix "Air"
 struct_no_prefix throttle_model_s
 	bit throttleUseWotModel;Throttle model WOT
 
-	int16_t autoscale throttleModelCrossoverAngle;Throttle crossover pos;"%", 0.01, 0, 0, 100, 1
+	int16_t autoscale throttleModelCrossoverAngle;Throttle crossover pos;"%", {1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 1
 
 	float throttleEstimatedFlow;Throttle flow estimate;"g/s", 1, 0, 0, 5, 2
 end_struct
