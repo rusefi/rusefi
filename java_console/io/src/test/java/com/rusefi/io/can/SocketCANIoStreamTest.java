@@ -3,11 +3,13 @@ package com.rusefi.io.can;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.OngoingStubbing;
 import tel.schich.javacan.CanFrame;
+import tel.schich.javacan.CanId;
 import tel.schich.javacan.RawCanChannel;
 
 import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -16,7 +18,6 @@ import java.util.concurrent.TimeUnit;
 
 import static com.rusefi.config.generated.VariableRegistryValues.CAN_ECU_SERIAL_TX_ID;
 import static org.junit.jupiter.api.Assertions.*;
-import static tel.schich.javacan.CanId.EFF_FLAG;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -160,12 +161,21 @@ class SocketCANIoStreamTest {
     }
 
     @Test
-    void extendedDataFrameCurrentlyEntersStandardTuningBuffer() throws IOException {
+    void onlyStandardClassicDataFramesEnterTuningBuffer() throws IOException {
         try (ReaderFixture reader = new ReaderFixture()) {
-            when(reader.socket.read()).thenReturn(CanFrame.create(EFF_FLAG | CAN_ECU_SERIAL_TX_ID,
-                CanFrame.FD_NO_FLAGS, new byte[]{1, 42})).thenThrow(new IOException("end of test input"));
+            byte[] other = {1, 42};
+            CanFrame announcement = CanFrame.createExtended(CanTuningAnnouncement.ADDRESS.getId(),
+                CanFrame.FD_NO_FLAGS, new byte[]{0x20, 7, 0, 0, 0x10, 7, 0, 0});
+            when(reader.socket.read()).thenReturn(
+                CanFrame.createExtended(CAN_ECU_SERIAL_TX_ID, CanFrame.FD_NO_FLAGS, other),
+                CanFrame.createRaw(CanId.RTR_FLAG | CAN_ECU_SERIAL_TX_ID, CanFrame.FD_NO_FLAGS, other, 0, other.length),
+                CanFrame.createRaw(CanId.ERR_FLAG | CAN_ECU_SERIAL_TX_ID, CanFrame.FD_NO_FLAGS, other, 0, other.length),
+                CanFrame.create(CAN_ECU_SERIAL_TX_ID, CanFrame.FD_NO_FLAGS, Arrays.copyOf(other, 12)),
+                announcement,
+                CanFrame.create(CAN_ECU_SERIAL_TX_ID, CanFrame.FD_NO_FLAGS, new byte[]{1, 43}))
+                .thenThrow(new IOException("end of test input"));
             reader.tasks.get(0).run();
-            assertArrayEquals(new byte[]{42}, reader.bufferedBytes());
+            assertArrayEquals(new byte[]{43}, reader.bufferedBytes());
         }
     }
 
@@ -183,19 +193,10 @@ class SocketCANIoStreamTest {
 
     @Test
     void clearToSendArrivingDuringFirstFrameWriteReleasesSender() throws IOException {
-        assertClearToSendReleasesSender(CAN_ECU_SERIAL_TX_ID);
-    }
-
-    @Test
-    void extendedClearToSendCurrentlyReleasesStandardIdWriter() throws IOException {
-        assertClearToSendReleasesSender(EFF_FLAG | CAN_ECU_SERIAL_TX_ID);
-    }
-
-    private static void assertClearToSendReleasesSender(int rawId) throws IOException {
         RawCanChannel socket = mock(RawCanChannel.class);
         SocketCANIoStream stream = new SocketCANIoStream(socket, mock(ExecutorService.class));
         try {
-            when(socket.read()).thenReturn(CanFrame.create(rawId,
+            when(socket.read()).thenReturn(CanFrame.create(CAN_ECU_SERIAL_TX_ID,
                 CanFrame.FD_NO_FLAGS, new byte[]{0x30, 0, 0}));
             when(socket.write(any(CanFrame.class))).thenAnswer(call -> {
                 stream.readOnePacket(bytes -> { throw new AssertionError("CTS reached the input buffer"); });
@@ -205,6 +206,25 @@ class SocketCANIoStreamTest {
             verify(socket, times(2)).write(any(CanFrame.class));
         } finally {
             stream.close();
+        }
+    }
+
+    @Test
+    void extendedClearToSendCannotReleaseStandardIdWriter() throws IOException {
+        try (ReaderFixture reader = new ReaderFixture()) {
+            when(reader.socket.read()).thenReturn(
+                CanFrame.createExtended(CAN_ECU_SERIAL_TX_ID, CanFrame.FD_NO_FLAGS, new byte[]{0x30, 0, 0}),
+                CanFrame.create(CAN_ECU_SERIAL_TX_ID, CanFrame.FD_NO_FLAGS, new byte[]{0x32, 0, 0}));
+            when(reader.socket.write(any(CanFrame.class))).thenAnswer(call -> {
+                reader.stream.readOnePacket(reader.stream.getDataBuffer()::addData);
+                reader.stream.readOnePacket(reader.stream.getDataBuffer()::addData);
+                return reader.socket;
+            }).thenReturn(reader.socket);
+            // The standard abort should determine the result even though an extended CTS arrived first.
+            IOException failure = assertThrows(IOException.class, () -> reader.stream.write(new byte[11]));
+            assertEquals("ECU aborted ISO-TP transfer", failure.getMessage());
+            verify(reader.socket).write(any(CanFrame.class));
+            assertArrayEquals(new byte[0], reader.bufferedBytes());
         }
     }
 }

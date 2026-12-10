@@ -3,7 +3,6 @@ package com.rusefi.io.can;
 import com.devexperts.logging.Logging;
 import com.opensr5.io.DataListener;
 import com.rusefi.binaryprotocol.IncomingDataBuffer;
-import com.rusefi.uds.CanConnector;
 import com.rusefi.util.HexBinary;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.can.isotp.IsoTpCanDecoder;
@@ -12,6 +11,7 @@ import com.rusefi.io.can.isotp.DefaultFlowControl;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.tcp.BinaryProtocolServer;
 import org.jetbrains.annotations.Nullable;
+import tel.schich.javacan.CanFrame;
 import tel.schich.javacan.RawCanChannel;
 
 import java.io.IOException;
@@ -114,22 +114,25 @@ public class SocketCANIoStream extends AbstractIoStream {
     }
 
     void readOnePacket(DataListener listener) throws IOException {
-        CanConnector.CanPacket rx = SocketCANHelper.read(socket);
-        // A 29-bit value: only an extended frame can carry this ID.
-        if (rx.id() == CanTuningAnnouncement.ADDRESS.getId()) {
-            tuningAnnouncement.onFrame(rx.payload());
+        CanFrame rx = SocketCANHelper.readFrame(socket);
+        if (rx.isRemoteTransmissionRequest() || rx.isError() || rx.isFDFrame()) {
             return;
         }
-        if (rx.id() != CAN_ECU_SERIAL_TX_ID) {
+        if (CanTuningAnnouncement.isAnnouncement(rx.getId(), rx.isExtended())) {
+            tuningAnnouncement.onFrame(SocketCANHelper.payloadOf(rx));
+            return;
+        }
+        if (rx.isExtended() || rx.getId() != CAN_ECU_SERIAL_TX_ID) {
             if (log.debugEnabled()) {
-                log.debug(String.format("Skipping CAN ID 0x%X, expected 0x%X", rx.id(), CAN_ECU_SERIAL_TX_ID));
+                log.debug(String.format("Skipping raw CAN ID 0x%X, expected standard ID 0x%X", rx.getRawId(), CAN_ECU_SERIAL_TX_ID));
             }
             return;
         }
-        if (isoTpConnector.acceptFlowControl(rx.payload())) {
+        byte[] payload = SocketCANHelper.payloadOf(rx);
+        if (isoTpConnector.acceptFlowControl(payload)) {
             return;
         }
-        byte[] decode = canDecoder.decodePacket(rx.payload());
+        byte[] decode = canDecoder.decodePacket(payload, payload.length);
         listener.onDataArrived(decode);
     }
 

@@ -89,13 +89,23 @@ public class SocketCANHelper {
         }
     }
 
-    public static CanConnector.CanPacket read(RawCanChannel socket) throws IOException {
+    static CanFrame readFrame(RawCanChannel socket) throws IOException {
         CanFrame rx = socket.read();
         if (log.debugEnabled()) {
             log.debug(String.format("Received CAN ID 0x%X", rx.getId()));
         }
+        return rx;
+    }
+
+    static byte[] payloadOf(CanFrame rx) {
         byte[] raw = new byte[rx.getDataLength()];
         rx.getData(raw, 0, raw.length);
+        return raw;
+    }
+
+    public static CanConnector.CanPacket read(RawCanChannel socket) throws IOException {
+        CanFrame rx = readFrame(socket);
+        byte[] raw = payloadOf(rx);
         return new CanConnector.CanPacket() {
             @Override
             public int id() {
