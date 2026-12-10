@@ -53,6 +53,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
     /** The settings menu and the room in its header for the grip; null on a tab without one. */
     private JComponent menu;
     private JComponent menuSlot;
+    private java.util.function.Consumer<ViewSettings.Edge> moveMenu;
     private boolean menuHovered;
     private boolean menuDragged;
 
@@ -242,10 +243,14 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         return SwingUtilities.convertRectangle(box.getParent(), box.getBounds(), layer);
     }
 
-    /** Lets the settings menu be dragged to the other side; its grip shows in {@code slot} while over the menu. */
-    public void setMenu(JComponent menu, JComponent slot) {
+    /**
+     * Lets the settings menu be dragged to the other side; its grip shows in {@code slot} while over the
+     * menu, and a drop on the left or right edge calls {@code moveTo} with that edge.
+     */
+    public void setMenu(JComponent menu, JComponent slot, java.util.function.Consumer<ViewSettings.Edge> moveTo) {
         this.menu = menu;
         this.menuSlot = slot;
+        this.moveMenu = moveTo;
     }
 
     /** The grip's slot in layer coordinates when {@code point} is over the settings menu. */
@@ -255,6 +260,11 @@ public final class StripDragLayer extends LayerUI<JComponent> {
             return null;
         }
         return SwingUtilities.convertRectangle(menuSlot.getParent(), menuSlot.getBounds(), layer);
+    }
+
+    /** The settings menu's grip is being dragged. */
+    boolean isMenuDragged() {
+        return menuDragged;
     }
 
     private boolean isDragging() {
@@ -296,8 +306,8 @@ public final class StripDragLayer extends LayerUI<JComponent> {
             target = null;
             layer.repaint();
             // anywhere but a side leaves the menu where it is
-            if (side != null) {
-                view.setMenuSide(side);
+            if (side != null && moveMenu != null) {
+                moveMenu.accept(side);
             }
             return;
         }

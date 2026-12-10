@@ -15,6 +15,7 @@ import com.rusefi.ui.widgets.GaugeMenuSearch;
 import com.rusefi.ui.widgets.SensorGauge;
 import com.rusefi.ui.widgets.tune.IndicatorStrip;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
+import com.rusefi.ui.widgets.tune.MainMenuTreeWidget;
 import com.rusefi.ui.widgets.tune.TuneControlIcons;
 import com.rusefi.ui.widgets.tune.TuningToolbarWidget;
 import org.jetbrains.annotations.NotNull;
@@ -29,6 +30,8 @@ import java.awt.*;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.Map;
 import java.util.Collections;
@@ -70,6 +73,7 @@ public class GaugesPanel {
     static final String LOAD_LAYOUT = "Load layout…";
     static final String RESET = "Reset layout…";
     static final String INDICATORS = "Indicators";
+    static final int MENU_WIDTH = 260;
     static final String INDICATORS_HIDDEN =
         "The indicators are hidden. Go to View > Indicators to show them.";
 
@@ -126,7 +130,7 @@ public class GaugesPanel {
     /** Hold the indicator strip while it is docked at the left or right of the gauges. */
     private final StripBar westBar = new StripBar(BoxLayout.X_AXIS);
     private final StripBar eastBar = new StripBar(BoxLayout.X_AXIS);
-    private final Runnable viewListener = this::placeIndicators;
+    private final Runnable viewListener = this::applyViewSettings;
     /** {@link #content} under the strips' grip and drop zones; what the tab shows. */
     private final JLayer<JComponent> dragLayer;
     /** This tab's copy of the indicator strip, as the window of a detached strip sees it. */
@@ -146,6 +150,18 @@ public class GaugesPanel {
             return (StripDragLayer) dragLayer.getUI();
         }
     };
+    /** The Tuning tab's page menu; a page picked here opens in its own window over the gauges. */
+    private final MainMenuTreeWidget settingsMenu;
+    /** The settings menu and the gauges; which one is left follows View > Gauges settings menu. */
+    private final SideMenuSplit menuSplit;
+    /** Pinned beside the gauges, or waiting at the edge to slide out over them [tag:auto_hide_menu]. */
+    private final AutoHideMenu autoHideMenu;
+    /** Opens a page (and a setting on it, or null) in a settings window; null until the console sets it. */
+    private BiConsumer<String, String> pageOpener;
+    /** The page last opened from the menu, for a search result that then names a setting on it. */
+    private String openedPage;
+    /** Greys out the pages the edited tune turns off, as the Tuning tab's menu does. */
+    private final Consumer<com.opensr5.ConfigurationImage> menuRefresher;
     private RpmLabel rpmLabel;
     private boolean active;
 
@@ -170,17 +186,35 @@ public class GaugesPanel {
         toolbar = createTopPanel();
         content.add(toolbar, BorderLayout.NORTH);
         showLayout();
-        content.add(layoutArea, BorderLayout.CENTER);
+        settingsMenu = new MainMenuTreeWidget(uiContext);
+        settingsMenu.setOnSelect(page -> openPage(page.getKey(), null));
+        settingsMenu.setOnSelectField(field -> openPage(openedPage, field));
+        menuRefresher = settingsMenu::refreshExpressions;
+        uiContext.addConfigImageListener(menuRefresher);
+        JComponent menu = settingsMenu.getContentPane();
+        menu.setMinimumSize(new Dimension(180, 0));
+        layoutArea.setMinimumSize(new Dimension(0, 0));
+        // [tag:menu_side_width] a wider window grows the gauges, never the menu
+        menuSplit = new SideMenuSplit(menu, layoutArea, MENU_WIDTH, settingsMenu::setSeparatorOnRight);
+        menuSplit.getSplitPane().setBorder(BorderFactory.createEmptyBorder());
+        autoHideMenu = new AutoHideMenu(uiContext.viewSettings, ViewSettings.Menu.GAUGES, menuSplit, menu, layoutArea);
+        settingsMenu.addHeaderButton(autoHideMenu.getPinButton());
+        content.add(autoHideMenu.getComponent(), BorderLayout.CENTER);
         int rightInset = JoinedButtons.ROW_END_INSET - JoinedButtons.ROW_GAP;
         southBar.setBorder(BorderFactory.createEmptyBorder(6, 0, 6, rightInset));
         content.add(southBar, BorderLayout.SOUTH);
         content.add(westBar, BorderLayout.WEST);
         content.add(eastBar, BorderLayout.EAST);
         uiContext.viewSettings.addListener(viewListener);
-        placeIndicators();
+        applyViewSettings();
         // [tag:strip_drag] the indicator strip's grip and drop zones cover the whole tab
         dragLayer = StripDragLayer.wrap(content, uiContext.viewSettings, uiContext.stripWindows,
             () -> Collections.singletonMap(ViewSettings.Strip.INDICATORS, indicatorStrip.getContent()));
+        // the settings menu's grip, in its header, moves it to the other side
+        ((StripDragLayer) dragLayer.getUI()).setMenu(menu, settingsMenu.getGripSlot(),
+            side -> uiContext.viewSettings.setMenuSide(ViewSettings.Menu.GAUGES, side));
+        // a slid-out menu stays out while its grip is dragged
+        autoHideMenu.setKeepOpen(((StripDragLayer) dragLayer.getUI())::isMenuDragged);
         // [tag:strip_window] a detached indicator strip may move into its window
         uiContext.stripWindows.register(ViewSettings.Strip.INDICATORS, indicatorsHost);
     }
@@ -227,6 +261,11 @@ public class GaugesPanel {
         // placeIndicators adds it to the toolbar or the bottom bar
         indicatorStrip.getContent().setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
         return toolbar;
+    }
+
+    private void applyViewSettings() {
+        placeIndicators();
+        autoHideMenu.apply();
     }
 
     /** Docks the indicator strip where View > Indicators position says: under the command bar, or at an edge. */
@@ -674,6 +713,46 @@ public class GaugesPanel {
         return dragLayer;
     }
 
+    /**
+     * Where a page picked in the settings menu goes: the console opens it in a settings window, as Ctrl+K
+     * does. Until this is set, picking a page does nothing.
+     */
+    public void setSettingsPageOpener(BiConsumer<String, String> pageOpener) {
+        this.pageOpener = pageOpener;
+    }
+
+    private void openPage(String pageKey, String fieldKey) {
+        if (pageKey == null) {
+            return;
+        }
+        openedPage = pageKey;
+        // the page opens in its own window; a slid-out menu makes way for it
+        autoHideMenu.close();
+        if (pageOpener != null) {
+            pageOpener.accept(pageKey, fieldKey);
+        }
+    }
+
+    MainMenuTreeWidget getSettingsMenuForTests() {
+        return settingsMenu;
+    }
+
+    JSplitPane getMenuSplitForTests() {
+        return menuSplit.getSplitPane();
+    }
+
+    int getMenuWidthForTests() {
+        return menuSplit.getMenuWidth();
+    }
+
+    AutoHideMenu getAutoHideMenuForTests() {
+        return autoHideMenu;
+    }
+
+    StripDragLayer getDragLayerForTests() {
+        return (StripDragLayer) dragLayer.getUI();
+    }
+
     /** The panel inside the drag layer: toolbar at the top, gauges in the middle, strips at the edges. */
     JPanel getDockAreaForTests() {
         return content;
@@ -690,6 +769,7 @@ public class GaugesPanel {
     }
 
     public void destroy() {
+        autoHideMenu.close();
         for (GaugesGridElement element : gaugeElements) {
             element.destroy();
         }
@@ -697,6 +777,7 @@ public class GaugesPanel {
         freeArea.destroy();
         rpmDemandToken.remove();
         uiContext.viewSettings.removeListener(viewListener);
+        uiContext.removeConfigImageListener(menuRefresher);
         uiContext.stripWindows.unregister(ViewSettings.Strip.INDICATORS, indicatorsHost);
         indicatorStrip.destroy();
         rpmLabel.destroy();

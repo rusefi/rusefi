@@ -19,6 +19,23 @@ public class ViewSettings {
     /** Which side of the Tuning tab the settings menu is on; left unless the user chose right. */
     static final String MENU_SIDE_KEY = "settings_menu_side";
 
+    /** The settings menus, each on its own side. */
+    public enum Menu {
+        /** The Tuning tab's page menu. */
+        TUNING(MENU_SIDE_KEY, null),
+        /** The Gauges tab's copy of it, hidden at the edge until pinned. */
+        GAUGES("gauges_menu_side", "gauges_menu_pinned");
+
+        private final String sideKey;
+        /** Null for a menu that is always shown. */
+        private final String pinnedKey;
+
+        Menu(String sideKey, String pinnedKey) {
+            this.sideKey = sideKey;
+            this.pinnedKey = pinnedKey;
+        }
+    }
+
     public enum Part {
         /** The row of text gauges at the top of the Tuning tab. */
         TUNING_GAUGES("tuning_gauges");
@@ -196,21 +213,53 @@ public class ViewSettings {
 
     /** The Tuning tab's settings menu: {@link Edge#LEFT} or {@link Edge#RIGHT}. */
     public Edge getMenuSide() {
-        String stored = config.getProperty(MENU_SIDE_KEY, null);
-        return stored != null && Edge.RIGHT.name().equalsIgnoreCase(stored.trim()) ? Edge.RIGHT : Edge.LEFT;
+        return getMenuSide(Menu.TUNING);
     }
 
     public void setMenuSide(Edge side) {
+        setMenuSide(Menu.TUNING, side);
+    }
+
+    /** Which side of its tab a settings menu is on: {@link Edge#LEFT} (the default) or {@link Edge#RIGHT}. */
+    public Edge getMenuSide(Menu menu) {
+        String stored = config.getProperty(menu.sideKey, null);
+        return stored != null && Edge.RIGHT.name().equalsIgnoreCase(stored.trim()) ? Edge.RIGHT : Edge.LEFT;
+    }
+
+    public void setMenuSide(Menu menu, Edge side) {
         if (!side.isSide()) {
             throw new IllegalArgumentException("the settings menu goes left or right, not " + side);
         }
-        if (side == getMenuSide()) {
+        if (side == getMenuSide(menu)) {
             return;
         }
         if (side == Edge.LEFT) {
-            config.getConfig().remove(MENU_SIDE_KEY);
+            config.getConfig().remove(menu.sideKey);
         } else {
-            config.setProperty(MENU_SIDE_KEY, side.name().toLowerCase(Locale.ROOT));
+            config.setProperty(menu.sideKey, side.name().toLowerCase(Locale.ROOT));
+        }
+        fireChanged();
+    }
+
+    /**
+     * Whether a settings menu stays open beside its tab's content. An unpinned menu waits at the edge and
+     * slides out over the content while the mouse is on it. The Tuning tab's menu is always pinned.
+     */
+    public boolean isMenuPinned(Menu menu) {
+        return menu.pinnedKey == null || config.getBoolProperty(menu.pinnedKey, false);
+    }
+
+    public void setMenuPinned(Menu menu, boolean pinned) {
+        if (menu.pinnedKey == null) {
+            throw new IllegalArgumentException(menu + " is always pinned");
+        }
+        if (pinned == isMenuPinned(menu)) {
+            return;
+        }
+        if (pinned) {
+            config.setBoolProperty(menu.pinnedKey, true);
+        } else {
+            config.getConfig().remove(menu.pinnedKey);
         }
         fireChanged();
     }
@@ -233,7 +282,7 @@ public class ViewSettings {
 
     /**
      * Puts every strip back at the top with its default width (closing any strip window and forgetting
-     * its place), the settings menu on the left, and shows every part; the indicator strip's own flag is
+     * its place), the settings menus on the left, and shows every part; the indicator strip's own flag is
      * the caller's.
      */
     public void resetLayout() {
@@ -246,7 +295,12 @@ public class ViewSettings {
         for (Part part : Part.values()) {
             changed |= config.getConfig().remove(part.key) != null;
         }
-        changed |= config.getConfig().remove(MENU_SIDE_KEY) != null;
+        for (Menu menu : Menu.values()) {
+            changed |= config.getConfig().remove(menu.sideKey) != null;
+            if (menu.pinnedKey != null) {
+                changed |= config.getConfig().remove(menu.pinnedKey) != null;
+            }
+        }
         if (changed) {
             fireChanged();
         }

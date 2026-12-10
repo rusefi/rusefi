@@ -25,6 +25,7 @@ class ViewMenuResetLayoutTest {
         settings.setWindowBounds(ViewSettings.Strip.TUNING_GAUGES, new Rectangle(10, 10, 300, 300));
         settings.setShown(ViewSettings.Part.TUNING_GAUGES, false);
         settings.setMenuSide(ViewSettings.Edge.RIGHT);
+        settings.setMenuSide(ViewSettings.Menu.GAUGES, ViewSettings.Edge.RIGHT);
         context.indicatorStripSettings.setStripVisible(false);
 
         MainFrame.resetViewLayout(context);
@@ -33,7 +34,9 @@ class ViewMenuResetLayoutTest {
             assertEquals(ViewSettings.Edge.TOP, settings.getEdge(s));
             assertNull(settings.getWindowBounds(s));
         }
-        assertEquals(ViewSettings.Edge.LEFT, settings.getMenuSide());
+        for (ViewSettings.Menu menu : ViewSettings.Menu.values()) {
+            assertEquals(ViewSettings.Edge.LEFT, settings.getMenuSide(menu));
+        }
         assertTrue(settings.isShown(ViewSettings.Part.TUNING_GAUGES));
         assertTrue(context.indicatorStripSettings.isStripVisible());
         assertTrue(view.getConfig().isEmpty(), "nothing but defaults, so nothing stored");

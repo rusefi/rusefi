@@ -33,6 +33,8 @@ public class MainMenuTreeWidget {
     private final JTextField searchField = new JTextField();
     /** Room at the header's end where the Tuning tab shows the grip that moves the menu [tag:strip_drag]. */
     private final JComponent gripSlot = new JPanel();
+    /** The header's buttons, right of the search field; the grip slot comes last. */
+    private final JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
     private boolean isUpdatingModel = false;
     private boolean isProcessingSearchSelection = false;
     private Consumer<SubMenuModel> onSelect;
@@ -79,7 +81,6 @@ public class MainMenuTreeWidget {
             }
         });
 
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         buttonPanel.setOpaque(false);
         JButton expandAll = new JButton(TuningStyle.FoldIcon.EXPAND_ALL);
         expandAll.setToolTipText("Expand All");
@@ -306,6 +307,12 @@ public class MainMenuTreeWidget {
 
     public JComponent getGripSlot() {
         return gripSlot;
+    }
+
+    /** Adds a button to the header, after expand / collapse and before the grip. */
+    public void addHeaderButton(JComponent button) {
+        buttonPanel.add(button, buttonPanel.getComponentCount() - 1);
+        buttonPanel.revalidate();
     }
 
     public JPanel getContentPane() {

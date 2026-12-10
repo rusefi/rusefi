@@ -725,6 +725,16 @@ console live data tab is broken #8402
                     tuningHolder[0].getTuneImage());
             }, (pageKey, fieldKey) -> tuningHolder[0].openSettingsWindow(consoleFrame, pageKey, fieldKey));
             settingsSearchBox.setVisible(true);
+            if (gaugesPanel != null) {
+                // the Gauges tab's settings menu opens pages the same way
+                gaugesPanel.setSettingsPageOpener((pageKey, fieldKey) -> {
+                    if (deviceSessionManager.getState() == SessionState.FLASHING) {
+                        return;
+                    }
+                    buildTuning.run();
+                    tuningHolder[0].openSettingsWindow(consoleFrame, pageKey, fieldKey);
+                });
+            }
 
             // Restore detached calibration windows even when another tab was selected at exit.
             if (getConfig().getRoot().getChild("tuning").getChild(
