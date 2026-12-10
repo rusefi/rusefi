@@ -59,10 +59,6 @@ void wrapAngle(angle_t& angle, const char* msg, ObdCode code) {
 	}
 }
 
-TriggerWaveform::TriggerWaveform() {
-	initialize(OM_NONE, SyncEdge::Rise);
-}
-
 void TriggerWaveform::initialize(operation_mode_e p_operationMode, SyncEdge p_syncEdge) {
 	operationMode = p_operationMode;
 	syncEdge = p_syncEdge;
@@ -92,10 +88,10 @@ void TriggerWaveform::initialize(operation_mode_e p_operationMode, SyncEdge p_sy
 	wave.waveCount = TRIGGER_INPUT_PIN_COUNT;
 	wave.phaseCount = 0;
 	previousAngle = 0;
-	setArrayValues(isRiseEvent, 0);
+	std::fill_n(isRiseEvent, capacity, false);
 #if EFI_UNIT_TEST
-	memset(triggerSignalIndeces, 0, sizeof(triggerSignalIndeces));
-	memset(&triggerSignalStates, 0, sizeof(triggerSignalStates));
+	std::fill_n(triggerSignalIndeces, capacity, TriggerWheel::T_PRIMARY);
+	std::fill_n(triggerSignalStates, capacity, TriggerValue::FALL);
 	knownOperationMode = true;
 #endif // EFI_UNIT_TEST
 }
@@ -276,6 +272,14 @@ void TriggerWaveform::addEventAngle(angle_t angle, TriggerValue const state, Tri
 void TriggerWaveform::addEvent(angle_t angle, TriggerValue const state, TriggerWheel const channelIndex) {
 	efiAssertVoid(ObdCode::CUSTOM_OMODE_UNDEF, operationMode != OM_NONE, "operationMode not set");
 
+	if (wave.phaseCount >= capacity) {
+		if (!shapeDefinitionError) {
+			setShapeDefinitionError(true);
+			warning(ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG, "Trigger waveform exceeds %u edges", capacity);
+		}
+		return;
+	}
+
 	if (channelIndex == TriggerWheel::T_SECONDARY) {
 		needSecondTriggerInput = true;
 	}
@@ -287,7 +291,6 @@ void TriggerWaveform::addEvent(angle_t angle, TriggerValue const state, TriggerW
 #endif
 
 #if EFI_UNIT_TEST
-	assertIsInBounds(wave.phaseCount, triggerSignalIndeces, "trigger shape overflow");
 	triggerSignalIndeces[wave.phaseCount] = channelIndex;
 	triggerSignalStates[wave.phaseCount] = state;
 #endif // EFI_UNIT_TEST
@@ -913,11 +916,14 @@ void TriggerWaveform::initializeTriggerWaveform(operation_mode_e triggerOperatio
 	 * Feb 2019 suggestion: it would be an improvement to remove 'expectedEventCount' logic from 'addEvent'
 	 * and move it here, after all events were added.
 	 */
-	calculateExpectedEventCounts();
 	version++;
 
 	if (!shapeDefinitionError) {
+		calculateExpectedEventCounts();
 		wave.checkSwitchTimes(getCycleDuration());
+	} else if (!isCrankWheel) {
+		// Keep the stimulator from emitting an incomplete auxiliary waveform.
+		wave.phaseCount = 0;
 	}
 }
 

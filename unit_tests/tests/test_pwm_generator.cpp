@@ -27,6 +27,30 @@ static void assertNextEvent(const char *msg, int expectedPinState, TestExecutor 
 	ASSERT_EQ(1,  executor->size()) << "PWM_test: queue.size";
 }
 
+TEST(PwmGenerator, reconfiguredWaveformRestartsAndRecoversFromEmpty) {
+	setTimeNowUs(0);
+	PwmConfig pwm;
+	MultiChannelStateSequenceWithData<4> wave;
+	pwm.multiChannelStateSequence = &wave;
+	pwm.setFrequency(1000);
+	wave.phaseCount = 2;
+	wave.setSwitchTime(0, 0.5f);
+	wave.setSwitchTime(1, 1);
+
+	// The next scheduled edge belonged to the previous, longer waveform.
+	pwm.safe.phaseIndex = 3;
+	EXPECT_EQ(US2NT(500), pwm.togglePwmState());
+	EXPECT_EQ(1, pwm.safe.phaseIndex);
+
+	wave.phaseCount = 0;
+	EXPECT_EQ(MS2NT(NAN_FREQUENCY_SLEEP_PERIOD_MS), pwm.togglePwmState());
+	EXPECT_EQ(0, pwm.safe.phaseIndex);
+
+	setTimeNowUs(1000);
+	wave.phaseCount = 2;
+	EXPECT_EQ(US2NT(1500), pwm.togglePwmState());
+}
+
 static void test100dutyCycle() {
 	printf("*************************************** test100dutyCycle\r\n");
 

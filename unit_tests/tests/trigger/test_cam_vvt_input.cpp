@@ -303,6 +303,42 @@ TEST(trigger, auxiliaryCamStores32EdgesThenReconfigures) {
 	EXPECT_FLOAT_EQ(720, cam.getSwitchAngle(1));
 }
 
+TEST(trigger, auxiliaryCamCapacityAndRecovery) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	auto& cam = engine->triggerCentral.vvtShape[0];
+	cam.initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::RiseOnly);
+	constexpr size_t limit = VVT_TRIGGER_PHASE_MAX_COUNT;
+	for (size_t i = 0; i < limit; i++) {
+		cam.addEvent(float(i + 1) / (limit + 1), i % 2 ? TriggerValue::FALL : TriggerValue::RISE);
+	}
+	ASSERT_FALSE(cam.shapeDefinitionError);
+	ASSERT_EQ(limit, cam.getSize());
+	const auto lastAngle = cam.getSwitchAngle(limit - 1);
+	const auto warnings = eth.getWarningCounter();
+
+	cam.addEvent(1, TriggerValue::RISE, TriggerWheel::T_SECONDARY);
+	EXPECT_TRUE(cam.shapeDefinitionError);
+	EXPECT_EQ(warnings + 1, eth.getWarningCounter());
+	EXPECT_EQ(limit, cam.getSize());
+	EXPECT_EQ(lastAngle, cam.getSwitchAngle(limit - 1));
+	EXPECT_EQ(0u, cam.expectedEventCount[1]);
+	EXPECT_FALSE(cam.needSecondTriggerInput);
+
+	// Finalizing an oversized custom cam disables it for decoding and stimulation.
+	trigger_config_s oversized{};
+	oversized.type = trigger_type_e::TT_TOOTHED_WHEEL;
+	oversized.customTotalToothCount = limit / 2 + 1;
+	cam.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, oversized, false);
+	EXPECT_TRUE(cam.shapeDefinitionError);
+	EXPECT_EQ(0u, cam.getSize());
+
+	engineConfiguration->vvtMode[0] = VVT_SINGLE_TOOTH;
+	engine->updateTriggerConfiguration();
+	EXPECT_FALSE(cam.shapeDefinitionError);
+	ASSERT_EQ(2u, cam.getSize());
+	EXPECT_FLOAT_EQ(720, cam.getSwitchAngle(1));
+}
+
 TEST(trigger, auxiliaryCamWaveformEdgeCounts) {
 	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
 	constexpr struct {

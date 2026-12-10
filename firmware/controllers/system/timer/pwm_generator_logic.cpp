@@ -204,6 +204,13 @@ efitick_t PwmConfig::togglePwmState() {
 	efiPrintf("period=%.2f safe.period=%.2f", period, safe.periodNt);
 #endif
 
+	// Trigger stimulation reads a live waveform that can shrink or be cleared on reconfiguration.
+	if (mode == PM_NORMAL && multiChannelStateSequence->phaseCount == 0) {
+		safe.phaseIndex = 0;
+		forceCycleStart = true;
+		return getTimeNowNt() + MS2NT(NAN_FREQUENCY_SLEEP_PERIOD_MS);
+	}
+
 	if (std::isnan(periodNt)) {
 		// NaN period means PWM is paused, we also set the pin low
 		if (m_stateChangeCallback) {
@@ -212,8 +219,7 @@ efitick_t PwmConfig::togglePwmState() {
 
 		return getTimeNowNt() + MS2NT(NAN_FREQUENCY_SLEEP_PERIOD_MS);
 	}
-	if (mode != PM_NORMAL) {
-		// in case of ZERO or FULL we are always at starting index
+	if (mode != PM_NORMAL || safe.phaseIndex >= multiChannelStateSequence->phaseCount) {
 		safe.phaseIndex = 0;
 	}
 

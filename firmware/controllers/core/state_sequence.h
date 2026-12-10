@@ -73,8 +73,15 @@ public:
 	uint16_t waveCount = 0; // Number of waveforms
 };
 
+class MutableMultiChannelStateSequence : public MultiChannelStateSequence {
+public:
+	virtual void reset() = 0;
+	virtual void setSwitchTime(int phaseIndex, float value) = 0;
+	virtual void setChannelState(int channelIndex, int phaseIndex, pin_state_t state) = 0;
+};
+
 template<unsigned max_phase>
-class MultiChannelStateSequenceWithData : public MultiChannelStateSequence {
+class MultiChannelStateSequenceWithData : public MutableMultiChannelStateSequence {
 public:
 	float getSwitchTime(int phaseIndex) const override {
 		return switchTimes[phaseIndex];
@@ -88,17 +95,17 @@ public:
 		return ((waveForm[phaseIndex] >> channelIndex) & 1) ? TriggerValue::RISE : TriggerValue::FALL;
 	}
 
-	void reset() {
+	void reset() override {
 		waveCount = 0;
 		memset(switchTimes, 0, sizeof(switchTimes));
 		memset(waveForm, 0, sizeof(waveForm));
 	}
 
-	void setSwitchTime(const int phaseIndex, const float value) {
+	void setSwitchTime(const int phaseIndex, const float value) override {
 		switchTimes[phaseIndex] = value;
 	}
 
-	void setChannelState(const int channelIndex, const int phaseIndex, pin_state_t state) {
+	void setChannelState(const int channelIndex, const int phaseIndex, pin_state_t state) override {
 		if (channelIndex >= waveCount) {
 			// todo: would be nice to get this asserting working
 			//criticalError("channel index %d/%d", channelIndex, waveCount);

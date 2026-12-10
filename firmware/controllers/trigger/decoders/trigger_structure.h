@@ -40,13 +40,41 @@ class TriggerConfiguration;
 
 #include "sync_edge.h"
 
+#ifndef VVT_TRIGGER_PHASE_MAX_COUNT
+#define VVT_TRIGGER_PHASE_MAX_COUNT 32
+#endif
+static_assert(VVT_TRIGGER_PHASE_MAX_COUNT <= PWM_PHASE_MAX_COUNT, "Cam waveform exceeds the trigger stimulator limit");
+
+template<unsigned Capacity>
+struct TriggerWaveformStorage {
+	static_assert(Capacity > 0 && Capacity <= UINT16_MAX);
+	MultiChannelStateSequenceWithData<Capacity> sequence;
+	bool rises[Capacity];
+#if EFI_UNIT_TEST
+	TriggerWheel wheels[Capacity];
+	TriggerValue states[Capacity];
+#endif
+};
+
 /**
  * @brief Trigger shape has all the fields needed to describe and decode trigger signal.
  * @see TriggerState for trigger decoder state which works based on this trigger shape model
  */
 class TriggerWaveform {
+protected:
+	template<unsigned Capacity>
+	explicit TriggerWaveform(TriggerWaveformStorage<Capacity>& storage)
+		:
+#if EFI_UNIT_TEST
+		triggerSignalIndeces(storage.wheels), triggerSignalStates(storage.states),
+#endif
+		wave(storage.sequence), isRiseEvent(storage.rises), capacity(Capacity) {
+		initialize(OM_NONE, SyncEdge::Rise);
+	}
+
 public:
-	TriggerWaveform();
+	TriggerWaveform(const TriggerWaveform&) = delete;
+	TriggerWaveform& operator=(const TriggerWaveform&) = delete;
 	void initializeTriggerWaveform(operation_mode_e triggerOperationMode, const trigger_config_s &triggerType, bool isCrankWheel = true);
 	void setShapeDefinitionError(bool value);
 
@@ -136,8 +164,8 @@ public:
 	/**
 	 * These signals are used for trigger export only
 	 */
-	TriggerWheel triggerSignalIndeces[PWM_PHASE_MAX_COUNT];
-	TriggerValue triggerSignalStates[PWM_PHASE_MAX_COUNT];
+	TriggerWheel* const triggerSignalIndeces;
+	TriggerValue* const triggerSignalStates;
 	// see also 'doesTriggerImplyOperationMode'
 	// todo: reuse doesTriggerImplyOperationMode instead of separate field only which is only used for metadata anyway?
 	bool knownOperationMode = true;
@@ -150,9 +178,9 @@ public:
 	 * but name is supposed to hint at the fact that decoders should not be assigning to it
 	 * Please use "getSize()" function to read this value
 	 */
-	MultiChannelStateSequenceWithData<PWM_PHASE_MAX_COUNT> wave;
+	MutableMultiChannelStateSequence& wave;
 
-	bool isRiseEvent[PWM_PHASE_MAX_COUNT];
+	bool* const isRiseEvent;
 
 	/**
 	 * @param angle (0..1]
@@ -249,6 +277,7 @@ public:
 	 */
 	angle_t getSwitchAngle(int index) const;
 private:
+	const uint16_t capacity;
 
 	/**
 	 * This variable is used to confirm that events are added in the right order.
@@ -261,8 +290,15 @@ private:
 	operation_mode_e operationMode;
 };
 
-using PrimaryTriggerWaveform = TriggerWaveform;
-using VvtTriggerWaveform = TriggerWaveform;
+// Construct the owned storage before binding and initializing the waveform.
+template<unsigned Capacity>
+class StoredTriggerWaveform final : private TriggerWaveformStorage<Capacity>, public TriggerWaveform {
+public:
+	StoredTriggerWaveform() : TriggerWaveform(static_cast<TriggerWaveformStorage<Capacity>&>(*this)) {}
+};
+
+using PrimaryTriggerWaveform = StoredTriggerWaveform<PWM_PHASE_MAX_COUNT>;
+using VvtTriggerWaveform = StoredTriggerWaveform<VVT_TRIGGER_PHASE_MAX_COUNT>;
 
 /**
  * Misc values calculated from TriggerWaveform

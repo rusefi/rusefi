@@ -379,6 +379,9 @@ void handleVvtCamSignal(TriggerValue front, efitick_t nowNt, int index) {
 	}
 
 	const auto& vvtShape = tc->vvtShape[camIndex];
+	if (vvtShape.shapeDefinitionError && vvtShape.getSize() == 0) {
+		return;
+	}
 
 	bool isVvtWithRealDecoder = vvtWithRealDecoder(engineConfiguration->vvtMode[camIndex]);
 
@@ -1279,7 +1282,6 @@ static void calculateTriggerSynchPoint(
 	shape.initializeSyncPoint(initState, primaryTriggerConfiguration);
 
 	if (shape.getSize() >= PWM_PHASE_MAX_COUNT) {
-		// todo: by the time we are here we had already modified a lot of RAM out of bounds!
 		firmwareError(ObdCode::CUSTOM_ERR_TRIGGER_WAVEFORM_TOO_LONG, "Trigger length above maximum: %d", shape.getSize());
 		shape.setShapeDefinitionError(true);
 		return;

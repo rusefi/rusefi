@@ -32,7 +32,10 @@ instant-RPM lookback. On a 360-degree crank waveform the 90-degree RPM lookback
 also fits in one revolution of timestamp history. The `sixtyMinusTwoAngleLookup`
 test covers engine-cycle indices and both missing-tooth gaps.
 
-For auxiliary cam sizing, follow `getVvtTriggerType()` in
+Each auxiliary cam waveform stores up to `VVT_TRIGGER_PHASE_MAX_COUNT` edges
+(default 32). Boards with a larger custom cam can override this value while
+keeping the primary waveform capacity at `PWM_PHASE_MAX_COUNT`.
+To size an auxiliary cam, follow `getVvtTriggerType()` in
 `firmware/controllers/algo/engine.cpp` and count both edges in one waveform
 (`getSize()`). The largest built-in VVT shapes are Chrysler V8 (30), Chrysler
 V6 (24), and Nissan MR18 and VK56DE (20 each). A board's
