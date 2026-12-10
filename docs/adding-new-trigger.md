@@ -21,6 +21,13 @@ Before coding, record or identify:
 - The relationship between the waveform's angle origin and cylinder #1
   compression TDC, or an explicit statement that this is still unknown.
 
+When sizing a decoder table, check which index its callers use. For a four-stroke
+60-2 crank wheel, `getSize()` counts 116 waveform edges per revolution and
+`getLength()` counts 232 positions per engine cycle. Rising-edge-only decoding
+uses even indices, so the last tooth of the cycle has index 230 even though
+only 116 rising edges are accepted. The `sixtyMinusTwoAngleLookup` test covers
+these indices and the 18-degree interval across each missing-tooth gap.
+
 Prefer actual cranking and running captures. Keep the original recording and
 exported data with the test resources; see the
 [capture contribution guide](../unit_tests/tests/trigger/resources/readme.md).
