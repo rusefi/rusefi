@@ -112,11 +112,15 @@ private:
 
 RUSEFI_STACK_ROOT(CanRead, ThreadTask);
 
-CCM_OPTIONAL static CanRead canRead[EFI_CAN_BUS_COUNT] = { CanRead(0), CanRead(1)
-#if (EFI_CAN_BUS_COUNT >= 3)
-	, CanRead(2)
+CCM_OPTIONAL static CanRead canRead[EFI_CAN_BUS_COUNT] = {
+	CanRead(0),
+#if EFI_CAN_BUS_COUNT >= 2
+	CanRead(1),
 #endif
-	};
+#if (EFI_CAN_BUS_COUNT >= 3)
+	CanRead(2),
+#endif
+};
 static CanWrite canWrite CCM_OPTIONAL;
 
 #if EFI_PROD_CODE
@@ -126,7 +130,7 @@ static CANDriver* getCanDevice(size_t index)
 	case 0:
 		return detectCanDevice(engineConfiguration->canRxPin, engineConfiguration->canTxPin);
 	case 1:
-#if SKIP_CAN2_INIT
+#if SKIP_CAN2_INIT || EFI_CAN_BUS_COUNT < 2
 		// [tag:skip_can2_init] single-CAN board: ignore CAN2 pins of a tune loaded from a two-CAN board
 		return nullptr;
 #else
@@ -198,7 +202,7 @@ static void canInfo() {
 	efiPrintf("CAN1 RX %s", hwPortname(engineConfiguration->canRxPin));
 	canHwInfo(getCanDevice(0));
 
-#if SKIP_CAN2_INIT
+#if SKIP_CAN2_INIT || EFI_CAN_BUS_COUNT < 2
 	efiPrintf("CAN2 is not initialized on this board");
 #else
 	efiPrintf("CAN2 TX %s %s err=%d qdrop=%d listenOnly=%s", hwPortname(engineConfiguration->can2TxPin), getCan_baudrate_e(engineConfiguration->can2BaudRate), txErrorCount[1], CanTxMessage::getQueueDropCount(1), boolToString(getCanListenOnly(1)));
@@ -230,7 +234,7 @@ void setCanType(int type) {
 void stopCanPins() {
 	efiSetPadUnusedIfConfigurationChanged(canTxPin);
 	efiSetPadUnusedIfConfigurationChanged(canRxPin);
-#if !SKIP_CAN2_INIT
+#if !SKIP_CAN2_INIT && EFI_CAN_BUS_COUNT >= 2
 	efiSetPadUnusedIfConfigurationChanged(can2TxPin);
 	efiSetPadUnusedIfConfigurationChanged(can2RxPin);
 #endif // SKIP_CAN2_INIT
@@ -270,7 +274,7 @@ void startCanPins() {
 	efiSetPadModeIfConfigurationChanged("CAN TX", canTxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
 	efiSetPadModeIfConfigurationChanged("CAN RX", canRxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
 
-#if !SKIP_CAN2_INIT
+#if !SKIP_CAN2_INIT && EFI_CAN_BUS_COUNT >= 2
 	efiSetPadModeIfConfigurationChanged("CAN2 TX", can2TxPin, PAL_MODE_ALTERNATE(EFI_CAN_TX_AF));
 	efiSetPadModeIfConfigurationChanged("CAN2 RX", can2RxPin, PAL_MODE_ALTERNATE(EFI_CAN_RX_AF));
 #endif // SKIP_CAN2_INIT

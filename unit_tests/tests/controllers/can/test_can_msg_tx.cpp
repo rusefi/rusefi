@@ -87,6 +87,9 @@ void serviceWaitHook(size_t bus) {
 class DualCanWithDisconnectedSecondaryTest : public ::testing::Test {
 protected:
 	void SetUp() override {
+		if (EFI_CAN_BUS_COUNT < 2) {
+			GTEST_SKIP() << "Requires two physical CAN buses";
+		}
 		canTransmitMock = simulatedCanTransmit;
 		CanTxMessage::setDevice(0, &primaryCan);
 		CanTxMessage::setDevice(1, &unacknowledgedSecondaryCan);
@@ -141,6 +144,16 @@ protected:
 	CANDriver primary;
 	CANDriver secondary;
 };
+
+TEST_F(CanStartupTest, SinglePhysicalBusStartsOnlyPrimary) {
+	testing::InSequence sequence;
+	EXPECT_CALL(ops, getDevice(0)).WillOnce(testing::Return(&primary));
+	EXPECT_CALL(ops, configureDevice(0, &primary));
+	EXPECT_CALL(ops, startWriter());
+	EXPECT_CALL(ops, startReader(0, &primary));
+	EXPECT_CALL(ops, startSniffer());
+	EXPECT_TRUE(startCan<1>(true, true, ops));
+}
 
 TEST_F(CanStartupTest, ReadEnabledWithPeriodicWriterDisabled) {
 	testing::InSequence sequence;

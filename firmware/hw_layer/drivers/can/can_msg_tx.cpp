@@ -111,13 +111,7 @@ static void (*unitTestWaitHook)(size_t) = nullptr;
 static void (*unitTestRescheduleHook)() = nullptr;
 #endif
 
-/*static*/ CANDriver* CanTxMessage::s_devices[EFI_CAN_BUS_COUNT] = {
-	nullptr,
-	nullptr,
-#if (EFI_CAN_BUS_COUNT >= 3)
-	nullptr
-#endif
-};
+/*static*/ CANDriver* CanTxMessage::s_devices[EFI_CAN_BUS_COUNT] = {};
 
 // Waking a thread does not immediately run it. After updating the queue and
 // result slots, let higher-priority threads run before unlocking. ChibiOS
@@ -401,7 +395,9 @@ CanTxMessage::CanTxMessage(CanCategory p_category, uint32_t eid, uint8_t dlc, si
 
 CanTxMessage::~CanTxMessage() {
 #if EFI_SIMULATOR || EFI_UNIT_TEST
-	txCanBuffer.put(m_frame);
+	if (busIndex < EFI_CAN_BUS_COUNT) {
+		txCanBuffer.put(m_frame);
+	}
 
 #if 0 && EFI_UNIT_TEST
 	printf("%s Sending CAN%d message: ID=%x/l=%x %x %x %x %x %x %x %x %x \n",
@@ -426,13 +422,16 @@ bool CanTxMessage::submit() {
 	m_submitted = true;
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+	if (busIndex >= EFI_CAN_BUS_COUNT) {
+		return false;
+	}
 	// Tests without a CAN driver mock only collect frames in txCanBuffer.
 #if EFI_UNIT_TEST
 	if (!canTransmitMock) {
 		return true;
 	}
 #endif
-	if (!engine->allowCanTx || busIndex >= EFI_CAN_BUS_COUNT) {
+	if (!engine->allowCanTx) {
 		return false;
 	}
 
@@ -589,9 +588,9 @@ void CanTxMessage::setDlc(uint8_t dlc) {
 }
 
 void CanTxMessage::setBus(size_t bus) {
+	// Preserve the requested index so submit cannot redirect an invalid bus to CAN1.
 	if (bus >= EFI_CAN_BUS_COUNT) {
-		criticalError("CAN: CAN%d incorect bus", bus + 1);
-		return;
+		criticalError("CAN: CAN%d incorrect bus", bus + 1);
 	}
 
 	busIndex = bus;
