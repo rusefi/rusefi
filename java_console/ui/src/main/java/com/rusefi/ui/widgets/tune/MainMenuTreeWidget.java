@@ -31,6 +31,8 @@ public class MainMenuTreeWidget {
     private final JTree tree;
 
     private final JTextField searchField = new JTextField();
+    /** Room at the header's end where the Tuning tab shows the grip that moves the menu [tag:strip_drag]. */
+    private final JComponent gripSlot = new JPanel();
     private boolean isUpdatingModel = false;
     private boolean isProcessingSearchSelection = false;
     private Consumer<SubMenuModel> onSelect;
@@ -93,6 +95,9 @@ public class MainMenuTreeWidget {
 
         buttonPanel.add(expandAll);
         buttonPanel.add(collapseAll);
+        gripSlot.setOpaque(false);
+        gripSlot.setPreferredSize(new Dimension(24, 30));
+        buttonPanel.add(gripSlot);
 
         topPanel.add(searchField, BorderLayout.CENTER);
         topPanel.add(buttonPanel, BorderLayout.EAST);
@@ -100,7 +105,7 @@ public class MainMenuTreeWidget {
         // A white sidebar like the Log Viewer's.
         Color sidebar = TuningStyle.sidebarBackground();
         contentPane.setBackground(sidebar);
-        contentPane.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, TuningStyle.separator()));
+        setSeparatorOnRight(true);
         tree.setBackground(sidebar);
         JScrollPane treeScroll = new JScrollPane(tree);
         treeScroll.setBorder(BorderFactory.createEmptyBorder());
@@ -291,6 +296,16 @@ public class MainMenuTreeWidget {
                 handleSelection(path);
             }
         }
+    }
+
+    /** The line between the menu and the work area: on the menu's right while it is left of the work area. */
+    public void setSeparatorOnRight(boolean onRight) {
+        contentPane.setBorder(BorderFactory.createMatteBorder(0, onRight ? 0 : 1, 0, onRight ? 1 : 0,
+            TuningStyle.separator()));
+    }
+
+    public JComponent getGripSlot() {
+        return gripSlot;
     }
 
     public JPanel getContentPane() {

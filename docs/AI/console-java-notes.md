@@ -26,6 +26,9 @@ The indicator strip has one position for both tabs, although each tab owns its o
 - `StripDragLayer` wraps each tab [tag:strip_drag]: `GaugesPanel.getContent()` returns the `JLayer`,
   not the `BorderLayout` panel (tests use `getDockAreaForTests()`). The grip is a button on the
   layer's glass pane, so a press on it goes to the grip and never starts a chip drag underneath.
+  The Tuning settings menu uses the same grip (`setMenu`), shown in a slot reserved at the end of
+  the menu header so it never covers the search field or the expand/collapse buttons; its drag
+  offers only the left and right zones (`sideAt`) and a drop elsewhere changes nothing.
 - `StripWindows` (one per `UIContext`) [tag:strip_window] moves one registered tab copy into a
   `FloatingStripWindow`, an undecorated non-focusable `JDialog` owned by the console frame, and tells
   that tab to keep polling while it is hidden. It waits for the owner frame to show, so a strip left
