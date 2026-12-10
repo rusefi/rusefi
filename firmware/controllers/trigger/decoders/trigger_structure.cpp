@@ -517,13 +517,28 @@ void TriggerWaveform::initializeTriggerWaveform(operation_mode_e triggerOperatio
 		initializeMazdaMiataVVtCamShape(this);
 		break;
 
+	// Both 66-2-2-2 wheels need 40 edges per pattern x 6 patterns of RPM history.
+	// With both disabled, PWM_PHASE_MAX_COUNT = 160 covers the remaining built-ins
+	// (Renix 44-2-2 uses 40 x 4). Larger custom wheels can need more.
+#if PWM_PHASE_MAX_COUNT >= 240
 	case trigger_type_e::TT_RENIX_66_2_2_2:
 		initializeRenix66_2_2(this);
 		break;
 
+	case trigger_type_e::TT_JEEPRENIX_66_2_2_2:
+		initializeJeepRenix66_2_2(this);
+		break;
+#endif
+
+	// Renix 44-2-2 uses 40 edges per pattern x 4 patterns of RPM history.
+	// With all three Renix variants disabled, PWM_PHASE_MAX_COUNT = 143 covers
+	// the remaining built-ins: the 142-edge 2JZ simulation waveform must be
+	// strictly smaller than PWM_PHASE_MAX_COUNT.
+#if PWM_PHASE_MAX_COUNT >= 160
 	case trigger_type_e::TT_RENIX_44_2_2:
 		initializeRenix44_2_2(this);
 		break;
+#endif
 
 	case trigger_type_e::TT_MIATA_VVT:
 		initializeMazdaMiataNb2Crank(this);
@@ -867,10 +882,6 @@ void TriggerWaveform::initializeTriggerWaveform(operation_mode_e triggerOperatio
 
 	case trigger_type_e::TT_SUBARU_SVX_CAM_VVT:
 		initializeSubaru_SVX(this);
-		break;
-
-	case trigger_type_e::TT_JEEPRENIX_66_2_2_2:
-		initializeJeepRenix66_2_2(this);
 		break;
 
 	case trigger_type_e::TT_VIPER_V10_CRANK:

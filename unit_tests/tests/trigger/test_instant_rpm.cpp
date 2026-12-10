@@ -62,6 +62,9 @@ TEST(instantRpm, rangePerCycle) {
 }
 
 TEST(instantRpm, denseCrankWheelAcrossBothRevolutions) {
+	if (PWM_PHASE_MAX_COUNT <= 2 * (100 - 2)) {
+		GTEST_SKIP() << "The custom 100-2 wheel requires room for 196 waveform edges";
+	}
 	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
 	engineConfiguration->trigger.customTotalToothCount = 100;
 	engineConfiguration->trigger.customSkippedToothCount = 2;

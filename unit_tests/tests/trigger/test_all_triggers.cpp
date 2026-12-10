@@ -86,6 +86,13 @@ TEST_P(AllTriggersFixture, TestTrigger) {
 		GTEST_FAIL() << "Trigger type " << (int)tt << " threw exception during initialization.";
 	}
 
+	const bool renix66 = tt == trigger_type_e::TT_RENIX_66_2_2_2 || tt == trigger_type_e::TT_JEEPRENIX_66_2_2_2;
+	if ((renix66 && PWM_PHASE_MAX_COUNT < 240) ||
+			(tt == trigger_type_e::TT_RENIX_44_2_2 && PWM_PHASE_MAX_COUNT < 160)) {
+		EXPECT_TRUE(shape->shapeDefinitionError);
+		return;
+	}
+
 	if (shape->shapeDefinitionError) {
 		// Some trigger types are not yet implemented - skip them
 		GTEST_FAIL() << "Trigger type " << (int)tt << " has shapeDefinitionError.";
