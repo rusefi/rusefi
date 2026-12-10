@@ -107,8 +107,10 @@ With **Include CAN bus in trace** enabled, frames use the
 Prefixes also apply to `T`, `r`, and `R` frames and ECU transmit echoes. The CAN
 identifier, payload, and optional timestamp retain their existing encoding.
 This adopts only the channel-prefix frame format, not Elmue's full command set.
-PC transmit commands still use **Sniffer Tx CAN bus**; prefixed transmit commands
-are not supported.
+For PC transmit commands (`t` and `T`), an optional prefix selects the bus
+for that command only: `*` for CAN1, `&` for CAN2, or `$` for CAN3.
+An unprefixed command uses **Sniffer Tx CAN bus**. Selecting an unavailable
+bus by either method returns BELL (`\a`) and sends no frame.
 
 The console and CAN MCP query `I` before opening. An old adapter that does not
 answer, or an `I0` reply, leaves unprefixed frames' bus unknown. Prefixed frames
@@ -126,7 +128,7 @@ The sniffer behavior is controlled by the following fields in `engineConfigurati
 - `canSniffer[index].read`: Enable/Disable listening to the specified CAN bus (index 0 for CAN1, 1 for CAN2, etc.). **Default: off** (gates the RX path in `can_hw.cpp`).
 - `canSniffer[index].listenOurs`: If enabled, the sniffer will also report messages transmitted by the ECU itself on this bus. **Default: on for every bus** (`engine_configuration.cpp`, gates the TX echo in `can_msg_tx.cpp`).
 - `canSniffer[index].handleInjected`: If enabled, messages transmitted from the PC via the sniffer will be treated by the ECU as if they were received from the CAN bus (useful for simulation/testing).
-- `canSnifferTxBus`: Specifies which CAN bus to use for transmitting messages sent from the PC. **Default: None**, in which case `t`/`T` transmit commands are refused with BELL.
+- `canSnifferTxBus`: Specifies which CAN bus to use for transmitting messages sent from the PC. **Default: None**, in which case unprefixed `t`/`T` transmit commands are refused with BELL.
 - `canSnifferIncludeBus`: Global trace format bit. **Default: on in new/default
   tunes**. Reuses a spare bit, so existing configuration offsets are unchanged
   and older tunes with that bit clear retain legacy output. There is no migration

@@ -4,7 +4,6 @@
 #include "can_msg_tx.h"
 
 #include <array>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -219,15 +218,13 @@ TEST_F(SlcanTransmit, InvalidIdentifiersLengthsAndRemoteFramesAreRejected) {
 }
 
 #if EFI_CAN_BUS_COUNT == 2
-TEST_F(SlcanTransmit, CurrentlyRaisesCriticalErrorForUnavailableThirdBus) {
+TEST_F(SlcanTransmit, RejectsUnavailableThirdBus) {
 	open();
-	// Reproduce the current off-by-one check (channel > EFI_CAN_BUS_COUNT + 1).
-	// A follow-up fix should return BELL instead of reaching CanTxMessage's
-	// criticalError, which throws in unit tests.
-	EXPECT_THROW(command("$t1230\r"), std::logic_error);
-	EXPECT_THROW(command("$T000001230\r"), std::logic_error);
+	EXPECT_EQ("\a", command("$t1230\r"));
+	EXPECT_EQ("\a", command("$T000001230\r"));
 	engineConfiguration->canSnifferTxBus = CAN_BUS_CAN3;
-	EXPECT_THROW(command("t1230\r"), std::logic_error);
+	EXPECT_EQ("\a", command("t1230\r"));
+	EXPECT_EQ("\a", command("T000001230\r"));
 	expectNoFrames();
 }
 #endif
