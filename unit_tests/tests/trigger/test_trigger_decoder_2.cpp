@@ -344,3 +344,24 @@ TEST(TriggerDecoder, PrimaryDecoderNeedsDisambiguation) {
 	dut.onTriggerError();
 	EXPECT_FALSE(dut.hasSynchronizedPhase());
 }
+
+TEST(TriggerDecoder, RisingEdgeOnOtherChannelBeforeCrankSync) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	TriggerWaveform shape;
+	shape.initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
+	shape.addEventAngle(30, TriggerValue::RISE, TriggerWheel::T_SECONDARY);
+	shape.addEventAngle(60, TriggerValue::RISE);
+	shape.addEventAngle(90, TriggerValue::FALL, TriggerWheel::T_SECONDARY);
+	shape.addEventAngle(360, TriggerValue::FALL);
+	shape.triggerShapeSynchPointIndex = 1;
+	TriggerFormDetails details;
+	details.prepareEventAngles(&shape);
+
+	// The first secondary fall has no rise since sync. One crank revolution
+	// later the same fall refers to the secondary rise at 330 degrees.
+	constexpr angle_t expected[] = {0, 0, 0, 330, 360, 330, 360, 690};
+	ASSERT_EQ(efi::size(expected), shape.getLength());
+	for (size_t i = 0; i < shape.getLength(); i++) {
+		EXPECT_FLOAT_EQ(expected[i], details.eventAngles[i]) << i;
+	}
+}

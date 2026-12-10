@@ -60,3 +60,20 @@ TEST(instantRpm, rangePerCycle) {
 	EXPECT_FLOAT_EQ(0, engine->triggerCentral.instantRpm.getInstantRpmRange())
 		<< "steady RPM at new speed must produce zero instant RPM range";
 }
+
+TEST(instantRpm, oneCrankToothMeasuresPreviousRevolution) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	engineConfiguration->trigger.customTotalToothCount = 1;
+	engineConfiguration->trigger.customSkippedToothCount = 0;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+	auto& rpm = engine->triggerCentral.instantRpm;
+
+	eth.smartFireTriggerEvents2(12, 40);
+	ASSERT_NEAR(750, rpm.getInstantRpm(), 1);
+	// The same physical slot alternates between 0 and 360 degrees. Successive
+	// rising edges are now 60 ms and 40 ms apart across that shared slot.
+	eth.smartFireTriggerEvents2(1, 20);
+	EXPECT_NEAR(1000, rpm.getInstantRpm(), 1);
+	eth.smartFireTriggerEvents2(1, 20);
+	EXPECT_NEAR(1500, rpm.getInstantRpm(), 1);
+}
