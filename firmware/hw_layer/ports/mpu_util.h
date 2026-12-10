@@ -137,8 +137,10 @@ void HardFaultVector(void);
 #endif /* __cplusplus */
 
 // search:openblt_version
+#ifndef BLT_CURRENT_VERSION
 // ascii 'BL11' in reverse LBS byte order
 #define BLT_CURRENT_VERSION 0x31314C42
+#endif
 #ifndef BLT_BIN_VERSION_ADDR
 // STM32: 3rd reserved DWORD in the bootloader vector table.
 #define BLT_BIN_VERSION_ADDR              ((uint32_t)0x08000024U)
