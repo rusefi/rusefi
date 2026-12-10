@@ -163,6 +163,7 @@ TEST_F(SlcanTransmit, ExtendedFramesPreserveIdentifierAndAllPayloadBytes) {
 	}
 }
 
+#if EFI_CAN_BUS_COUNT >= 2
 TEST_F(SlcanTransmit, PrefixOnlySelectsBusForOneCommand) {
 	open();
 	engineConfiguration->canSnifferTxBus = CAN_BUS_CAN2;
@@ -174,6 +175,7 @@ TEST_F(SlcanTransmit, PrefixOnlySelectsBusForOneCommand) {
 	EXPECT_EQ(0x07654321u, CAN_ID(frames[1].back()));
 	EXPECT_TRUE(CAN_ISX(frames[1].back()));
 }
+#endif
 
 TEST_F(SlcanTransmit, UnprefixedFramesRequireConfiguredBus) {
 	open();
