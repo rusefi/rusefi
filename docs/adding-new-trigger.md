@@ -32,6 +32,15 @@ instant-RPM lookback. On a 360-degree crank waveform the 90-degree RPM lookback
 also fits in one revolution of timestamp history. The `sixtyMinusTwoAngleLookup`
 test covers engine-cycle indices and both missing-tooth gaps.
 
+For auxiliary cam sizing, follow `getVvtTriggerType()` in
+`firmware/controllers/algo/engine.cpp` and count both edges in one waveform
+(`getSize()`). The largest built-in VVT shapes are Chrysler V8 (30), Chrysler
+V6 (24), and Nissan MR18 and VK56DE (20 each). A board's
+`getCustomVvtTriggerType()` can select a different shape. `TriggerCentral`
+shares each `vvtShape[camIndex]` across banks, with separate decoder state per
+bank. A cam-speed wheel used as the primary trigger uses `triggerShape` and the
+primary scheduling tables.
+
 Prefer actual cranking and running captures. Keep the original recording and
 exported data with the test resources; see the
 [capture contribution guide](../unit_tests/tests/trigger/resources/readme.md).

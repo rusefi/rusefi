@@ -279,3 +279,66 @@ TEST(trigger, camDecoderFedWhileCrankNotSynchronized) {
 	EXPECT_EQ(camCounterBefore, tc.vvtCamCounter);
 	EXPECT_FALSE(tc.triggerState.hasSynchronizedPhase() && tc.triggerState.getShaftSynchronized());
 }
+
+TEST(trigger, auxiliaryCamWaveformEdgeCounts) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	constexpr struct {
+		vvt_mode_e mode;
+		size_t edges;
+	} cases[] = {
+		{VVT_SINGLE_TOOTH, 2}, {VVT_TOYOTA_3_TOOTH, 6}, {VVT_MIATA_NB, 6},
+		{VVT_MITSUBISHI_4G69, 12}, {VVT_BOSCH_QUICK_START, 8}, {VVT_TOYOTA_4_1, 6},
+		{VVT_FORD_ST170, 10}, {VVT_BARRA_3_PLUS_1, 8}, {VVT_NISSAN_VQ, 12},
+		{VVT_HONDA_K_INTAKE, 2}, {VVT_NISSAN_MR, 20}, {VVT_MITSUBISHI_3A92, 8},
+		{VVT_MAP_V_TWIN, 2}, {VVT_CHRYSLER_PHASER_V8, 30}, {VVT_MAZDA_SKYACTIV, 12},
+		{VVT_HONDA_K_EXHAUST, 10}, {VVT_BMW_VANOS_RELUCTOR, 6}, {VVT_MITSUBISHI_4G63, 4},
+		{VVT_FORD_COYOTE, 14}, {VVT_MITSUBISHI_6G72, 8}, {VVT_HONDA_CBR_600, 6},
+		{VVT_MAZDA_L, 12}, {VVT_DEV, 14}, {VVT_HR12DDR_IN, 8}, {VVT_TOYOTA_3TOOTH_UZ, 6},
+		{VVT_SUBARU_7TOOTH, 14}, {VVT_MITSUBISHI_6G75, 14}, {VVT_NISSAN_VK56DE, 20},
+		{VVT_CHRYSLER_PHASER_v6, 24},
+	};
+
+	for (const auto& test : cases) {
+		SCOPED_TRACE(static_cast<int>(test.mode));
+		engineConfiguration->vvtMode[0] = test.mode;
+		engine->updateTriggerConfiguration();
+		const auto& cam = engine->triggerCentral.vvtShape[0];
+		ASSERT_FALSE(cam.shapeDefinitionError);
+		EXPECT_EQ(test.edges, cam.getSize());
+	}
+}
+
+#if CAMS_PER_BANK >= 2
+TEST(trigger, auxiliaryCamWaveformsSwapWithoutChangingPrimary) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_60_2);
+	const auto& tc = engine->triggerCentral;
+
+	// Grow one cam while shrinking the other. Read all three waveforms after both
+	// cams have been built to catch shared backing storage.
+	for (int largeCam = 0; largeCam < 2; largeCam++) {
+		SCOPED_TRACE(largeCam);
+		engineConfiguration->vvtMode[largeCam] = VVT_CHRYSLER_PHASER_V8;
+		engineConfiguration->vvtMode[1 - largeCam] = VVT_SINGLE_TOOTH;
+		engine->updateTriggerConfiguration();
+
+		const auto& large = tc.vvtShape[largeCam];
+		ASSERT_EQ(30u, large.getSize());
+		EXPECT_NEAR(60, large.getSwitchAngle(0), 0.001f);
+		EXPECT_NEAR(710, large.getSwitchAngle(28), 0.001f);
+		EXPECT_FLOAT_EQ(720, large.getSwitchAngle(29));
+		EXPECT_EQ(TriggerValue::RISE, large.wave.getChannelState(0, 28));
+		EXPECT_EQ(TriggerValue::FALL, large.wave.getChannelState(0, 29));
+
+		const auto& small = tc.vvtShape[1 - largeCam];
+		ASSERT_EQ(2u, small.getSize());
+		EXPECT_FLOAT_EQ(360, small.getSwitchAngle(0));
+		EXPECT_FLOAT_EQ(720, small.getSwitchAngle(1));
+
+		ASSERT_EQ(116u, tc.triggerShape.getSize());
+		EXPECT_NEAR(3, tc.triggerShape.getSwitchAngle(0), 0.001f);
+		EXPECT_NEAR(345, tc.triggerShape.getSwitchAngle(114), 0.001f);
+		EXPECT_FLOAT_EQ(360, tc.triggerShape.getSwitchAngle(115));
+	}
+}
+#endif
