@@ -9,6 +9,7 @@
 #include "logicdata_csv_reader.h"
 #include "unit_test_logger.h"
 
+#if PWM_PHASE_MAX_COUNT >= 160
 extern int tooManyTeethCounter;
 
 TEST(triggerRenix44, renix44RealCrankingFromFile) {
@@ -92,3 +93,4 @@ TEST(triggerRenix44, renix44RealCrankingFromFileAnotherOne) {
 
 	ASSERT_EQ(3, tooManyTeethCounter);
 }
+#endif
