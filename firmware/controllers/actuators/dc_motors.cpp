@@ -81,7 +81,7 @@
 		}
 	}
 
-static DcHardware dcHardware[ETB_COUNT + DC_PER_STEPPER];
+static DcHardware dcHardware[ETB_COUNT + (EFI_STEPPER_MOTOR ? DC_PER_STEPPER : 0)];
 
 DcHardware *getPrimaryDCHardwareForLogging() {
 	return &dcHardware[0];
