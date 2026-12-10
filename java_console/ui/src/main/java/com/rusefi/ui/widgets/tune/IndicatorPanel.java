@@ -16,6 +16,7 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.util.*;
 import java.util.List;
+import java.util.function.IntPredicate;
 
 /**
  * A self-contained panel that displays a group of {@link IndicatorModel} labels.
@@ -27,6 +28,10 @@ import java.util.List;
  * The panel self-registers with {@link SensorCentral} to refresh whenever output-channel data
  * arrives. Call {@link #refresh(ConfigurationImage)} to push an updated config image when
  * the user edits a field (dialog indicators) or to drive the initial render.
+ * <p>
+ * Each chip's on/off state and text are kept, so a {@link ChipStateListener} hears when one changes.
+ * The first live values only set the baseline: a chip that is already on when the data arrives
+ * did not change. {@link #resetBaseline()} does the same after a reconnect.
  */
 public class IndicatorPanel {
     static final int GRID_INDICATOR_WIDTH = 110;
@@ -49,6 +54,21 @@ public class IndicatorPanel {
     /** Hide a chip while the label it would show is empty, instead of showing a blank pill. */
     private boolean hideBlankChips;
     private ConfigurationImage currentImage;
+    /** Whether each chip's expression was true at the last evaluation. */
+    private final boolean[] chipOn;
+    /** Each chip's text at the last evaluation. */
+    private final String[] chipText;
+    /** Until the first live values, nothing counts as a change. */
+    private boolean baselineTaken;
+    private ChipStateListener chipStateListener;
+    /** Which chips a filtered strip shows, by index; null shows every chip. */
+    private IntPredicate chipFilter;
+
+    /** Hears that chips turned on or off, or changed their text, after the baseline. */
+    public interface ChipStateListener {
+        /** @param indices the chips that changed, in panel order */
+        void chipsChanged(int[] indices);
+    }
 
     /**
      * @param indicators models to display
@@ -61,6 +81,8 @@ public class IndicatorPanel {
         this.ini = ini;
         notes = new String[this.indicators.size()];
         titles = new String[this.indicators.size()];
+        chipOn = new boolean[this.indicators.size()];
+        chipText = new String[this.indicators.size()];
 
         if (columns > 0) {
             panel = new JPanel(new GridLayout(0, columns, 4, 4)) {
@@ -88,18 +110,19 @@ public class IndicatorPanel {
             panel.add(label);
         }
 
-        refresh(null);
         Set<String> allSensors = new HashSet<>();
         for (IndicatorModel model : this.indicators) {
             allSensors.addAll(ExpressionEvaluator.extractVariables(model.getExpression()));
             addLabelVariables(allSensors, model.getOnLabel());
             addLabelVariables(allSensors, model.getOffLabel());
         }
+        // known before the first render: chips that read no channel take their baseline there
         hasDemand = !allSensors.isEmpty();
+        refresh(null);
 
         listenerToken = SensorCentral.getInstance().addListener(() -> {
             final ConfigurationImage snap = currentImage;
-            SwingUtilities.invokeLater(() -> applyAll(snap));
+            SwingUtilities.invokeLater(() -> onLiveData(snap));
         }, new SensorSubscription(allSensors.toArray(new String[0])));
         listenerToken.setActive(false);
     }
@@ -194,6 +217,47 @@ public class IndicatorPanel {
         applyAll(currentImage);
     }
 
+    public void setChipStateListener(ChipStateListener listener) {
+        chipStateListener = listener;
+    }
+
+    /**
+     * Shows only the chips {@code filter} accepts (by index), on top of {@link #setHideBlankChips};
+     * null shows every chip. Call {@link #updateVisibility()} when the answer changes without new data.
+     */
+    public void setChipFilter(IntPredicate filter) {
+        chipFilter = filter;
+        updateVisibility();
+    }
+
+    /** Whether chip {@code index}'s expression was true at the last evaluation. */
+    public boolean isChipOn(int index) {
+        return chipOn[index];
+    }
+
+    /** What chip {@code index} showed at the last evaluation. */
+    public String getChipText(int index) {
+        return chipText[index];
+    }
+
+    /** Whether changes are reported: the baseline has been taken. */
+    public boolean hasBaseline() {
+        return baselineTaken;
+    }
+
+    /**
+     * Counts from the values just evaluated, for a panel that replaces one already past its baseline
+     * (a rebuilt strip): its chips were evaluated from the current live values when it was made.
+     */
+    public void takeBaselineNow() {
+        baselineTaken = true;
+    }
+
+    /** Takes the next live values as the new baseline, e.g. after the ECU reconnects. */
+    public void resetBaseline() {
+        baselineTaken = !hasDemand;
+    }
+
     public void setActive(boolean active) {
         listenerToken.setActive(active && hasDemand);
     }
@@ -211,17 +275,29 @@ public class IndicatorPanel {
         applyAll(image);
     }
 
+    /** Live output channels arrived: evaluate, and take the baseline if there is none yet. */
+    void onLiveData(ConfigurationImage image) {
+        applyAll(image, true);
+    }
+
     private void applyAll(ConfigurationImage image) {
+        applyAll(image, false);
+    }
+
+    private void applyAll(ConfigurationImage image, boolean liveData) {
         Component[] children = panel.getComponents();
+        int[] changed = new int[indicators.size()];
+        int changedCount = 0;
         for (int i = 0; i < indicators.size() && i < children.length; i++) {
             if (children[i] instanceof JLabel) {
                 JLabel label = (JLabel) children[i];
-                applyState(label, indicators.get(i), ini, image);
-                boolean visible = !hideBlankChips || !label.getText().trim().isEmpty();
-                if (label.isVisible() != visible) {
-                    // JComponent.setVisible revalidates, so the wrapped rows close the gap
-                    label.setVisible(visible);
+                boolean on = applyState(label, indicators.get(i), ini, image);
+                String text = label.getText();
+                if (baselineTaken && (on != chipOn[i] || !text.equals(chipText[i]))) {
+                    changed[changedCount++] = i;
                 }
+                chipOn[i] = on;
+                chipText[i] = text;
                 String tooltip = label.getText().trim();
                 if (titles[i] != null) {
                     tooltip = titles[i] + ": " + tooltip;
@@ -235,6 +311,32 @@ public class IndicatorPanel {
                 label.setToolTipText(tooltip);
             }
         }
+        if (!baselineTaken) {
+            baselineTaken = liveData || !hasDemand;
+        } else if (changedCount > 0 && chipStateListener != null) {
+            // before the visibility pass, so a filter already knows a chip that just turned off changed
+            chipStateListener.chipsChanged(Arrays.copyOf(changed, changedCount));
+        }
+        updateVisibility();
+    }
+
+    /** Shows each chip that has text (when blank chips hide) and that the chip filter accepts. */
+    public void updateVisibility() {
+        Component[] children = panel.getComponents();
+        for (int i = 0; i < indicators.size() && i < children.length; i++) {
+            Component chip = children[i];
+            boolean visible = (!hideBlankChips || chipText[i] == null || !chipText[i].trim().isEmpty())
+                && (chipFilter == null || chipFilter.test(i));
+            if (chip.isVisible() != visible) {
+                // JComponent.setVisible revalidates, so the wrapped rows close the gap
+                chip.setVisible(visible);
+            }
+        }
+    }
+
+    /** Chip {@code index}, for a strip that marks it. */
+    TuningStyle.Chip chipAt(int index) {
+        return (TuningStyle.Chip) panel.getComponent(index);
     }
 
 
@@ -279,7 +381,8 @@ public class IndicatorPanel {
         }
     }
 
-    static void applyState(JLabel label, IndicatorModel indicator, IniFileModel ini, ConfigurationImage ci) {
+    /** @return whether the indicator's expression is true, so the chip shows its on state */
+    static boolean applyState(JLabel label, IndicatorModel indicator, IniFileModel ini, ConfigurationImage ci) {
         Set<String> vars = new HashSet<>();
         vars.addAll(ExpressionEvaluator.extractVariables(indicator.getExpression()));
         addLabelVariables(vars, indicator.getOnLabel());
@@ -316,6 +419,7 @@ public class IndicatorPanel {
         label.setToolTipText(text);
         label.setBackground(colors[0]);
         label.setForeground(colors[1]);
+        return Boolean.TRUE.equals(active);
     }
 
     private static void addLabelVariables(Set<String> variables, String label) {

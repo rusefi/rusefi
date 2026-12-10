@@ -16,8 +16,10 @@ import java.util.function.Function;
  * that add or relabel indicators. Indicators missing from the stored order (new firmware ones)
  * follow the stored ones in INI order.
  * <p>
- * It also holds the user's {@link CustomIndicator custom indicators}. Saving a gauge layout writes all
- * of this into the file ({@link #toFile}), and loading one that has it replaces it ({@link #replaceWith}).
+ * It also holds the user's {@link CustomIndicator custom indicators} and the strip's
+ * {@link ChipActivityTracker.Filter filter}. Saving a gauge layout writes all of this into the file
+ * ({@link #toFile}), and loading one that has it replaces it ({@link #replaceWith}); a file from before
+ * filters existed shows every chip.
  */
 public class IndicatorStripSettings {
     public static final String NODE = "indicator_strip";
@@ -25,6 +27,8 @@ public class IndicatorStripSettings {
     static final String HIDDEN_KEY = "hidden";
     static final String CUSTOM_COUNT = "custom_count";
     static final String CUSTOM = "custom_";
+    /** The {@link ChipActivityTracker.Filter} name; absent for {@code ALL}. */
+    static final String FILTER_KEY = "filter";
     /** Whether the strip is shown at all (View menu or the strip's right-click Hide, shown by default); a console preference, not part of gauge layout files. */
     static final String VISIBLE_KEY = "visible";
     public static final int MAX_CUSTOM = 64;
@@ -79,6 +83,34 @@ public class IndicatorStripSettings {
             config.setBoolProperty(VISIBLE_KEY, false);
         }
         fireChanged();
+    }
+
+    /** Which chips every strip shows; {@code ALL} when none or an unknown one is stored. */
+    public ChipActivityTracker.Filter getFilter() {
+        return parseFilter(config.getProperty(FILTER_KEY, null));
+    }
+
+    public void setFilter(ChipActivityTracker.Filter filter) {
+        if (filter == getFilter()) {
+            return;
+        }
+        if (filter == ChipActivityTracker.Filter.ALL) {
+            config.getConfig().remove(FILTER_KEY);
+        } else {
+            config.setProperty(FILTER_KEY, filter.name());
+        }
+        fireChanged();
+    }
+
+    private static ChipActivityTracker.Filter parseFilter(@Nullable String name) {
+        if (name != null) {
+            for (ChipActivityTracker.Filter filter : ChipActivityTracker.Filter.values()) {
+                if (filter.name().equals(name)) {
+                    return filter;
+                }
+            }
+        }
+        return ChipActivityTracker.Filter.ALL;
     }
 
     public List<String> getOrder() {
@@ -191,10 +223,11 @@ public class IndicatorStripSettings {
         }
     }
 
-    /** Writes the whole strip (order, hidden chips, custom indicators) as {@code prefix}-keyed file entries. */
+    /** Writes the whole strip (order, hidden chips, filter, custom indicators) as {@code prefix}-keyed file entries. */
     public void toFile(Properties file, String prefix) {
-        put(file, prefix + ORDER_KEY, config.getProperty(ORDER_KEY, null));
-        put(file, prefix + HIDDEN_KEY, config.getProperty(HIDDEN_KEY, null));
+        for (String key : FILE_KEYS) {
+            put(file, prefix + key, config.getProperty(key, null));
+        }
         List<CustomIndicator> custom = getCustomIndicators();
         file.setProperty(prefix + CUSTOM_COUNT, Integer.toString(custom.size()));
         for (int i = 0; i < custom.size(); i++) {
@@ -209,6 +242,9 @@ public class IndicatorStripSettings {
             }
         }
     }
+
+    /** The plain values a gauge layout file carries, besides the custom indicators. */
+    private static final String[] FILE_KEYS = {ORDER_KEY, HIDDEN_KEY, FILTER_KEY};
 
     private static void put(Properties file, String key, @Nullable String value) {
         if (value != null && !value.isEmpty()) {
@@ -236,7 +272,7 @@ public class IndicatorStripSettings {
             throw new IOException("Invalid " + prefix + CUSTOM_COUNT + ": expected 0 to " + MAX_CUSTOM);
         }
         Node strip = new Node();
-        for (String key : new String[]{ORDER_KEY, HIDDEN_KEY}) {
+        for (String key : FILE_KEYS) {
             String value = file.getProperty(prefix + key);
             if (value != null) {
                 strip.setProperty(key, value);
@@ -270,7 +306,7 @@ public class IndicatorStripSettings {
         if (!visible) {
             config.setBoolProperty(VISIBLE_KEY, false);
         }
-        for (String key : new String[]{ORDER_KEY, HIDDEN_KEY}) {
+        for (String key : FILE_KEYS) {
             String value = strip.getProperty(key, null);
             if (value != null) {
                 config.setProperty(key, value);

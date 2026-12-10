@@ -29,6 +29,16 @@ import java.util.function.Supplier;
  * <p>
  * The user's {@link CustomIndicator custom indicators} join the INI ones. One whose channel this
  * ECU's firmware does not have stays grey and says so in its tooltip, instead of disappearing.
+ * <p>
+ * A {@link ChipActivityTracker.Filter filter} can show fewer chips. "Active &amp; recent" keeps
+ * active chips and chips that changed in the last minute; an off chip shows the time it has left as
+ * a shrinking line, a chip that just changed is outlined, and when nothing is left one quiet chip
+ * says all is well, so the strip neither disappears nor looks broken; clicking it shows every
+ * indicator again. A reconnect is not a change.
+ * <p>
+ * Docked at the top or bottom, a filtered strip keeps to one row of fixed height, so what is under
+ * it never moves when a chip comes or goes. Active chips get a seat first; the chips that do not fit
+ * fold into a "+N more" chip at the end, red when it hides an active one. Chips keep the drag order.
  */
 public class IndicatorStrip {
     public static final String RESET_ORDER = "Reset indicator order";
@@ -45,6 +55,11 @@ public class IndicatorStrip {
     /** Larger than a twitch during a click, so a click never moves a chip (as for the main tabs). */
     static final int START_DISTANCE = Math.max(5, DragSource.getDragThreshold());
     private static final int LINE_WIDTH = 3;
+    public static final String ONLY_ACTIVE_AND_RECENT = "Only active & recent changes";
+    static final String QUIET_TOOLTIP = "Nothing is on or changed in the last minute · click to show all indicators";
+    static final String MORE_TOOLTIP = "No room for: %s · click to show all indicators";
+    /** How often the countdown lines shrink and expired chips fold away. */
+    static final int COUNTDOWN_TICK_MS = 1000;
 
     private final Supplier<IniFileModel> iniSupplier;
     private final IndicatorStripSettings settings;
@@ -57,9 +72,26 @@ public class IndicatorStrip {
     };
     // status changes arrive off the EDT; the INI may only be known from the second one (LOADING, then CONNECTED)
     private final ConnectionStatusLogic.Listener connectionListener =
-        isConnected -> SwingUtilities.invokeLater(this::refresh);
-    private final Runnable settingsListener = this::rebuildChips;
+        isConnected -> SwingUtilities.invokeLater(this::connectionChanged);
+    private final Runnable settingsListener = this::settingsChanged;
     private final JLabel allHiddenLabel = new JLabel(ALL_HIDDEN);
+    /** Stands in for the chips when a filter leaves none, so the strip keeps its place. */
+    private final TuningStyle.Chip quietChip = new TuningStyle.Chip();
+    /** Holds the quiet chip at its own width, left-aligned like the first chip. */
+    private final JPanel summaryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+    /** At the end of a one-row strip: the chips there is no room for. */
+    private final TuningStyle.Chip moreChip = new TuningStyle.Chip();
+    private final JPanel moreRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+    /** Docked at the top or bottom: a filtered strip keeps to one row. */
+    private boolean oneRowWhenFiltered;
+    /** The chips a one-row strip has no room for, by index. */
+    private final Set<Integer> overflow = new HashSet<>();
+    /** The width the one row was last fitted to. */
+    private int fittedWidth = -1;
+    private final javax.swing.Timer countdownTimer = new javax.swing.Timer(COUNTDOWN_TICK_MS, e -> updateFilter());
+    private ChipActivityTracker tracker = new ChipActivityTracker();
+    /** The shared settings' filter, read when they change. */
+    private ChipActivityTracker.Filter filter;
     private IniFileModel ini;
     private Prompts prompts = new Prompts();
     /** Adds the window's Position and Hide items to the right-click menu; set by the tab showing the strip. */
@@ -85,10 +117,11 @@ public class IndicatorStrip {
     public IndicatorStrip(Supplier<IniFileModel> iniSupplier, IndicatorStripSettings settings) {
         this.iniSupplier = iniSupplier;
         this.settings = settings;
+        filter = settings.getFilter();
         content.setOpaque(false);
         allHiddenLabel.setForeground(UIManager.getColor("Label.disabledForeground"));
         allHiddenLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        content.addMouseListener(new MouseAdapter() {
+        MouseAdapter stripMenuOpener = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
                 maybeShowMenu(e, null);
@@ -98,7 +131,45 @@ public class IndicatorStrip {
             public void mouseReleased(MouseEvent e) {
                 maybeShowMenu(e, null);
             }
+        };
+        content.addMouseListener(stripMenuOpener);
+        Color[] quietColors = TuningStyle.indicatorColors("white", "black");
+        quietChip.setBackground(quietColors[0]);
+        quietChip.setForeground(quietColors[1]);
+        quietChip.setIcon(new CheckIcon());
+        quietChip.setIconTextGap(6);
+        quietChip.setToolTipText(QUIET_TOOLTIP);
+        MouseAdapter showAllOnClick = new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    settings.setFilter(ChipActivityTracker.Filter.ALL);
+                }
+            }
+        };
+        for (TuningStyle.Chip summary : new TuningStyle.Chip[]{quietChip, moreChip}) {
+            // the tooltip makes the chip take mouse events, so it opens the strip's menu itself
+            summary.addMouseListener(stripMenuOpener);
+            summary.addMouseListener(showAllOnClick);
+            summary.setVisible(false);
+        }
+        summaryRow.add(quietChip);
+        summaryRow.setOpaque(false);
+        summaryRow.setVisible(false);
+        moreRow.add(moreChip);
+        moreRow.setOpaque(false);
+        moreRow.setBorder(BorderFactory.createEmptyBorder(0, IndicatorPanel.CHIP_HGAP, 0, 0));
+        moreRow.setVisible(false);
+        content.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                // another width seats other chips on the one row
+                if (isOneRow() && content.getWidth() != fittedWidth) {
+                    updateFilter();
+                }
+            }
         });
+        countdownTimer.setRepeats(true);
         refresh();
         settings.addListener(settingsListener);
         ConnectionStatusLogic.INSTANCE.addListener(connectionListener);
@@ -106,6 +177,19 @@ public class IndicatorStrip {
 
     public JComponent getContent() {
         return content;
+    }
+
+    /**
+     * The ECU connected, disconnected or reconnected: the INI may be another one, and the values
+     * that arrive next are a new baseline rather than changes.
+     */
+    void connectionChanged() {
+        refresh();
+        tracker.forget();
+        if (indicators != null) {
+            indicators.resetBaseline();
+        }
+        updateFilter();
     }
 
     /** Rebuilds the chips if the INI changed since they were built. */
@@ -157,6 +241,8 @@ public class IndicatorStrip {
             return;
         }
         cancelDrag();
+        // a rebuild (a chip hidden or moved, a filter chosen) is not a reconnect: keep counting changes
+        boolean hadBaseline = indicators != null && indicators.hasBaseline();
         if (indicators != null) {
             indicators.destroy();
             indicators = null;
@@ -199,8 +285,16 @@ public class IndicatorStrip {
             indicators.setHint(CHIP_HINT);
             indicators.setHideBlankChips(true);
             indicators.useCellGrid();
+            if (hadBaseline) {
+                indicators.takeBaselineNow();
+            }
+            indicators.setChipStateListener(this::chipsChanged);
+            indicators.setChipFilter(this::isChipShown);
             indicators.setActive(active);
             content.add(panel, BorderLayout.CENTER);
+            placeSummaryRow();
+            content.add(moreRow, BorderLayout.EAST);
+            updateFilter();
         } else if (!entries.isEmpty()) {
             // keep something to right-click, or hidden chips could never come back
             content.add(allHiddenLabel, BorderLayout.CENTER);
@@ -208,6 +302,189 @@ public class IndicatorStrip {
         content.setVisible(!entries.isEmpty());
         content.revalidate();
         content.repaint();
+    }
+
+    private void settingsChanged() {
+        filter = settings.getFilter();
+        rebuildChips();
+    }
+
+    private void chipsChanged(int[] indices) {
+        for (int index : indices) {
+            tracker.changed(shown.get(index).key);
+        }
+        updateFilter();
+    }
+
+    private boolean isChipShown(int index) {
+        return tracker.isShown(shown.get(index).key, indicators.isChipOn(index), filter) && !overflow.contains(index);
+    }
+
+    /** Whether the strip keeps to one row now: docked at the top or bottom, and filtered. */
+    private boolean isOneRow() {
+        return oneRowWhenFiltered && filter != ChipActivityTracker.Filter.ALL;
+    }
+
+    /**
+     * Docked at the top or bottom ({@code true}), a filtered strip keeps to one row; at a side or in a
+     * window of its own the chips wrap. The tab showing the strip says so when it docks it.
+     */
+    public void setOneRowWhenFiltered(boolean oneRow) {
+        if (oneRow != oneRowWhenFiltered) {
+            oneRowWhenFiltered = oneRow;
+            rebuildChips();
+        }
+    }
+
+    /** The quiet chip: before the chips on a one-row strip, above them when they wrap. */
+    private void placeSummaryRow() {
+        content.remove(summaryRow);
+        boolean oneRow = isOneRow();
+        summaryRow.setBorder(oneRow
+            ? BorderFactory.createEmptyBorder(0, 0, 0, IndicatorPanel.CHIP_HGAP)
+            : BorderFactory.createEmptyBorder(0, 0, IndicatorPanel.CHIP_VGAP, 0));
+        content.add(summaryRow, oneRow ? BorderLayout.WEST : BorderLayout.NORTH);
+    }
+
+    /**
+     * Chooses the chips the one row has room for, active ones first, and puts the rest in
+     * {@link #overflow}. Counts in the grid's whole cells, as {@link ChipGridLayout} lays them out.
+     */
+    private void fitOneRow() {
+        fittedWidth = content.getWidth();
+        Insets insets = content.getInsets();
+        int width = content.getWidth() - insets.left - insets.right;
+        LayoutManager layout = indicators.getPanel().getLayout();
+        if (width <= 0 || !(layout instanceof ChipGridLayout)) {
+            return;
+        }
+        ChipGridLayout grid = (ChipGridLayout) layout;
+        List<Integer> candidates = new ArrayList<>();
+        for (int i = 0; i < shown.size(); i++) {
+            if (indicators.chipAt(i).isVisible()) {
+                candidates.add(i);
+            }
+        }
+        if (fits(grid, candidates, width)) {
+            return;
+        }
+        // room for the "+N more" chip at its widest
+        moreChip.setText(moreText(candidates.size()));
+        int seats = width - moreChip.getPreferredSize().width - IndicatorPanel.CHIP_HGAP;
+        List<Integer> byPriority = new ArrayList<>();
+        for (int i : candidates) {
+            if (indicators.isChipOn(i)) {
+                byPriority.add(i);
+            }
+        }
+        for (int i : candidates) {
+            if (!indicators.isChipOn(i)) {
+                byPriority.add(i);
+            }
+        }
+        List<Integer> seated = new ArrayList<>();
+        for (int i : byPriority) {
+            seated.add(i);
+            if (!fits(grid, seated, seats)) {
+                seated.remove(seated.size() - 1);
+                overflow.add(i);
+            }
+        }
+    }
+
+    private boolean fits(ChipGridLayout grid, List<Integer> chips, int width) {
+        if (width <= 0) {
+            return chips.isEmpty();
+        }
+        int columns = grid.columns(width);
+        int used = 0;
+        for (int i : chips) {
+            used += grid.span(indicators.chipAt(i).getPreferredSize().width, columns);
+        }
+        return used <= columns;
+    }
+
+    private static String moreText(int count) {
+        return "+" + count + " more";
+    }
+
+    /** Which chips the filter shows now, how long the off ones have left, and whether to look again. */
+    void updateFilter() {
+        if (indicators == null || destroyed) {
+            countdownTimer.stop();
+            return;
+        }
+        overflow.clear();
+        indicators.updateVisibility();
+        boolean recentOnly = filter == ChipActivityTracker.Filter.ACTIVE_AND_RECENT;
+        boolean anyVisible = false;
+        boolean waiting = false;
+        if (isOneRow()) {
+            fitOneRow();
+            if (!overflow.isEmpty()) {
+                indicators.updateVisibility();
+            }
+        }
+        for (int i = 0; i < shown.size(); i++) {
+            String key = shown.get(i).key;
+            boolean on = indicators.isChipOn(i);
+            TuningStyle.Chip chip = indicators.chipAt(i);
+            boolean countingDown = recentOnly && tracker.isCountingDown(key, on);
+            chip.setCountdown(countingDown ? (float) tracker.remainingMs(key) / ChipActivityTracker.HOLD_MS : -1);
+            boolean justChanged = recentOnly && tracker.isJustChanged(key);
+            chip.setHighlighted(justChanged);
+            waiting |= countingDown || justChanged;
+            anyVisible |= chip.isVisible();
+        }
+        boolean quiet = recentOnly && !anyVisible;
+        quietChip.setText("All " + shown.size() + " indicators OK");
+        updateMoreChip();
+        setVisibleIfChanged(quietChip, quiet);
+        setVisibleIfChanged(summaryRow, quiet);
+        if (waiting && active) {
+            if (!countdownTimer.isRunning()) {
+                countdownTimer.start();
+            }
+        } else {
+            countdownTimer.stop();
+        }
+    }
+
+    /** "+N more" for the chips the one row has no room for: red when one of them is on. */
+    private void updateMoreChip() {
+        boolean any = !overflow.isEmpty();
+        if (any) {
+            List<String> texts = new ArrayList<>();
+            boolean anyOn = false;
+            for (int i : new TreeSet<>(overflow)) {
+                texts.add(indicators.getChipText(i).trim());
+                anyOn |= indicators.isChipOn(i);
+            }
+            moreChip.setText(moreText(overflow.size()));
+            moreChip.setToolTipText(String.format(MORE_TOOLTIP, String.join(", ", texts)));
+            String background = anyOn ? "red" : "white";
+            Color[] colors = TuningStyle.indicatorColors(background, "black");
+            moreChip.setBackground(colors[0]);
+            moreChip.setForeground(colors[1]);
+            moreChip.setSolid(TuningStyle.isSolidTone(TuningStyle.indicatorTone(background, "black")));
+        }
+        setVisibleIfChanged(moreChip, any);
+        setVisibleIfChanged(moreRow, any);
+    }
+
+    private static void setVisibleIfChanged(Component component, boolean visible) {
+        if (component.isVisible() != visible) {
+            component.setVisible(visible);
+        }
+    }
+
+    /** Shows only the chips {@code filter} lets through, on every strip (the setting is shared). */
+    void setFilter(ChipActivityTracker.Filter filter) {
+        settings.setFilter(filter);
+    }
+
+    ChipActivityTracker.Filter getFilter() {
+        return filter;
     }
 
     private void installDrag(Component chip, int index) {
@@ -408,6 +685,8 @@ public class IndicatorStrip {
             menu.add(hide);
             menu.add(new JPopupMenu.Separator());
         }
+        menu.add(filterItem());
+        menu.add(new JPopupMenu.Separator());
         JMenuItem create = new JMenuItem(NEW_INDICATOR);
         boolean full = settings.getCustomIndicators().size() >= IndicatorStripSettings.MAX_CUSTOM;
         create.setEnabled(!full);
@@ -442,6 +721,16 @@ public class IndicatorStrip {
         menu.add(reset);
     }
 
+    /** One click either way: ticked, the strip shows only active and recently changed chips. */
+    private JCheckBoxMenuItem filterItem() {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(ONLY_ACTIVE_AND_RECENT,
+            settings.getFilter() == ChipActivityTracker.Filter.ACTIVE_AND_RECENT);
+        item.setToolTipText("Show the indicators that are on, and for a minute the ones that changed");
+        item.addActionListener(e -> settings.setFilter(item.isSelected()
+            ? ChipActivityTracker.Filter.ACTIVE_AND_RECENT : ChipActivityTracker.Filter.ALL));
+        return item;
+    }
+
     public void setStripMenu(Consumer<JComponent> stripMenu) {
         this.stripMenu = stripMenu;
     }
@@ -455,10 +744,13 @@ public class IndicatorStrip {
         if (indicators != null) {
             indicators.setActive(active);
         }
+        // the countdown only runs while someone can see it; it catches up when the tab shows again
+        updateFilter();
     }
 
     public void destroy() {
         destroyed = true;
+        countdownTimer.stop();
         settings.removeListener(settingsListener);
         ConnectionStatusLogic.INSTANCE.removeListener(connectionListener);
         if (indicators != null) {
@@ -529,6 +821,65 @@ public class IndicatorStrip {
 
     boolean isDragging() {
         return dragging;
+    }
+
+    void setClockForTests(java.util.function.LongSupplier clockMs) {
+        tracker = new ChipActivityTracker(clockMs);
+    }
+
+    JLabel getQuietChipForTests() {
+        return quietChip;
+    }
+
+    boolean isQuietChipShownForTests() {
+        return summaryRow.isVisible() && quietChip.isVisible();
+    }
+
+    JLabel getMoreChipForTests() {
+        return moreChip;
+    }
+
+    boolean isMoreChipShownForTests() {
+        return moreRow.isVisible() && moreChip.isVisible();
+    }
+
+    /** Where the quiet chip sits in the strip's BorderLayout. */
+    Object getSummaryRowPlaceForTests() {
+        return ((BorderLayout) content.getLayout()).getConstraints(summaryRow);
+    }
+
+
+    boolean isCountdownRunningForTests() {
+        return countdownTimer.isRunning();
+    }
+
+    /** A tick mark in the theme's green, for the chip that says nothing needs attention. */
+    private static final class CheckIcon implements Icon {
+        private static final int SIZE = 12;
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                Color green = UIManager.getColor("Actions.Green");
+                g2.setColor(green != null ? green : c.getForeground());
+                g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.drawPolyline(new int[]{x + 2, x + 5, x + 10}, new int[]{y + 6, y + 9, y + 3}, 3);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return SIZE;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return SIZE;
+        }
     }
 
     /** One indicator on the strip and the key its place and visibility are stored under. */

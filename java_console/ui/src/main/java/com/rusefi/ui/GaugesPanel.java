@@ -236,6 +236,7 @@ public class GaugesPanel {
         ViewSettings view = uiContext.viewSettings;
         Supplier<Color> background = () -> UIManager.getColor("Console.Toolbar.background");
         toolbar.remove(indicators);
+        indicatorStrip.setOneRowWhenFiltered(StripDock.isRowEdge(view.getEdge(ViewSettings.Strip.INDICATORS)));
         for (JComponent strip : StripDock.componentsAt(ViewSettings.Edge.TOP, strips, view, background)) {
             toolbar.add(strip);
         }
@@ -327,7 +328,7 @@ public class GaugesPanel {
         editMenu.addSeparator();
 
         // the same menu as right-clicking the indicator strip, filled when opened since it lists the hidden chips
-        indicatorsMenu.setToolTipText("Show hidden indicators or reset their order; drag a chip to move it");
+        indicatorsMenu.setToolTipText("Filter the indicators, show hidden ones or reset their order; drag a chip to move it");
         indicatorsMenu.addMenuListener(new MenuListener() {
             @Override
             public void menuSelected(MenuEvent e) {

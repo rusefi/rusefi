@@ -136,10 +136,41 @@ public final class TuningStyle {
 
     /** A label painted as a rounded chip in its background colour. */
     static final class Chip extends JLabel {
+        /** Thickness of the line that shows how long an off chip stays on a filtered strip. */
+        static final int COUNTDOWN_LINE = 2;
+        /** The part of its minute a filtered strip still shows this chip, 0 to 1; negative for none. */
+        private float countdown = -1;
+        /** Outlined because it just changed. */
+        private boolean highlighted;
+
         Chip() {
             super(" ");
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        }
+
+        /** A line along the bottom, {@code fraction} of the width; negative removes it. */
+        void setCountdown(float fraction) {
+            float value = fraction < 0 ? -1 : Math.min(1, fraction);
+            if (value != countdown) {
+                countdown = value;
+                repaint();
+            }
+        }
+
+        float getCountdown() {
+            return countdown;
+        }
+
+        void setHighlighted(boolean highlighted) {
+            if (highlighted != this.highlighted) {
+                this.highlighted = highlighted;
+                repaint();
+            }
+        }
+
+        boolean isHighlighted() {
+            return highlighted;
         }
 
         void setSolid(boolean solid) {
@@ -208,6 +239,20 @@ public final class TuningStyle {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setColor(getBackground());
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), ARC, ARC);
+                if (countdown > 0) {
+                    // the time left, shrinking towards the left; inset so it stays off the rounded corners
+                    int inset = ARC / 2;
+                    int width = Math.round((getWidth() - 2 * inset) * countdown);
+                    Color text = getForeground();
+                    g2.setColor(new Color(text.getRed(), text.getGreen(), text.getBlue(), 140));
+                    g2.fillRect(inset, getHeight() - COUNTDOWN_LINE - 1, Math.max(1, width), COUNTDOWN_LINE);
+                }
+                if (highlighted) {
+                    Color accent = UIManager.getColor("Component.accentColor");
+                    g2.setColor(accent != null ? accent : getForeground());
+                    g2.setStroke(new BasicStroke(1.5f));
+                    g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, ARC, ARC);
+                }
             } finally {
                 g2.dispose();
             }
