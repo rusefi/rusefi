@@ -133,7 +133,9 @@ void initNewSensors() {
 	initLambda();
 	// todo: 'isFirstTime' approach for initEgt vs startEgt
 	initEgt();
+#if EFI_LPS2X
 	initBaro();
+#endif // EFI_LPS2X
 
 
 	initOldAnalogInputs();

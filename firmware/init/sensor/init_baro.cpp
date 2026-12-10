@@ -1,4 +1,6 @@
 #include "pch.h"
+
+#if EFI_LPS2X
 #include "lps25.h"
 
 static Lps25 device;
@@ -25,3 +27,4 @@ void initBaro() {
 		return;
 	}
 }
+#endif // EFI_LPS2X

@@ -159,6 +159,10 @@
 #define EFI_STEPPER_MOTOR TRUE
 #endif
 
+#ifndef EFI_LPS2X
+#define EFI_LPS2X TRUE
+#endif
+
 #define EFI_IDLE_PID_CIC FALSE
 
 /**

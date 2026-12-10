@@ -388,6 +388,13 @@
 #define EFI_STEPPER_MOTOR TRUE
 #endif
 
+/**
+ * LPS22/LPS25 digital barometer: the device and its polling thread.
+ */
+#ifndef EFI_LPS2X
+#define EFI_LPS2X TRUE
+#endif
+
 #ifndef EFI_IDLE_PID_CIC
 #define EFI_IDLE_PID_CIC TRUE
 #endif
