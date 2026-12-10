@@ -25,8 +25,12 @@ When sizing a decoder table, check which index its callers use. For a four-strok
 60-2 crank wheel, `getSize()` counts 116 waveform edges per revolution and
 `getLength()` counts 232 positions per engine cycle. Rising-edge-only decoding
 uses even indices, so the last tooth of the cycle has index 230 even though
-only 116 rising edges are accepted. The `sixtyMinusTwoAngleLookup` test covers
-these indices and the 18-degree interval across each missing-tooth gap.
+only 116 rising edges are accepted. `eventAngles[index]` stores one waveform
+and applies the repetition offset before subtracting the sync angle. This order
+matters at exact tooth boundaries in `findAngleIndex()`, including the Renix
+instant-RPM lookback. On a 360-degree crank waveform the 90-degree RPM lookback
+also fits in one revolution of timestamp history. The `sixtyMinusTwoAngleLookup`
+test covers engine-cycle indices and both missing-tooth gaps.
 
 Prefer actual cranking and running captures. Keep the original recording and
 exported data with the test resources; see the

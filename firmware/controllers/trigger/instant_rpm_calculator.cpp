@@ -20,10 +20,16 @@ InstantRpmCalculator::InstantRpmCalculator() :
 	{
 }
 
+// The 90-degree lookback fits in one revolution of a 360-degree crank
+// waveform. Shorter symmetrical waveforms may repeat within that lookback.
+static size_t rpmHistoryLength(const TriggerWaveform& shape) {
+	return shape.getWheelOperationMode() == FOUR_STROKE_CRANK_SENSOR ? shape.getSize() : shape.getLength();
+}
+
 void InstantRpmCalculator::movePreSynchTimestamps() {
 	// here we take timestamps of events which happened prior to synchronization and place them
 	// at appropriate locations
-	auto triggerSize = getTriggerCentral()->triggerShape.getLength();
+	auto triggerSize = rpmHistoryLength(getTriggerCentral()->triggerShape);
 
 	size_t eventsToCopy = minI(spinningEventIndex, triggerSize);
 
@@ -45,18 +51,9 @@ void InstantRpmCalculator::movePreSynchTimestamps() {
 
 
 void InstantRpmCalculator::offsetIndices(int indexOffset) {
-	auto triggerSize = getTriggerCentral()->triggerShape.getSize();
-	int crankDivider = getCrankDivider(getTriggerCentral()->triggerShape.getWheelOperationMode());
-	int totalSize = triggerSize * crankDivider;
-
-	// We want to shift indices by indexOffset.
-	// If index 0 becomes index -indexOffset (mod totalSize),
-	// this is a rotation.
-	// Positive indexOffset means the data moves "forward" in the array,
-	// so the element at i moves to (i + indexOffset) % totalSize.
-
-	rotateArray(timeOfLastEvent, totalSize, indexOffset);
-	rotateArray(instantRpmValue, totalSize, indexOffset);
+	const size_t historyLength = rpmHistoryLength(getTriggerCentral()->triggerShape);
+	rotateArray(timeOfLastEvent, historyLength, indexOffset);
+	rotateArray(instantRpmValue, historyLength, indexOffset);
 }
 
 float InstantRpmCalculator::calculateInstantRpm(
@@ -68,15 +65,6 @@ float InstantRpmCalculator::calculateInstantRpm(
 	// The difference is guaranteed to be short (it's 90 degrees of engine rotation!), so it won't overflow.
 	uint32_t nowNt32 = nowNt;
 
-	assertIsInBoundsWithResult(current_index, timeOfLastEvent, "calc timeOfLastEvent", 0);
-
-	// Save previous timestamp before overwriting - needed for single-tooth triggers
-	// where prevIndex == current_index (see below)
-	uint32_t previousTimeAtIndex = timeOfLastEvent[current_index];
-
-	// Record the time of this event so we can calculate RPM from it later
-	timeOfLastEvent[current_index] = nowNt32;
-
 	// Determine where we currently are in the revolution
 	angle_t currentAngle = triggerFormDetails->eventAngles[current_index];
 	efiAssert(ObdCode::OBD_PCM_Processor_Fault, !std::isnan(currentAngle), "eventAngles", 0);
@@ -84,24 +72,29 @@ float InstantRpmCalculator::calculateInstantRpm(
 	// Hunt for a tooth ~90 degrees ago to compare to the current time
 	angle_t previousAngle = currentAngle - 90;
 	wrapAngle(previousAngle, "prevAngle", ObdCode::CUSTOM_ERR_TRIGGER_ANGLE_RANGE);
-	int prevIndex = triggerShape.findAngleIndex(triggerFormDetails, previousAngle);
+	const size_t prevIndex = triggerShape.findAngleIndex(triggerFormDetails, previousAngle);
 
 	// now let's get precise angle for that event
 	angle_t prevIndexAngle = triggerFormDetails->eventAngles[prevIndex];
-	auto time90ago = timeOfLastEvent[prevIndex];
+	// Keep the full indices for angle and range calculations. Timestamp and
+	// RPM history on a crank wheel share slots between the two revolutions.
+	const size_t phases = triggerShape.getSize();
+	const bool crank = triggerShape.getWheelOperationMode() == FOUR_STROKE_CRANK_SENSOR;
+	const size_t currentSlot = crank && current_index >= phases ? current_index - phases : current_index;
+	const size_t previousSlot = crank && prevIndex >= phases ? prevIndex - phases : prevIndex;
+	assertIsInBoundsWithResult(currentSlot, timeOfLastEvent, "calc timeOfLastEvent", 0);
+	assertIsInBoundsWithResult(previousSlot, timeOfLastEvent, "previous timeOfLastEvent", 0);
+	// Sparse wheels can select the same physical slot one revolution ago.
+	const auto time90ago = timeOfLastEvent[previousSlot];
+	timeOfLastEvent[currentSlot] = nowNt32;
 	angle_t angleDiff = currentAngle - prevIndexAngle;
 
 	// Wrap the angle in to the correct range (ie, could be -630 when we want +90)
 	wrapAngle(angleDiff, "angleDiff", ObdCode::CUSTOM_ERR_6561);
 
-	// For single-tooth triggers, all event angles map to the same value, so
-	// findAngleIndex returns current_index. This causes two problems:
-	// 1) time90ago was just overwritten with nowNt32, yielding time=0
-	// 2) angleDiff is 0 since both angles are identical
-	// Fix: use the saved previous timestamp and the full engine cycle as angle delta,
-	// effectively measuring RPM from one revolution to the next.
-	if (prevIndex == (int)current_index) {
-		time90ago = previousTimeAtIndex;
+	// On a single-event engine cycle, measuring the same logical event twice
+	// spans the whole cycle. A shared physical slot alone does not imply this.
+	if (prevIndex == current_index) {
 		angleDiff = getEngineState()->engineCycle;
 	}
 
@@ -118,8 +111,8 @@ float InstantRpmCalculator::calculateInstantRpm(
 	}
 
 	float instantRpm = (60000000.0f / 360 * US_TO_NT_MULTIPLIER) * angleDiff / time;
-	assertIsInBoundsWithResult(current_index, instantRpmValue, "instantRpmValue", 0);
-	instantRpmValue[current_index] = instantRpm;
+	const float previousRpm = prevIndex == current_index ? instantRpm : instantRpmValue[previousSlot];
+	instantRpmValue[currentSlot] = instantRpm;
 
 	// This fixes early RPM instability based on incomplete data
 	if (instantRpm < RPM_LOW_THRESHOLD) {
@@ -140,7 +133,7 @@ float InstantRpmCalculator::calculateInstantRpm(
 	}
 	m_lastRangeIndex = current_index;
 
-	m_instantRpmRatio = instantRpm / instantRpmValue[prevIndex];
+	m_instantRpmRatio = instantRpm / previousRpm;
 
 	return instantRpm;
 }

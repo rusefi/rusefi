@@ -268,11 +268,43 @@ class TriggerFormDetails {
 public:
 	void prepareEventAngles(TriggerWaveform *shape);
 
-	/**
-	 * These angles are in event coordinates - with synchronization point located at angle zero.
-	 * These values are pre-calculated for performance reasons.
-	 */
-	angle_t eventAngles[2 * PWM_PHASE_MAX_COUNT];
+	// Indexed in engine-cycle coordinates, with the sync edge at zero.
+	class EventAngles {
+	public:
+		angle_t operator[](size_t index) const {
+			if (periodCount == 1) {
+				return switchAngles[index];
+			}
+			if (index < phaseCount) {
+				return angleInPeriod(index, 0);
+			}
+			if (index < 2 * phaseCount) {
+				return angleInPeriod(index - phaseCount, 1);
+			}
+			return angleInPeriod(index % phaseCount, index / phaseCount);
+		}
+
+	private:
+		friend class TriggerFormDetails;
+		angle_t angleInPeriod(size_t phase, int period) const {
+			const int sourcePeriod = period + periodOffsets[phase];
+			// Preserve the order of float operations in getAngle() followed by
+			// sync subtraction: findAngleIndex() compares exact edge angles.
+			if (sourcePeriod == periodCount) {
+				return (switchAngles[phase] - syncAngle) + periodCount * duration;
+			}
+			const angle_t angle = (sourcePeriod * duration + switchAngles[phase]) - syncAngle;
+			return angle < 0 ? 0 : angle; // No previous rise since sync on this channel.
+		}
+
+		angle_t switchAngles[PWM_PHASE_MAX_COUNT] = {};
+		// Source waveform relative to the requested repetition (-1, 0 or 1).
+		int8_t periodOffsets[PWM_PHASE_MAX_COUNT] = {};
+		size_t phaseCount = 0;
+		int periodCount = 1;
+		angle_t duration = 0;
+		angle_t syncAngle = 0;
+	} eventAngles;
 };
 
 void initializeRiseOnlyTrigger(TriggerWaveform *s, float w, const angle_t angles[], size_t count, operation_mode_e mode = FOUR_STROKE_CAM_SENSOR);

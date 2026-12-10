@@ -61,6 +61,34 @@ TEST(instantRpm, rangePerCycle) {
 		<< "steady RPM at new speed must produce zero instant RPM range";
 }
 
+TEST(instantRpm, denseCrankWheelAcrossBothRevolutions) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	engineConfiguration->trigger.customTotalToothCount = 100;
+	engineConfiguration->trigger.customSkippedToothCount = 2;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL);
+
+	// 196 physical edge positions become 392 logical positions over 720 degrees.
+	ASSERT_EQ(392u, engine->triggerCentral.triggerShape.getLength());
+	for (int revolution = 0; revolution < 5; revolution++) {
+		for (int tooth = 0; tooth < 98; tooth++) {
+			eth.fireRise(tooth == 0 ? 2.5f : 0.5f);
+			if (revolution >= 3) {
+				ASSERT_TRUE(engine->triggerCentral.triggerState.getShaftSynchronized());
+				ASSERT_NEAR(600, engine->triggerCentral.instantRpm.getInstantRpm(), 0.1f)
+					<< "revolution " << revolution << ", tooth " << tooth;
+			}
+			if (revolution == 3 && tooth == 50) {
+				// A cam phase correction swaps the logical halves mid-revolution.
+				auto& trigger = engine->triggerCentral;
+				int otherHalf = (trigger.triggerState.getSynchronizationCounter() + 1) % 2;
+				ASSERT_FLOAT_EQ(360, trigger.syncEnginePhaseAndReport(2, otherHalf));
+			}
+			eth.fireFall(0.5f);
+			eth.executeActions();
+		}
+	}
+}
+
 TEST(instantRpm, oneCrankToothMeasuresPreviousRevolution) {
 	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
 	engineConfiguration->trigger.customTotalToothCount = 1;
