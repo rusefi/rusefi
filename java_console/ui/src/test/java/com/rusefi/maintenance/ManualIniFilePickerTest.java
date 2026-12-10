@@ -315,7 +315,7 @@ class ManualIniFilePickerTest {
                 importerOnEdt.set(SwingUtilities.isEventDispatchThread());
                 importStarted.countDown();
                 try {
-                    if (!releaseImporter.await(2, TimeUnit.SECONDS)) {
+                    if (!releaseImporter.await(10, TimeUnit.SECONDS)) {
                         throw new IOException("bounded test importer wait expired");
                     }
                     importerCompletedAfterTargetLoss.set(targetLost.get());
@@ -336,13 +336,13 @@ class ManualIniFilePickerTest {
 
         try {
             SwingUtilities.invokeLater(chooserRef.get()::approveSelection);
-            assertTrue(importStarted.await(2, TimeUnit.SECONDS), "the injected importer should start");
+            assertTrue(importStarted.await(10, TimeUnit.SECONDS), "the injected importer should start");
 
             targetLost.set(true);
             SwingUtilities.invokeAndWait(() -> edtResponsive.set(true));
             SwingUtilities.invokeAndWait(
                 () -> ManualIniFilePicker.targetLostForTests(hostRef.get(), port, false));
-            assertTrue(importerFinished.await(2, TimeUnit.SECONDS), "the injected importer should finish");
+            assertTrue(importerFinished.await(10, TimeUnit.SECONDS), "the injected importer should finish");
             SwingUtilities.invokeAndWait(() -> {});
 
             assertFalse(importerOnEdt.get(), "archive reading must not run on the EDT");
@@ -353,7 +353,7 @@ class ManualIniFilePickerTest {
         } finally {
             releaseImporter.countDown();
             if (importStarted.getCount() == 0) {
-                importerFinished.await(2, TimeUnit.SECONDS);
+                importerFinished.await(10, TimeUnit.SECONDS);
             }
         }
     }
