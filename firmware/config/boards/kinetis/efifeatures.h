@@ -142,6 +142,10 @@
 #define EFI_IDLE_CONTROL FALSE
 #endif
 
+#ifndef EFI_STEPPER_MOTOR
+#define EFI_STEPPER_MOTOR TRUE
+#endif
+
 #define EFI_IDLE_PID_CIC FALSE
 
 /**

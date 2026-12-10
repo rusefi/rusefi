@@ -12,6 +12,8 @@
 #include "backup_ram.h"
 #include "thread_controller.h"
 
+#if EFI_STEPPER_MOTOR
+
 class StepperHw {
 public:
 	virtual bool step(bool positive) = 0;
@@ -117,3 +119,5 @@ public:
 // no dedicated thread in unit tests - tests pump doIteration() by hand
 using StepperMotor = StepperMotorBase;
 #endif
+
+#endif // EFI_STEPPER_MOTOR

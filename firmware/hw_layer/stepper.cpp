@@ -11,6 +11,8 @@
 
 #include "stepper.h"
 
+#if EFI_STEPPER_MOTOR
+
 #if !EFI_UNIT_TEST
 RUSEFI_STACK_ROOT(StepperMotor, ThreadTask);
 #endif
@@ -242,3 +244,5 @@ void StepDirectionStepper::initialize(brain_pin_e p_stepPin, brain_pin_e p_direc
 	directionPin.setValue(false);
 	m_currentDirection = false;
 }
+
+#endif // EFI_STEPPER_MOTOR

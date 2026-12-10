@@ -499,9 +499,10 @@ float IdleController::getIdlePosition(float rpm) {
 			// see also tsOutputChannels->idlePosition
 			getIdlePid()->postState(engine->outputChannels.idleStatus);
 
-
+#if EFI_STEPPER_MOTOR
 		extern StepperMotor iacMotor;
 		engine->outputChannels.idleStepperTargetPosition = static_cast<uint8_t>(iacMotor.getTargetPosition());
+#endif // EFI_STEPPER_MOTOR
 #endif /* EFI_TUNER_STUDIO */
 		if (useModeledFlow && phase != Phase::Cranking) {
 			float totalAirmass = 0.01f * iacPosition * engineConfiguration->idleMaximumAirmass;

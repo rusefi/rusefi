@@ -17,11 +17,13 @@
 #include "dc_motors.h"
 #include "stepper.h"
 
+#if EFI_STEPPER_MOTOR
 /* Storing two following structs in CCM memory cause HardFault (at least on F4)
  * This need deep debuging. Until it is moved out of CMM. */
 static StepDirectionStepper iacStepperHw /*CCM_OPTIONAL*/;
 static DualHBridgeStepper iacHbridgeHw /*CCM_OPTIONAL*/;
 StepperMotor iacMotor CCM_OPTIONAL;
+#endif // EFI_STEPPER_MOTOR
 
 static ConfigurablePwm idleSolenoidOpen("idle open");
 static ConfigurablePwm idleSolenoidClose("idle close");
@@ -59,7 +61,9 @@ void applyIACposition(percent_t position) {
 #endif // EFI_ELECTRONIC_THROTTLE_BODY
 
 	if (engineConfiguration->useStepperIdle) {
+#if EFI_STEPPER_MOTOR
 		iacMotor.setTargetPosition(duty * engineConfiguration->idleStepperTotalSteps);
+#endif // EFI_STEPPER_MOTOR
 	} else {
 		// if not spinning or running a bench test, turn off the idle valve(s) to be quieter and save power
 #if EFI_SHAFT_POSITION_INPUT
@@ -159,11 +163,16 @@ bool isIdleMotorBusy() {
 		// todo: check other motor types?
 		return false;
 	}
+#if EFI_STEPPER_MOTOR
 	return iacMotor.isBusy();
+#else
+	return false;
+#endif // EFI_STEPPER_MOTOR
 }
 
 void initIdleHardware() {
 	if (engineConfiguration->useStepperIdle) {
+#if EFI_STEPPER_MOTOR
 		StepperHw* hw;
 
 		if (engineConfiguration->useRawOutputToDriveIdleStepper) {
@@ -208,6 +217,9 @@ void initIdleHardware() {
 		}
 
 		iacMotor.initialize(hw, engineConfiguration->idleStepperTotalSteps);
+#else
+		configError("Stepper idle is not supported by this firmware");
+#endif // EFI_STEPPER_MOTOR
 	}
 
 	startIdleSolenoidPwm();
@@ -238,4 +250,4 @@ void resetIdleHardwareForUnitTest() {
 }
 #endif // EFI_UNIT_TEST
 
-#endif // EFI_IDLE_HARDWARE
+#endif // EFI_IDLE_CONTROL

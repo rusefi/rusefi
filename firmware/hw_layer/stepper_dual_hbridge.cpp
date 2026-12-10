@@ -11,6 +11,8 @@
 #include "stepper.h"
 #include "dc_motor.h"
 
+#if EFI_STEPPER_MOTOR
+
 static const int8_t phaseA[] =
 {
     1,
@@ -112,3 +114,5 @@ void DualHBridgeStepper::sleep() {
 	update(sleepingCoef);
 	pause();
 }
+
+#endif // EFI_STEPPER_MOTOR

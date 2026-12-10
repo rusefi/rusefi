@@ -377,6 +377,13 @@
 #define EFI_IDLE_CONTROL TRUE
 #endif
 
+/**
+ * Stepper motor idle air valve: StepperMotor and its dedicated thread, plus both stepper hardware drivers.
+ */
+#ifndef EFI_STEPPER_MOTOR
+#define EFI_STEPPER_MOTOR TRUE
+#endif
+
 #ifndef EFI_IDLE_PID_CIC
 #define EFI_IDLE_PID_CIC TRUE
 #endif
