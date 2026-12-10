@@ -138,7 +138,8 @@ bool CanSniffer::send_can_message_from_string(const char *str, can_bus_channel_e
 	if (channel == CAN_BUS_NONE) {
 		channel = can_bus_channel_e(engineConfiguration->canSnifferTxBus);
 	}
-	if (channel == CAN_BUS_NONE || int(channel) > EFI_CAN_BUS_COUNT + 1) {
+	// Sniffer channels are one-based, so the bus count is the highest valid channel.
+	if (channel == CAN_BUS_NONE || int(channel) > EFI_CAN_BUS_COUNT) {
 		return false;
 	}
 	char cmd = *str++; // command char
