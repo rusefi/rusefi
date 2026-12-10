@@ -20,10 +20,17 @@ import java.util.function.Supplier;
  * the edges here too.
  * <p>
  * The grip is a button on the layer's glass pane, so pressing it never reaches a chip under it.
+ * <p>
+ * The Tuning tab's settings menu moves the same way, but only between the left and right edges, and never
+ * detaches: its grip shows in a slot of its header ({@link #setMenu}).
  */
 public final class StripDragLayer extends LayerUI<JComponent> {
     static final int GRIP_SIZE = 18;
     static final String CANCEL_DRAG = "cancelStripDrag";
+    static final String MENU_TITLE = "Settings menu";
+    private static final String STRIP_TOOLTIP =
+        "Drag to an edge of the window to dock it there, or anywhere else to detach it";
+    private static final String MENU_TOOLTIP = "Drag to the left or right edge of the window to move the menu there";
     private static final int GRIP_MARGIN = 2;
     /** The most room an edge's drop zone takes; on a small window it takes a fifth of the size. */
     static final int SIDE_ZONE = 160;
@@ -43,6 +50,11 @@ public final class StripDragLayer extends LayerUI<JComponent> {
     private ViewSettings.Edge target;
     /** A floating strip window's title bar is being dragged over this tab. */
     private boolean previewFromOutside;
+    /** The settings menu and the room in its header for the grip; null on a tab without one. */
+    private JComponent menu;
+    private JComponent menuSlot;
+    private boolean menuHovered;
+    private boolean menuDragged;
 
     private StripDragLayer(ViewSettings view, StripWindows windows, Supplier<Map<ViewSettings.Strip, JComponent>> strips) {
         this.view = view;
@@ -66,7 +78,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         Action cancel = new AbstractAction() {
             @Override
             public boolean isEnabled() {
-                return dragged != null && !previewFromOutside;
+                return isDragging() && !previewFromOutside;
             }
 
             @Override
@@ -81,10 +93,11 @@ public final class StripDragLayer extends LayerUI<JComponent> {
 
     /** Ends a drag without moving the strip; the mouse button let go afterwards does nothing. */
     void cancelDrag() {
-        if (dragged == null || previewFromOutside) {
+        if (!isDragging() || previewFromOutside) {
             return;
         }
         dragged = null;
+        menuDragged = false;
         dragPoint = null;
         target = null;
         layer.repaint();
@@ -96,14 +109,19 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         grip.setFocusable(false);
         grip.setRolloverEnabled(true);
         grip.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
-        grip.setToolTipText("Drag to an edge of the window to dock it there, or anywhere else to detach it");
+        grip.setToolTipText(STRIP_TOOLTIP);
         grip.getAccessibleContext().setAccessibleName("Move strip");
         grip.setVisible(false);
         MouseAdapter drag = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && hovered != null) {
+                if (!SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                if (hovered != null) {
                     startDrag(hovered, toLayer(e));
+                } else if (menuHovered) {
+                    startMenuDrag(toLayer(e));
                 }
             }
 
@@ -154,7 +172,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
 
     /** Shows the grip on the strip under the mouse; entering a chip fires too, so ask where the mouse is. */
     private void track(MouseEvent e) {
-        if (dragged != null || e.getComponent() == null) {
+        if (isDragging() || e.getComponent() == null) {
             return;
         }
         Point point = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), layer);
@@ -175,10 +193,26 @@ public final class StripDragLayer extends LayerUI<JComponent> {
             }
         }
         hovered = found;
+        menuHovered = false;
         if (found == null) {
-            grip.setVisible(false);
+            Rectangle slot = point != null ? menuSlotAt(point) : null;
+            if (slot == null) {
+                grip.setVisible(false);
+                return;
+            }
+            menuHovered = true;
+            grip.setToolTipText(MENU_TOOLTIP);
+            grip.getAccessibleContext().setAccessibleName("Move settings menu");
+            grip.setBounds(slot.x + (slot.width - GRIP_SIZE) / 2, slot.y + (slot.height - GRIP_SIZE) / 2,
+                GRIP_SIZE, GRIP_SIZE);
+            if (!grip.isVisible()) {
+                grip.setVisible(true);
+            }
+            grip.repaint();
             return;
         }
+        grip.setToolTipText(STRIP_TOOLTIP);
+        grip.getAccessibleContext().setAccessibleName("Move strip");
         int right = box.x + box.width - GRIP_MARGIN;
         if (view.getEdge(found) == ViewSettings.Edge.LEFT) {
             // keep clear of the width handle on the strip's right
@@ -208,6 +242,33 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         return SwingUtilities.convertRectangle(box.getParent(), box.getBounds(), layer);
     }
 
+    /** Lets the settings menu be dragged to the other side; its grip shows in {@code slot} while over the menu. */
+    public void setMenu(JComponent menu, JComponent slot) {
+        this.menu = menu;
+        this.menuSlot = slot;
+    }
+
+    /** The grip's slot in layer coordinates when {@code point} is over the settings menu. */
+    private Rectangle menuSlotAt(Point point) {
+        Rectangle box = menu != null ? boxOf(menu) : null;
+        if (box == null || !box.contains(point) || !menuSlot.isShowing()) {
+            return null;
+        }
+        return SwingUtilities.convertRectangle(menuSlot.getParent(), menuSlot.getBounds(), layer);
+    }
+
+    private boolean isDragging() {
+        return dragged != null || menuDragged;
+    }
+
+    void startMenuDrag(Point point) {
+        menuDragged = true;
+        dragPoint = point;
+        target = sideAt(point, layer.getWidth(), layer.getHeight());
+        grip.setVisible(false);
+        layer.repaint();
+    }
+
     void startDrag(ViewSettings.Strip strip, Point point) {
         dragged = strip;
         dragPoint = point;
@@ -217,16 +278,29 @@ public final class StripDragLayer extends LayerUI<JComponent> {
     }
 
     void dragTo(Point point) {
-        if (dragged == null) {
+        if (!isDragging()) {
             return;
         }
         dragPoint = point;
-        target = edgeAt(point, layer.getWidth(), layer.getHeight());
+        target = menuDragged ? sideAt(point, layer.getWidth(), layer.getHeight())
+            : edgeAt(point, layer.getWidth(), layer.getHeight());
         layer.repaint();
     }
 
     /** Docks the dragged strip at the edge under {@code point}, or detaches it anywhere else. */
     void drop(Point point) {
+        if (menuDragged) {
+            ViewSettings.Edge side = sideAt(point, layer.getWidth(), layer.getHeight());
+            menuDragged = false;
+            dragPoint = null;
+            target = null;
+            layer.repaint();
+            // anywhere but a side leaves the menu where it is
+            if (side != null) {
+                view.setMenuSide(side);
+            }
+            return;
+        }
         if (dragged == null) {
             return;
         }
@@ -309,6 +383,12 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         return null;
     }
 
+    /** Like {@link #edgeAt}, but only the left and right zones count: where the settings menu can go. */
+    static ViewSettings.Edge sideAt(Point point, int width, int height) {
+        ViewSettings.Edge edge = edgeAt(point, width, height);
+        return edge != null && edge.isSide() ? edge : null;
+    }
+
     static Rectangle zoneOf(ViewSettings.Edge edge, int width, int height) {
         int side = Math.min(SIDE_ZONE, width / 5);
         int end = Math.min(END_ZONE, height / 5);
@@ -327,7 +407,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
     @Override
     public void paint(Graphics g, JComponent c) {
         super.paint(g, c);
-        if (dragged == null) {
+        if (!isDragging()) {
             return;
         }
         Graphics2D g2 = (Graphics2D) g.create();
@@ -337,7 +417,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
             int width = c.getWidth();
             int height = c.getHeight();
             for (ViewSettings.Edge edge : ViewSettings.Edge.values()) {
-                if (edge == ViewSettings.Edge.FLOATING) {
+                if (edge == ViewSettings.Edge.FLOATING || menuDragged && !edge.isSide()) {
                     continue;
                 }
                 Rectangle zone = zoneOf(edge, width, height);
@@ -350,7 +430,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
                     : new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1f, new float[]{5f, 4f}, 0f));
                 g2.drawRoundRect(zone.x, zone.y, zone.width, zone.height, 10, 10);
                 if (lit) {
-                    paintLabel(g2, "Dock " + edge.getLabel().toLowerCase(), zone, accent);
+                    paintLabel(g2, (menuDragged ? "Move " : "Dock ") + edge.getLabel().toLowerCase(), zone, accent);
                 }
             }
             if (dragPoint != null) {
@@ -377,7 +457,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
 
     /** The name of the dragged strip, following the pointer; kept whole inside the tab. */
     private void paintGhost(Graphics2D g2, Point point, Color accent, int width, int height) {
-        String text = dragged.getTitle();
+        String text = menuDragged ? MENU_TITLE : dragged.getTitle();
         FontMetrics metrics = g2.getFontMetrics();
         int w = metrics.stringWidth(text) + 16;
         int h = metrics.getHeight() + 6;
@@ -413,6 +493,10 @@ public final class StripDragLayer extends LayerUI<JComponent> {
 
     ViewSettings.Strip getHoveredForTests() {
         return hovered;
+    }
+
+    boolean isMenuHoveredForTests() {
+        return menuHovered;
     }
 
     ViewSettings.Edge getTargetForTests() {

@@ -471,6 +471,7 @@ public class TuningPane {
         JLayer<JComponent> dragLayer = StripDragLayer.wrap(tuningContent, uiContext.viewSettings,
             uiContext.stripWindows, this::dockableStrips);
         dragUi = (StripDragLayer) dragLayer.getUI();
+        dragUi.setMenu(left.getContentPane(), left.getGripSlot());
         content.add(dragLayer, TUNING_CARD);
         // [tag:strip_window] a detached strip moves into its window; registered once the drop target exists
         uiContext.stripWindows.register(ViewSettings.Strip.INDICATORS, indicatorsHost);
@@ -592,6 +593,7 @@ public class TuningPane {
             splitPane.setRightComponent(onLeft ? work : menu);
             // a wider window grows the work area, never the menu
             splitPane.setResizeWeight(onLeft ? 0 : 1);
+            left.setSeparatorOnRight(onLeft);
         } finally {
             placingMenu = false;
         }
@@ -633,6 +635,10 @@ public class TuningPane {
         } else if (splitPane.getWidth() > 0) {
             menuWidth = splitPane.getWidth() - splitPane.getDividerSize() - location;
         }
+    }
+
+    StripDragLayer getDragLayerForTests() {
+        return dragUi;
     }
 
     JSplitPane getSplitPaneForTests() {
