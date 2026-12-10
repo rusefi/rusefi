@@ -280,6 +280,29 @@ TEST(trigger, camDecoderFedWhileCrankNotSynchronized) {
 	EXPECT_FALSE(tc.triggerState.hasSynchronizedPhase() && tc.triggerState.getShaftSynchronized());
 }
 
+TEST(trigger, auxiliaryCamStores32EdgesThenReconfigures) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	auto& cam = engine->triggerCentral.vvtShape[0];
+	trigger_config_s wheel{};
+	wheel.type = trigger_type_e::TT_TOOTHED_WHEEL;
+	wheel.customTotalToothCount = 16;
+	cam.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, wheel, /*isCrankWheel*/ false);
+
+	ASSERT_FALSE(cam.shapeDefinitionError);
+	ASSERT_EQ(32u, cam.getSize());
+	EXPECT_FLOAT_EQ(697.5f, cam.getSwitchAngle(30));
+	EXPECT_EQ(TriggerValue::RISE, cam.wave.getChannelState(0, 30));
+	EXPECT_FLOAT_EQ(720, cam.getSwitchAngle(31));
+	EXPECT_EQ(TriggerValue::FALL, cam.wave.getChannelState(0, 31));
+
+	engineConfiguration->vvtMode[0] = VVT_SINGLE_TOOTH;
+	engine->updateTriggerConfiguration();
+	ASSERT_FALSE(cam.shapeDefinitionError);
+	ASSERT_EQ(2u, cam.getSize());
+	EXPECT_FLOAT_EQ(360, cam.getSwitchAngle(0));
+	EXPECT_FLOAT_EQ(720, cam.getSwitchAngle(1));
+}
+
 TEST(trigger, auxiliaryCamWaveformEdgeCounts) {
 	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
 	constexpr struct {
