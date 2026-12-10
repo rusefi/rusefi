@@ -147,10 +147,10 @@ public class VariableRegistryValues {
 	public static final int BENCH_STARTER_DURATION = 4000;
 	public static final int BENCH_VVT_DURATION = 300;
 	public static final int BLEND_FACTOR_SIZE = 8;
-	public static final int BLEND_TABLE_COUNT = 8;
-	public static final int blend_table_s_BLEND_PRECISION_size = 188;
-	public static final int blend_table_s_size = 188;
-	public static final int blend_table_s_TARGET_AFR_BLEND_PRECISION_size = 188;
+	public static final int BLEND_TABLE_COUNT = 2;
+	public static final int blend_table_s_BLEND_PRECISION_size = 44;
+	public static final int blend_table_s_size = 44;
+	public static final int blend_table_s_TARGET_AFR_BLEND_PRECISION_size = 44;
 	public static final int BLOCKING_FACTOR = 1024;
 	public static final int BOARD_ACTION_INJECTOR_PRESET = 0x302;
 	public static final int BOOST_BLEND_COUNT = 2;
@@ -277,7 +277,7 @@ public class VariableRegistryValues {
 	public static final int CLT_LIMITER_CURVE_SIZE = 4;
 	public static final int CLT_TIMING_LOAD_AXIS_SIZE = 5;
 	public static final int CLT_TIMING_TEMP_AXIS_SIZE = 5;
-	public static final int CLT_UPPER_LIMIT = 250;
+	public static final int CLT_UPPER_LIMIT = 125;
 	public static final int CLT_UPPER_VALIDATION_LIMIT = 250;
 	public static final String CMD_AC_RELAY_BENCH = "acrelaybench";
 	public static final String CMD_ALTERNATOR_PIN = "set_alternator_pin";
@@ -465,7 +465,7 @@ public class VariableRegistryValues {
 	public static final int ego_sensor_e_ES_PLX = 4;
 	public static final String egoSettings_NAME = "CAN O2 sensors";
 	public static final int EGT_CHANNEL_COUNT = 8;
-	public static final int engine_configuration_s_size = 4124;
+	public static final int engine_configuration_s_size = 4176;
 	public static final int engine_load_mode_e_LM_ALPHA_N = 2;
 	public static final int engine_load_mode_e_LM_LUA = 3;
 	public static final int engine_load_mode_e_LM_REAL_MAF = 1;
@@ -1387,7 +1387,7 @@ public class VariableRegistryValues {
 	public static final int MAP_sensor_config_s_size = 140;
 	public static final int MAP_UPPER_LIMIT = 650;
 	public static final int MAP_WINDOW_SIZE = 8;
-	public static final int MAX_CYLINDER_COUNT = 8;
+	public static final int MAX_CYLINDER_COUNT = 12;
 	public static final int MAX_TPS_PPS_DISCREPANCY = 5;
 	public static final int mc33810maxDwellTimer_e_DWELL_16MS = 3;
 	public static final int mc33810maxDwellTimer_e_DWELL_2MS = 0;
@@ -1453,7 +1453,7 @@ public class VariableRegistryValues {
 	public static final int PEDAL_TO_TPS_SIZE = 8;
 	public static final String pedalSensor_NAME = "Accelerator pedal";
 	public static final String pedalToTpsTbl_NAME = "ETB pedal target";
-	public static final int persistent_config_s_size = 17352;
+	public static final int persistent_config_s_size = 15160;
 	public static final int pid_s_size = 20;
 	public static final int pin_input_mode_e_PI_DEFAULT = 0;
 	public static final int pin_input_mode_e_PI_INVERTED_DEFAULT = 4;
@@ -1496,11 +1496,11 @@ public class VariableRegistryValues {
 	public static final int RotationalCutMode_Spark = 0;
 	public static final int RPM_AS_BYTE_LIMIT = 25000;
 	public static final int RPM_AS_BYTE_SCALE = 100;
-	public static final int SCRIPT_CURVE_16 = 16;
+	public static final int SCRIPT_CURVE_16 = 2;
 	public static final int SCRIPT_CURVE_8 = 8;
 	public static final int SCRIPT_CURVE_COUNT = 6;
 	public static final int SCRIPT_SETTING_COUNT = 8;
-	public static final int SCRIPT_TABLE_8 = 8;
+	public static final int SCRIPT_TABLE_8 = 2;
 	public static final int SCRIPT_TABLE_COUNT = 4;
 	public static final String scriptCurve3_NAME = "Script Curve #3";
 	public static final int scriptCurve3_X_LINES = 10;
@@ -1556,7 +1556,7 @@ public class VariableRegistryValues {
 	public static final int SentInput_INPUT6 = 6;
 	public static final int SentInput_INPUT7 = 7;
 	public static final int SentInput_NONE = 0;
-	public static final int SIGNATURE_HASH = 1362413098;
+	public static final int SIGNATURE_HASH = 1463729042;
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME = "generated/simulator_tune_image.bin";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX = "generated/simulator_tune_image";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX = ".bin";
@@ -1632,7 +1632,7 @@ public class VariableRegistryValues {
 	public static final int torqueReductionActivationMode_e_TORQUE_REDUCTION_BUTTON = 0;
 	public static final int torqueReductionActivationMode_e_TORQUE_REDUCTION_CLUTCH_DOWN_SWITCH = 2;
 	public static final int torqueReductionActivationMode_e_TORQUE_REDUCTION_CLUTCH_UP_SWITCH = 3;
-	public static final int TOTAL_CONFIG_SIZE = 17352;
+	public static final int TOTAL_CONFIG_SIZE = 15160;
 	public static final int TPS_2_BYTE_PACKING_MULT = 100;
 	public static final String TPS_ACCEL_UNITS = "ms/frac";
 	public static final int TPS_PPS_TOO_HIGH_THRESHOLD = 110;
@@ -1642,7 +1642,7 @@ public class VariableRegistryValues {
 	public static final int TRACTION_CONTROL_ETB_DROP_SLIP_SIZE = 6;
 	public static final int TRACTION_CONTROL_ETB_DROP_SPEED_SIZE = 6;
 	public static final int TRAILING_SPARK_RPM_SIZE = 4;
-	public static final int TRAILING_SPARK_SIZE = 4;
+	public static final int TRAILING_SPARK_SIZE = 2;
 	public static final int TRANSIENT_INPUT_INVALID = 1;
 	public static final int TRANSIENT_INPUT_NONE = 0;
 	public static final int TransmissionControllerMode_Generic4 = 2;
@@ -1814,7 +1814,7 @@ public class VariableRegistryValues {
 	public static final int ts_14_command_TS_WIDEBAND_UPDATE = 0x12;
 	public static final int ts_14_command_TS_WIDEBAND_UPDATE_FILE = 0x22;
 	public static final int ts_14_command_TS_WRITE_FLASH = 0x0A;
-	public static final int TS_BLOCK_READ_TIMEOUT = 3000;
+	public static final int TS_BLOCK_READ_TIMEOUT = 300;
 	public static final char TS_BOARD_COMMAND = 'j';
 	public static final char TS_BURN_COMMAND = 'B';
 	public static final char TS_CHUNK_WRITE_COMMAND = 'C';
@@ -1897,10 +1897,10 @@ public class VariableRegistryValues {
 	public static final int TS_RESPONSE_UNRECOGNIZED_COMMAND = 0x83;
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2026.12.10.t-b-g.1362413098";
+	public static final String TS_SIGNATURE = "rusEFI master.2026.12.10.subaru_eg33_f7.1463729042";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
-	public static final int TS_TOTAL_OUTPUT_SIZE = 2212;
+	public static final int TS_TOTAL_OUTPUT_SIZE = 2252;
 	public static final String TS_TRIGGER_SCOPE_CHANNEL_1_NAME = "Channel 1";
 	public static final String TS_TRIGGER_SCOPE_CHANNEL_2_NAME = "Channel 2";
 	public static final int TS_TRIGGER_SCOPE_DISABLE = 5;
