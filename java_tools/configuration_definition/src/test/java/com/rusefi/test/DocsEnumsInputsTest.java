@@ -30,6 +30,7 @@ class DocsEnumsInputsTest {
     @SuppressWarnings("unchecked") // LiveDataProcessor's YAML API returns raw maps.
     void allGeneratorInputsAreMakeDependencies() throws IOException {
         Set<String> required = new TreeSet<>();
+        required.add(LiveDataProcessor.SHARED_PREPEND);
 
         List<LinkedHashMap> entries;
         try (Reader reader = Files.newBufferedReader(FIRMWARE.resolve("integration/LiveData.yaml"))) {
