@@ -100,7 +100,7 @@ static size_t findAllSyncSequences(trigger_type_e t, size_t maxLength, size_t st
 	trigger_config_s triggerConfig;
 	triggerConfig.type = t;
 
-	TriggerWaveform form;
+	PrimaryTriggerWaveform form;
 	function(&form);
 	toothOffset = (form.syncEdge == SyncEdge::Rise || form.syncEdge == SyncEdge::Both ? 0 : 1);
 
@@ -243,7 +243,7 @@ static size_t findAllSyncSequencesFromCsv(trigger_type_e t, size_t maxLength, si
 
 	size_t happySequenceCounter = 0;
 
-	TriggerWaveform form;
+	PrimaryTriggerWaveform form;
 	function(&form);
 
 	int waveformToothCount = form.getSize() / step;
@@ -417,7 +417,7 @@ TEST(trigger, finderRealData) {
 	// (6g75-without-spark-crank.csv — runtime syncs OK there with tooManyTeethCounter==3),
 	// and cross-check each candidate against the noisy with-spark capture. Survivors are
 	// the actual fix candidates for setTriggerSynchronizationGap3() in initialize36_2_1_1.
-	TriggerWaveform tmp;
+	PrimaryTriggerWaveform tmp;
 	initialize36_2_1_1(&tmp);
 	int waveformToothCount = tmp.getSize() / 2;
 	size_t survivors = crossValidateGapsFromCleanCsv(/*maxLength*/4, /*step*/2,

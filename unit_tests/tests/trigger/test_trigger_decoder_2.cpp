@@ -13,14 +13,6 @@ struct MockTriggerDecoder : public TriggerDecoderBase {
 	MOCK_METHOD(void, onTooManyTeeth, (int actual, int expected), (override));
 };
 
-static auto makeTriggerShape(operation_mode_e mode, const TriggerConfiguration& triggerConfig) {
-	// huh? do we return local method instance? how come it's not a SegmFault? is it not allocated on stack?!
-	TriggerWaveform shape;
-	shape.initializeTriggerWaveform(mode, triggerConfig.TriggerType);
-
-	return shape;
-}
-
 #define doTooth(dut, shape, cfg, t) dut.decodeTriggerEvent("", shape, nullptr, cfg, SHAFT_PRIMARY_RISING, t)
 
 TEST(TriggerDecoder, FindsFirstSyncPoint) {
@@ -28,7 +20,8 @@ TEST(TriggerDecoder, FindsFirstSyncPoint) {
 	cfg.update();
 	engineConfiguration = nullptr;
 
-	auto shape = makeTriggerShape(FOUR_STROKE_CAM_SENSOR, cfg);
+	PrimaryTriggerWaveform shape;
+	shape.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, cfg.TriggerType);
 
 	efitick_t t = 0;
 
@@ -71,7 +64,8 @@ TEST(TriggerDecoder, FindsSyncPointMultipleRevolutions) {
 	MockTriggerConfiguration cfg({trigger_type_e::TT_TOOTHED_WHEEL, 4, 1});
 	cfg.update();
 
-	auto shape = makeTriggerShape(FOUR_STROKE_CAM_SENSOR, cfg);
+	PrimaryTriggerWaveform shape;
+	shape.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, cfg.TriggerType);
 
 	efitick_t t = 0;
 
@@ -121,7 +115,8 @@ TEST(TriggerDecoder, TooManyTeeth_CausesError) {
 	MockTriggerConfiguration cfg({trigger_type_e::TT_TOOTHED_WHEEL, 4, 1});
 	cfg.update();
 
-	auto shape = makeTriggerShape(FOUR_STROKE_CAM_SENSOR, cfg);
+	PrimaryTriggerWaveform shape;
+	shape.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, cfg.TriggerType);
 
 	efitick_t t = 0;
 
@@ -199,7 +194,8 @@ TEST(TriggerDecoder, NotEnoughTeeth_CausesError) {
 	MockTriggerConfiguration cfg({trigger_type_e::TT_TOOTHED_WHEEL, 4, 1});
 	cfg.update();
 
-	auto shape = makeTriggerShape(FOUR_STROKE_CAM_SENSOR, cfg);
+	PrimaryTriggerWaveform shape;
+	shape.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, cfg.TriggerType);
 
 	efitick_t t = 0;
 
@@ -276,7 +272,8 @@ TEST(TriggerDecoder, PrimaryDecoderNoDisambiguation) {
 	MockTriggerConfiguration cfg({trigger_type_e::TT_TOOTHED_WHEEL, 4, 1});
 	cfg.update();
 
-	auto shape = makeTriggerShape(FOUR_STROKE_CAM_SENSOR, cfg);
+	PrimaryTriggerWaveform shape;
+	shape.initializeTriggerWaveform(FOUR_STROKE_CAM_SENSOR, cfg.TriggerType);
 
 	efitick_t t = 0;
 
@@ -307,7 +304,8 @@ TEST(TriggerDecoder, PrimaryDecoderNeedsDisambiguation) {
 	MockTriggerConfiguration cfg({trigger_type_e::TT_TOOTHED_WHEEL, 4, 1});
 	cfg.update();
 
-	auto shape = makeTriggerShape(FOUR_STROKE_CRANK_SENSOR, cfg);
+	PrimaryTriggerWaveform shape;
+	shape.initializeTriggerWaveform(FOUR_STROKE_CRANK_SENSOR, cfg.TriggerType);
 
 	efitick_t t = 0;
 
@@ -347,7 +345,7 @@ TEST(TriggerDecoder, PrimaryDecoderNeedsDisambiguation) {
 
 TEST(TriggerDecoder, RisingEdgeOnOtherChannelBeforeCrankSync) {
 	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
-	TriggerWaveform shape;
+	PrimaryTriggerWaveform shape;
 	shape.initialize(FOUR_STROKE_CRANK_SENSOR, SyncEdge::RiseOnly);
 	shape.addEventAngle(30, TriggerValue::RISE, TriggerWheel::T_SECONDARY);
 	shape.addEventAngle(60, TriggerValue::RISE);

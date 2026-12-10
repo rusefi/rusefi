@@ -143,7 +143,7 @@ TEST(misc, testAngleResolver) {
 
 	ASSERT_EQ( 10u,  ts->getSize()) << "shape size";
 
-	TriggerWaveform t;
+	PrimaryTriggerWaveform t;
 	configureFordAspireTriggerWaveform(&t);
 }
 

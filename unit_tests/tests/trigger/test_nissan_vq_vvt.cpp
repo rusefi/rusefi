@@ -77,7 +77,7 @@ TEST(nissan, vq_vvt) {
 	int cyclesCount = 48;
 
 	{
-		static TriggerWaveform crank;
+		static PrimaryTriggerWaveform crank;
 		initializeNissanVQ35crank(&crank);
 
 		scheduleTriggerEvents(&crank,
@@ -89,7 +89,7 @@ TEST(nissan, vq_vvt) {
 	angle_t testVvtOffset = 13;
 
 	{
-		static TriggerWaveform vvt;
+		static VvtTriggerWaveform vvt;
 		initializeNissanVQvvt(&vvt);
 
 		scheduleTriggerEvents(&vvt,
@@ -101,7 +101,7 @@ TEST(nissan, vq_vvt) {
 	}
 
 	{
-		static TriggerWaveform vvt;
+		static VvtTriggerWaveform vvt;
 		initializeNissanVQvvt(&vvt);
 
 		scheduleTriggerEvents(&vvt,

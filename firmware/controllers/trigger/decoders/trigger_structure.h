@@ -261,6 +261,9 @@ private:
 	operation_mode_e operationMode;
 };
 
+using PrimaryTriggerWaveform = TriggerWaveform;
+using VvtTriggerWaveform = TriggerWaveform;
+
 /**
  * Misc values calculated from TriggerWaveform
  */
