@@ -78,6 +78,27 @@ Hardware CI's F407 `HighRevTest` is sensitive to asynchronous settings burns: `s
 
 With st-flash 1.8.0, `Mass erase completed successfully` followed by `Failed to reset device` can still return exit 0: the erase result remains in `err` when reset failure jumps to cleanup (upstream `src/st-flash/flash.c`). An exit-code-only wrapper therefore cannot establish successful reset. Repeated `0 KiB flash` plus reset timeouts indicates invalid target discovery, even if the probe serial and chip ID are readable; check target power, NRST and SWD connections before blaming the firmware image. The zero size also makes the normal flash base fail st-flash's write-region bounds check (`Unknown memory region`).
 
+### GHA apt sources
+
+`misc/actions/add-ubuntu-latest-apt-mirrors.sh` owns `apt-get update` for CI.
+A hosted runner can come up with an empty `/etc/apt/sources.list.d/ubuntu.sources`:
+`apt-get update` then exits 0 after reading only third-party indexes, and
+installs fail with `has no installation candidate`. An exit code alone
+therefore does not prove the index is usable. Each attempt checks that every
+requested package has an install candidate (or, without packages, that an
+Ubuntu archive is loaded) and prints the source files and `apt-cache policy`
+on the first failure.
+
+When the update works but the index is unusable, the script writes
+`rusefi-ubuntu-fallback.sources` before trying other mirror hosts. That file
+must reproduce a healthy runner's layout: the runner's own
+`mirror+file:/etc/apt/apt-mirrors.txt`, the release, `-updates`, `-backports`
+and `-security` suites, and no `Architectures:` field. Ubuntu 26.04 runner
+images are installed from the `amd64v3` architecture variant; a source limited
+to `amd64` makes apt resolve an install by downgrading the installed toolchain,
+which `apt-get -y` refuses (`Packages were downgraded and -y was used without
+--allow-downgrades`).
+
 ### Simulator build feature flags
 
 The simulator Makefile does not track changes to board-derived
