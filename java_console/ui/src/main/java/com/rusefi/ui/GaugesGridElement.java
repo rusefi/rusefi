@@ -2,7 +2,6 @@ package com.rusefi.ui;
 
 import com.opensr5.ini.GaugeModel;
 import com.opensr5.ini.IniFileModel;
-import com.rusefi.core.Sensor;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.core.ui.AutoupdateUtil;
 import com.rusefi.io.ConnectionStatusLogic;
@@ -45,11 +44,10 @@ public class GaugesGridElement {
     }
 
     private void rebuildAsLiveBarElement() {
-        wrapper.setLayout(new GridLayout(2, 1));
+        wrapper.setLayout(new BorderLayout());
 
+        // One graph per slot: an RPM graph is its own slot when wanted.
         addLiveGraph(new SensorLiveGraph(uiContext, config.getChild("top"), config.getProperty(GAUGE_TYPE),
-            createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH)));
-        addLiveGraph(new SensorLiveGraph(uiContext, config.getChild("bottom"), Sensor.RPMGauge.name(),
             createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH)));
         // Lay the graphs out now, as the round gauge path does; otherwise they stay zero-sized
         // until some later layout pass and the empty graph appears with a delay.
@@ -61,7 +59,7 @@ public class GaugesGridElement {
     private void addLiveGraph(SensorLiveGraph graph) {
         wrapper.addCleanupAction(graph::destroy);
         wrapper.addActiveStateAction(graph::setActive);
-        wrapper.add(graph);
+        wrapper.add(graph, BorderLayout.CENTER);
     }
 
     private void rebuild() {
