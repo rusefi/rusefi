@@ -47,6 +47,7 @@ set_board_file BOARD_FRONT_PAGE_FILE "${BOARD_DIR}/board_front_page.ini"
 
 # most static arguments go first
 # reading into VariableRegistry and overrides go next
+# -readfile expands @@NAME@@ immediately, so read board_config.txt after the prepends.
 
 COMMON_GEN_CONFIG="
  -initialize_to_zero false \
@@ -58,7 +59,6 @@ COMMON_GEN_CONFIG="
  -readfile LIVE_DATA_PANELS_FROM_FILE ${META_OUTPUT_ROOT_FOLDER}console/binary/generated/fancy_content.ini \
  -readfile LIVE_DATA_GAUGES_FROM_FILE ${META_OUTPUT_ROOT_FOLDER}console/binary/generated/gauges.ini \
  -readfile BOARD_ENGINE_CONFIGURATION_FROM_FILE ${BOARD_ENGINE_CONFIGURATION_FILE} \
- -readfile BOARD_CONFIG_FROM_FILE ${BOARD_CONFIG_FILE} \
  -readfile BOARD_OPTIONS_FROM_FILE ${BOARD_OPTIONS_FILE} \
  -readfile BOARD_MENU_FROM_FILE ${BOARD_MENU_FILE} \
  -readfile BOARD_CONTROLLER_MENU_PREFIX_FROM_FILE ${BOARD_CONTROLLER_MENU_PREFIX_FILE} \
@@ -92,6 +92,7 @@ COMMON_GEN_CONFIG="
  -soft_prepend ${BOARD_DIR}/prepend_${SHORT_BOARD_NAME}.txt \
  -prepend integration/rusefi_config_shared.txt \
  -prepend integration/fields_api.txt \
+ -readfile BOARD_CONFIG_FROM_FILE ${BOARD_CONFIG_FILE} \
  -firing_order \
  controllers/algo/firing_order.h \
  -ignore_gauges_file tunerstudio/global_ignore_gauges.txt \
