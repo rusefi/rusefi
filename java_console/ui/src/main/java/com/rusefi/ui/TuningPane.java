@@ -66,14 +66,9 @@ public class TuningPane {
     /** The strips docked at the left and right, outside the settings menu and the work area. */
     private final StripBar westBar = new StripBar(BoxLayout.X_AXIS);
     private final StripBar eastBar = new StripBar(BoxLayout.X_AXIS);
-    /** The settings menu and the work area; which one is left follows View > Settings menu. */
+    /** The settings menu and the work area; which one is left follows View > Tuning settings menu. */
+    private final SideMenuSplit menuSplit;
     private final JSplitPane splitPane;
-    private ViewSettings.Edge menuSide = ViewSettings.Edge.LEFT;
-    private int menuWidth = MENU_WIDTH;
-    /** Set while the divider is moved by code rather than by the user. */
-    private boolean placingMenu;
-    /** The menu changed sides before the split pane had a width; place the divider once it has one. */
-    private boolean menuWidthPending;
     private StripDragLayer dragUi;
     /** This tab's copies of the strips, as the windows of detached strips see them. */
     private final StripWindows.Host indicatorsHost = new StripWindows.Host() {
@@ -214,20 +209,11 @@ public class TuningPane {
             gaugeStrip = new TextGaugeStrip(uiContext, config.getChild("gauge_strip"));
         }
 
-        splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left.getContentPane(), workspace.getContent());
         left.getContentPane().setMinimumSize(new Dimension(180, 0));
-        splitPane.setDividerLocation(MENU_WIDTH);
-        splitPane.setResizeWeight(0);
-        // [tag:menu_side_width] the menu keeps the width the user dragged it to when it changes sides
-        splitPane.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, e -> rememberMenuWidth());
-        splitPane.addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override
-            public void componentResized(java.awt.event.ComponentEvent e) {
-                if (menuWidthPending) {
-                    applyMenuWidth();
-                }
-            }
-        });
+        // [tag:menu_side_width]
+        menuSplit = new SideMenuSplit(left.getContentPane(), workspace.getContent(), MENU_WIDTH,
+            left::setSeparatorOnRight);
+        splitPane = menuSplit.getSplitPane();
 
         left.setOnSelect(subMenu -> {
             BinaryProtocol bp = uiContext.getBinaryProtocol();
@@ -471,7 +457,8 @@ public class TuningPane {
         JLayer<JComponent> dragLayer = StripDragLayer.wrap(tuningContent, uiContext.viewSettings,
             uiContext.stripWindows, this::dockableStrips);
         dragUi = (StripDragLayer) dragLayer.getUI();
-        dragUi.setMenu(left.getContentPane(), left.getGripSlot());
+        dragUi.setMenu(left.getContentPane(), left.getGripSlot(),
+            side -> uiContext.viewSettings.setMenuSide(ViewSettings.Menu.TUNING, side));
         content.add(dragLayer, TUNING_CARD);
         // [tag:strip_window] a detached strip moves into its window; registered once the drop target exists
         uiContext.stripWindows.register(ViewSettings.Strip.INDICATORS, indicatorsHost);
@@ -575,66 +562,9 @@ public class TuningPane {
         applyGaugeStripView();
     }
 
-    /** Puts the settings menu on the side View > Settings menu says, as wide as it was. */
+    /** Puts the settings menu on the side View > Tuning settings menu says, as wide as it was. */
     private void placeMenu() {
-        ViewSettings.Edge side = uiContext.viewSettings.getMenuSide();
-        if (side == menuSide) {
-            return;
-        }
-        menuSide = side;
-        JComponent menu = left.getContentPane();
-        JComponent work = workspace.getContent();
-        placingMenu = true;
-        try {
-            splitPane.setLeftComponent(null);
-            splitPane.setRightComponent(null);
-            boolean onLeft = side == ViewSettings.Edge.LEFT;
-            splitPane.setLeftComponent(onLeft ? menu : work);
-            splitPane.setRightComponent(onLeft ? work : menu);
-            // a wider window grows the work area, never the menu
-            splitPane.setResizeWeight(onLeft ? 0 : 1);
-            left.setSeparatorOnRight(onLeft);
-        } finally {
-            placingMenu = false;
-        }
-        applyMenuWidth();
-        splitPane.revalidate();
-        splitPane.repaint();
-    }
-
-    private void applyMenuWidth() {
-        if (menuSide == ViewSettings.Edge.LEFT) {
-            menuWidthPending = false;
-            setDividerByCode(menuWidth);
-            return;
-        }
-        int width = splitPane.getWidth();
-        menuWidthPending = width <= 0;
-        if (!menuWidthPending) {
-            setDividerByCode(Math.max(0, width - splitPane.getDividerSize() - menuWidth));
-        }
-    }
-
-    private void setDividerByCode(int location) {
-        placingMenu = true;
-        try {
-            splitPane.setDividerLocation(location);
-        } finally {
-            placingMenu = false;
-        }
-    }
-
-    /** Notes the menu width after the user drags the divider. */
-    private void rememberMenuWidth() {
-        if (placingMenu || menuWidthPending) {
-            return;
-        }
-        int location = splitPane.getDividerLocation();
-        if (menuSide == ViewSettings.Edge.LEFT) {
-            menuWidth = location;
-        } else if (splitPane.getWidth() > 0) {
-            menuWidth = splitPane.getWidth() - splitPane.getDividerSize() - location;
-        }
+        menuSplit.setSide(uiContext.viewSettings.getMenuSide(ViewSettings.Menu.TUNING));
     }
 
     StripDragLayer getDragLayerForTests() {
@@ -646,7 +576,7 @@ public class TuningPane {
     }
 
     int getMenuWidthForTests() {
-        return menuWidth;
+        return menuSplit.getMenuWidth();
     }
 
     /** The strips the grip can move, in {@link ViewSettings.Strip} order. */

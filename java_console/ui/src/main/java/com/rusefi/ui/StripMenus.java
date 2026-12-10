@@ -22,9 +22,9 @@ public final class StripMenus {
     }
 
     /** View > Settings menu: Left or Right of the Tuning tab's work area. */
-    public static JMenu createMenuSideMenu(String text, ViewSettings view) {
+    public static JMenu createMenuSideMenu(String text, ViewSettings view, ViewSettings.Menu settingsMenu) {
         return createEdgeMenu(text, new ViewSettings.Edge[]{ViewSettings.Edge.LEFT, ViewSettings.Edge.RIGHT},
-            view::getMenuSide, view::setMenuSide);
+            () -> view.getMenuSide(settingsMenu), side -> view.setMenuSide(settingsMenu, side));
     }
 
     private static JMenu createEdgeMenu(String text, ViewSettings.Edge[] edges, Supplier<ViewSettings.Edge> current,

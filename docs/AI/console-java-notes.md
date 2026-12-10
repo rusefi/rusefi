@@ -15,7 +15,8 @@ default empty glass pane still lets mouse events through except over its visible
 ### Dockable strips (indicators, Tuning gauges, settings menu)
 
 `ViewSettings` holds each strip's position (`Edge`: top, bottom, left, right, or `FLOATING` for its own
-window), side widths, the last docked edge, the window's bounds and the Tuning settings menu's side.
+window), side widths, the last docked edge, the window's bounds and each settings menu's side (`ViewSettings.Menu`: the Tuning tab's and the Gauges tab's copy, each
+left or right on its own; `SideMenuSplit` keeps the menu's width when it changes sides [tag:menu_side_width]).
 They are console preferences, not part of `.gauges` layout files; View > Reset layout clears them.
 The indicator strip has one position for both tabs, although each tab owns its own `IndicatorStrip`.
 
@@ -29,6 +30,13 @@ The indicator strip has one position for both tabs, although each tab owns its o
   The Tuning settings menu uses the same grip (`setMenu`), shown in a slot reserved at the end of
   the menu header so it never covers the search field or the expand/collapse buttons; its drag
   offers only the left and right zones (`sideAt`) and a drop elsewhere changes nothing.
+- The Gauges tab's copy of the settings menu is an `AutoHideMenu` [tag:auto_hide_menu]: unpinned (the
+  default) it moves out of its `SideMenuSplit` into a slide-out panel on a `JLayeredPane` above the gauges,
+  beside a thin rail; pinned it goes back into the split. Whether the pointer has left is polled with
+  `MouseInfo` while the menu is out, since the menu's children take the mouse events; the poll never
+  starts headless, so tests drive `pointerAt` directly. A click outside it is seen through a
+  `Toolkit` `AWTEventListener` added only while it is out. Its Esc binding and the drag layer's are both
+  `WHEN_IN_FOCUSED_WINDOW`; each action is enabled only in its own state, so one Esc does one thing.
 - `StripWindows` (one per `UIContext`) [tag:strip_window] moves one registered tab copy into a
   `FloatingStripWindow`, an undecorated non-focusable `JDialog` owned by the console frame, and tells
   that tab to keep polling while it is hidden. It waits for the owner frame to show, so a strip left

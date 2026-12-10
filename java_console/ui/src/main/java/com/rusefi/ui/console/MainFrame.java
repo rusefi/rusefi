@@ -318,7 +318,8 @@ public class MainFrame {
     static final String VIEW_TUNING_GAUGES = "Tuning Gauges";
     static final String VIEW_INDICATORS_POSITION = "Indicators position";
     static final String VIEW_GAUGES_POSITION = "Tuning Gauges position";
-    static final String VIEW_SETTINGS_MENU = "Settings menu";
+    static final String VIEW_SETTINGS_MENU = "Tuning settings menu";
+    static final String VIEW_GAUGES_SETTINGS_MENU = "Gauges settings menu";
     static final String VIEW_RESET_LAYOUT = "Reset layout";
     private JMenu toolsMenu;
     private final List<JMenuItem> toolTabItems = new ArrayList<>();
@@ -576,12 +577,15 @@ public class MainFrame {
             ViewSettings.Strip.TUNING_GAUGES);
         gaugesPosition.setToolTipText("Where the row of live values sits on the Tuning tab");
         viewMenu.add(gaugesPosition);
-        JMenu menuSide = StripMenus.createMenuSideMenu(VIEW_SETTINGS_MENU, view);
+        JMenu menuSide = StripMenus.createMenuSideMenu(VIEW_SETTINGS_MENU, view, ViewSettings.Menu.TUNING);
         menuSide.setToolTipText("Which side of the Tuning tab the settings menu is on");
         viewMenu.add(menuSide);
+        JMenu gaugesMenuSide = StripMenus.createMenuSideMenu(VIEW_GAUGES_SETTINGS_MENU, view, ViewSettings.Menu.GAUGES);
+        gaugesMenuSide.setToolTipText("Which side of the Gauges tab the settings menu is on");
+        viewMenu.add(gaugesMenuSide);
         viewMenu.addSeparator();
         JMenuItem resetLayoutItem = new JMenuItem(VIEW_RESET_LAYOUT);
-        resetLayoutItem.setToolTipText("Show the indicators and gauges again at the top, and the settings menu on the left");
+        resetLayoutItem.setToolTipText("Show the indicators and gauges again at the top, and the settings menus on the left");
         resetLayoutItem.addActionListener(e -> resetViewLayout(consoleUI.uiContext));
         viewMenu.add(resetLayoutItem);
         menuBar.add(viewMenu);
