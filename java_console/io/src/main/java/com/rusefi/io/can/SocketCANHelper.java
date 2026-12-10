@@ -91,8 +91,9 @@ public class SocketCANHelper {
 
     public static CanConnector.CanPacket read(RawCanChannel socket) throws IOException {
         CanFrame rx = socket.read();
-        if (log.debugEnabled())
-            log.debug("GOT " + String.format("%X", rx));
+        if (log.debugEnabled()) {
+            log.debug(String.format("Received CAN ID 0x%X", rx.getId()));
+        }
         byte[] raw = new byte[rx.getDataLength()];
         rx.getData(raw, 0, raw.length);
         return new CanConnector.CanPacket() {

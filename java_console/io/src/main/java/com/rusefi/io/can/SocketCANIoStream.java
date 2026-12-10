@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.config.generated.VariableRegistryValues.*;
@@ -26,6 +27,7 @@ public class SocketCANIoStream extends AbstractIoStream {
     static Logging log = getLogging(SocketCANIoStream.class);
     private final IncomingDataBuffer dataBuffer;
     private final RawCanChannel socket;
+    private final AtomicBoolean closeStarted = new AtomicBoolean();
     private final ExecutorService readerExecutor;
 
     private final IsoTpCanDecoder canDecoder = new IsoTpCanDecoder() {
@@ -97,51 +99,57 @@ public class SocketCANIoStream extends AbstractIoStream {
     @Override
     public void setInputListener(DataListener listener) {
         readerExecutor.execute(() -> {
-            while (!isClosed()) {
-                readOnePacket(listener);
+            try {
+                while (!closeStarted.get()) {
+                    readOnePacket(listener);
+                }
+            } catch (IOException | RuntimeException e) {
+                if (!closeStarted.get()) {
+                    log.warn("SocketCAN reader failed, closing stream", e);
+                }
+            } finally {
+                close();
             }
         });
     }
 
-    void readOnePacket(DataListener listener) {
-        try {
-            CanConnector.CanPacket rx = SocketCANHelper.read(socket);
-            // A 29-bit value: only an extended frame can carry this ID.
-            if (rx.id() == CanTuningAnnouncement.ADDRESS.getId()) {
-                tuningAnnouncement.onFrame(rx.payload());
-                return;
-            }
-            if (rx.id() != CAN_ECU_SERIAL_TX_ID) {
-                if (log.debugEnabled())
-                    log.debug("Skipping non " + String.format("%X", CAN_ECU_SERIAL_TX_ID) + " packet: " + String.format("%X", rx.id()));
-                return;
-            }
-            if (isoTpConnector.acceptFlowControl(rx.payload())) {
-                return;
-            }
-            byte[] decode = canDecoder.decodePacket(rx.payload());
-            listener.onDataArrived(decode);
-        } catch (IOException | UncheckedIOException e) {
-            if (isClosed())
-                return;
-            log.warn("SocketCAN read failed, closing stream: " + e.getMessage());
-            close();
+    void readOnePacket(DataListener listener) throws IOException {
+        CanConnector.CanPacket rx = SocketCANHelper.read(socket);
+        // A 29-bit value: only an extended frame can carry this ID.
+        if (rx.id() == CanTuningAnnouncement.ADDRESS.getId()) {
+            tuningAnnouncement.onFrame(rx.payload());
+            return;
         }
+        if (rx.id() != CAN_ECU_SERIAL_TX_ID) {
+            if (log.debugEnabled()) {
+                log.debug(String.format("Skipping CAN ID 0x%X, expected 0x%X", rx.id(), CAN_ECU_SERIAL_TX_ID));
+            }
+            return;
+        }
+        if (isoTpConnector.acceptFlowControl(rx.payload())) {
+            return;
+        }
+        byte[] decode = canDecoder.decodePacket(rx.payload());
+        listener.onDataArrived(decode);
     }
 
     @Override
     public void close() {
-        if (isClosed())
+        if (!closeStarted.compareAndSet(false, true)) {
             return;
-
+        }
         isoTpConnector.close();
-        super.close();
         try {
             socket.close();
         } catch (IOException e) {
             log.warn("Error closing SocketCAN channel", e);
+        } finally {
+            try {
+                super.close();
+            } finally {
+                readerExecutor.shutdownNow();
+            }
         }
-        readerExecutor.shutdownNow();
     }
 
     @Override

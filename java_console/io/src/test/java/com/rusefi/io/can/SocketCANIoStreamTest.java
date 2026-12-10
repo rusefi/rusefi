@@ -5,11 +5,14 @@ import org.mockito.stubbing.OngoingStubbing;
 import tel.schich.javacan.CanFrame;
 import tel.schich.javacan.RawCanChannel;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.IllegalFormatConversionException;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static com.rusefi.config.generated.VariableRegistryValues.CAN_ECU_SERIAL_TX_ID;
 import static org.junit.jupiter.api.Assertions.*;
@@ -77,50 +80,68 @@ class SocketCANIoStreamTest {
     }
 
     @Test
-    void unknownFrameCurrentlyTerminatesReaderWithOpenSocket() throws IOException {
+    void unknownFrameClosesReaderAndFailsPendingFlowControlWait() throws IOException {
         try (ReaderFixture reader = new ReaderFixture()) {
             reader.script(new byte[]{0x40});
-            assertEquals("Unknown frame type", assertThrows(IllegalStateException.class,
-                reader.tasks.get(0)::run).getMessage());
-            assertFalse(reader.stream.isClosed());
-            verify(reader.socket, never()).close();
+            // The write has armed its flow-control wait when the first frame reaches the socket.
+            when(reader.socket.write(any(CanFrame.class))).thenAnswer(call -> {
+                reader.tasks.get(0).run();
+                return reader.socket;
+            });
+            IOException failure = assertThrows(IOException.class, () -> reader.stream.write(new byte[8]));
+            assertTrue(failure.getMessage().contains("closed during Flow Control wait"));
+            assertTrue(reader.stream.isClosed());
+            verify(reader.socket).read();
+            verify(reader.socket).close();
+            verify(reader.executor).shutdownNow();
         }
     }
 
     @Test
-    void flowControlWriteFailureCurrentlyTerminatesReaderWithOpenSocket() throws IOException {
+    void flowControlWriteFailureClosesReaderAndWakesBinaryRead() throws IOException {
         try (ReaderFixture reader = new ReaderFixture()) {
             reader.script(new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6});
             IOException error = new IOException("flow control write failed");
             when(reader.socket.write(any(CanFrame.class))).thenThrow(error);
-            assertSame(error, assertThrows(IllegalStateException.class, reader.tasks.get(0)::run).getCause());
-            assertFalse(reader.stream.isClosed());
-            verify(reader.socket, never()).close();
+            FutureTask<Byte> read = new FutureTask<>(
+                () -> reader.stream.getDataBuffer().readByte(30_000));
+            Thread waiter = new Thread(read);
+            waiter.start();
+            try {
+                reader.tasks.get(0).run();
+                assertTrue(reader.stream.isClosed());
+                assertTrue(assertThrows(ExecutionException.class,
+                    () -> read.get(2, TimeUnit.SECONDS)).getCause() instanceof EOFException);
+                verify(reader.socket).read();
+                verify(reader.socket).close();
+                verify(reader.executor).shutdownNow();
+            } finally {
+                read.cancel(true);
+            }
         }
     }
 
     @Test
-    void debugLoggingCurrentlyTerminatesReaderOnValidFrame() throws IOException {
+    void debugLoggingAllowsConsecutiveValidReads() throws IOException {
         boolean previous = SocketCANIoStream.log.debugEnabled();
         try (ReaderFixture reader = new ReaderFixture()) {
-            reader.script(new byte[]{1, 42});
+            reader.script(new byte[]{1, 42}, new byte[]{1, 43});
             SocketCANIoStream.log.configureDebugEnabled(true);
-            assertThrows(IllegalFormatConversionException.class, reader.tasks.get(0)::run);
-            assertFalse(reader.stream.isClosed());
-            assertArrayEquals(new byte[0], reader.bufferedBytes());
+            reader.tasks.get(0).run();
+            assertArrayEquals(new byte[]{42, 43}, reader.bufferedBytes());
         } finally {
             SocketCANIoStream.log.configureDebugEnabled(previous);
         }
     }
 
     @Test
-    void closeListenerFailureCurrentlyLeaksSocketAndExecutor() throws IOException {
+    void throwingCloseListenerStillReleasesSocketAndExecutor() throws IOException {
         try (ReaderFixture reader = new ReaderFixture()) {
             reader.stream.addCloseListener(() -> { throw new IllegalStateException("listener"); });
             assertThrows(IllegalStateException.class, reader.stream::close);
             assertTrue(reader.stream.isClosed());
-            verify(reader.socket, never()).close();
-            verify(reader.executor, never()).shutdownNow();
+            verify(reader.socket).close();
+            verify(reader.executor).shutdownNow();
         }
     }
 
