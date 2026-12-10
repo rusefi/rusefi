@@ -31,9 +31,6 @@ class WallFuelTelemetryTest {
                 && !entry.get("name").equals("wall_fuel_state"));
         for (LinkedHashMap entry : entries) {
             entry.put("input_folder", FIRMWARE.resolve((String) entry.get("folder")).toString());
-            if (entry.get("prepend") != null) {
-                entry.put("prepend", FIRMWARE.resolve((String) entry.get("prepend")).toString());
-            }
         }
 
         Map<String, StringBuilder> files = new HashMap<>();
@@ -50,7 +47,7 @@ class WallFuelTelemetryTest {
             };
         };
         LiveDataProcessor processor = new LiveDataProcessor("wall fuel test", ReaderProvider.REAL, capture, "");
-        processor.handleYaml(entries);
+        processor.handleYaml(entries, FIRMWARE);
 
         String channels = files.get(processor.getOutputsSectionFileName()).toString();
         String logs = files.get(processor.getDataLogFileName()).toString();

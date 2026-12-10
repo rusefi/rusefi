@@ -22,26 +22,22 @@ Usages:
     cppFileName: status_loop
     java: TsOutputs.java
     folder: console/binary
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "engine->outputChannels"
 
   - name: fuel_computer
     java: FuelComputer.java
     folder: controllers/algo/fuel
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "engine->fuelComputer"
     conditional_compilation: "EFI_ENGINE_CONTROL"
 
   - name: ignition_state
     folder: controllers/algo/ignition
     java: IgnitionState.java
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "engine->ignitionState"
 
   - name: knock_controller
     java: KnockController.java
     folder: controllers/engine_cycle
-    prepend: integration/rusefi_config_shared.txt
     output_name: knock
     engineModule: KnockController
 
@@ -49,13 +45,11 @@ Usages:
     cppFileName: prime_injection
     java: PrimeController.java
     folder: controllers/engine_cycle
-    prepend: integration/rusefi_config_shared.txt
     engineModule: PrimeController
 
   - name: tcu_controller
     java: TcuController.java
     folder: controllers/tcu
-    prepend: integration/rusefi_config_shared.txt
     conditional_compilation: "EFI_TCU"
 
   - name: throttle_model
@@ -75,7 +69,6 @@ Usages:
   - name: injector_model
     java: InjectorModel.java
     folder: controllers/algo/fuel
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "engine->module<InjectorModelPrimary>()"
     isPtr: true
     # IInjectorModel does not expose injector_model_s on hosts.
@@ -100,14 +93,12 @@ Usages:
     cppFileName: antilag_system
     java: AntilagSystem.java
     folder: controllers/algo
-    prepend: integration/rusefi_config_shared.txt
     output_name: als
     conditional_compilation: "EFI_ANTILAG_SYSTEM && FULL_SD_LOGS"
 
   - name: boost_control
     java: BoostControl.java
     folder: controllers/actuators
-    prepend: integration/rusefi_config_shared.txt
     output_name: boost
     engineModule: BoostController
     conditional_compilation: "EFI_ENGINE_CONTROL && EFI_BOOST_CONTROL"
@@ -115,7 +106,6 @@ Usages:
   - name: ac_control
     java: AcControl.java
     folder: controllers/actuators
-    prepend: integration/rusefi_config_shared.txt
     output_name: ac
     engineModule: AcController
     conditional_compilation: "FULL_SD_LOGS"
@@ -123,7 +113,6 @@ Usages:
   - name: nitrous_control_state
     java: NitrousControl.java
     folder: controllers/algo
-    prepend: integration/rusefi_config_shared.txt
     output_name: nitrous
     engineModule: NitrousController
     conditional_compilation: "EFI_ENGINE_CONTROL && EFI_LAUNCH_CONTROL"
@@ -158,7 +147,6 @@ Usages:
     cppFileName: engine
     java: EngineState.java
     folder: controllers/algo
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "engine->engineState"
 
   - name: tps_accel_state
@@ -166,12 +154,10 @@ Usages:
     cppFileName: accel_enrichment
     java: TpsAccelState.java
     folder: controllers/algo
-    prepend: integration/rusefi_config_shared.txt
 
   - name: trigger_central
     java: TriggerCentral.java
     folder: controllers/trigger
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "engine->triggerCentral"
     conditional_compilation: "EFI_SHAFT_POSITION_INPUT"
 
@@ -179,7 +165,6 @@ Usages:
     cppFileName: trigger_decoder
     java: TriggerState.java
     folder: controllers/trigger
-    prepend: integration/rusefi_config_shared.txt
     conditional_compilation: "EFI_SHAFT_POSITION_INPUT && FULL_SD_LOGS"
     output_name: [ "trg", "vvt1i", "vvt1e", "vvt2i", "vvt2e" ]
     prefix_names: [ "Trg", "VVT1I", "VVT1E", "VVT2I", "VVT2E" ]
@@ -189,7 +174,6 @@ Usages:
     cppFileName: trigger_decoder
     java: TriggerStatePrimary.java
     folder: controllers/trigger
-    prepend: integration/rusefi_config_shared.txt
     constexpr: [ "static_cast<trigger_state_primary_s&>(engine->triggerCentral.triggerState)" ]
     conditional_compilation: "EFI_SHAFT_POSITION_INPUT"
 
@@ -197,7 +181,6 @@ Usages:
     cppFileName: wall_fuel
     java: WallFuelState.java
     folder: controllers/algo
-    prepend: integration/rusefi_config_shared.txt
     # [tag:wall_fuel_telemetry] SD logging and Lua read the same mg fields as TunerStudio.
     constexpr: "engine->injectionEvents.elements[0].getWallFuel()"
     conditional_compilation: "EFI_ENGINE_CONTROL"
@@ -212,7 +195,6 @@ Usages:
   - name: misfire_detection_state
     java: MisfireDetection.java
     folder: controllers/algo
-    prepend: integration/rusefi_config_shared.txt
     output_name: misfire
     engineModule: MisfireController
     conditional_compilation: "EFI_ENGINE_CONTROL && EFI_MISFIRE_DETECTION"
@@ -226,7 +208,6 @@ Usages:
     cppFileName: idle_thread
     java: IdleState.java
     folder: controllers/actuators
-    prepend: integration/rusefi_config_shared.txt
     engineModule: IdleController
     output_name: idle
     conditional_compilation: "EFI_IDLE_CONTROL"
@@ -234,7 +215,6 @@ Usages:
   - name: electronic_throttle
     java: ElectronicThrottle.java
     folder: controllers/actuators
-    prepend: integration/rusefi_config_shared.txt
     output_name: [ "etb1", "etb2" ]
     prefix_names: [ "ETB1", "ETB2" ]
     additional_headers: [ "electronic_throttle_impl.h" ]
@@ -252,7 +232,6 @@ Usages:
   - name: dc_motors
     java: DcMotors.java
     folder: controllers/actuators
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "engine->dc_motors"
 
   - name: sent_state
@@ -261,7 +240,6 @@ Usages:
     cppFileName: sent
     java: SentState.java
     folder: controllers/sensors
-    prepend: integration/rusefi_config_shared.txt
 
   - name: vvt
     java: VvtState.java
@@ -279,7 +257,6 @@ Usages:
     cppFileName: mc33810
     java: Mc33810State.java
     folder: hw_layer/drivers/gpio/
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "mc33810getLiveData(0)"
     isPtr: true
     conditional_compilation: "EFI_PROD_CODE && (BOARD_MC33810_COUNT > 0)"
@@ -288,7 +265,6 @@ Usages:
     cppFileName: ads7128
     java: Ads7128State.java
     folder: hw_layer/drivers/adc/
-    prepend: integration/rusefi_config_shared.txt
     constexpr: "ads7128getLiveData(0)"
     isPtr: true
     conditional_compilation: "EFI_PROD_CODE && (BOARD_ADS7128_COUNT > 0)"
@@ -297,7 +273,6 @@ Usages:
     cppFileName: long_term_fuel_trim
     java: LongTermFuelTrim.java
     folder: controllers
-    prepend: integration/rusefi_config_shared.txt
     # [tag:ltft_sd_state] Bit offsets are relative to the generated state, not the EngineModule base.
     engineModule: LongTermFuelTrim
     conditional_compilation: "EFI_LTFT_CONTROL"
@@ -308,12 +283,10 @@ Usages:
     cppFileName: short_term_fuel_trim
     java: ShortTermFuelTrim.java
     folder: controllers/math
-    prepend: integration/rusefi_config_shared.txt
 
   - name: vvl_controller_state
     java: VvlController.java
     folder: controllers/modules/vvl_controller
-    prepend: integration/rusefi_config_shared.txt
     output_name: vvl
     engineModule: VvlController
     conditional_compilation: "MODULE_VVL_CONTROLLER"
@@ -322,7 +295,6 @@ Usages:
     constexpr: "static_cast<live_data_rotational_idle_s&>(engine->rotationalIdleController)"
     java: RotationalIdle.java
     folder: controllers/engine_cycle
-    prepend: integration/rusefi_config_shared.txt
     output_name: live_data_rotational_idle
     conditional_compilation: "ROTATIONAL_IDLE_CONTROLLER"
 
@@ -335,7 +307,6 @@ Usages:
   - name: rolling_launch_state
     java: RollingLaunch.java
     folder: controllers/modules/rolling_launch
-    prepend: integration/rusefi_config_shared.txt
     output_name: rolling_launch
     engineModule: RollingLaunchControl
     conditional_compilation: "EFI_LAUNCH_CONTROL"
@@ -343,20 +314,17 @@ Usages:
   - name: burst_knock_state
     java: BurstKnock.java
     folder: controllers/modules/burst_knock
-    prepend: integration/rusefi_config_shared.txt
     output_name: burst_knock
     engineModule: BurstKnock
 
   - name: engine_state_machine_state
     java: EngineStateMachine.java
     folder: controllers/modules/engine_state_machine
-    prepend: integration/rusefi_config_shared.txt
     output_name: engine_state_machine
     engineModule: EngineStateMachine
 
   - name: wot_enrichment_state
     java: WotEnrichment.java
     folder: controllers/modules/wot_enrichment
-    prepend: integration/rusefi_config_shared.txt
     output_name: wot_enrichment
     engineModule: WotEnrichment
