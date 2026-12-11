@@ -312,6 +312,13 @@ JViewport extent (and table offset within its view), not just the table's own
 height; re-evaluate after ancestor resize/layout as well as local resize.
 
 - Whenever Console keyboard shortcuts are added, changed, or removed, update the user-facing legend in `java_console/ui/src/main/java/com/rusefi/ui/console/ShortcutsDialog.java` in the same change. Describe the action, focus/context restrictions, and relevant modifiers; keep the corresponding button/menu tooltips and accelerators consistent with the legend.
+- `[tag:settings_menu_keys]` The Tuning and Gauges settings menus, their search fields and the Ctrl+K
+  search share one key scheme, installed by `SettingsMenuTree.installKeys`. Arrow keys only move, so
+  `MainMenuTreeWidget` ignores selection events while `SettingsMenuTree.isKeyboardNavigating()` is true;
+  mouse and programmatic selections still open pages. In a text field Left / Right reach the tree only
+  with the caret at the end, and otherwise call the field's look-and-feel caret action, looked up per
+  key press because a theme change reinstalls it. Headless text fields cannot measure text, so tests
+  replace `caret-forward` / `caret-backward` with recording actions instead of checking the caret.
 - Window-wide keys (`WHEN_IN_FOCUSED_WINDOW`) fire only while their host component is showing, so binding
   a key on a toolbar ties it to the tab showing that toolbar. Swing passes the key on to the next binding when
   the bound `Action.isEnabled()` returns false; tune Undo / Redo (`[tag:tune_undo_keys]`) uses this to leave

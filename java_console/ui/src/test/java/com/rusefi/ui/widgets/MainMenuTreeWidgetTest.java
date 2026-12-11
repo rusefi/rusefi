@@ -493,6 +493,50 @@ todo: spllit into smaller tests?
     }
 
     @Test
+    public void testArrowsMoveAndEnterOpensInTheTreeAndItsSearchField() throws Exception {
+        String text = "[Constants]\npage = 1\n[Menu]\nmenu = \"Setup\"\n"
+            + "subMenu = first, \"First\"\nsubMenu = second, \"Second\"\n";
+        IniFileModel ini = readLines(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            context.iniFileState.setIniFileModelForTest(ini);
+            MainMenuTreeWidget widget = new MainMenuTreeWidget(context);
+            List<String> opened = new ArrayList<>();
+            widget.setOnSelect(subMenu -> opened.add(subMenu.getKey()));
+            JTree tree = (JTree) ((JScrollPane) widget.getContentPane().getComponent(1)).getViewport().getView();
+            JTextField searchField = (JTextField) ((JPanel) widget.getContentPane().getComponent(0)).getComponent(0);
+            tree.collapseRow(0);
+            tree.setSelectionRow(0);
+
+            pressTreeKey(tree, KeyEvent.VK_RIGHT, 0);
+            assertTrue(tree.isExpanded(0), "Right expands the category");
+            pressTreeKey(tree, KeyEvent.VK_RIGHT, 0);
+            assertEquals(tree.getPathForRow(1), tree.getSelectionPath(), "Right again steps into it");
+            pressTreeKey(tree, KeyEvent.VK_DOWN, 0);
+            assertEquals(tree.getPathForRow(2), tree.getSelectionPath());
+            assertTrue(opened.isEmpty(), "Arrow keys do not open pages");
+            pressTreeKey(tree, KeyEvent.VK_ENTER, 0);
+            assertEquals(Arrays.asList("second"), opened, "Enter opens the page");
+            pressTreeKey(tree, KeyEvent.VK_LEFT, 0);
+            assertEquals(tree.getPathForRow(0), tree.getSelectionPath(), "Left on a page steps out to its category");
+            pressTreeKey(tree, KeyEvent.VK_LEFT, 0);
+            assertFalse(tree.isExpanded(0), "Left collapses the category");
+            pressTreeKey(tree, KeyEvent.VK_ENTER, 0);
+            assertTrue(tree.isExpanded(0), "Enter on a category expands it");
+
+            // the search field drives the tree with the same keys
+            opened.clear();
+            tree.setSelectionRow(0);
+            pressTreeKey(searchField, KeyEvent.VK_DOWN, 0);
+            assertEquals(tree.getPathForRow(1), tree.getSelectionPath(), "Down in the search field moves the tree");
+            assertTrue(opened.isEmpty());
+            pressTreeKey(searchField, KeyEvent.VK_ENTER, 0);
+            assertEquals(Arrays.asList("first"), opened, "Enter in the search field opens the page");
+        });
+    }
+
+    @Test
     public void testSameSelectedMouseClickRefreshesOfflinePage() throws Exception {
         String text = "[Constants]\npage = 1\n[Menu]\nmenu = \"Setup\"\nsubMenu = first, \"First\"\n";
         IniFileModel ini = readLines(IniFileReaderUtil.read(
@@ -614,7 +658,7 @@ todo: spllit into smaller tests?
         });
     }
 
-    private static void pressTreeKey(JTree tree, int keyCode, int modifiers) {
+    private static void pressTreeKey(JComponent tree, int keyCode, int modifiers) {
         Object binding = tree.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(keyCode, modifiers));
         assertNotNull(binding, "Tree key must have a binding");
         Action action = tree.getActionMap().get(binding);

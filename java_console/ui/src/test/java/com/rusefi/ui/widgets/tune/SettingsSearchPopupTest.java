@@ -173,6 +173,44 @@ class SettingsSearchPopupTest {
     }
 
     @Test
+    void rightAndLeftExpandAndCollapseOnlyWithTheCaretAtTheEnd() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SettingsSearchPopup popup = popup(page -> true, () -> { });
+            assertEquals("Idle", selected(popup));
+
+            press(popup.search, KeyEvent.VK_RIGHT);
+            assertEquals("Idle settings", rows(popup).get(1), "Right expands the category");
+            press(popup.search, KeyEvent.VK_RIGHT);
+            assertEquals("Idle settings", selected(popup), "Right again steps into it");
+            press(popup.search, KeyEvent.VK_LEFT);
+            assertEquals("Idle", selected(popup), "Left on a page steps out to its category");
+            press(popup.search, KeyEvent.VK_LEFT);
+            assertEquals(Arrays.asList("Idle", "Fuel"), rows(popup), "Left collapses the category");
+
+            popup.search.setText("idle");
+            List<String> found = rows(popup);
+            String chosen = selected(popup);
+            // a headless field cannot measure text, so record the caret actions instead of moving the caret
+            List<String> caretMoves = new ArrayList<>();
+            for (String caretAction : new String[]{"caret-forward", "caret-backward"}) {
+                popup.search.getActionMap().put(caretAction, new AbstractAction() {
+                    @Override
+                    public void actionPerformed(ActionEvent e) {
+                        caretMoves.add(caretAction);
+                    }
+                });
+            }
+            popup.search.setCaretPosition(1);
+            press(popup.search, KeyEvent.VK_RIGHT);
+            press(popup.search, KeyEvent.VK_LEFT);
+            assertEquals(Arrays.asList("caret-forward", "caret-backward"), caretMoves,
+                "inside the text Right and Left move the caret");
+            assertEquals(found, rows(popup));
+            assertEquals(chosen, selected(popup), "the tree is left alone");
+        });
+    }
+
+    @Test
     void typingKeepsTheMatchesUnderTheirCategoriesAndEnterOpensTheChosenPage() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             List<String> opened = new ArrayList<>();

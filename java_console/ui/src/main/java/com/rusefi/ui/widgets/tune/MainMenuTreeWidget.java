@@ -49,7 +49,8 @@ public class MainMenuTreeWidget {
         tree = menuTree.getTree();
         menuTree.setOnSelectedRowClicked(this::handleSelection);
         tree.addTreeSelectionListener(e -> {
-            if (isUpdatingModel) {
+            // [tag:settings_menu_keys] arrow keys only move; Enter opens
+            if (isUpdatingModel || menuTree.isKeyboardNavigating()) {
                 return;
             }
             TreePath path = e.getPath();
@@ -57,6 +58,9 @@ public class MainMenuTreeWidget {
                 handleSelection(path);
             }
         });
+
+        menuTree.installKeys(tree, this::handleSelection);
+        menuTree.installKeys(searchField, this::handleSelection);
 
         JPanel topPanel = new JPanel(new BorderLayout(4, 0));
         topPanel.setOpaque(false);
