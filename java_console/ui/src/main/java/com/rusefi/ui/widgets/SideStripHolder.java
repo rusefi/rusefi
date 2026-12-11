@@ -2,24 +2,39 @@ package com.rusefi.ui.widgets;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.DoubleConsumer;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 /**
- * Holds one strip docked at the left or right window edge: the strip scrolls up and down, and a handle on
- * the edge facing the work area sets the width. While the strip is hidden the holder takes no room.
+ * Holds the strips docked at the left or right window edge in one column: each strip scrolls up and down,
+ * and a handle on the edge facing the work area sets the width. Several strips are stacked one above the
+ * other with a divider between them; the divider keeps its share of the height as the window resizes, and
+ * a hidden strip gives its room to the others. While every strip is hidden the holder takes no room.
  */
 public class SideStripHolder extends JPanel {
     static final int HANDLE_WIDTH = 5;
+    /** The smallest share of a stack's height the divider leaves either strip. */
+    public static final double MIN_SPLIT = 0.1;
 
-    private final JComponent strip;
+    private final List<JComponent> strips;
     private final Supplier<Color> background;
     private final int minWidth;
     private final int maxWidth;
     private final JComponent handle;
+    /** The divider between stacked strips; null for one strip. */
+    private final JSplitPane split;
     private int width;
+    /** The first strip's share of the stack's height. */
+    private double splitShare;
+    private boolean applyingSplit;
 
     /**
      * @param handleOnRight true for a strip at the left edge, whose work-area side is its right
@@ -27,14 +42,71 @@ public class SideStripHolder extends JPanel {
      */
     public SideStripHolder(JComponent strip, boolean handleOnRight, int width, int minWidth, int maxWidth,
                            Supplier<Color> background, IntConsumer onWidthChosen) {
+        this(Collections.singletonList(strip), 0.5, share -> { }, handleOnRight, width, minWidth, maxWidth,
+            background, onWidthChosen);
+    }
+
+    /**
+     * @param strips        top to bottom
+     * @param splitShare    the first strip's share of the height while stacked, {@link #MIN_SPLIT} to
+     *                      {@code 1 - MIN_SPLIT}
+     * @param onSplitChosen gets the first strip's share whenever the user moves the divider
+     */
+    public SideStripHolder(List<JComponent> strips, double splitShare, DoubleConsumer onSplitChosen,
+                           boolean handleOnRight, int width, int minWidth, int maxWidth,
+                           Supplier<Color> background, IntConsumer onWidthChosen) {
         super(new BorderLayout());
-        this.strip = strip;
+        if (strips.isEmpty() || strips.size() > 2) {
+            throw new IllegalArgumentException("a side column holds one or two strips, not " + strips.size());
+        }
+        this.strips = new ArrayList<>(strips);
         this.background = background;
         this.minWidth = minWidth;
         this.maxWidth = maxWidth;
         this.width = width;
+        this.splitShare = clampShare(splitShare);
         setOpaque(false);
 
+        if (strips.size() == 1) {
+            split = null;
+            add(scrollFor(strips.get(0)), BorderLayout.CENTER);
+        } else {
+            split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scrollFor(strips.get(0)), scrollFor(strips.get(1))) {
+                @Override
+                public void doLayout() {
+                    // keep the chosen share as the column grows or shrinks
+                    applySplit();
+                    super.doLayout();
+                }
+
+                @Override
+                public boolean isValidateRoot() {
+                    return false;
+                }
+            };
+            split.setBorder(BorderFactory.createEmptyBorder());
+            split.setOpaque(false);
+            split.setContinuousLayout(true);
+            split.setResizeWeight(this.splitShare);
+            // as thin as the Log Viewer's dividers
+            split.setDividerSize(HANDLE_WIDTH);
+            split.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, e -> {
+                int room = split.getHeight() - split.getDividerSize();
+                if (applyingSplit || room <= 0 || !bothShown()) {
+                    return;
+                }
+                this.splitShare = clampShare((double) split.getDividerLocation() / room);
+                split.setResizeWeight(this.splitShare);
+                onSplitChosen.accept(this.splitShare);
+            });
+            add(split, BorderLayout.CENTER);
+        }
+
+        handle = new Handle(handleOnRight, onWidthChosen);
+        add(handle, handleOnRight ? BorderLayout.EAST : BorderLayout.WEST);
+    }
+
+    private JScrollPane scrollFor(JComponent strip) {
         JPanel view = new ScrollableView(strip);
         view.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
         JScrollPane scroll = new JScrollPane(view) {
@@ -49,18 +121,79 @@ public class SideStripHolder extends JPanel {
         scroll.getViewport().setOpaque(false);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        add(scroll, BorderLayout.CENTER);
+        // a hidden strip gives its part of a stack to the other one
+        scroll.setVisible(strip.isVisible());
+        strip.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent e) {
+                scroll.setVisible(true);
+                revalidate();
+            }
 
-        handle = new Handle(handleOnRight, onWidthChosen);
-        add(handle, handleOnRight ? BorderLayout.EAST : BorderLayout.WEST);
+            @Override
+            public void componentHidden(ComponentEvent e) {
+                scroll.setVisible(false);
+                revalidate();
+            }
+        });
+        return scroll;
     }
 
+    private void applySplit() {
+        int room = split.getHeight() - split.getDividerSize();
+        if (room <= 0 || !bothShown()) {
+            return;
+        }
+        int location = (int) Math.round(splitShare * room);
+        if (location != split.getDividerLocation()) {
+            applyingSplit = true;
+            try {
+                split.setDividerLocation(location);
+            } finally {
+                applyingSplit = false;
+            }
+        }
+    }
+
+    private boolean bothShown() {
+        return strips.get(0).isVisible() && strips.get(1).isVisible();
+    }
+
+    private static double clampShare(double share) {
+        return Double.isFinite(share) ? Math.max(MIN_SPLIT, Math.min(1 - MIN_SPLIT, share)) : 0.5;
+    }
+
+    /** True while the column holds more than one strip, each in its own scrolling section. */
+    public boolean isStacked() {
+        return split != null;
+    }
+
+    public List<JComponent> getStrips() {
+        return Collections.unmodifiableList(strips);
+    }
+
+    /** The first strip's share of a stack's height. */
+    public double getSplitShare() {
+        return splitShare;
+    }
+
+    JSplitPane getSplitForTests() {
+        return split;
+    }
+
+    /** The first (top) strip. */
     public JComponent getStrip() {
-        return strip;
+        return strips.get(0);
     }
 
+    /** True while any of its strips is shown. */
     public boolean isStripShown() {
-        return strip.isVisible();
+        for (JComponent strip : strips) {
+            if (strip.isVisible()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public int getStripWidth() {
