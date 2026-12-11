@@ -178,6 +178,63 @@ TEST(Actuators, FanPwm_MinMaxAsOffAndFullDuty) {
 	EXPECT_NEAR(60.0f, engine->module<FanControl1>()->pwmAppliedPwm, 1.0f);
 }
 
+// https://github.com/rusefi/rusefi/issues/10250
+// Fan speed is scaled into [fan1MinPwm, fan1MaxPwm] instead of being clamped against it, and
+// soft-start ramps the speed rather than the duty cycle.
+TEST(Actuators, FanPwm_SpeedScaledToMinMax_Issue10250) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	MockAcOff mockAc;
+	engine->module<AcController>().set(&mockAc);
+	setupFan1Pwm(eth);
+	engineConfiguration->fan1MinPwm = 30;
+	engineConfiguration->fan1MaxPwm = 60;
+	auto& fan = engine->module<FanControl1>().unmock();
+
+	// the curve stores rounded values, so the speed is only approximately 20%.
+	// It is below fan1MinPwm: clamping would give 30% duty, scaling gives about 36%
+	Sensor::setMockValue(SensorType::Clt, 86);
+	updateFans();
+	EXPECT_NEAR(20, fan.fanSpeedApplied, 2);
+	EXPECT_NEAR(36, fan.pwmAppliedPwm, 1);
+	EXPECT_NEAR(30 + 0.3f * fan.fanSpeedApplied, fan.pwmAppliedPwm, 0.01f);
+
+	// about 50% speed is inside the range: clamping would give about 50% duty, scaling about 45%
+	Sensor::setMockValue(SensorType::Clt, 95);
+	updateFans();
+	EXPECT_NEAR(50, fan.fanSpeedApplied, 2);
+	EXPECT_NEAR(45, fan.pwmAppliedPwm, 1);
+	EXPECT_NEAR(30 + 0.3f * fan.fanSpeedApplied, fan.pwmAppliedPwm, 0.01f);
+
+	// about 80% speed is above fan1MaxPwm: clamping would give 60% duty, scaling about 54%
+	Sensor::setMockValue(SensorType::Clt, 104);
+	updateFans();
+	EXPECT_NEAR(80, fan.fanSpeedApplied, 2);
+	EXPECT_NEAR(54, fan.pwmAppliedPwm, 1);
+	EXPECT_NEAR(30 + 0.3f * fan.fanSpeedApplied, fan.pwmAppliedPwm, 0.01f);
+
+	// Soft-start: 2 seconds at 20 Hz is 2.5% of speed per step whatever the duty range,
+	// which is 0.75% of duty here. Ramping the duty cycle itself would step 2.5% of duty.
+	Sensor::setMockValue(SensorType::Clt, 75);
+	updateFans();
+	EXPECT_NEAR(30, fan.pwmAppliedPwm, 0.01f);
+	engineConfiguration->fan1SoftStartSec = 2;
+	Sensor::setMockValue(SensorType::Clt, 115);
+	updateFans();
+	EXPECT_NEAR(100, fan.fanSpeedTarget, 0.01f);
+	EXPECT_NEAR(2.5f, fan.fanSpeedApplied, 0.01f);
+	EXPECT_NEAR(30.75f, fan.pwmAppliedPwm, 0.01f);
+
+	// the whole duty range is covered in the configured time: 40 steps in total
+	for (int i = 0; i < 38; i++) {
+		updateFans();
+	}
+	EXPECT_NEAR(97.5f, fan.fanSpeedApplied, 0.01f);
+	EXPECT_NEAR(59.25f, fan.pwmAppliedPwm, 0.01f);
+	updateFans();
+	EXPECT_NEAR(100, fan.fanSpeedApplied, 0.01f);
+	EXPECT_NEAR(60, fan.pwmAppliedPwm, 0.01f);
+}
+
 TEST(Actuators, FanPwm_AcRelayForcesMaxSpeed) {
 	// Relay mode: the condenser needs full airflow whenever the compressor relay is engaged, so
 	// PWM requests full demand. Soft-start is disabled in this test.
