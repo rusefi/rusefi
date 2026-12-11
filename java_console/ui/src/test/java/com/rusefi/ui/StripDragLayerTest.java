@@ -57,6 +57,116 @@ class StripDragLayerTest {
     }
 
     @Test
+    void theNearestEdgeOfASideStripChoosesStackOrSideBySide() {
+        Rectangle column = new Rectangle(1000, 0, 200, 800);
+        ViewSettings.Strip gauges = ViewSettings.Strip.TUNING_GAUGES;
+        ViewSettings.Edge right = ViewSettings.Edge.RIGHT;
+        assertEquals(StripDragLayer.Placement.STACK_ABOVE, StripDragLayer.Spot.of(gauges, right, column, new Point(1100, 100)).placement);
+        assertEquals(StripDragLayer.Placement.STACK_BELOW, StripDragLayer.Spot.of(gauges, right, column, new Point(1100, 700)).placement);
+        assertEquals(StripDragLayer.Placement.LEFT, StripDragLayer.Spot.of(gauges, right, column, new Point(1010, 400)).placement);
+        assertEquals(StripDragLayer.Placement.RIGHT, StripDragLayer.Spot.of(gauges, right, column, new Point(1190, 400)).placement);
+        StripDragLayer.Spot below = StripDragLayer.Spot.of(gauges, right, column, new Point(1100, 700));
+        assertEquals(new Rectangle(1000, 400, 200, 400), below.zone, "the lower half lights up");
+        assertEquals("Stack below Tuning Gauges", below.label());
+
+        Rectangle row = new Rectangle(0, 0, 1200, 60);
+        ViewSettings.Edge top = ViewSettings.Edge.TOP;
+        assertEquals(StripDragLayer.Placement.ABOVE, StripDragLayer.Spot.of(gauges, top, row, new Point(5, 20)).placement,
+            "a row only goes above or below");
+        assertEquals(StripDragLayer.Placement.BELOW, StripDragLayer.Spot.of(gauges, top, row, new Point(1195, 40)).placement);
+    }
+
+    @Test
+    void droppingOnAStripPutsTheDraggedOneBesideItOnTheChosenSide() {
+        ViewSettings.Strip indicators = ViewSettings.Strip.INDICATORS;
+        ViewSettings.Strip gauges = ViewSettings.Strip.TUNING_GAUGES;
+        Object[][] cases = {
+            // where the gauges are, where the indicators are dropped, then the order from outside and stacking
+            {ViewSettings.Edge.TOP, StripDragLayer.Placement.ABOVE, indicators, false},
+            {ViewSettings.Edge.TOP, StripDragLayer.Placement.BELOW, gauges, false},
+            {ViewSettings.Edge.BOTTOM, StripDragLayer.Placement.ABOVE, gauges, false},
+            {ViewSettings.Edge.BOTTOM, StripDragLayer.Placement.BELOW, indicators, false},
+            {ViewSettings.Edge.LEFT, StripDragLayer.Placement.LEFT, indicators, false},
+            {ViewSettings.Edge.LEFT, StripDragLayer.Placement.RIGHT, gauges, false},
+            {ViewSettings.Edge.RIGHT, StripDragLayer.Placement.LEFT, gauges, false},
+            {ViewSettings.Edge.RIGHT, StripDragLayer.Placement.RIGHT, indicators, false},
+            {ViewSettings.Edge.RIGHT, StripDragLayer.Placement.STACK_ABOVE, indicators, true},
+            {ViewSettings.Edge.LEFT, StripDragLayer.Placement.STACK_BELOW, gauges, true},
+        };
+        for (Object[] c : cases) {
+            ViewSettings.Edge edge = (ViewSettings.Edge) c[0];
+            StripDragLayer.Placement placement = (StripDragLayer.Placement) c[1];
+            ViewSettings view = new ViewSettings(new Node());
+            view.setEdge(gauges, edge);
+            view.setEdge(indicators, ViewSettings.Edge.FLOATING);
+            java.util.concurrent.atomic.AtomicInteger changes = new java.util.concurrent.atomic.AtomicInteger();
+            view.addListener(changes::incrementAndGet);
+            Rectangle box = new Rectangle(0, 0, 200, 200);
+            Point point;
+            switch (placement) {
+                case ABOVE: case STACK_ABOVE: point = new Point(100, 5); break;
+                case BELOW: case STACK_BELOW: point = new Point(100, 195); break;
+                case LEFT: point = new Point(5, 100); break;
+                default: point = new Point(195, 100); break;
+            }
+            StripDragLayer.Spot spot = StripDragLayer.Spot.of(gauges, edge, box, point);
+            assertEquals(placement, spot.placement);
+            spot.apply(view, indicators);
+            String what = edge + " " + placement;
+            assertEquals(edge, view.getEdge(indicators), what + ": docked at the other strip's edge");
+            assertEquals(c[2], view.getStripOrder().get(0), what + ": outermost strip");
+            assertEquals(c[3], view.isStacked(edge), what + ": stacked");
+            assertEquals(1, changes.get(), what + ": one change, one rebuild");
+        }
+    }
+
+    @Test
+    void aStripUnderThePointerWinsOverTheEdgeZone() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame[] frame = new JFrame[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                ViewSettings view = new ViewSettings(new Node());
+                view.setEdge(ViewSettings.Strip.TUNING_GAUGES, ViewSettings.Edge.RIGHT);
+                JPanel indicators = new JPanel();
+                indicators.setPreferredSize(new Dimension(400, 30));
+                JPanel gauges = new JPanel();
+                gauges.setPreferredSize(new Dimension(200, 30));
+                JPanel content = new JPanel(new BorderLayout());
+                content.add(indicators, BorderLayout.NORTH);
+                content.add(gauges, BorderLayout.EAST);
+                content.add(new JPanel(), BorderLayout.CENTER);
+                java.util.Map<ViewSettings.Strip, JComponent> strips = new java.util.LinkedHashMap<>();
+                strips.put(ViewSettings.Strip.INDICATORS, indicators);
+                strips.put(ViewSettings.Strip.TUNING_GAUGES, gauges);
+                JLayer<JComponent> layer = StripDragLayer.wrap(content, view, null, () -> strips);
+                frame[0] = new JFrame();
+                frame[0].add(layer);
+                frame[0].setSize(1000, 600);
+                frame[0].setVisible(true);
+                frame[0].validate();
+                StripDragLayer ui = (StripDragLayer) layer.getUI();
+
+                Point gaugesTop = SwingUtilities.convertPoint(gauges, new Point(gauges.getWidth() / 2, 40), layer);
+                ui.startDrag(ViewSettings.Strip.INDICATORS, new Point(100, 10));
+                ui.dragTo(gaugesTop);
+                assertNotNull(ui.getSpotForTests(), "over the gauges: a drop onto them");
+                assertEquals(StripDragLayer.Placement.STACK_ABOVE, ui.getSpotForTests().placement);
+                ui.drop(gaugesTop);
+                assertEquals(ViewSettings.Edge.RIGHT, view.getEdge(ViewSettings.Strip.INDICATORS));
+                assertTrue(view.isStacked(ViewSettings.Edge.RIGHT));
+                assertNull(ui.getSpotForTests(), "the highlight goes away");
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (frame[0] != null) {
+                    frame[0].dispose();
+                }
+            });
+        }
+    }
+
+    @Test
     void gripShowsOnTheStripUnderTheMouse() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
         JFrame[] frame = new JFrame[1];

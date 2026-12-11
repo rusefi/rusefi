@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseEvent;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -52,6 +54,75 @@ class SideStripHolderTest {
             assertFalse(bar.hasShownStrip());
             assertEquals(0, bar.getPreferredSize().width);
         });
+    }
+
+    @Test
+    void stackedStripsShareTheHeightAndKeepTheirShareAsTheColumnResizes() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel top = new JPanel();
+            JPanel bottom = new JPanel();
+            AtomicReference<Double> chosen = new AtomicReference<>();
+            SideStripHolder holder = new SideStripHolder(Arrays.asList(top, bottom), 0.25, chosen::set,
+                true, 200, 120, 600, () -> null, w -> { });
+            assertTrue(holder.isStacked());
+            assertEquals(top, holder.getStrip(), "the first strip is on top");
+
+            layout(holder, 400);
+            JSplitPane split = holder.getSplitForTests();
+            int room = split.getHeight() - split.getDividerSize();
+            assertEquals(Math.round(0.25 * room), split.getDividerLocation(), "the top strip gets its share");
+            assertNull(chosen.get(), "laying out is not a choice");
+
+            layout(holder, 800);
+            room = split.getHeight() - split.getDividerSize();
+            assertEquals(Math.round(0.25 * room), split.getDividerLocation(), "the share stays as the column grows");
+
+            split.setDividerLocation(room / 2);
+            assertEquals(0.5, chosen.get(), 0.01, "moving the divider reports the new share");
+            assertEquals(0.5, holder.getSplitShare(), 0.01);
+            split.setDividerLocation(0);
+            assertEquals(SideStripHolder.MIN_SPLIT, holder.getSplitShare(), 1e-9, "each strip keeps some room");
+
+            assertEquals(SideStripHolder.HANDLE_WIDTH, split.getDividerSize(), "as thin as the width handle");
+        });
+    }
+
+    @Test
+    void aHiddenStackedStripGivesItsRoomToTheOther() throws Exception {
+        JPanel top = new JPanel();
+        JPanel bottom = new JPanel();
+        SideStripHolder[] holder = new SideStripHolder[1];
+        SwingUtilities.invokeAndWait(() -> {
+            holder[0] = new SideStripHolder(Arrays.asList(top, bottom), 0.5, share -> { },
+                false, 200, 120, 600, () -> null, w -> { });
+            top.setVisible(false);
+        });
+        // shown / hidden events come through the event queue
+        SwingUtilities.invokeAndWait(() -> {
+            layout(holder[0], 400);
+            JScrollPane bottomScroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, bottom);
+            assertTrue(bottomScroll.getHeight() >= 400 - holder[0].getSplitForTests().getDividerSize(),
+                "the shown strip takes the column");
+            assertTrue(holder[0].isStripShown());
+            bottom.setVisible(false);
+        });
+        SwingUtilities.invokeAndWait(() -> assertEquals(new Dimension(0, 0), holder[0].getPreferredSize(),
+            "both hidden: no room"));
+    }
+
+    /** Lays the column out at {@code height}; a headless holder has no window to validate it. */
+    private static void layout(Container container, int height) {
+        container.setSize(200, height);
+        layout(container);
+    }
+
+    private static void layout(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                layout((Container) child);
+            }
+        }
     }
 
     private static void drag(JComponent handle, int fromX, int dx) {

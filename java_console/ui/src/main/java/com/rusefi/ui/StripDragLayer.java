@@ -19,6 +19,10 @@ import java.util.function.Supplier;
  * into a window of its own ({@link StripWindows}); dragging that window's title bar over the tab lights up
  * the edges here too.
  * <p>
+ * Letting go over another docked strip puts the dragged one beside it instead ({@link Spot}): at a side,
+ * nearest its top or bottom stacks the two in one column, nearest its left or right stands them side by
+ * side; at the top or bottom, its upper or lower half puts the strip above or below it.
+ * <p>
  * The grip is a button on the layer's glass pane, so pressing it never reaches a chip under it.
  * <p>
  * The Tuning tab's settings menu moves the same way, but only between the left and right edges, and never
@@ -29,7 +33,8 @@ public final class StripDragLayer extends LayerUI<JComponent> {
     static final String CANCEL_DRAG = "cancelStripDrag";
     static final String MENU_TITLE = "Settings menu";
     private static final String STRIP_TOOLTIP =
-        "Drag to an edge of the window to dock it there, or anywhere else to detach it";
+        "Drag to an edge of the window to dock it there, onto another strip to stack or swap with it, "
+            + "or anywhere else to detach it";
     private static final String MENU_TOOLTIP = "Drag to the left or right edge of the window to move the menu there";
     private static final int GRIP_MARGIN = 2;
     /** The most room an edge's drop zone takes; on a small window it takes a fifth of the size. */
@@ -48,6 +53,8 @@ public final class StripDragLayer extends LayerUI<JComponent> {
     private ViewSettings.Strip dragged;
     private Point dragPoint;
     private ViewSettings.Edge target;
+    /** The other strip under the pointer and where the dragged one would go; wins over {@link #target}. */
+    private Spot spot;
     /** A floating strip window's title bar is being dragged over this tab. */
     private boolean previewFromOutside;
     /** The settings menu and the room in its header for the grip; null on a tab without one. */
@@ -101,6 +108,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         menuDragged = false;
         dragPoint = null;
         target = null;
+        spot = null;
         layer.repaint();
     }
 
@@ -234,6 +242,10 @@ public final class StripDragLayer extends LayerUI<JComponent> {
             return null;
         }
         Component box = SwingUtilities.getAncestorOfClass(SideStripHolder.class, content);
+        if (box != null && ((SideStripHolder) box).isStacked()) {
+            // a stacked strip has its own section of the column
+            box = SwingUtilities.getAncestorOfClass(JScrollPane.class, content);
+        }
         if (box == null) {
             box = content;
         }
@@ -283,6 +295,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         dragged = strip;
         dragPoint = point;
         target = edgeAt(point, layer.getWidth(), layer.getHeight());
+        spot = spotAt(point);
         grip.setVisible(false);
         layer.repaint();
     }
@@ -294,6 +307,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         dragPoint = point;
         target = menuDragged ? sideAt(point, layer.getWidth(), layer.getHeight())
             : edgeAt(point, layer.getWidth(), layer.getHeight());
+        spot = menuDragged ? null : spotAt(point);
         layer.repaint();
     }
 
@@ -316,16 +330,133 @@ public final class StripDragLayer extends LayerUI<JComponent> {
         }
         ViewSettings.Strip strip = dragged;
         ViewSettings.Edge edge = edgeAt(point, layer.getWidth(), layer.getHeight());
+        Spot onStrip = spotAt(point);
         dragged = null;
         dragPoint = null;
         target = null;
+        spot = null;
         layer.repaint();
-        if (edge != null) {
+        if (onStrip != null) {
+            onStrip.apply(view, strip);
+        } else if (edge != null) {
             view.setEdge(strip, edge);
         } else if (windows != null && layer.isShowing()) {
             Point screen = new Point(point);
             SwingUtilities.convertPointToScreen(screen, layer);
             windows.detachAt(strip, screen);
+        }
+    }
+
+    /** The other docked strip under {@code point} while a strip is dragged, and where the dragged one would go. */
+    private Spot spotAt(Point point) {
+        if (dragged == null || point == null) {
+            return null;
+        }
+        for (Map.Entry<ViewSettings.Strip, JComponent> entry : strips.get().entrySet()) {
+            ViewSettings.Strip other = entry.getKey();
+            ViewSettings.Edge edge = view.getEdge(other);
+            if (other == dragged || edge == ViewSettings.Edge.FLOATING) {
+                continue;
+            }
+            Rectangle box = boxOf(entry.getValue());
+            if (box != null && box.contains(point)) {
+                return Spot.of(other, edge, box, point);
+            }
+        }
+        return null;
+    }
+
+    /** Where a strip dropped onto another docked strip goes. */
+    enum Placement {
+        ABOVE("Put above"),
+        BELOW("Put below"),
+        LEFT("Put left of"),
+        RIGHT("Put right of"),
+        STACK_ABOVE("Stack above"),
+        STACK_BELOW("Stack below");
+
+        private final String label;
+
+        Placement(String label) {
+            this.label = label;
+        }
+
+        /** True when the dropped strip ends up outside {@code other} in {@link ViewSettings#getStripOrder()}. */
+        boolean isOutside(ViewSettings.Edge edge) {
+            switch (this) {
+                case ABOVE:
+                    // rows run outside-in from the top, but inside-out at the bottom
+                    return edge == ViewSettings.Edge.TOP;
+                case BELOW:
+                    return edge == ViewSettings.Edge.BOTTOM;
+                case LEFT:
+                    // columns run outside-in from the left at the left edge, inside-out at the right
+                    return edge == ViewSettings.Edge.LEFT;
+                case RIGHT:
+                    return edge == ViewSettings.Edge.RIGHT;
+                case STACK_ABOVE:
+                    // a stack has its outermost strip on top
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        boolean isStacked() {
+            return this == STACK_ABOVE || this == STACK_BELOW;
+        }
+    }
+
+    /** A drop onto {@link #other}: where the dragged strip goes, and the part of the other strip to light up. */
+    static final class Spot {
+        final ViewSettings.Strip other;
+        final ViewSettings.Edge edge;
+        final Placement placement;
+        final Rectangle zone;
+
+        private Spot(ViewSettings.Strip other, ViewSettings.Edge edge, Placement placement, Rectangle zone) {
+            this.other = other;
+            this.edge = edge;
+            this.placement = placement;
+            this.zone = zone;
+        }
+
+        /**
+         * @param box   the other strip's box; at a side, its column or its section of a stack
+         * @param point inside {@code box}
+         */
+        static Spot of(ViewSettings.Strip other, ViewSettings.Edge edge, Rectangle box, Point point) {
+            double fx = (point.x - box.x) / (double) Math.max(1, box.width);
+            double fy = (point.y - box.y) / (double) Math.max(1, box.height);
+            int halfWidth = box.width / 2;
+            int halfHeight = box.height / 2;
+            Rectangle top = new Rectangle(box.x, box.y, box.width, halfHeight);
+            Rectangle bottom = new Rectangle(box.x, box.y + halfHeight, box.width, box.height - halfHeight);
+            if (!edge.isSide()) {
+                return fy < 0.5 ? new Spot(other, edge, Placement.ABOVE, top)
+                    : new Spot(other, edge, Placement.BELOW, bottom);
+            }
+            // the box edge nearest the pointer, measured in shares of the box so a tall strip splits evenly
+            double nearest = Math.min(Math.min(fx, 1 - fx), Math.min(fy, 1 - fy));
+            if (nearest == fy) {
+                return new Spot(other, edge, Placement.STACK_ABOVE, top);
+            }
+            if (nearest == 1 - fy) {
+                return new Spot(other, edge, Placement.STACK_BELOW, bottom);
+            }
+            if (nearest == fx) {
+                return new Spot(other, edge, Placement.LEFT, new Rectangle(box.x, box.y, halfWidth, box.height));
+            }
+            return new Spot(other, edge, Placement.RIGHT,
+                new Rectangle(box.x + halfWidth, box.y, box.width - halfWidth, box.height));
+        }
+
+        void apply(ViewSettings view, ViewSettings.Strip strip) {
+            view.placeBeside(strip, other, placement.isOutside(edge), placement.isStacked());
+        }
+
+        String label() {
+            return placement.label + " " + other.getTitle();
         }
     }
 
@@ -432,7 +563,7 @@ public final class StripDragLayer extends LayerUI<JComponent> {
                 }
                 Rectangle zone = zoneOf(edge, width, height);
                 zone.grow(-3, -3);
-                boolean lit = edge == target;
+                boolean lit = edge == target && spot == null;
                 g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), lit ? 70 : 20));
                 g2.fillRoundRect(zone.x, zone.y, zone.width, zone.height, 10, 10);
                 g2.setColor(accent);
@@ -442,6 +573,16 @@ public final class StripDragLayer extends LayerUI<JComponent> {
                 if (lit) {
                     paintLabel(g2, (menuDragged ? "Move " : "Dock ") + edge.getLabel().toLowerCase(), zone, accent);
                 }
+            }
+            if (spot != null) {
+                Rectangle zone = new Rectangle(spot.zone);
+                zone.grow(-2, -2);
+                g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 90));
+                g2.fillRoundRect(zone.x, zone.y, zone.width, zone.height, 10, 10);
+                g2.setColor(accent);
+                g2.setStroke(new BasicStroke(2f));
+                g2.drawRoundRect(zone.x, zone.y, zone.width, zone.height, 10, 10);
+                paintLabel(g2, spot.label(), zone, accent);
             }
             if (dragPoint != null) {
                 paintGhost(g2, dragPoint, accent, width, height);
@@ -511,6 +652,10 @@ public final class StripDragLayer extends LayerUI<JComponent> {
 
     ViewSettings.Edge getTargetForTests() {
         return target;
+    }
+
+    Spot getSpotForTests() {
+        return spot;
     }
 
     /** Six dots on a soft tile, the usual grip of something that can be dragged. */

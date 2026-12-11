@@ -20,8 +20,14 @@ left or right on its own; `SideMenuSplit` keeps the menu's width when it changes
 They are console preferences, not part of `.gauges` layout files; View > Reset layout clears them.
 The indicator strip has one position for both tabs, although each tab owns its own `IndicatorStrip`.
 
-- `StripDock.componentsAt` orders strips sharing an edge with the indicators outside
-  [tag:strip_edge_order]; at a side each strip sits in a `SideStripHolder` whose `JScrollPane` is not
+- `StripDock.componentsAt` orders strips sharing an edge by `ViewSettings.getStripOrder()`, one
+  outside-in order for every edge (indicators outside by default; the right-click "Swap places with"
+  item, offered only while `StripDock.neighbour` finds a shown strip at the same docked edge, changes it)
+  [tag:strip_edge_order]. With `ViewSettings.isStacked(side)` ("Stack with" in the right-click menu) the
+  strips at a side share one `SideStripHolder`, outermost on top, in a vertical `JSplitPane`; the divider
+  is kept as a share of the height (`getStackSplit`, reapplied in the split's `doLayout`), and a hidden
+  strip's scroll pane hides with it so the other strip takes the column. The drag layer treats each
+  stacked strip's scroll pane as its box. Otherwise, at a side each strip sits in a `SideStripHolder` whose `JScrollPane` is not
   a validate root, so a strip hiding itself still shrinks its column.
 - `StripBar` takes no room and paints nothing while none of its strips is shown.
 - `StripDragLayer` wraps each tab [tag:strip_drag]: `GaugesPanel.getContent()` returns the `JLayer`,
@@ -30,6 +36,13 @@ The indicator strip has one position for both tabs, although each tab owns its o
   The Tuning settings menu uses the same grip (`setMenu`), shown in a slot reserved at the end of
   the menu header so it never covers the search field or the expand/collapse buttons; its drag
   offers only the left and right zones (`sideAt`) and a drop elsewhere changes nothing.
+- A strip dropped onto another docked strip goes beside it (`StripDragLayer.Spot`), and this wins over
+  the edge zones, which a side column mostly covers. At a side the box edge nearest the pointer, in
+  shares of the box, chooses stack above/below or side by side left/right; a top or bottom row offers
+  only above/below. `Placement.isOutside` maps the screen side to `getStripOrder()` (rows and columns
+  reverse at the bottom and right; a stack has the outermost on top), and `ViewSettings.placeBeside`
+  applies edge, order and stacking as one change, so the tab rebuilds once. A floating window's title
+  bar dragged over the tab still offers only the edges.
 - The Gauges tab's copy of the settings menu is an `AutoHideMenu` [tag:auto_hide_menu]: unpinned (the
   default) it moves out of its `SideMenuSplit` into a slide-out panel on a `JLayeredPane` above the gauges,
   beside a thin rail; pinned it goes back into the split. Whether the pointer has left is polled with

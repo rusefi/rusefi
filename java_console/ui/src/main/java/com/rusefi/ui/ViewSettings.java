@@ -3,6 +3,9 @@ package com.rusefi.ui;
 import com.rusefi.core.preferences.storage.Node;
 
 import java.awt.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -18,6 +21,8 @@ public class ViewSettings {
     public static final String NODE = "view";
     /** Which side of the Tuning tab the settings menu is on; left unless the user chose right. */
     static final String MENU_SIDE_KEY = "settings_menu_side";
+    /** Strips from the outside in, where they share an edge; missing while it is the default order. */
+    static final String STRIP_ORDER_KEY = "strip_order";
 
     /** The settings menus, each on its own side. */
     public enum Menu {
@@ -84,8 +89,8 @@ public class ViewSettings {
     }
 
     /**
-     * Where a strip sits. [tag:strip_edge_order] Strips sharing an edge keep the indicators on the outside:
-     * at the top the indicators come first, at the bottom they come last.
+     * Where a strip sits. [tag:strip_edge_order] Strips sharing an edge follow {@link #getStripOrder()},
+     * from the outside in: at the top and left the first comes first, at the bottom and right it comes last.
      */
     public enum Edge {
         TOP("Top"),
@@ -113,6 +118,9 @@ public class ViewSettings {
 
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private Node config;
+    /** While set, changes wait for one event at the end. */
+    private boolean batching;
+    private boolean changedWhileBatching;
 
     public ViewSettings(Node config) {
         this.config = config;
@@ -185,6 +193,128 @@ public class ViewSettings {
         }
         Edge last = parseEdge(config.getProperty(strip.lastEdgeKey, null));
         return last == Edge.FLOATING ? Edge.TOP : last;
+    }
+
+    /**
+     * The strips from the outside of an edge in, for strips that share one: the indicators first unless the
+     * user swapped them. One order for every edge, so moving both strips to another edge keeps it.
+     */
+    /**
+     * Whether the strips sharing a side edge are stacked in one column (outside-in order from the top)
+     * rather than standing side by side.
+     */
+    public boolean isStacked(Edge side) {
+        return side.isSide() && config.getBoolProperty(stackedKey(side), false);
+    }
+
+    public void setStacked(Edge side, boolean stacked) {
+        if (!side.isSide()) {
+            throw new IllegalArgumentException("only the left and right edges stack strips, not " + side);
+        }
+        if (stacked == isStacked(side)) {
+            return;
+        }
+        if (stacked) {
+            config.setBoolProperty(stackedKey(side), true);
+        } else {
+            config.getConfig().remove(stackedKey(side));
+        }
+        fireChanged();
+    }
+
+    /** The top strip's share of a stacked side column's height; half unless the user moved the divider. */
+    public double getStackSplit(Edge side) {
+        double share = config.getDoubleProperty(splitKey(side), 0.5);
+        return Double.isFinite(share)
+            ? Math.max(com.rusefi.ui.widgets.SideStripHolder.MIN_SPLIT, Math.min(1 - com.rusefi.ui.widgets.SideStripHolder.MIN_SPLIT, share))
+            : 0.5;
+    }
+
+    /** Remembers the divider of a stacked column; the column already shows it, so no event is sent. */
+    public void setStackSplit(Edge side, double share) {
+        config.setProperty(splitKey(side), share);
+    }
+
+    private static String stackedKey(Edge side) {
+        return "strips_stacked_" + side.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static String splitKey(Edge side) {
+        return "strips_split_" + side.name().toLowerCase(Locale.ROOT);
+    }
+
+    public List<Strip> getStripOrder() {
+        List<Strip> order = new ArrayList<>();
+        String stored = config.getProperty(STRIP_ORDER_KEY, null);
+        if (stored != null) {
+            for (String name : stored.split(",")) {
+                for (Strip strip : Strip.values()) {
+                    if (strip.name().equalsIgnoreCase(name.trim()) && !order.contains(strip)) {
+                        order.add(strip);
+                    }
+                }
+            }
+        }
+        // missing ones, including strips added by a newer console, go inside in their enum order
+        for (Strip strip : Strip.values()) {
+            if (!order.contains(strip)) {
+                order.add(strip);
+            }
+        }
+        return order;
+    }
+
+    /**
+     * Docks {@code strip} beside {@code other}, at the other's edge, in one change: a strip dropped onto
+     * another strip.
+     *
+     * @param outside true to put it on the outer side of {@code other} in {@link #getStripOrder()}
+     * @param stacked at a side: stack the two in one column, or stand them side by side; ignored elsewhere
+     */
+    public void placeBeside(Strip strip, Strip other, boolean outside, boolean stacked) {
+        Edge edge = getEdge(other);
+        if (strip == other || edge == Edge.FLOATING) {
+            throw new IllegalArgumentException("cannot place " + strip + " beside " + other + " at " + edge);
+        }
+        batching = true;
+        try {
+            setEdge(strip, edge);
+            List<Strip> order = getStripOrder();
+            if (order.indexOf(strip) < order.indexOf(other) != outside) {
+                swapStrips(strip, other);
+            }
+            if (edge.isSide()) {
+                setStacked(edge, stacked);
+            }
+        } finally {
+            batching = false;
+        }
+        if (changedWhileBatching) {
+            changedWhileBatching = false;
+            fireChanged();
+        }
+    }
+
+    /** Swaps two strips in {@link #getStripOrder()}. */
+    public void swapStrips(Strip first, Strip second) {
+        if (first == second) {
+            return;
+        }
+        List<Strip> order = getStripOrder();
+        Collections.swap(order, order.indexOf(first), order.indexOf(second));
+        if (order.equals(Arrays.asList(Strip.values()))) {
+            config.getConfig().remove(STRIP_ORDER_KEY);
+        } else {
+            StringBuilder stored = new StringBuilder();
+            for (Strip strip : order) {
+                if (stored.length() > 0) {
+                    stored.append(',');
+                }
+                stored.append(strip.name().toLowerCase(Locale.ROOT));
+            }
+            config.setProperty(STRIP_ORDER_KEY, stored.toString());
+        }
+        fireChanged();
     }
 
     /** Where the strip's own window was last, on screen; null before it was first detached. */
@@ -281,7 +411,7 @@ public class ViewSettings {
     }
 
     /**
-     * Puts every strip back at the top with its default width (closing any strip window and forgetting
+     * Puts every strip back at the top in the default order, side by side, with its default width (closing any strip window and forgetting
      * its place), the settings menus on the left, and shows every part; the indicator strip's own flag is
      * the caller's.
      */
@@ -294,6 +424,11 @@ public class ViewSettings {
         }
         for (Part part : Part.values()) {
             changed |= config.getConfig().remove(part.key) != null;
+        }
+        changed |= config.getConfig().remove(STRIP_ORDER_KEY) != null;
+        for (Edge side : new Edge[]{Edge.LEFT, Edge.RIGHT}) {
+            changed |= config.getConfig().remove(stackedKey(side)) != null;
+            changed |= config.getConfig().remove(splitKey(side)) != null;
         }
         for (Menu menu : Menu.values()) {
             changed |= config.getConfig().remove(menu.sideKey) != null;
@@ -315,6 +450,10 @@ public class ViewSettings {
     }
 
     private void fireChanged() {
+        if (batching) {
+            changedWhileBatching = true;
+            return;
+        }
         for (Runnable listener : listeners) {
             listener.run();
         }

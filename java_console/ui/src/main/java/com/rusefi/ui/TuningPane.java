@@ -438,11 +438,15 @@ public class TuningPane {
         indicatorStrip = new IndicatorStrip(() -> uiContext.iniFileState.getIniFileModel(),
             uiContext.indicatorStripSettings);
         indicatorStrip.setStripMenu(menu -> StripMenus.addStripItems(menu, uiContext.viewSettings,
-            ViewSettings.Strip.INDICATORS, IndicatorStrip.HIDE_STRIP, IndicatorStrip.HIDE_TOOLTIP,
+            ViewSettings.Strip.INDICATORS,
+            () -> StripDock.neighbour(ViewSettings.Strip.INDICATORS, dockableStrips(), uiContext.viewSettings),
+            IndicatorStrip.HIDE_STRIP, IndicatorStrip.HIDE_TOOLTIP,
             () -> uiContext.indicatorStripSettings.setStripVisible(false)));
         if (gaugeStrip != null) {
             gaugeStrip.setStripMenu(menu -> StripMenus.addStripItems(menu, uiContext.viewSettings,
-                ViewSettings.Strip.TUNING_GAUGES, HIDE_GAUGES, HIDE_GAUGES_TOOLTIP,
+                ViewSettings.Strip.TUNING_GAUGES,
+                () -> StripDock.neighbour(ViewSettings.Strip.TUNING_GAUGES, dockableStrips(), uiContext.viewSettings),
+                HIDE_GAUGES, HIDE_GAUGES_TOOLTIP,
                 () -> uiContext.viewSettings.setShown(ViewSettings.Part.TUNING_GAUGES, false)));
         }
         uiContext.viewSettings.addListener(viewListener);

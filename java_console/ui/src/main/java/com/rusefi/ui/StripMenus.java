@@ -56,6 +56,18 @@ public final class StripMenus {
         return menu;
     }
 
+    public static String stackText(ViewSettings.Strip other) {
+        return "Stack with " + other.getTitle();
+    }
+
+    public static String sideBySideText(ViewSettings.Strip other) {
+        return "Side by side with " + other.getTitle();
+    }
+
+    public static String swapText(ViewSettings.Strip other) {
+        return "Swap places with " + other.getTitle();
+    }
+
     private static void selectCurrent(JMenu menu, ViewSettings.Edge current) {
         for (int i = 0; i < menu.getItemCount(); i++) {
             JMenuItem item = menu.getItem(i);
@@ -71,10 +83,34 @@ public final class StripMenus {
      */
     public static void addStripItems(JComponent menu, ViewSettings view, ViewSettings.Strip strip,
                                      String hideText, String hideTooltip, Runnable hide) {
+        addStripItems(menu, view, strip, () -> null, hideText, hideTooltip, hide);
+    }
+
+    /**
+     * Also offers to swap places with {@code neighbour}, the other strip at the same edge, when there is one.
+     *
+     * @param neighbour asked as the menu is built; null when the strip is alone at its edge
+     */
+    public static void addStripItems(JComponent menu, ViewSettings view, ViewSettings.Strip strip,
+                                     Supplier<ViewSettings.Strip> neighbour,
+                                     String hideText, String hideTooltip, Runnable hide) {
         if (menu.getComponentCount() > 0) {
             menu.add(new JPopupMenu.Separator());
         }
         menu.add(createPositionMenu(POSITION, view, strip));
+        ViewSettings.Strip other = neighbour.get();
+        if (other != null) {
+            JMenuItem swap = new JMenuItem(swapText(other));
+            swap.addActionListener(e -> view.swapStrips(strip, other));
+            menu.add(swap);
+            ViewSettings.Edge edge = view.getEdge(strip);
+            if (edge.isSide()) {
+                boolean stacked = view.isStacked(edge);
+                JMenuItem stack = new JMenuItem(stacked ? sideBySideText(other) : stackText(other));
+                stack.addActionListener(e -> view.setStacked(edge, !stacked));
+                menu.add(stack);
+            }
+        }
         JMenuItem hideItem = new JMenuItem(hideText);
         hideItem.setToolTipText(hideTooltip);
         hideItem.addActionListener(e -> hide.run());
