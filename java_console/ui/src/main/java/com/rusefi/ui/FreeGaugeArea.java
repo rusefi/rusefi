@@ -41,7 +41,7 @@ final class FreeGaugeArea {
 
     private final UIContext uiContext;
     private final Node config;
-    private final FreeGaugeLayout layout = new FreeGaugeLayout();
+    private final FreeGaugeLayout layout = new FreeGaugeLayout(GaugesGrid.GAP / 2);
     private final JPanel panel = new JPanel(layout) {
         @Override
         public boolean isOptimizedDrawingEnabled() {
@@ -61,6 +61,9 @@ final class FreeGaugeArea {
     private Item selected;
 
     FreeGaugeArea(UIContext uiContext, Node config, Runnable stateChanged) {
+        // Same spacing as the grid: half a gap around each gauge plus the rest of the outer margin.
+        int margin = GaugesGrid.BORDER;
+        panel.setBorder(BorderFactory.createEmptyBorder(margin, margin, margin, margin));
         this.uiContext = uiContext;
         this.config = config;
         this.stateChanged = stateChanged;
@@ -81,7 +84,7 @@ final class FreeGaugeArea {
     private void reload() {
         destroy();
         if (editing) {
-            panel.add(editor, new Rectangle2D.Double(0, 0, 1, 1), 0);
+            panel.add(editor, FreeGaugeLayout.FILL, 0);
         }
         for (int i = 0; i < GaugeLayout.freeCount(config); i++) {
             String defaultGauge = defaultGauges.get(Math.min(i, defaultGauges.size() - 1));
@@ -119,7 +122,7 @@ final class FreeGaugeArea {
         undoHistory.clear();
         redoHistory.clear();
         if (editing) {
-            panel.add(editor, new Rectangle2D.Double(0, 0, 1, 1), 0);
+            panel.add(editor, FreeGaugeLayout.FILL, 0);
             editor.requestFocusInWindow();
         } else {
             panel.remove(editor);
@@ -300,8 +303,10 @@ final class FreeGaugeArea {
     private Rectangle2D.Double findFreeSpot() {
         double width = NEW_GAUGE_WIDTH;
         // Square on screen: round gauges use the smaller side.
-        double aspect = panel.getWidth() > 0 && panel.getHeight() > 0
-            ? (double) panel.getWidth() / panel.getHeight() : 1.5;
+        Insets insets = panel.getInsets();
+        int areaWidth = panel.getWidth() - insets.left - insets.right;
+        int areaHeight = panel.getHeight() - insets.top - insets.bottom;
+        double aspect = areaWidth > 0 && areaHeight > 0 ? (double) areaWidth / areaHeight : 1.5;
         double height = Math.min(1, width * aspect);
         for (int row = 0; row * 0.05 <= 1 - height + 1e-9; row++) {
             for (int column = 0; column * 0.05 <= 1 - width + 1e-9; column++) {

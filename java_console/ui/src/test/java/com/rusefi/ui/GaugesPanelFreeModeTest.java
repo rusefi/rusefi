@@ -57,7 +57,8 @@ class GaugesPanelFreeModeTest {
                 free.setSize(400, 300);
                 free.doLayout();
                 assertEquals(2, free.getComponentCount());
-                assertEquals(new Rectangle(200, 0, 200, 300), free.getComponent(0).getBounds(),
+                // 4 px border and 8 px padding: the same 12 px margin and 16 px gap as the grid.
+                assertEquals(new Rectangle(208, 12, 180, 276), free.getComponent(0).getBounds(),
                     "The later gauge is first in Swing order, so it paints on top");
                 assertFalse(free.isOptimizedDrawingEnabled(), "Overlapping gauges repaint in stacking order");
                 assertFalse(free.getComponent(0).isOpaque(), "An overlapped gauge shows around the dial");

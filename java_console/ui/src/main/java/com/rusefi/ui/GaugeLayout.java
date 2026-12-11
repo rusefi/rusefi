@@ -81,13 +81,18 @@ final class GaugeLayout {
         for (int i = 0; i < count; i++) {
             Node free = config.getChild(FREE_ELEMENT + i);
             copy(config.getChild(GRID_ELEMENT + i), free);
-            setBounds(free, new Rectangle2D.Double((double) (i % columns) / columns,
-                (double) (i / columns) / rows, 1.0 / columns, 1.0 / rows));
+            setBounds(free, gridCell(i, rows, columns));
         }
         config.setProperty(FREE_COUNT, count);
     }
 
-    static void clearFreeLayout(Node config) {
+    /** Grid cell {@code index}, row by row, as a fraction of the gauge area. [tag:gauge_area_placement] */
+    static Rectangle2D.Double gridCell(int index, int rows, int columns) {
+        return new Rectangle2D.Double((double) (index % columns) / columns,
+            (double) (index / columns) / rows, 1.0 / columns, 1.0 / rows);
+    }
+
+        static void clearFreeLayout(Node config) {
         config.getConfig().keySet().removeIf(key -> key.startsWith(FREE_ELEMENT)
             && key.substring(FREE_ELEMENT.length()).matches("\\d+") || key.equals(FREE_COUNT));
     }
