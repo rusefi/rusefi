@@ -329,7 +329,9 @@ class FreeGaugeAreaTest {
     }
 
     private static void layout(JPanel free) {
-        free.setSize(400, 200);
+        // The editor, which maps pixels to fractions, fills the area inside the border.
+        Insets insets = free.getInsets();
+        free.setSize(400 + insets.left + insets.right, 200 + insets.top + insets.bottom);
         free.doLayout();
     }
 
