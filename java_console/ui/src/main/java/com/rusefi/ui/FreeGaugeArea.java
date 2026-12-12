@@ -2,9 +2,11 @@ package com.rusefi.ui;
 
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.ui.widgets.GaugeStyle;
+import com.rusefi.ui.widgets.tune.TuningToolbarWidget;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -38,6 +40,8 @@ final class FreeGaugeArea {
     static final int HANDLE = 14;
     static final int CLOSE = 20;
     static final int MAX_HISTORY = 100;
+    static final String LAYOUT_UNDO = "layoutUndo";
+    static final String LAYOUT_REDO = "layoutRedo";
 
     private final UIContext uiContext;
     private final Node config;
@@ -59,6 +63,7 @@ final class FreeGaugeArea {
     private boolean active;
     private boolean editing;
     private Item selected;
+    private GaugeEditHistory.Recorder recorder = GaugeEditHistory.Recorder.NONE;
 
     FreeGaugeArea(UIContext uiContext, Node config, Runnable stateChanged) {
         // Same spacing as the grid: half a gap around each gauge plus the rest of the outer margin.
@@ -71,6 +76,19 @@ final class FreeGaugeArea {
 
     JPanel getPanel() {
         return panel;
+    }
+
+    void setEditRecorder(GaugeEditHistory.Recorder recorder) {
+        this.recorder = recorder;
+    }
+
+    /** Builds again the gauge showing {@code slot}, whose settings undo put back. */
+    void rebuildSlot(Node slot) {
+        for (Item item : items) {
+            if (item.element.shows(slot)) {
+                item.element.rebuild();
+            }
+        }
     }
 
     /** Recreates the gauges from the configuration, which was replaced from outside: the history no longer applies. */
@@ -253,6 +271,7 @@ final class FreeGaugeArea {
 
     private Item addItem(Node node, String defaultGauge) {
         GaugesGridElement element = GaugesGridElement.create(uiContext, node, defaultGauge);
+        element.setEditRecorder(recorder);
         element.setActive(active);
         // Transparent around the dial, so an overlapped gauge shows outside the circle.
         element.getContent().setOpaque(false);
@@ -388,6 +407,26 @@ final class FreeGaugeArea {
                 @Override
                 public void keyPressed(KeyEvent event) {
                     key(event);
+                }
+            });
+            // [tag:tune_undo_keys] the same keys while anything else in the window has focus, e.g. a toolbar
+            // field: the tune's own undo keys stand down while arranging, so without these nothing would happen.
+            // The overlay is in the window only while arranging, popped-out gauge window included.
+            InputMap keys = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+            TuningToolbarWidget.UNDO_KEYS.forEach(key -> keys.put(key, LAYOUT_UNDO));
+            TuningToolbarWidget.REDO_KEYS.forEach(key -> keys.put(key, LAYOUT_REDO));
+            getActionMap().put(LAYOUT_UNDO, new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    undo();
+                    requestFocusInWindow();
+                }
+            });
+            getActionMap().put(LAYOUT_REDO, new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    redo();
+                    requestFocusInWindow();
                 }
             });
         }

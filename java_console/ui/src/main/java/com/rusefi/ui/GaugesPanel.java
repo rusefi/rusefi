@@ -164,12 +164,20 @@ public class GaugesPanel {
     private final Consumer<com.opensr5.ConfigurationImage> menuRefresher;
     private RpmLabel rpmLabel;
     private boolean active;
+    /** The gauges' right-click changes, for Ctrl+Z / Ctrl+Y ([tag:undo_timeline]). */
+    private final GaugeEditHistory gaugeEdits;
+    /** Null: the history counts while the gauges are on screen. */
+    private Boolean undoAvailableForTests;
 
     public GaugesPanel(UIContext uiContext, final Node config) {
         this.uiContext = uiContext;
         gauges = new GaugesGrid(DEFAULT_ROWS, DEFAULT_COLUMNS);
         this.config = config;
         freeArea = new FreeGaugeArea(uiContext, config, this::updateFreeControls);
+        gaugeEdits = new GaugeEditHistory(uiContext.undoTimeline, config, this::rebuildSlot,
+            () -> undoAvailableForTests != null ? undoAvailableForTests : layoutArea.isShowing());
+        freeArea.setEditRecorder(gaugeEdits.recorder);
+        uiContext.undoTimeline.register(gaugeEdits);
         rpmDemandToken = SensorCentral.getInstance().addListener(
             WellKnownGauges.RPMGauge.getOutputChannelName(), value -> { });
         rpmDemandToken.setActive(false);
@@ -556,6 +564,10 @@ public class GaugesPanel {
 
     /** Rebuilds the gauges of the current mode from the configuration. */
     private void showLayout() {
+        // the slots are renumbered or replaced, so their steps no longer apply
+        if (gaugeEdits != null) {
+            gaugeEdits.clear();
+        }
         // Destroy old elements before discarding them so their ConnectionStatusLogic
         // listeners are removed and their widgets can be garbage-collected.
         for (GaugesGridElement element : gaugeElements) {
@@ -589,6 +601,7 @@ public class GaugesPanel {
             String defaultGaugeName = defaultLayout.get(Math.min(i, defaultLayout.size() - 1));
             GaugesGridElement element = GaugesGridElement.create(uiContext,
                 config.getChild(GaugeLayout.GRID_ELEMENT + i), defaultGaugeName);
+            element.setEditRecorder(gaugeEdits.recorder);
             element.setActive(active);
             gaugeElements.add(element);
             gauges.panel.add(element.getContent());
@@ -599,6 +612,10 @@ public class GaugesPanel {
     private void updateFreeControls() {
         boolean free = GaugeLayout.isFreeMode(config);
         boolean editing = freeArea.isEditing();
+        if (editing && gaugeEdits != null) {
+            // arranging renumbers the free gauges' slots
+            gaugeEdits.clear();
+        }
         layoutModeLabel.setText(free ? "Free layout" : "Grid layout · "
             + config.getIntProperty(GaugeLayout.ROWS, DEFAULT_ROWS) + " × "
             + config.getIntProperty(GaugeLayout.COLUMNS, DEFAULT_COLUMNS));
@@ -768,7 +785,30 @@ public class GaugesPanel {
         freeArea.setActive(active);
     }
 
+    /** Puts back the gauge of a slot whose settings undo or redo restored. */
+    private void rebuildSlot(Node slot) {
+        for (GaugesGridElement element : gaugeElements) {
+            if (element.shows(slot)) {
+                element.rebuild();
+            }
+        }
+        freeArea.rebuildSlot(slot);
+    }
+
+    GaugesGridElement getGridElementForTests(int index) {
+        return gaugeElements.get(index);
+    }
+
+    UndoTimeline.Source getGaugeEditsForTests() {
+        return gaugeEdits;
+    }
+
+    void setUndoAvailableForTests(boolean available) {
+        undoAvailableForTests = available;
+    }
+
     public void destroy() {
+        uiContext.undoTimeline.unregister(gaugeEdits);
         autoHideMenu.close();
         for (GaugesGridElement element : gaugeElements) {
             element.destroy();

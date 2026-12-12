@@ -28,6 +28,14 @@ public class StripWindows {
         default void fitWindow(int width) {
         }
 
+        /**
+         * The strip fills the window's height too, so resizing the window resizes its parts (the gauge cards);
+         * otherwise it keeps its own height at the top and scrolls when longer (the indicator chips).
+         */
+        default boolean fillsWindowHeight() {
+            return false;
+        }
+
         /** The tab's drag layer: dragging the window's title bar over it docks the strip at its edges. */
         StripDragLayer getDropTarget();
     }

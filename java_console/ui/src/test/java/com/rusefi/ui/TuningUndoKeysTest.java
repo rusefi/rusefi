@@ -88,6 +88,58 @@ class TuningUndoKeysTest {
         });
     }
 
+    /**
+     * [tag:undo_timeline] The keys take back the most recent change, a tune value or a gauge edit, and say
+     * what they undid; Redo brings steps back in the order they were undone.
+     */
+    @Test
+    void keysFollowOneOrderAcrossTheTuneAndGaugeEdits() throws Throwable {
+        withTuning((tuning, ini, context) -> {
+            JComponent toolbar = keyHost(tuning.getContent());
+            pickFan(tuning, B6);
+            UndoTimelineTest.FakeSource gauges = new UndoTimelineTest.FakeSource(context.undoTimeline, "gauge moved");
+            gauges.edit();
+
+            assertTrue(press(toolbar, CTRL_Z));
+            assertTrue(gauges.undo.isEmpty(), "the gauge edit was the most recent");
+            assertEquals(B6, fan(ini, tuning), "the tune is untouched");
+            assertTrue(stateText(tuning).contains("Undid: gauge moved"), stateText(tuning));
+
+            assertTrue(press(toolbar, CTRL_Z));
+            assertEquals(B7, fan(ini, tuning), "then the tune change");
+            assertTrue(stateText(tuning).contains("Undid: tune change"), stateText(tuning));
+
+            assertTrue(press(toolbar, CTRL_Y));
+            assertEquals(B6, fan(ini, tuning), "the last undone comes back first");
+            assertFalse(gauges.undo.size() > 0);
+            assertTrue(press(toolbar, CTRL_Y));
+            assertEquals(1, gauges.undo.size(), "then the gauge edit");
+            assertTrue(stateText(tuning).contains("Redid: gauge moved"), stateText(tuning));
+            assertFalse(press(toolbar, CTRL_Y), "nothing left to redo");
+            context.undoTimeline.unregister(gauges);
+        });
+    }
+
+    @Test
+    void theTuningToolbarLeavesTheOrderWhenItsTabGoes() throws Throwable {
+        withTuning((tuning, ini, context) -> {
+            pickFan(tuning, B6);
+            assertNotNull(context.undoTimeline.next(true));
+            tuning.destroy();
+            assertNull(context.undoTimeline.next(true), "a destroyed tab's tune history is not reached");
+        });
+    }
+
+    private static String stateText(TuningPane tuning) {
+        StringBuilder text = new StringBuilder();
+        for (javax.swing.JLabel label : components(tuning.getContent(), javax.swing.JLabel.class)) {
+            if (label.getText() != null) {
+                text.append(label.getText()).append(" | ");
+            }
+        }
+        return text.toString();
+    }
+
     /** Edit › Undo / Redo press the toolbar's buttons, follow their state and show the keys. */
     @Test
     void editMenuActionsFollowTheButtons() throws Throwable {
@@ -182,7 +234,15 @@ class TuningUndoKeysTest {
         void run(TuningPane tuning, IniFileModel ini);
     }
 
+    private interface TuningContextCheck {
+        void run(TuningPane tuning, IniFileModel ini, UIContext context);
+    }
+
     private static void withTuning(TuningCheck check) throws Throwable {
+        withTuning((TuningContextCheck) (tuning, ini, context) -> check.run(tuning, ini));
+    }
+
+    private static void withTuning(TuningContextCheck check) throws Throwable {
         IniFileModel ini = readIni();
         UIContext context = new UIContext();
         AtomicReference<TuningPane> tuningRef = new AtomicReference<>();
@@ -194,7 +254,7 @@ class TuningUndoKeysTest {
                 tuningRef.set(tuning);
                 // fan on B7 as loaded
                 tuning.seedOfflineImage(ConfigurationImageTestHelper.newLittleEndian(new byte[]{2, 90}), "fanSettings");
-                check.run(tuning, ini);
+                check.run(tuning, ini, context);
             });
         } finally {
             SwingUtilities.invokeAndWait(() -> {

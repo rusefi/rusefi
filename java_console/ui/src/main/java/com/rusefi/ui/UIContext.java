@@ -113,6 +113,8 @@ public class UIContext {
     public final ViewSettings viewSettings = new ViewSettings(new Node());
     /** [tag:strip_window] The windows of detached strips, shared by the Gauges and Tuning tabs. */
     public final StripWindows stripWindows = new StripWindows(viewSettings, indicatorStripSettings);
+    /** [tag:undo_timeline] Ctrl+Z / Ctrl+Y take back the most recent change, tune or gauge edit. */
+    public final UndoTimeline undoTimeline = new UndoTimeline();
     public GaugesPanel.DetachedRepository DetachedRepositoryINSTANCE = new GaugesPanel.DetachedRepository(this);
 
     /** [tag:offline_tune] True when the console was opened in offline mode (no ECU connection, tune loaded from file). */

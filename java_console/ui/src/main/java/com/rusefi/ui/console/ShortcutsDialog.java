@@ -123,9 +123,12 @@ final class ShortcutsDialog extends JDialog {
             "Rebin… moves the axis breakpoints and recalculates the values so the engine sees the "
                     + "same values; tables sharing an axis are re-binned too. It has no shortcut; in the "
                     + "dialog, Enter accepts and Esc cancels.",
-            "Ctrl+Z  Undo the last tune change (same as the Undo button and Edit > Undo), on the Tuning and Gauges tabs",
-            "        and in pages opened in their own window (detached or from Ctrl+K).",
-            "Ctrl+Y / Ctrl+Shift+Z  Redo the last undone tune change (same as the Redo button).",
+            "Ctrl+Z  Undo the most recent change, on the Tuning and Gauges tabs and in pages opened in their",
+            "        own window (detached or from Ctrl+K): a tune change, an edit of the Tuning gauge strip",
+            "        (add, remove, move, resize, type, scale), or a gauge's right-click change on the Gauges tab.",
+            "        The status line says what was undone, e.g. \"Undid: gauge moved\".",
+            "Ctrl+Y / Ctrl+Shift+Z  Redo, most recently undone first. A new change ends what can be redone.",
+            "The Undo / Redo buttons and Edit > Undo / Redo act on the tune only.",
             "Ctrl+W  Write the changed values to ECU RAM (same as the Write to ECU button), where Ctrl+Z works.",
             "        Only with ECU RAM write set to Manual in the bottom bar; in Auto every change is",
             "        written as you make it. Undo and Redo stay in the console until you write.",
@@ -237,6 +240,8 @@ final class ShortcutsDialog extends JDialog {
             "Esc           Finish editing (same as the Done button).",
             "Reset returns to the grid you started from and can itself be undone; "
                     + "the history starts over each time you arrange gauges.",
+            "While arranging, Ctrl+Z / Ctrl+Y undo the layout only; right-click changes made before can no "
+                    + "longer be undone, since arranging renumbers the gauges.",
             "Mouse: drag to move, drag the blue corner to resize, click the red cross to remove, "
                     + "right-click to bring to front or send to back.",
             "",
