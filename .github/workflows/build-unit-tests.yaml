@@ -39,11 +39,10 @@ jobs:
     - name: Install required software (ubuntu)
       if: ${{ matrix.os != 'macos-latest' }}
       run: |
-        sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo bash misc/actions/ubuntu-install-tools.sh
+        sudo bash misc/actions/ubuntu-install-tools.sh --ci
         bash misc/actions/install-gcovr.sh
         bash misc/actions/install-valgrind.sh
-        sudo apt-get install -y ccache
+        sudo bash misc/actions/apt-install.sh ccache
         echo /usr/lib/ccache >> "$GITHUB_PATH"
         echo "CCACHE_DIR=$HOME/.cache/rusefi-ut/coverage" >> "$GITHUB_ENV"
         echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
