@@ -131,6 +131,30 @@ public class UnburnedRowMarkTest {
         }
     }
 
+    /** [tag:ram_write_mode] Manual write: a setting ECU RAM does not have yet is outlined, the others not. */
+    @Test
+    void unwrittenSettingIsOutlined() throws Exception {
+        ConfigurationImage ram = burned();
+        onPage(burned(), widget -> {
+            widget.setRamImage(() -> ram);
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
+
+            assertTrue(UnburnedRowMark.isUnwrittenMarked(row(widget, "injectorFlow")));
+            assertFalse(UnburnedRowMark.isUnwrittenMarked(row(widget, "enableA")));
+
+            // written: RAM now has it, only the burned mark stays
+            ram.getByteBuffer(0, 4).putFloat(470);
+            widget.refreshUnburnedMarks();
+            assertFalse(UnburnedRowMark.isUnwrittenMarked(row(widget, "injectorFlow")));
+            assertEquals(Collections.singletonList("injectorFlow"), widget.getUnburnedFieldKeysForTests());
+
+            // Auto: no RAM reference, no outline
+            ram.getByteBuffer(0, 4).putFloat(440);
+            widget.setRamImage(() -> null);
+            assertFalse(UnburnedRowMark.isUnwrittenMarked(row(widget, "injectorFlow")));
+        });
+    }
+
     @Test
     void editedSettingIsMarkedWithItsBurnedValue() throws Exception {
         onPage(burned(), widget -> {

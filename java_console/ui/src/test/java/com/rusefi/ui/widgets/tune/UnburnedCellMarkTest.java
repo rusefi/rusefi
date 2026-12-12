@@ -256,6 +256,79 @@ public class UnburnedCellMarkTest {
         assertEquals("4 cells not burned", UnburnedCellMark.countText(4));
     }
 
+    // [tag:ram_write_mode] Manual write: cells ECU RAM does not have yet are outlined
+
+    @Test
+    void unwrittenCellIsOutlinedWithItsRamValue() throws Throwable {
+        ConfigurationImage burned = burned();
+        ConfigurationImage ram = burned();
+        ram.getContent()[5] = 70; // written, not burned: stored z[1][2], shown at (0, 3)
+        ConfigurationImage working = ram.clone();
+        TuningTableView view = table(ini(), working, burned, new Node());
+        view.setRamImage(() -> ram);
+        JTable table = findTable(view.getContent());
+        table.changeSelection(0, 2, false, false);
+        table.setValueAt("99", 0, 2); // stored z[1][1], typed, not written
+        view.refreshUnburnedMarks();
+
+        Component typed = render(table, 0, 2);
+        assertTrue(UnburnedCellMark.isUnwrittenMarked(typed));
+        assertTrue(UnburnedCellMark.isMarked(typed), "not burned either");
+        String tooltip = ((JComponent) typed).getToolTipText();
+        assertTrue(tooltip.contains("ECU RAM: 50") && tooltip.contains("Burned: 50")
+            && tooltip.contains(UnburnedCellMark.UNWRITTEN_NOTE), tooltip);
+
+        Component written = render(table, 0, 3);
+        assertFalse(UnburnedCellMark.isUnwrittenMarked(written), "ECU RAM has it");
+        assertTrue(UnburnedCellMark.isMarked(written));
+        assertEquals("1 cell not written · 2 not burned", view.getUnburnedCountLabelForTests().getText());
+
+        // Auto (no RAM reference): only the burned marks
+        view.setRamImage(() -> null);
+        assertFalse(UnburnedCellMark.isUnwrittenMarked(render(table, 0, 2)));
+        assertEquals("2 cells not burned", view.getUnburnedCountLabelForTests().getText());
+    }
+
+    @Test
+    void unwrittenCurvePointIsOutlined() throws Throwable {
+        IniFileModel ini = ini();
+        ConfigurationImage burned = burned();
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = new CurveWidget(ini.getCurves().get("curve"), ini, burned.clone());
+            widget.setBurnedImage(() -> burned);
+            widget.setRamImage(() -> burned);
+            JTable table = findTable(widget.getContentPane());
+            table.changeSelection(1, 1, false, false);
+            table.setValueAt("42", 1, 1);
+            widget.refreshUnburnedMarks();
+
+            assertEquals("12", widget.ramCellText(1, 1));
+            assertTrue(UnburnedCellMark.isUnwrittenMarked(render(table, 1, 1)));
+            assertFalse(UnburnedCellMark.isUnwrittenMarked(render(table, 0, 1)));
+            assertEquals("1 cell not written · 1 not burned", widget.getUnburnedCountLabelForTests().getText());
+        });
+    }
+
+    @Test
+    void unwrittenCountWording() {
+        assertEquals("2 cells not written · 3 not burned", UnburnedCellMark.countText(3, 2));
+        assertEquals("1 cell not written", UnburnedCellMark.countText(0, 1));
+        assertEquals("3 cells not burned", UnburnedCellMark.countText(3, 0));
+    }
+
+    /** The not-written outline keeps its contrast on every cell colour, as the triangle does. */
+    @Test
+    void unwrittenOutlineStandsOutOnEveryCellColour() {
+        for (Color outline : Arrays.asList(new Color(0xc2410c), new Color(0xfb7a2c))) {
+            for (Color cell : Arrays.asList(Color.ORANGE, Color.WHITE, Color.BLACK,
+                    CalibrationColorPalette.background(50, 0, 100))) {
+                Color mark = UnburnedCellMark.markColor(cell, outline);
+                assertTrue(UnburnedCellMark.contrast(mark, cell) >= UnburnedCellMark.MIN_CONTRAST,
+                    "outline " + mark + " on " + cell);
+            }
+        }
+    }
+
     private static Component render(JTable table, int row, int column) {
         return table.prepareRenderer(table.getCellRenderer(row, column), row, column);
     }

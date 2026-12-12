@@ -744,6 +744,11 @@ public class MainFrame {
     }
 
     private void startCanProxy() {
+        // [tag:ram_write_mode] the proxy disconnects the console: unwritten tune values first
+        consoleUI.uiContext.confirmUnwrittenChanges("start the proxy", this::startCanProxyNow);
+    }
+
+    private void startCanProxyNow() {
         LinkManager linkManager = consoleUI.uiContext.getLinkManager();
         String port = linkManager.getLastTriedPort();
         if (canProxyMode != null || !CanProxyMode.isAvailable(port, ConnectionStatusLogic.INSTANCE.isConnected())) {

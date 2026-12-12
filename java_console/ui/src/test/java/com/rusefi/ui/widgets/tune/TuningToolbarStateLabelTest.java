@@ -5,6 +5,7 @@ import com.opensr5.ConfigurationImage;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
@@ -59,6 +60,34 @@ public class TuningToolbarStateLabelTest {
         ConfigurationImage burned = ConfigurationImageTestHelper.newLittleEndian(4);
         ConfigurationImage current = ConfigurationImageTestHelper.newLittleEndian(new byte[]{1, 0, 0, 0});
         assertEquals(0, TuningToolbarWidget.changedValueCount(null, current, burned));
+    }
+
+    @Test
+    void manualWriteLeadsWithWhatEcuRamDoesNotHave() {
+        // [tag:ram_write_mode]
+        assertEquals("3 values not written to ECU · 5 not burned",
+            TuningToolbarWidget.stateLabelText(false, true, 5, true, 3));
+        assertEquals("1 value not written to ECU · 1 not burned",
+            TuningToolbarWidget.stateLabelText(false, true, 1, true, 1));
+        // undone back to the burned tune, but RAM has the edit
+        assertEquals("2 values not written to ECU", TuningToolbarWidget.stateLabelText(false, false, 0, true, 2));
+        assertEquals("Changes not written to ECU · not burned",
+            TuningToolbarWidget.stateLabelText(false, true, 0, true, 0));
+        // nothing waiting: as before
+        assertEquals("Pending changes not burned (5 values)",
+            TuningToolbarWidget.stateLabelText(false, true, 5, false, 0));
+    }
+
+    @Test
+    void burnNoteSaysWhatWasWrittenFirst() {
+        // [tag:ram_write_mode] Manual: Burn writes what RAM did not have, then burns
+        assertEquals("Wrote 3 values to ECU RAM, then burned. Previous tune kept as a restore point",
+            TuningToolbarWidget.burnNoteText(3, true));
+        assertEquals("Wrote 1 value to ECU RAM, then burned", TuningToolbarWidget.burnNoteText(1, false));
+        assertEquals("Wrote the changes to ECU RAM, then burned", TuningToolbarWidget.burnNoteText(0, false));
+        // RAM already had the tune (always in Auto): as before
+        assertEquals(TuningToolbarWidget.BURN_NOTE, TuningToolbarWidget.burnNoteText(-1, true));
+        assertNull(TuningToolbarWidget.burnNoteText(-1, false));
     }
 
     @Test

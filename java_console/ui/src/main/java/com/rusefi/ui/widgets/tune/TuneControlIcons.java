@@ -13,6 +13,10 @@ import java.awt.geom.Path2D;
 public final class TuneControlIcons {
     /** Icon size on the toolbar buttons. */
     public static final int TOOLBAR_SIZE = 18;
+    /** Style class of Burn on the Tuning toolbar and the Lua page: filled orange. */
+    public static final String BURN_STYLE = "tuneBurn";
+    /** Style class of Write on the Tuning toolbar and the Lua page: filled with the text colour while on. */
+    public static final String WRITE_STYLE = "tuneWrite";
 
     private TuneControlIcons() {
     }

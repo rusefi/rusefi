@@ -346,6 +346,7 @@ public class ConsoleUI {
         // Pass the tabbed pane so the icon can turn purple when a board is in a DFU/OpenBLT bootloader
         // (DevicePane publishes the "bootloaderMode" client property on it). [tag:better_ux_for_flashing]
         ConnectionStatusIcon connectionStatus = new ConnectionStatusIcon(linkManager, tabbedPane.tabbedPane);
+        connectionStatus.setBeforeDisconnect(disconnect -> uiContext.confirmUnwrittenChanges("disconnect", disconnect));
 
         // [tag:offline_tune] Mirror offline mode onto a tabbedPane client property so the connection
         // status icon (and anything else watching) can surface it, same mechanism as "bootloaderMode".
@@ -510,6 +511,8 @@ public class ConsoleUI {
         // before the Gauges and Tuning tabs build their indicator strips
         uiContext.indicatorStripSettings.bind(getConfig().getRoot().getChild(IndicatorStripSettings.NODE));
         uiContext.viewSettings.bind(getConfig().getRoot().getChild(ViewSettings.NODE));
+        uiContext.tuneWriteSettings.bind(getConfig().getRoot().getChild(
+            com.rusefi.ui.widgets.tune.TuneWriteSettings.NODE));
         if (isOffline || !linkManager.isLogViewer()) {
             gaugesPanel = new GaugesPanel(uiContext, getConfig().getRoot().getChild("gauges"));
             gaugesTab = gaugesPanel.getContent();

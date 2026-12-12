@@ -10,6 +10,7 @@ import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.ui.startup.StatusDotIcon;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.WarningIcon;
+import com.rusefi.ui.widgets.tune.TuneWriteSwitch;
 
 import javax.swing.*;
 import java.awt.*;
@@ -65,9 +66,24 @@ public class WarningPanel {
         this(config, (JComponent) null);
     }
 
-    /** With the console's data logging button at the right end, when the console provides one. */
+    /**
+     * With the ECU RAM write switch ([tag:ram_write_mode]) and, when the console provides one, the data
+     * logging button at the right end.
+     */
     public WarningPanel(Node config, UIContext uiContext) {
-        this(config, uiContext.recordButtonFactory.get());
+        this(config, trailingControls(uiContext));
+    }
+
+    private static JComponent trailingControls(UIContext uiContext) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
+        row.setOpaque(false);
+        row.add(TuneWriteSwitch.create(uiContext.tuneWriteSettings));
+        JComponent record = uiContext.recordButtonFactory.get();
+        if (record != null) {
+            row.add(divider());
+            row.add(record);
+        }
+        return row;
     }
 
     private WarningPanel(Node config, JComponent trailing) {

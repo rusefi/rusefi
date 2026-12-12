@@ -279,6 +279,15 @@ public class TuningPane {
             workspace.refreshUnburnedMarks();
             refreshUnburnedTree();
         });
+        // [tag:ram_write_mode] in Manual write mode, values ECU RAM does not have yet are outlined
+        workspace.setRamImage(toolbar::getRamImageForMarks);
+        toolbar.setOnRamChanged(() -> {
+            if (!destroyed) {
+                workspace.refreshUnburnedMarks();
+            }
+        });
+        // disconnecting, reconnecting or starting the CAN proxy asks about them first
+        uiContext.setUnwrittenChangesGate(toolbar::confirmUnwrittenThen);
         // every edit, undo, redo, discard and Pinout assignment announces the replaced tune here
         uiContext.addConfigImageListener(unburnedTreeListener);
         // offline the reference is the loaded tune: "Loaded: 440" instead of "Burned: 440"
@@ -696,6 +705,7 @@ public class TuningPane {
         }
         destroyed = true;
         active = false;
+        uiContext.setUnwrittenChangesGate(null);
         uiContext.viewSettings.removeListener(viewListener);
         uiContext.stripWindows.unregister(ViewSettings.Strip.INDICATORS, indicatorsHost);
         if (gaugeStrip != null) {
@@ -998,7 +1008,9 @@ public class TuningPane {
         toolbar.acceptTypedSetting();
         boolean live = !uiContext.isOfflineMode() && ConnectionStatusLogic.INSTANCE.isConnected()
             && uiContext.getBinaryProtocol() != null && !firmwareUpdateInProgress;
-        ExitPrompt prompt = live && toolbar.hasUnsavedChanges(sessionImage.get()) ? ExitPrompt.BURN
+        // [tag:ram_write_mode] Manual: ECU RAM can differ from a tune shown as burned, e.g. undone after a Write
+        boolean unwritten = live && toolbar.hasUnwrittenChanges();
+        ExitPrompt prompt = live && (toolbar.hasUnsavedChanges(sessionImage.get()) || unwritten) ? ExitPrompt.BURN
             : toolbar.hasUnsavedFileChanges(sessionImage.get()) ? ExitPrompt.SAVE : ExitPrompt.NONE;
         if (prompt == ExitPrompt.NONE) {
             exit.run();
@@ -1010,7 +1022,9 @@ public class TuningPane {
         boolean autoSaveOfflineTune = uiContext.isOfflineMode() && offlineTunePath != null;
         String action = burn ? "Burn to ECU and Exit" : autoSaveOfflineTune ? "Save and Exit" : "Save Tune and Exit";
         String message = burn
-            ? "The tune has changes that have not been burned to the ECU."
+            ? unwritten
+                ? "The tune has changes that have not been written or burned to the ECU. Burn writes them first."
+                : "The tune has changes that have not been burned to the ECU."
             : autoSaveOfflineTune
                 ? "The loaded tune has unsaved changes. It will be saved to its original .msq file."
                 : "The tune has unsaved changes.";

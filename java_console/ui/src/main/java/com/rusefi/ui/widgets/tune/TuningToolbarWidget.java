@@ -64,9 +64,16 @@ public class TuningToolbarWidget {
     static final String DISCARD = "Discard changes";
     static final String UNDO = "Undo";
     static final String REDO = "Redo";
-    private static final String BURN_WHAT = "Save the current tune to persistent ECU memory";
-    private static final String DISCARD_WHAT = "Restore the tune from the last load or burn";
+    private static final String BURN_WHAT = "Save the current tune to persistent ECU memory; values not yet"
+        + " written to ECU RAM are written first";
+    private static final String DISCARD_WHAT = "Restore the tune from the last load or burn. With ECU RAM write"
+        + " set to Manual, choose to discard only what is not written yet";
     static final String BURN_NOTE = "Burned. Previous tune kept as a restore point";
+    /** [tag:ram_write_mode] The Lua page's Write to ECU, for the tune: same name and pen icon. */
+    static final String WRITE = "Write to ECU";
+    private static final String WRITE_WHAT = "Send the changed values to ECU RAM (Ctrl+W). Only with ECU RAM write"
+        + " set to Manual in the bottom bar; Burn keeps them after power off";
+    static final String WRITE_NOTE = "Written to ECU RAM. Burn to keep after power off";
     /** Long enough to read the Burn note and click its link. */
     private static final int NOTE_MS = 8000;
 
@@ -75,11 +82,25 @@ public class TuningToolbarWidget {
     private BiPredicate<String, Boolean> startTuneLoad;
     private Function<JComponent, Runnable> reviewHost = content -> null;
     private final JButton burnButton;
+    /** [tag:ram_write_mode] On only in Manual, connected, with values ECU RAM does not have yet. */
+    private final JButton writeButton;
+    /** [tag:ram_write_mode] The mode last seen, so a switch back to Auto sends what Manual held back. */
+    private boolean manualWrite;
     private final JButton discardButton;
 
     /** [tag:offline_tune] Shows offline / unburned-edit state. Empty when connected and clean. */
     private final JLabel stateLabel = new JLabel();
     private final UIContext uiContext;
+    /** The page widget and its shown key, for {@link #confirmUnwrittenThen}'s Discard. */
+    private final CalibrationDialogWidget dialog;
+    private final AtomicReference<String> shownKey;
+    /**
+     * [tag:ram_write_mode] Shows the unwritten-changes question and answers the option chosen, -1 for none;
+     * a test replaces it, as headless Swing cannot show a dialog.
+     */
+    private UnwrittenQuestion unwrittenQuestion = (parent, message, options) -> JOptionPane.showOptionDialog(parent,
+        message, "Unwritten Changes", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options,
+        options[0]);
     private final Consumer<Runnable> submit;
     private final AtomicReference<ConfigurationImage> sessionImage;
 
@@ -157,6 +178,8 @@ public class TuningToolbarWidget {
     private boolean burnInProgress;
     private boolean saveInProgress;
     private Runnable onBaselineChanged = () -> { };
+    /** [tag:ram_write_mode] Re-marks unwritten values: after Write, a RAM restore or a mode switch. */
+    private Runnable onRamChanged = () -> { };
     private volatile long editGeneration;
     private volatile long connectionGeneration;
     private final AtomicInteger uploadsInProgress = new AtomicInteger();
@@ -191,6 +214,8 @@ public class TuningToolbarWidget {
                         Consumer<Boolean> onLoadFinished,
                         Consumer<Runnable> submit) {
         this.uiContext = uiContext;
+        this.dialog = right;
+        this.shownKey = currentKey;
         this.submit = submit;
         this.sessionImage = sessionImage;
         this.baselineImage = baselineImage;
@@ -227,6 +252,18 @@ public class TuningToolbarWidget {
 
         burnButton = getBurnToEcuButton(uiContext, right, sessionImage);
         burnButton.setEnabled(uiContext.getBinaryProtocol() != null);
+
+        writeButton = writeButton();
+        writeButton.setEnabled(false);
+        writeButton.addActionListener(e -> writeToEcu());
+        manualWrite = uiContext.tuneWriteSettings.isManual();
+        uiContext.tuneWriteSettings.addListener(() -> {
+            if (SwingUtilities.isEventDispatchThread()) {
+                onWriteModeChanged();
+            } else {
+                SwingUtilities.invokeLater(this::onWriteModeChanged);
+            }
+        });
 
         discardButton = getDiscardButton(uiContext, right, sessionImage, currentKey, updateButtons);
         discardButton.setEnabled(baselineImage != null);
@@ -282,9 +319,9 @@ public class TuningToolbarWidget {
         });
 
         // sits on the Tuning tab's toolbar strip (TuningPane), which supplies the colour
-        panel = layOut(CONTROLS_TOP, stateLabel, burnButton, discardButton, undoButton, redoButton);
+        panel = layOut(CONTROLS_TOP, stateLabel, burnButton, writeButton, discardButton, undoButton, redoButton);
         // Load Tune after the icon buttons, before the state label
-        panel.add(new JoinedButtons(new JButton(loadTuneAction)), 3);
+        panel.add(new JoinedButtons(new JButton(loadTuneAction)), 4);
         installUndoKeys(panel, () -> true);
 
         // [tag:offline_tune] Refresh the state label whenever offline mode toggles (e.g. Load Tune
@@ -314,19 +351,24 @@ public class TuningToolbarWidget {
 
     /**
      * Same controls as the Tuning toolbar [tag:console_theme]: 36 px square icon buttons (primary Burn
-     * flame, outlined Discard, Undo and Redo joined as one control), then the state label in words.
+     * flame, outlined Write pen as on the Lua page, outlined Discard, Undo and Redo joined as one control),
+     * then the state label in words.
      * [tag:tune_controls_position] Burn sits {@link #CONTROLS_LEFT} px from the screen edge and
      * {@link #CONTROLS_TOP} px below the tab row on both Tuning and Gauges, so switching tabs never moves it.
      */
-    private static JPanel layOut(int vgap, JLabel label, JButton burn, JButton discard, JButton undo, JButton redo) {
+    private static JPanel layOut(int vgap, JLabel label, JButton burn, JButton write, JButton discard,
+                                 JButton undo, JButton redo) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, vgap));
         row.setOpaque(false);
         // icon-only: square buttons, Burn as tall as the joined groups
         Dimension square = new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT);
-        for (JButton button : new JButton[]{burn, discard, undo, redo}) {
+        for (JButton button : new JButton[]{burn, write, discard, undo, redo}) {
             button.setPreferredSize(square);
         }
         row.add(burn);
+        // [tag:ram_write_mode] a plain filled button like Burn: inside JoinedButtons it would be a flat
+        // toolbar button, which does not paint its style's background, so on would look like off
+        row.add(write);
         row.add(new JoinedButtons(discard));
         row.add(new JoinedButtons(undo, redo));
         label.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
@@ -345,12 +387,11 @@ public class TuningToolbarWidget {
      */
     public static JComponent createPlaceholderControls() {
         JButton burn = burnButton();
-        burn.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
-        JButton[] buttons = {burn, discardButton(), undoButton(), redoButton()};
+        JButton[] buttons = {burn, writeButton(), discardButton(), undoButton(), redoButton()};
         for (JButton button : buttons) {
             button.setEnabled(false);
         }
-        return layOut(0, new JLabel(), buttons[0], buttons[1], buttons[2], buttons[3]);
+        return layOut(0, new JLabel(), buttons[0], buttons[1], buttons[2], buttons[3], buttons[4]);
     }
 
     /**
@@ -379,8 +420,8 @@ public class TuningToolbarWidget {
         stateLabel.addPropertyChangeListener("text", e -> syncLabel.run());
         stateLabel.addPropertyChangeListener("foreground", e -> syncLabel.run());
         syncLabel.run();
-        JPanel row = layOut(0, label, mirrorOf(burnButton), mirrorOf(discardButton), mirrorOf(undoButton),
-            mirrorOf(redoButton));
+        JPanel row = layOut(0, label, mirrorOf(burnButton), mirrorOf(writeButton), mirrorOf(discardButton),
+            mirrorOf(undoButton), mirrorOf(redoButton));
         installUndoKeys(row, keysActive);
         return row;
     }
@@ -426,17 +467,24 @@ public class TuningToolbarWidget {
         KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Y, java.awt.event.InputEvent.META_DOWN_MASK),
         KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z,
             java.awt.event.InputEvent.META_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
+    /** [tag:ram_write_mode] Write to ECU in Manual mode; Cmd too, for Mac. */
+    static final List<KeyStroke> WRITE_KEYS = List.of(
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_W, java.awt.event.InputEvent.CTRL_DOWN_MASK),
+        KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_W, java.awt.event.InputEvent.META_DOWN_MASK));
     static final String UNDO_KEY_ACTION = "tuneUndo";
     static final String REDO_KEY_ACTION = "tuneRedo";
+    static final String WRITE_KEY_ACTION = "tuneWrite";
 
     /**
-     * True for an undo or redo key ([tag:tune_undo_keys]). A table that starts a cell edit on any key
-     * must let these through, or the key opens an editor instead of reaching the tune's Undo / Redo.
+     * True for an undo, redo ([tag:tune_undo_keys]) or write ([tag:ram_write_mode]) key. A table that
+     * starts a cell edit on any key must let these through, or the key opens an editor instead of reaching
+     * the tune's Undo / Redo / Write.
      */
-    public static boolean isUndoRedoKey(java.awt.event.KeyEvent event) {
+    public static boolean isTuneToolbarKey(java.awt.event.KeyEvent event) {
         int code = event.getKeyCode();
         return (event.isControlDown() || event.isMetaDown())
-            && (code == java.awt.event.KeyEvent.VK_Z || code == java.awt.event.KeyEvent.VK_Y);
+            && (code == java.awt.event.KeyEvent.VK_Z || code == java.awt.event.KeyEvent.VK_Y
+                || code == java.awt.event.KeyEvent.VK_W);
     }
 
     /**
@@ -492,6 +540,21 @@ public class TuningToolbarWidget {
         REDO_KEYS.forEach(key -> keys.put(key, REDO_KEY_ACTION));
         host.getActionMap().put(UNDO_KEY_ACTION, new UndoKeyAction(true, active));
         host.getActionMap().put(REDO_KEY_ACTION, new UndoKeyAction(false, active));
+        // [tag:ram_write_mode] the same windows write with Ctrl+W
+        WRITE_KEYS.forEach(key -> keys.put(key, WRITE_KEY_ACTION));
+        host.getActionMap().put(WRITE_KEY_ACTION, new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return active.getAsBoolean() && !isTableCellBeingEdited() && writeButton.isEnabled();
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (isEnabled()) {
+                    writeButton.doClick(0);
+                }
+            }
+        });
     }
 
     private final class UndoKeyAction extends AbstractAction {
@@ -560,8 +623,145 @@ public class TuningToolbarWidget {
         noteAction = null;
         stateLabel.setCursor(Cursor.getDefaultCursor());
         stateLabel.setToolTipText(null);
-        stateLabel.setText(stateLabelText(uiContext.isOfflineMode(), dirty, changedValues));
-        stateLabel.setForeground(dirty ? TuningStyle.dirty() : TuningStyle.muted());
+        // [tag:ram_write_mode] in Manual, what ECU RAM does not have yet comes first
+        ConfigurationImage ram = manualWrite ? connectedRamImage() : null;
+        boolean unwritten = ram != null && current != null && !sameImage(current, ram);
+        int unwrittenValues = unwritten ? changedValueCount(ini, current, ram) : 0;
+        stateLabel.setText(stateLabelText(uiContext.isOfflineMode(), dirty, changedValues, unwritten,
+            unwrittenValues));
+        stateLabel.setForeground(dirty || unwritten ? TuningStyle.dirty() : TuningStyle.muted());
+        updateWriteButton(unwritten);
+    }
+
+    /**
+     * [tag:ram_write_mode] What ECU RAM holds, as far as acknowledged writes tell
+     * ({@link BinaryProtocol#getControllerConfiguration()}); null while offline or not connected.
+     */
+    private ConfigurationImage connectedRamImage() {
+        BinaryProtocol bp = uiContext.getBinaryProtocol();
+        if (bp == null || bp.isClosed() || uiContext.isOfflineMode()) {
+            return null;
+        }
+        return bp.getControllerConfiguration();
+    }
+
+    /**
+     * [tag:ram_write_mode] The reference of the not-written marks: what ECU RAM holds, in Manual mode and
+     * connected; null (no marks) otherwise.
+     */
+    public ConfigurationImage getRamImageForMarks() {
+        return manualWrite ? connectedRamImage() : null;
+    }
+
+    /** [tag:ram_write_mode] Called on the EDT whenever the not-written marks may have changed. */
+    public void setOnRamChanged(Runnable listener) {
+        onRamChanged = listener == null ? () -> { } : listener;
+    }
+
+    /** [tag:ram_write_mode] True in Manual mode while the tune has values ECU RAM does not. */
+    public boolean hasUnwrittenChanges() {
+        ConfigurationImage ram = manualWrite ? connectedRamImage() : null;
+        ConfigurationImage current = sessionImage.get();
+        return ram != null && current != null && !sameImage(current, ram);
+    }
+
+    private void updateWriteButton(boolean unwritten) {
+        writeButton.setEnabled(unwritten && !burnInProgress && !loadInProgress && !firmwareUpdateInProgress
+            && uiContext.getLinkManager().canEditRemoteTune());
+    }
+
+    /** [tag:ram_write_mode] Write to ECU and Ctrl+W: sends the tune to ECU RAM, without burning. */
+    private void writeToEcu() {
+        writeToEcuAndThen(null);
+    }
+
+    /** As {@link #writeToEcu()}, then {@code after} on the EDT once ECU RAM has the tune; null for nothing. */
+    private void writeToEcuAndThen(Runnable after) {
+        acceptTypedSetting();
+        if (!uiContext.getLinkManager().canEditRemoteTune()) {
+            showNote(tuneEditingPausedMessage());
+            return;
+        }
+        if (!hasUnwrittenChanges() || burnInProgress || loadInProgress || firmwareUpdateInProgress) {
+            return;
+        }
+        uploadTimer.stop();
+        // the button goes off at once, so a second click cannot queue the same write
+        writeButton.setEnabled(false);
+        if (!uploadSessionImage(() -> {
+            onRamChanged.run();
+            if (hasUnwrittenChanges()) {
+                // edited again while writing: the label says what is still waiting
+                refreshState();
+            } else {
+                showNote(WRITE_NOTE);
+                updateWriteButton(false);
+            }
+            if (after != null) {
+                after.run();
+            }
+        })) {
+            refreshState();
+        }
+    }
+
+    /** [tag:ram_write_mode] The unwritten-changes question; see {@link #unwrittenQuestion}. */
+    interface UnwrittenQuestion {
+        int ask(Component parent, String message, String[] options);
+    }
+
+    void setUnwrittenQuestionForUnitTest(UnwrittenQuestion question) {
+        unwrittenQuestion = question;
+    }
+
+    /**
+     * [tag:ram_write_mode] Before leaving the ECU ({@link UIContext#confirmUnwrittenChanges}): with values ECU
+     * RAM does not have, asks to write them first, discard them, or cancel; otherwise runs {@code proceed}.
+     *
+     * @param action what {@code proceed} does, lower case: "disconnect" makes "Write and disconnect"
+     */
+    public void confirmUnwrittenThen(String action, Runnable proceed) {
+        acceptTypedSetting();
+        if (!hasUnwrittenChanges()) {
+            proceed.run();
+            return;
+        }
+        int values = changedValueCount(uiContext.iniFileState.getIniFileModel(), sessionImage.get(),
+            connectedRamImage());
+        String[] options = {"Write and " + action, "Discard", "Cancel"};
+        int choice = unwrittenQuestion.ask(getDialogParent(), unwrittenQuestionText(values), options);
+        if (choice == 0) {
+            if (burnInProgress || loadInProgress || firmwareUpdateInProgress
+                    || !uiContext.getLinkManager().canEditRemoteTune()) {
+                // nothing can be written now; leaving would lose them unasked
+                return;
+            }
+            writeToEcuAndThen(proceed);
+        } else if (choice == 1) {
+            discardUnwritten(dialog, shownKey);
+            proceed.run();
+        }
+    }
+
+    static String unwrittenQuestionText(int values) {
+        String what = values > 0 ? values + (values == 1 ? " value has" : " values have") : "Some changes have";
+        return what + " not been written to the ECU. It is still running the old values.";
+    }
+
+    /** [tag:ram_write_mode] Back to Auto sends what Manual held back, so the ECU runs what is shown. */
+    private void onWriteModeChanged() {
+        boolean manual = uiContext.tuneWriteSettings.isManual();
+        if (manual == manualWrite) {
+            return;
+        }
+        manualWrite = manual;
+        if (!manual && connectedRamImage() != null && sessionImage.get() != null
+                && !sameImage(sessionImage.get(), connectedRamImage())) {
+            uploadTimer.stop();
+            uploadSessionImage(onRamChanged);
+        }
+        refreshState();
+        onRamChanged.run();
     }
 
     /**
@@ -587,6 +787,24 @@ public class TuningToolbarWidget {
      *                      only bytes no setting covers differ
      */
     static String stateLabelText(boolean offline, boolean dirty, int changedValues) {
+        return stateLabelText(offline, dirty, changedValues, false, 0);
+    }
+
+    /**
+     * As {@link #stateLabelText(boolean, boolean, int)}, led by what ECU RAM does not have yet in Manual
+     * mode ([tag:ram_write_mode]), e.g. "3 values not written to ECU · 5 not burned".
+     */
+    static String stateLabelText(boolean offline, boolean dirty, int changedValues, boolean unwritten,
+                                 int unwrittenValues) {
+        if (unwritten) {
+            String text = unwrittenValues > 0
+                ? unwrittenValues + (unwrittenValues == 1 ? " value" : " values") + " not written to ECU"
+                : "Changes not written to ECU";
+            if (dirty) {
+                text += changedValues > 0 ? " · " + changedValues + " not burned" : " · not burned";
+            }
+            return text;
+        }
         if (dirty) {
             String text = offline ? "Local changes not burned to ECU" : "Pending changes not burned";
             if (changedValues > 0) {
@@ -598,7 +816,33 @@ public class TuningToolbarWidget {
     }
 
     private static JButton burnButton() {
-        return TuneControlIcons.iconButton(BURN, TuneControlIcons.flame(TuneControlIcons.TOOLBAR_SIZE), BURN_WHAT);
+        JButton button = TuneControlIcons.iconButton(BURN, TuneControlIcons.flame(TuneControlIcons.TOOLBAR_SIZE),
+            BURN_WHAT);
+        button.putClientProperty(FlatClientProperties.STYLE_CLASS, TuneControlIcons.BURN_STYLE);
+        return button;
+    }
+
+    /**
+     * The note after a Burn: what it wrote to RAM first in Manual mode ([tag:ram_write_mode]) and whether
+     * the replaced tune was kept as a restore point; null when there is nothing to say.
+     *
+     * @param writtenFirst values written to RAM before burning; 0 when none of them is a setting or cell,
+     *                     -1 when RAM already had the tune (always in Auto)
+     */
+    static String burnNoteText(int writtenFirst, boolean restorePointKept) {
+        if (writtenFirst < 0) {
+            return restorePointKept ? BURN_NOTE : null;
+        }
+        String text = "Wrote " + (writtenFirst == 0 ? "the changes"
+            : writtenFirst + (writtenFirst == 1 ? " value" : " values")) + " to ECU RAM, then burned";
+        return restorePointKept ? text + ". Previous tune kept as a restore point" : text;
+    }
+
+    private static JButton writeButton() {
+        JButton button = TuneControlIcons.iconButton(WRITE, TuneControlIcons.pen(TuneControlIcons.TOOLBAR_SIZE),
+            WRITE_WHAT);
+        button.putClientProperty(FlatClientProperties.STYLE_CLASS, TuneControlIcons.WRITE_STYLE);
+        return button;
     }
 
     private static JButton undoButton() {
@@ -620,7 +864,6 @@ public class TuningToolbarWidget {
                                                 CalibrationDialogWidget right,
                                                 AtomicReference<ConfigurationImage> sessionImage) {
         JButton burnButton = burnButton();
-        burnButton.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
         burnButton.addActionListener(e -> burnToEcuAndThen(right, null));
         return burnButton;
     }
@@ -652,8 +895,13 @@ public class TuningToolbarWidget {
         final RestorePointStore store = restorePoints;
         final long savedEditGeneration = editGeneration;
         final long savedConnectionGeneration = connectionGeneration;
+        // [tag:ram_write_mode] in Manual, what this burn writes to RAM first, for its note; -1 for nothing
+        ConfigurationImage ram = manualWrite ? connectedRamImage() : null;
+        final int writtenFirst = ram == null || sameImage(image, ram) ? -1 : changedValueCount(ini, image, ram);
         burnInProgress = true;
         burnButton.setEnabled(false);
+        // [tag:ram_write_mode] Burn writes the same tune to RAM first
+        writeButton.setEnabled(false);
         discardButton.setEnabled(false);
         loadTuneAction.setEnabled(false);
         try {
@@ -706,8 +954,10 @@ public class TuningToolbarWidget {
                             + operationFailure.getMessage());
                         return;
                     }
-                    if (restorePointKept) {
-                        showNote(BURN_NOTE, "Restore points", showRestorePoints);
+                    String note = burnNoteText(writtenFirst, restorePointKept);
+                    if (note != null) {
+                        showNote(note, restorePointKept ? "Restore points" : null,
+                            restorePointKept ? showRestorePoints : null);
                     }
                     if (noNewEdits && onSuccess != null) {
                         onSuccess.run();
@@ -728,6 +978,7 @@ public class TuningToolbarWidget {
         connectionGeneration++;
         burnButton.setEnabled(!burnInProgress && !loadInProgress);
         refreshState();
+        onRamChanged.run();
     }
 
     public void resetTuneFileBaseline(ConfigurationImage image) {
@@ -755,7 +1006,8 @@ public class TuningToolbarWidget {
                                               Runnable updateButtons) {
         JButton discardButton = discardButton();
 
-        discardButton.addActionListener(e -> {
+        // the Discard of the last load or burn, as before Manual write existed
+        Runnable discardSinceBurn = () -> {
             if (burnInProgress || loadInProgress || baselineImage == null
                     || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
@@ -793,6 +1045,11 @@ public class TuningToolbarWidget {
                      try {
                          bp.uploadChangesWithoutBurn(snapshot);
                         restoreSecondaryToRam(bp, secondary, changedSecondary);
+                        // [tag:ram_write_mode] in Manual the label and marks counted the restored tune as unwritten
+                        SwingUtilities.invokeLater(() -> {
+                            refreshState();
+                            onRamChanged.run();
+                        });
                     } catch (RuntimeException ex) {
                         SwingUtilities.invokeLater(() ->
                             errorHandler.accept("Failed to restore tune to ECU: " + ex.getMessage()));
@@ -802,9 +1059,92 @@ public class TuningToolbarWidget {
                 SwingUtilities.invokeLater(() ->
                     errorHandler.accept("Failed to restore tune to ECU: " + ex.getMessage()));
             }
+        };
+
+        discardButton.addActionListener(e -> {
+            if (discardMenuApplies()) {
+                Component invoker = e.getSource() instanceof Component ? (Component) e.getSource() : discardButton;
+                showDiscardMenu(invoker, discardSinceBurn, right, currentKey);
+            } else {
+                discardSinceBurn.run();
+            }
         });
 
         return discardButton;
+    }
+
+    /**
+     * [tag:ram_write_mode] Manual mode, with values ECU RAM does not have, and RAM itself not back at the last
+     * load or burn: then Discard asks which of the two to go back to. Otherwise both are the same tune.
+     */
+    private boolean discardMenuApplies() {
+        if (burnInProgress || loadInProgress || baselineImage == null || !hasUnwrittenChanges()
+                || !uiContext.getLinkManager().canEditRemoteTune()) {
+            return false;
+        }
+        return !sameImage(connectedRamImage(), baselineImage) || hasSecondaryEdits();
+    }
+
+    static final String DISCARD_UNWRITTEN = "Discard unwritten changes";
+    static final String DISCARD_SINCE_BURN = "Discard all changes since burn";
+
+    private void showDiscardMenu(Component invoker, Runnable discardSinceBurn, CalibrationDialogWidget right,
+                                 AtomicReference<String> currentKey) {
+        IniFileModel ini = uiContext.iniFileState.getIniFileModel();
+        ConfigurationImage current = sessionImage.get();
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem unwritten = new JMenuItem(discardMenuText(DISCARD_UNWRITTEN,
+            changedValueCount(ini, current, connectedRamImage()), "Back to what the ECU is running now"));
+        unwritten.getAccessibleContext().setAccessibleName(DISCARD_UNWRITTEN);
+        unwritten.addActionListener(e -> discardUnwritten(right, currentKey));
+        JMenuItem sinceBurn = new JMenuItem(discardMenuText(DISCARD_SINCE_BURN,
+            changedValueCount(ini, current, baselineImage), "Back to the last load or burn; also sent to ECU RAM"));
+        sinceBurn.getAccessibleContext().setAccessibleName(DISCARD_SINCE_BURN);
+        sinceBurn.addActionListener(e -> discardSinceBurn.run());
+        menu.add(unwritten);
+        menu.add(sinceBurn);
+        lastDiscardMenu = menu;
+        if (!GraphicsEnvironment.isHeadless() && invoker.isShowing()) {
+            menu.show(invoker, 0, invoker.getHeight());
+        }
+    }
+
+    /** "Discard unwritten changes (3)" over a muted line saying where it goes back to. */
+    static String discardMenuText(String action, int values, String where) {
+        return "<html><b>" + action + (values > 0 ? " (" + values + ")" : "") + "</b><br>" + where + "</html>";
+    }
+
+    /** The Discard menu last shown, for tests (headless Swing cannot show it). */
+    private JPopupMenu lastDiscardMenu;
+
+    JPopupMenu getLastDiscardMenuForUnitTest() {
+        return lastDiscardMenu;
+    }
+
+    /**
+     * [tag:ram_write_mode] Back to what ECU RAM holds: nothing is sent, and the edits taken back are one undo
+     * step, so Ctrl+Z brings them back as unwritten values.
+     */
+    private void discardUnwritten(CalibrationDialogWidget right, AtomicReference<String> currentKey) {
+        ConfigurationImage ram = connectedRamImage();
+        ConfigurationImage current = sessionImage.get();
+        if (ram == null || current == null || burnInProgress || loadInProgress
+                || !uiContext.getLinkManager().canEditRemoteTune()) {
+            return;
+        }
+        flushBeforeNavigate();
+        undoStack.push(new TuneSnapshot(current, workingSecondary()));
+        if (undoStack.size() > MAX_UNDO) {
+            undoStack.removeLast();
+        }
+        redoStack.clear();
+        ++editGeneration;
+        ConfigurationImage restoration = ram.clone();
+        sessionImage.set(restoration);
+        right.update(currentKey.get(), uiContext.iniFileState.getIniFileModel(), restoration);
+        publishReplacement();
+        updateUndoButtons();
+        refreshState();
     }
 
     /**
@@ -821,16 +1161,29 @@ public class TuningToolbarWidget {
     }
 
     private void uploadPendingChanges() {
-        if (!uiContext.getLinkManager().canEditRemoteTune()) {
+        // [tag:ram_write_mode] in Manual, edits wait for Write to ECU
+        if (manualWrite) {
             return;
         }
+        // nothing to refresh: Auto's label never counts unwritten values, and a refresh would end a note
+        uploadSessionImage(() -> { });
+    }
+
+    /**
+     * Sends the session tune to ECU RAM on the link thread; {@code onWritten} then runs on the EDT.
+     * False when nothing was sent.
+     */
+    private boolean uploadSessionImage(Runnable onWritten) {
+        if (!uiContext.getLinkManager().canEditRemoteTune()) {
+            return false;
+        }
         if (firmwareUpdateInProgress || loadInProgress || uiContext.isOfflineMode()) {
-            return;
+            return false;
         }
         BinaryProtocol bp = uiContext.getBinaryProtocol();
         ConfigurationImage image = sessionImage.get();
         if (bp == null || image == null) {
-            return;
+            return false;
         }
         final ConfigurationImage snapshot = image.clone();
         long connection = connectionGeneration;
@@ -842,9 +1195,12 @@ public class TuningToolbarWidget {
                         return;
                     }
                     bp.uploadChangesWithoutBurn(snapshot);
+                    SwingUtilities.invokeLater(onWritten);
                 } catch (RuntimeException ex) {
-                    SwingUtilities.invokeLater(() ->
-                        errorHandler.accept("Failed to upload tune: " + ex.getMessage()));
+                    SwingUtilities.invokeLater(() -> {
+                        refreshState();
+                        errorHandler.accept("Failed to upload tune: " + ex.getMessage());
+                    });
                 } finally {
                     uploadsInProgress.decrementAndGet();
                 }
@@ -853,7 +1209,9 @@ public class TuningToolbarWidget {
             uploadsInProgress.decrementAndGet();
             SwingUtilities.invokeLater(() ->
                 errorHandler.accept("Failed to upload tune: " + ex.getMessage()));
+            return false;
         }
+        return true;
     }
 
     /** On the EDT: a remote tune lease is safe only when all local editing and transfer work is settled. */
@@ -955,14 +1313,19 @@ public class TuningToolbarWidget {
         ++editGeneration;
         BinaryProtocol bp = uiContext.getBinaryProtocol();
         long connection = connectionGeneration;
-        if (bp != null && sameLiveConnection(bp, connection) && !burnInProgress) {
+        // [tag:ram_write_mode] in Manual, the restored main tune waits for Write to ECU like an edit; other
+        // pages (the Lua script) are written by their own page as soon as they change, so they still go now
+        boolean writeMain = !manualWrite;
+        if (bp != null && sameLiveConnection(bp, connection) && !burnInProgress && (writeMain || !changed.isEmpty())) {
             uploadTimer.stop();
             submit.accept(() -> {
                 if (!sameLiveConnection(bp, connection) || loadInProgress) {
                     return;
                 }
                 try {
-                    bp.uploadChangesWithoutBurn(snapshot.main);
+                    if (writeMain) {
+                        bp.uploadChangesWithoutBurn(snapshot.main);
+                    }
                     restoreSecondaryToRam(bp, snapshot.secondary, changed);
                 } catch (RuntimeException ex) {
                     SwingUtilities.invokeLater(() -> errorHandler.accept("Failed to restore ECU RAM: " + ex.getMessage()));
@@ -1005,6 +1368,10 @@ public class TuningToolbarWidget {
     void flushUploadTimerForUnitTest() {
         uploadTimer.stop();
         uploadPendingChanges();
+    }
+
+    String getStateLabelTextForUnitTest() {
+        return stateLabel.getText();
     }
 
     boolean isUploadTimerRunningForUnitTest() {
@@ -1396,6 +1763,7 @@ public class TuningToolbarWidget {
         loadTuneAction.setEnabled(available && !saveInProgress);
         discardButton.setEnabled(available && baselineImage != null);
         burnButton.setEnabled(available && uiContext.getBinaryProtocol() != null && !uiContext.isOfflineMode());
+        updateWriteButton(hasUnwrittenChanges());
     }
 
     private String tuneEditingPausedMessage() {
@@ -2019,7 +2387,8 @@ public class TuningToolbarWidget {
         undoBaseline.compareAndSet(null, previousSessionImage);
         undoCommitTimer.restart();
         updateUndoButtons();
-        if (!loadInProgress) {
+        // [tag:ram_write_mode] in Manual, the edit waits for Write to ECU
+        if (!loadInProgress && !manualWrite) {
             uploadTimer.restart();
         }
         refreshState();
@@ -2078,5 +2447,7 @@ public class TuningToolbarWidget {
         discardButton.setEnabled(!burnInProgress && baselineImage != null);
         loadTuneAction.setEnabled(!firmwareUpdateInProgress && !burnInProgress && !loadInProgress && !saveInProgress);
         refreshState();
+        // [tag:ram_write_mode] no ECU RAM to compare with
+        onRamChanged.run();
     }
 }

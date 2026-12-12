@@ -1,5 +1,6 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.opensr5.ConfigurationImageTestHelper;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
@@ -48,8 +49,29 @@ class TuningToolbarPersistenceDefectTest {
             try (Fixture fixture = new Fixture()) {
                 java.util.List<String> order = new java.util.ArrayList<>();
                 collectButtonNames(fixture.toolbar.getPanel(), order);
-                assertEquals(java.util.Arrays.asList(TuningToolbarWidget.BURN, TuningToolbarWidget.DISCARD,
+                // [tag:ram_write_mode] Write sits after Burn, as on the Lua page
+                assertEquals(java.util.Arrays.asList(TuningToolbarWidget.BURN, TuningToolbarWidget.WRITE,
+                    TuningToolbarWidget.DISCARD,
                     TuningToolbarWidget.UNDO, TuningToolbarWidget.REDO, LoadTuneHelper.LOAD_TUNE_TEXT), order);
+            }
+        });
+    }
+
+    @Test
+    void burnIsOrangeAndWriteIsFilledInTheToolbarItsMirrorAndPlaceholder() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture fixture = new Fixture()) {
+                // [tag:ram_write_mode] filled buttons make on and off easy to tell apart; disabled keeps the neutral look
+                for (Container controls : new Container[]{fixture.toolbar.getPanel(),
+                    fixture.toolbar.createMirrorControls(), TuningToolbarWidget.createPlaceholderControls()}) {
+                    assertEquals(TuneControlIcons.BURN_STYLE, findButton(controls, TuningToolbarWidget.BURN)
+                        .getClientProperty(FlatClientProperties.STYLE_CLASS));
+                    JButton write = findButton(controls, TuningToolbarWidget.WRITE);
+                    assertEquals(TuneControlIcons.WRITE_STYLE, write.getClientProperty(FlatClientProperties.STYLE_CLASS));
+                    // a JoinedButtons group would make it a flat toolbar button, which paints no fill
+                    assertFalse(write.getParent() instanceof com.rusefi.ui.widgets.JoinedButtons);
+                    assertNull(write.getClientProperty(FlatClientProperties.BUTTON_TYPE));
+                }
             }
         });
     }
@@ -526,6 +548,335 @@ class TuningToolbarPersistenceDefectTest {
                 runOnEdt(fixture[0]::close);
             }
         }
+    }
+
+    // [tag:ram_write_mode] Auto / Manual ECU RAM write
+
+    @Test
+    void autoWriteSendsEditsAndKeepsWriteOff() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = new Fixture()) {
+                current.editToB();
+                assertTrue(current.toolbar.isUploadTimerRunningForUnitTest());
+                assertFalse(button(current.toolbar, TuningToolbarWidget.WRITE).isEnabled());
+                current.toolbar.flushUploadTimerForUnitTest();
+                assertArrayEquals(current.b, current.protocol.ram);
+                assertFalse(button(current.toolbar, TuningToolbarWidget.WRITE).isEnabled());
+            }
+        });
+    }
+
+    @Test
+    void manualEditWaitsForWrite() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                Fixture current = fixture[0];
+                current.context.tuneWriteSettings.setManual(true);
+                current.editToB();
+                assertFalse(current.toolbar.isUploadTimerRunningForUnitTest());
+                // even a debounce left over from Auto does not write
+                current.toolbar.flushUploadTimerForUnitTest();
+                assertArrayEquals(current.a, current.protocol.ram);
+                assertTrue(current.toolbar.hasUnwrittenChanges());
+                JButton write = button(current.toolbar, TuningToolbarWidget.WRITE);
+                assertTrue(write.isEnabled());
+                assertTrue(current.toolbar.getStateLabelTextForUnitTest().startsWith("Changes not written to ECU"),
+                    current.toolbar.getStateLabelTextForUnitTest());
+
+                write.doClick();
+                assertArrayEquals(current.b, current.protocol.ram);
+                // written, not burned
+                assertArrayEquals(current.a, current.protocol.flash);
+            });
+            // the write's completion is posted to the EDT
+            runOnEdt(() -> {
+                Fixture current = fixture[0];
+                assertFalse(current.toolbar.hasUnwrittenChanges());
+                assertFalse(button(current.toolbar, TuningToolbarWidget.WRITE).isEnabled());
+                assertEquals(TuningToolbarWidget.WRITE_NOTE, current.toolbar.getStateLabelTextForUnitTest());
+            });
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void manualUndoStaysInTheConsoleUntilWritten() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                Fixture current = fixture[0];
+                current.context.tuneWriteSettings.setManual(true);
+                current.editToB();
+                button(current.toolbar, TuningToolbarWidget.WRITE).doClick();
+                assertArrayEquals(current.b, current.protocol.ram);
+
+                button(current.toolbar, "Undo").doClick();
+                assertArrayEquals(current.a, current.session.get().getContent());
+                assertArrayEquals(current.b, current.protocol.ram);
+                assertTrue(button(current.toolbar, TuningToolbarWidget.WRITE).isEnabled());
+
+                button(current.toolbar, "Redo").doClick();
+                assertArrayEquals(current.b, current.session.get().getContent());
+                assertFalse(current.toolbar.hasUnwrittenChanges());
+            });
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void ctrlWWritesInManualOnly() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = new Fixture()) {
+                Action key = current.toolbar.getPanel().getActionMap().get(TuningToolbarWidget.WRITE_KEY_ACTION);
+                assertEquals(TuningToolbarWidget.WRITE_KEY_ACTION, current.toolbar.getPanel()
+                    .getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(TuningToolbarWidget.WRITE_KEYS.get(0)));
+                current.editToB();
+                // Auto: the key is passed on, the debounce writes
+                assertFalse(key.isEnabled());
+
+                current.toolbar.flushUploadTimerForUnitTest();
+                current.context.tuneWriteSettings.setManual(true);
+                current.editTo(current.c);
+                assertTrue(key.isEnabled());
+                key.actionPerformed(null);
+                assertArrayEquals(current.c, current.protocol.ram);
+            }
+        });
+    }
+
+    @Test
+    void backToAutoWritesWhatManualHeldBack() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = new Fixture()) {
+                current.context.tuneWriteSettings.setManual(true);
+                current.editToB();
+                assertArrayEquals(current.a, current.protocol.ram);
+                current.context.tuneWriteSettings.setManual(false);
+                assertArrayEquals(current.b, current.protocol.ram);
+                assertFalse(button(current.toolbar, TuningToolbarWidget.WRITE).isEnabled());
+            }
+        });
+    }
+
+    @Test
+    void manualBurnWritesThenBurns() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                fixture[0].context.tuneWriteSettings.setManual(true);
+                fixture[0].editToB();
+                button(fixture[0].toolbar, "Burn to ECU").doClick();
+            });
+            runOnEdt(() -> { });
+            assertArrayEquals(fixture[0].b, fixture[0].protocol.ram);
+            assertArrayEquals(fixture[0].b, fixture[0].protocol.flash);
+            runOnEdt(() -> {
+                assertFalse(fixture[0].toolbar.hasUnwrittenChanges());
+                // the mocked .ini makes no restore point and counts no values
+                assertEquals("Wrote the changes to ECU RAM, then burned",
+                    fixture[0].toolbar.getStateLabelTextForUnitTest());
+            });
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    /** Manual: b written to RAM, then c typed but not written. */
+    private static Fixture writtenThenEdited() {
+        Fixture current = new Fixture();
+        current.context.tuneWriteSettings.setManual(true);
+        current.editToB();
+        button(current.toolbar, TuningToolbarWidget.WRITE).doClick();
+        current.toolbar.flushBeforeNavigate();
+        current.editTo(current.c);
+        return current;
+    }
+
+    private static JMenuItem discardItem(TuningToolbarWidget toolbar, String name) {
+        JPopupMenu menu = toolbar.getLastDiscardMenuForUnitTest();
+        assertNotNull(menu, "Discard showed no menu");
+        for (Component item : menu.getComponents()) {
+            if (item instanceof JMenuItem && name.equals(((JMenuItem) item).getAccessibleContext().getAccessibleName())) {
+                return (JMenuItem) item;
+            }
+        }
+        throw new AssertionError("no " + name + " in the Discard menu");
+    }
+
+    @Test
+    void manualDiscardUnwrittenGoesBackToEcuRamAndCanBeUndone() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = writtenThenEdited()) {
+                button(current.toolbar, TuningToolbarWidget.DISCARD).doClick();
+                // only the menu: nothing discarded yet
+                assertArrayEquals(current.c, current.session.get().getContent());
+
+                discardItem(current.toolbar, TuningToolbarWidget.DISCARD_UNWRITTEN).doClick();
+                assertArrayEquals(current.b, current.session.get().getContent());
+                assertArrayEquals(current.b, current.protocol.ram);
+                assertArrayEquals(current.a, current.protocol.flash);
+                assertFalse(current.toolbar.hasUnwrittenChanges());
+
+                button(current.toolbar, "Undo").doClick();
+                assertArrayEquals(current.c, current.session.get().getContent());
+                assertTrue(current.toolbar.hasUnwrittenChanges());
+                assertArrayEquals(current.b, current.protocol.ram);
+            }
+        });
+    }
+
+    @Test
+    void manualDiscardSinceBurnRestoresRamToo() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = writtenThenEdited();
+                button(fixture[0].toolbar, TuningToolbarWidget.DISCARD).doClick();
+                discardItem(fixture[0].toolbar, TuningToolbarWidget.DISCARD_SINCE_BURN).doClick();
+                assertArrayEquals(fixture[0].a, fixture[0].session.get().getContent());
+                assertArrayEquals(fixture[0].a, fixture[0].protocol.ram);
+            });
+            runOnEdt(() -> {
+                assertFalse(fixture[0].toolbar.hasUnwrittenChanges());
+                assertEquals("", fixture[0].toolbar.getStateLabelTextForUnitTest());
+            });
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void manualDiscardWithNothingWrittenNeedsNoMenu() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = new Fixture()) {
+                current.context.tuneWriteSettings.setManual(true);
+                current.editToB();
+                // RAM still has the burned tune: both choices would be the same
+                button(current.toolbar, TuningToolbarWidget.DISCARD).doClick();
+                assertNull(current.toolbar.getLastDiscardMenuForUnitTest());
+                assertArrayEquals(current.a, current.session.get().getContent());
+            }
+        });
+    }
+
+    // [tag:ram_write_mode] leaving the ECU with unwritten values
+
+    @Test
+    void leavingWithUnwrittenValuesCanWriteThemFirst() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        List<String[]> asked = new ArrayList<>();
+        boolean[] left = {false};
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                fixture[0].context.tuneWriteSettings.setManual(true);
+                fixture[0].editToB();
+                fixture[0].toolbar.setUnwrittenQuestionForUnitTest((parent, message, options) -> {
+                    asked.add(options);
+                    return 0;
+                });
+                fixture[0].toolbar.confirmUnwrittenThen("disconnect", () -> {
+                    // ECU RAM has the edit before the console leaves
+                    assertArrayEquals(fixture[0].b, fixture[0].protocol.ram);
+                    left[0] = true;
+                });
+            });
+            // the write's completion, then the disconnect, run on the EDT
+            runOnEdt(() -> { });
+            assertTrue(left[0]);
+            assertEquals(1, asked.size());
+            assertEquals(java.util.Arrays.asList("Write and disconnect", "Discard", "Cancel"),
+                java.util.Arrays.asList(asked.get(0)));
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void leavingWithUnwrittenValuesCanDiscardThem() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = new Fixture()) {
+                current.context.tuneWriteSettings.setManual(true);
+                current.editToB();
+                current.toolbar.setUnwrittenQuestionForUnitTest((parent, message, options) -> 1);
+                boolean[] left = {false};
+                current.toolbar.confirmUnwrittenThen("disconnect", () -> left[0] = true);
+                assertTrue(left[0]);
+                assertArrayEquals(current.a, current.session.get().getContent());
+                assertArrayEquals(current.a, current.protocol.ram);
+                assertFalse(current.toolbar.hasUnwrittenChanges());
+            }
+        });
+    }
+
+    @Test
+    void leavingWithUnwrittenValuesCanBeCancelled() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = new Fixture()) {
+                current.context.tuneWriteSettings.setManual(true);
+                current.editToB();
+                for (int answer : new int[]{2, JOptionPane.CLOSED_OPTION}) {
+                    current.toolbar.setUnwrittenQuestionForUnitTest((parent, message, options) -> answer);
+                    current.toolbar.confirmUnwrittenThen("disconnect", () -> fail("left after " + answer));
+                }
+                assertArrayEquals(current.b, current.session.get().getContent());
+                assertTrue(current.toolbar.hasUnwrittenChanges());
+            }
+        });
+    }
+
+    @Test
+    void leavingWithNothingUnwrittenAsksNothing() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture current = new Fixture()) {
+                current.toolbar.setUnwrittenQuestionForUnitTest((parent, message, options) -> {
+                    throw new AssertionError("asked in Auto");
+                });
+                current.editToB(); // Auto: the debounce writes it
+                boolean[] left = {false};
+                current.toolbar.confirmUnwrittenThen("disconnect", () -> left[0] = true);
+                assertTrue(left[0]);
+
+                // the gate is the toolbar's only once the Tuning tab installs it
+                boolean[] direct = {false};
+                current.context.confirmUnwrittenChanges("disconnect", () -> direct[0] = true);
+                assertTrue(direct[0]);
+            }
+        });
+    }
+
+    @Test
+    void unwrittenQuestionWording() {
+        assertEquals("3 values have not been written to the ECU. It is still running the old values.",
+            TuningToolbarWidget.unwrittenQuestionText(3));
+        assertEquals("1 value has not been written to the ECU. It is still running the old values.",
+            TuningToolbarWidget.unwrittenQuestionText(1));
+        assertEquals("Some changes have not been written to the ECU. It is still running the old values.",
+            TuningToolbarWidget.unwrittenQuestionText(0));
+    }
+
+    @Test
+    void discardMenuTextCountsValues() {
+        assertEquals("<html><b>Discard unwritten changes (3)</b><br>Back</html>",
+            TuningToolbarWidget.discardMenuText(TuningToolbarWidget.DISCARD_UNWRITTEN, 3, "Back"));
+        assertEquals("<html><b>Discard unwritten changes</b><br>Back</html>",
+            TuningToolbarWidget.discardMenuText(TuningToolbarWidget.DISCARD_UNWRITTEN, 0, "Back"));
     }
 
     private static final String RESTORE_SIGNATURE = "rusEFI master.2026.11.20.uaefi.123";
