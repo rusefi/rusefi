@@ -29,7 +29,7 @@ jobs:
 
     - name: Install Clang
       if: ${{ matrix.use-clang == 'yes' }}
-      run: sudo apt-get install -y clang
+      run: sudo bash misc/actions/apt-install.sh clang
 
     - name: Print compiler version
       working-directory: .
@@ -42,8 +42,7 @@ jobs:
 
     - name: Install multilib
       run: |
-        sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo bash misc/actions/ubuntu-install-tools.sh
+        sudo bash misc/actions/ubuntu-install-tools.sh --ci
 
     - uses: ./.github/actions/setup-java
 
