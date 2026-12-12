@@ -86,6 +86,29 @@ public class UIContext {
     public IniFileState iniFileState = new IniFileState(this);
     /** Order and hidden chips of the indicator strip, shared by the Gauges and Tuning tabs; ConsoleUI binds it to the saved preferences. */
     public final IndicatorStripSettings indicatorStripSettings = new IndicatorStripSettings(new Node());
+    /** [tag:ram_write_mode] Auto or Manual ECU RAM write; ConsoleUI binds it to the saved preferences. */
+    public final com.rusefi.ui.widgets.tune.TuneWriteSettings tuneWriteSettings =
+        new com.rusefi.ui.widgets.tune.TuneWriteSettings(new Node());
+    /**
+     * [tag:ram_write_mode] Asks about tune values ECU RAM does not have before {@code proceed} leaves the
+     * ECU (disconnect, reconnect, CAN proxy); set by the Tuning tab, which alone holds such values.
+     */
+    private java.util.function.BiConsumer<String, Runnable> unwrittenChangesGate = (action, proceed) -> proceed.run();
+
+    public void setUnwrittenChangesGate(java.util.function.BiConsumer<String, Runnable> gate) {
+        unwrittenChangesGate = gate == null ? (action, proceed) -> proceed.run() : gate;
+    }
+
+    /**
+     * On the EDT: runs {@code proceed} now, after writing, or after discarding the unwritten values, or
+     * not at all when the user cancels.
+     *
+     * @param action what {@code proceed} does, lower case, for the Write button: "disconnect"
+     */
+    public void confirmUnwrittenChanges(String action, Runnable proceed) {
+        unwrittenChangesGate.accept(action, proceed);
+    }
+
     /** Parts of the window shown or hidden from the View menu; ConsoleUI binds it to the saved preferences. */
     public final ViewSettings viewSettings = new ViewSettings(new Node());
     /** [tag:strip_window] The windows of detached strips, shared by the Gauges and Tuning tabs. */

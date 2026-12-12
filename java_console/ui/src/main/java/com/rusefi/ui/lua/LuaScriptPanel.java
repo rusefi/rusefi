@@ -70,11 +70,12 @@ public class LuaScriptPanel {
 
         JButton writeButton = TuneControlIcons.iconButton(WRITE, TuneControlIcons.pen(TuneControlIcons.TOOLBAR_SIZE),
             "Send the script to the ECU and restart Lua; lost at power off until burned");
+        writeButton.putClientProperty(FlatClientProperties.STYLE_CLASS, TuneControlIcons.WRITE_STYLE);
         writeButton.setPreferredSize(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT));
         // the flame of the Tuning tab's Burn
         JButton burnButton = TuneControlIcons.iconButton(BURN, TuneControlIcons.flame(TuneControlIcons.TOOLBAR_SIZE),
             "Save the script on the ECU so it survives power off");
-        burnButton.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
+        burnButton.putClientProperty(FlatClientProperties.STYLE_CLASS, TuneControlIcons.BURN_STYLE);
         burnButton.setPreferredSize(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT));
 
         mp = new MessagesPanel(null, config);
@@ -132,7 +133,8 @@ public class LuaScriptPanel {
         actions.setOpaque(false);
         // as on the Tuning tab: Burn first, then icon buttons, then the worded ones
         actions.add(burnButton);
-        actions.add(new JoinedButtons(writeButton));
+        // filled like Burn, not in JoinedButtons, which would draw it flat [tag:ram_write_mode]
+        actions.add(writeButton);
         actions.add(new JoinedButtons(moreButton));
         actions.add(command.getContent());
         // GridBagLayout centres the link vertically in the toolbar

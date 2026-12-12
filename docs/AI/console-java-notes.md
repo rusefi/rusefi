@@ -340,6 +340,51 @@ height; re-evaluate after ancestor resize/layout as well as local resize.
   included, and consumes it, so a window-wide Ctrl key never arrives while the table has focus. Either set
   `JTable.autoStartsEdit` to false (TuningTableView) or let the key through in `processKeyBinding` (CurveWidget).
 
+## ECU RAM write mode
+
+`[tag:ram_write_mode]` `TuneWriteSettings` (UIContext, saved under `tune_write`) holds Auto, the default, or
+Manual. The status strip (`WarningPanel`) shows the switch for it (`TuneWriteSwitch`), next to Start Data
+Logging. `TuningToolbarWidget` follows it:
+
+- Auto: each edit restarts the 100 ms upload debounce, and Undo / Redo write the restored tune right away.
+  Write to ECU (pen icon, after Burn) and Ctrl+W stay off. Burn (`tuneBurn`) is filled orange and Write (`tuneWrite`)
+  is filled with the text colour (near-white dark, near-black light), on the Tuning toolbar, its Gauges copy
+  and the Lua page; disabled buttons fall back to the neutral look, so Write reads on / off at a glance.
+- Manual: edits and Undo / Redo of the main page stay in the console until Write to ECU or Ctrl+W. Other
+  tune pages, such as the Lua script, are still written by their own page as soon as they change. Burn
+  always uploads before it burns, so it writes and burns together without a prompt. Its note then starts
+  "Wrote N values to ECU RAM, then burned" (`burnNoteText`). Switching back to Auto uploads any pending
+  edits.
+- Discard in Manual opens a menu only when there are unwritten values and RAM differs from the last load or
+  burn, or other pages have edits; otherwise both choices give the same tune. "Discard unwritten changes"
+  sets the session image to the RAM image, sends nothing, and records one undo step. "Discard all changes
+  since burn" is the plain Discard, and it also writes the restored tune to RAM. The menu opens under the
+  button that was clicked, so the Gauges copy works too. `JPopupMenu.show` needs a showing invoker and a
+  display, so headless tests read the menu from `getLastDiscardMenuForUnitTest`.
+- What ECU RAM holds is `BinaryProtocol.getControllerConfiguration()`. Only acknowledged page-0 writes
+  advance it, so "not written" is the difference between the session image and that image; the toolbar
+  keeps no copy of its own.
+- Marks: in Manual, values ECU RAM does not have get a solid outline in `Console.Tuning.unwritten.border`.
+  That covers table and curve cells (`UnburnedCellMark.Corner`, together with the not-burned triangle) and
+  setting rows (`UnburnedRowMark`, around the not-burned tint). Cell tooltips add "ECU RAM: value", and
+  count labels read "2 cells not written · 3 not burned". The reference is
+  `TuningToolbarWidget.getRamImageForMarks()`, null in Auto, passed down by `setRamImage` along the same
+  path as `setBurnedImage`. The toolbar's `onRamChanged` re-marks after Write, a RAM restore, a mode switch,
+  connect and disconnect. Menu pages are dotted for not-burned changes only.
+- Leaving the ECU: Ctrl+D, Ctrl+R, a click on the Connected chip and Tools > CAN proxy go through
+  `UIContext.confirmUnwrittenChanges(action, proceed)`. TuningPane sets that gate to
+  `TuningToolbarWidget.confirmUnwrittenThen` and clears it when destroyed; without a Tuning tab it just
+  proceeds. With unwritten values it asks "Write and <action>" (proceeds once the write is acknowledged),
+  Discard (back to the RAM image, then proceeds) or Cancel. The question is a seam
+  (`setUnwrittenQuestionForUnitTest`), as headless Swing cannot show it. Closing the console uses the
+  existing Burn / Discard / Cancel overlay: it also opens when only RAM differs, and its message says Burn
+  writes first. Load Tune has no extra question: the loaded tune replaces RAM anyway, and its Save question
+  keeps the edits. Losing the link (unplug, ECU reset) cannot ask.
+- Only Manual uploads refresh the state label when they finish. A refresh after every Auto upload would
+  replace the Burn note before it could be read.
+- Wizards, Knock capture, Lua Write and Load Tune still send their whole image right away, unwritten
+  edits included.
+
 ## Console theme files
 
 The console's FlatLaf look is defined in `java_console/ui/src/main/resources/com/rusefi/ui/theme/`

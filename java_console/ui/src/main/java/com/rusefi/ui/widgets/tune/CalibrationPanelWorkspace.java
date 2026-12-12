@@ -46,6 +46,7 @@ public final class CalibrationPanelWorkspace {
     /** [tag:tune_undo_keys] Gives each page window the tune's Ctrl+Z / Ctrl+Y. */
     private Consumer<JComponent> undoKeys = host -> { };
     private Supplier<ConfigurationImage> burnedImage = () -> null;
+    private Supplier<ConfigurationImage> ramImage = () -> null;
     private PinoutLink onShowInPinout = value -> { };
     /** Passes show and preview on to whichever link is set when the button is used. */
     private final PinoutLink pinoutLink = PinoutLink.forwarding(() -> onShowInPinout);
@@ -161,6 +162,17 @@ public final class CalibrationPanelWorkspace {
         for (DetachedPanel panel : panels.values()) {
             if (panel.widget != null) {
                 panel.widget.setBurnedImage(burned);
+            }
+        }
+    }
+
+    /** [tag:ram_write_mode] What ECU RAM holds in Manual write mode, for the main page and every detached panel. */
+    public void setRamImage(Supplier<ConfigurationImage> ram) {
+        ramImage = ram;
+        primary.setRamImage(ram);
+        for (DetachedPanel panel : panels.values()) {
+            if (panel.widget != null) {
+                panel.widget.setRamImage(ram);
             }
         }
     }
@@ -442,6 +454,7 @@ public final class CalibrationPanelWorkspace {
         panel.widget.setOnShowInPinout(pinoutLink);
         panel.widget.setSettingOpener(settingOpener);
         panel.widget.setBurnedImage(burnedImage);
+        panel.widget.setRamImage(ramImage);
         refresh(panel.widget, panel.scroll, panel.key);
         panel.window = windowFactory.create(owner, title(panel.key), panel.scroll,
             () -> closePanel(panel.key), () -> splitPanel(panel.key), !panel.key.splitParts(ini).isEmpty(), bounds -> {

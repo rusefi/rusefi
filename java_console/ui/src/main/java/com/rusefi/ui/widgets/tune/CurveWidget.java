@@ -58,8 +58,8 @@ public class CurveWidget {
             if (condition == WHEN_ANCESTOR_OF_FOCUSED_COMPONENT && event != null
                 && event.getID() == KeyEvent.KEY_PRESSED && !isEditing()
                 && (DeltaControls.isDeltaKey(event.getKeyChar())
-                    // [tag:tune_undo_keys] reaches the tune's Undo / Redo instead of opening an editor
-                    || TuningToolbarWidget.isUndoRedoKey(event))) {
+                    // [tag:tune_undo_keys] [tag:ram_write_mode] reaches the tune's Undo / Redo / Write, not an editor
+                    || TuningToolbarWidget.isTuneToolbarKey(event))) {
                 return false;
             }
             return super.processKeyBinding(stroke, event, condition, pressed);
@@ -98,6 +98,8 @@ public class CurveWidget {
     private Runnable onEdit;
     /** [tag:unburned_marks] The last burned tune; null marks nothing. */
     private Supplier<ConfigurationImage> burnedImage = () -> null;
+    /** [tag:ram_write_mode] What ECU RAM holds in Manual write mode; null marks nothing. */
+    private Supplier<ConfigurationImage> ramImage = () -> null;
     private Supplier<UnburnedWording> unburnedWording = () -> UnburnedWording.BURNED;
     private final JLabel unburnedCountLabel = UnburnedCellMark.createCountLabel();
     /** Plots the whole range the values may take, from the field limits, instead of the INI's suggested range. */
@@ -342,6 +344,12 @@ public class CurveWidget {
         refreshUnburnedMarks();
     }
 
+    /** [tag:ram_write_mode] Supplies what ECU RAM holds in Manual write mode, so unwritten points are outlined. */
+    public void setRamImage(Supplier<ConfigurationImage> ramImage) {
+        this.ramImage = ramImage == null ? () -> null : ramImage;
+        refreshUnburnedMarks();
+    }
+
     /** Names the reference tune in the cell tooltips: burned, or loaded while offline. */
     public void setUnburnedWording(Supplier<UnburnedWording> wording) {
         unburnedWording = wording == null ? () -> UnburnedWording.BURNED : wording;
@@ -350,8 +358,10 @@ public class CurveWidget {
     /** Re-marks the table and recounts, after an edit or when the burned tune changes. */
     public void refreshUnburnedMarks() {
         UnburnedChanges changes = UnburnedChanges.of(imageTarget, burnedImage.get());
+        UnburnedChanges unwritten = UnburnedChanges.of(imageTarget, ramImage.get());
         UnburnedCellMark.updateCountLabel(unburnedCountLabel,
-            changes.countChangedCells(xBinsField) + changes.countChangedCells(yBinsField));
+            changes.countChangedCells(xBinsField) + changes.countChangedCells(yBinsField),
+            unwritten.countChangedCells(xBinsField) + unwritten.countChangedCells(yBinsField));
         table.repaint();
     }
 
@@ -361,7 +371,15 @@ public class CurveWidget {
 
     /** The burned value shown in table cell ({@code row}, {@code column}) when it differs, else null. */
     String burnedCellText(int row, int column) {
-        ConfigurationImage burned = burnedImage.get();
+        return cellText(row, column, burnedImage.get());
+    }
+
+    /** [tag:ram_write_mode] The ECU RAM value of table cell ({@code row}, {@code column}) when it differs. */
+    String ramCellText(int row, int column) {
+        return cellText(row, column, ramImage.get());
+    }
+
+    private String cellText(int row, int column, ConfigurationImage burned) {
         ArrayIniField field = column == 0 ? xBinsField : yBinsField;
         if (burned == null || field == null || field.getCols() <= 0) {
             return null;
@@ -1098,7 +1116,8 @@ public class CurveWidget {
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
             Component c = renderCell(table, value, isSelected, hasFocus, row, column);
             // [tag:unburned_marks] after the live-row outline, which replaces the border
-            UnburnedCellMark.apply(c, String.valueOf(value), burnedCellText(row, column), unburnedWording.get());
+            UnburnedCellMark.apply(c, String.valueOf(value), burnedCellText(row, column), ramCellText(row, column),
+                unburnedWording.get());
             return c;
         }
 

@@ -45,6 +45,8 @@ final class UnburnedRowMark {
     private final JPanel slot;
     private final JButton revertButton = new JButton(TuneControlIcons.revert(16));
     private boolean changed;
+    /** [tag:ram_write_mode] ECU RAM does not have this setting's value yet: outlined. */
+    private boolean unwritten;
 
     private UnburnedRowMark(JComponent row, IniField field, @Nullable IniFileModel ini, JPanel slot) {
         this.row = row;
@@ -124,6 +126,21 @@ final class UnburnedRowMark {
 
     /** Shows or hides the mark for {@code changes}, naming the reference tune by {@code wording}. */
     void refresh(UnburnedChanges changes, @Nullable ConfigurationImage burned, UnburnedWording wording) {
+        refresh(changes, burned, wording, UnburnedChanges.none());
+    }
+
+    /**
+     * As {@link #refresh(UnburnedChanges, ConfigurationImage, UnburnedWording)}, also outlining the row while
+     * {@code unwritten} (the tune against ECU RAM, in Manual write mode) reports the setting changed.
+     */
+    void refresh(UnburnedChanges changes, @Nullable ConfigurationImage burned, UnburnedWording wording,
+                 UnburnedChanges unwritten) {
+        boolean nowUnwritten = unwritten.isChanged(field);
+        if (nowUnwritten != this.unwritten) {
+            this.unwritten = nowUnwritten;
+            row.putClientProperty(UNWRITTEN, nowUnwritten ? Boolean.TRUE : null);
+            row.repaint();
+        }
         boolean nowChanged = burned != null && changes.isChanged(field);
         if (nowChanged) {
             String reference = wording.reference + ": " + burnedText(field, ini, burned);
@@ -172,6 +189,14 @@ final class UnburnedRowMark {
 
     boolean isChanged() {
         return changed;
+    }
+
+    /** Client property on a setting row: {@code Boolean.TRUE} while it is outlined as not written. */
+    static final String UNWRITTEN = "rusefi.unwritten";
+
+    /** [tag:ram_write_mode] True while the row is outlined as not written. */
+    static boolean isUnwrittenMarked(JComponent row) {
+        return Boolean.TRUE.equals(row.getClientProperty(UNWRITTEN));
     }
 
     /**
@@ -235,17 +260,27 @@ final class UnburnedRowMark {
             if (inner != null) {
                 inner.paintBorder(c, g, x, y, width, height);
             }
-            if (!changed) {
+            if (!changed && !unwritten) {
                 return;
             }
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                // painted before the row's children, so the fill sits behind the label and editors
-                g2.setColor(background());
-                g2.fill(new RoundRectangle2D.Double(x, y, width, height, ARC, ARC));
-                g2.setColor(bar());
-                g2.fill(new RoundRectangle2D.Double(x + 2, y + 2, BAR_WIDTH, height - 4, BAR_WIDTH, BAR_WIDTH));
+                if (changed) {
+                    // painted before the row's children, so the fill sits behind the label and editors
+                    g2.setColor(background());
+                    g2.fill(new RoundRectangle2D.Double(x, y, width, height, ARC, ARC));
+                    g2.setColor(bar());
+                    g2.fill(new RoundRectangle2D.Double(x + 2, y + 2, BAR_WIDTH, height - 4, BAR_WIDTH, BAR_WIDTH));
+                }
+                if (unwritten) {
+                    // [tag:ram_write_mode] a solid outline around the row: ECU RAM does not have it yet
+                    float stroke = UnburnedCellMark.UNWRITTEN_STROKE;
+                    g2.setColor(UnburnedCellMark.unwrittenColor());
+                    g2.setStroke(new BasicStroke(stroke));
+                    g2.draw(new RoundRectangle2D.Double(x + stroke / 2, y + stroke / 2, width - stroke,
+                        height - stroke, ARC, ARC));
+                }
             } finally {
                 g2.dispose();
             }

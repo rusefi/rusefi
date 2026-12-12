@@ -5,6 +5,7 @@ import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.ui.UIContext;
 import com.rusefi.ui.util.UiUtils;
 import com.rusefi.ui.widgets.JoinedButtons;
+import com.rusefi.ui.widgets.tune.TuneControlIcons;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -27,9 +28,11 @@ class LuaScriptPanelLayoutTest {
             JButton write = button(all, LuaScriptPanel.WRITE);
             JButton burn = button(all, LuaScriptPanel.BURN);
             JButton more = button(all, LuaScriptPanel.MORE);
-            assertTrue(write.getParent() instanceof JoinedButtons);
             assertTrue(more.getParent() instanceof JoinedButtons);
-            assertEquals("primary", burn.getClientProperty(FlatClientProperties.STYLE_CLASS), "Burn as in the Tuning tab");
+            assertEquals(TuneControlIcons.BURN_STYLE, burn.getClientProperty(FlatClientProperties.STYLE_CLASS),
+                "Burn as in the Tuning tab");
+            assertEquals(TuneControlIcons.WRITE_STYLE, write.getClientProperty(FlatClientProperties.STYLE_CLASS),
+                "Write as in the Tuning tab");
             assertEquals(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT), burn.getPreferredSize(),
                 "a square flame button as in the Tuning tab");
             assertNotNull(burn.getIcon());
@@ -37,9 +40,9 @@ class LuaScriptPanelLayoutTest {
             assertNotNull(write.getIcon(), "Write is a pen");
             assertTrue(write.getText() == null || write.getText().isEmpty(), "Write shows no words");
             Container actions = burn.getParent();
-            assertSame(actions, write.getParent().getParent());
-            assertTrue(indexIn(actions, burn) < indexIn(actions, write.getParent())
-                && indexIn(actions, write.getParent()) < indexIn(actions, more.getParent()),
+            assertSame(actions, write.getParent(), "Write filled like Burn, not flat in a joined group");
+            assertTrue(indexIn(actions, burn) < indexIn(actions, write)
+                && indexIn(actions, write) < indexIn(actions, more.getParent()),
                 "Burn, then Write, then More, as on the Tuning tab");
             assertNotNull(write.getToolTipText());
             assertNotNull(burn.getToolTipText());

@@ -117,6 +117,8 @@ public class CalibrationDialogWidget {
     private final FieldHighlight fieldHighlight = new FieldHighlight();
     /** [tag:unburned_marks] The last burned tune; null (no marks) unless the Tuning tab supplies it. */
     private Supplier<ConfigurationImage> burnedImage = () -> null;
+    /** [tag:ram_write_mode] What ECU RAM holds in Manual write mode; null (no outlines) otherwise. */
+    private Supplier<ConfigurationImage> ramImage = () -> null;
     private final List<UnburnedRowMark> unburnedMarks = new ArrayList<>();
     /** Tables and curves on the page shown, re-marked with the rows. */
     private final List<Runnable> unburnedViewRefreshers = new ArrayList<>();
@@ -173,13 +175,23 @@ public class CalibrationDialogWidget {
         refreshUnburnedMarks();
     }
 
+    /**
+     * [tag:ram_write_mode] Supplies what ECU RAM holds in Manual write mode, so settings, cells and points
+     * ECU RAM does not have are outlined. Call {@link #refreshUnburnedMarks()} when it changes (Write).
+     */
+    public void setRamImage(Supplier<ConfigurationImage> ramImage) {
+        this.ramImage = ramImage == null ? () -> null : ramImage;
+        refreshUnburnedMarks();
+    }
+
     /** Re-evaluates the unburned marks of the page shown against the working image and the burned tune. */
     public void refreshUnburnedMarks() {
         ConfigurationImage burned = burnedImage.get();
         UnburnedChanges changes = UnburnedChanges.of(workingImage, burned);
+        UnburnedChanges unwritten = UnburnedChanges.of(workingImage, ramImage.get());
         UnburnedWording wording = unburnedWording();
         for (UnburnedRowMark mark : unburnedMarks) {
-            mark.refresh(changes, burned, wording);
+            mark.refresh(changes, burned, wording, unwritten);
         }
         for (Runnable view : unburnedViewRefreshers) {
             view.run();
@@ -315,6 +327,7 @@ public class CalibrationDialogWidget {
             // [tag:unburned_marks]
             view.setUnburnedWording(this::unburnedWording);
             view.setBurnedImage(() -> burnedImage.get());
+            view.setRamImage(() -> ramImage.get());
             unburnedViewRefreshers.add(view::refreshUnburnedMarks);
             view.setOnEdit(() -> {
                 notifyEdit.run();
@@ -418,6 +431,7 @@ public class CalibrationDialogWidget {
             // [tag:unburned_marks]
             widget.setUnburnedWording(this::unburnedWording);
             widget.setBurnedImage(() -> burnedImage.get());
+            widget.setRamImage(() -> ramImage.get());
             unburnedViewRefreshers.add(widget::refreshUnburnedMarks);
             widget.setOnEdit(() -> {
                 notifyEdit.run();
