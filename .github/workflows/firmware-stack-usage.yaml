@@ -97,8 +97,7 @@ jobs:
 
     - name: Install build tools
       run: |
-        sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo bash misc/actions/ubuntu-install-tools.sh
+        sudo bash misc/actions/ubuntu-install-tools.sh --ci
 
     - name: Acquire Arm GNU Toolchain
       uses: carlosperate/arm-none-eabi-gcc-action@v1.14.1
@@ -180,7 +179,7 @@ jobs:
         .github/workflows/bin/smart-git-add.sh docs/firmware_stack_usage.md
         OUT=$(git commit -m "Auto-generated firmware stack usage" docs/firmware_stack_usage.md 2>&1) || echo "commit failed, finding out why"
         echo "$OUT"
-        if echo "$OUT" | grep 'nothing to commit\|no changes added'; then
+        if echo "$OUT" | grep 'nothing to commit\|no changes added\|nothing added to commit'; then
           echo "firmware stack usage: looks like nothing to commit"
         elif echo "$OUT" | grep 'changed'; then
           if [ "${{ github.repository }}" = "rusefi/rusefi" ]; then
