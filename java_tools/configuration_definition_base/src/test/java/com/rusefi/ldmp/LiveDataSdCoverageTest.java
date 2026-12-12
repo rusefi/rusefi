@@ -39,13 +39,10 @@ public class LiveDataSdCoverageTest {
                 continue;
             }
             checked++;
-            if (entry.containsKey("prepend")) {
-                entry.put("prepend", firmware.resolve((String) entry.get("prepend")).toString());
-            }
             TestFileCaptor captor = new TestFileCaptor();
             LiveDataProcessor processor = new LiveDataProcessor("integration/LiveData.yaml",
                     name -> new FileReader(firmware.resolve(name).toFile()), captor, "");
-            processor.handleYaml(Collections.singletonList(entry));
+            processor.handleYaml(Collections.singletonList(entry), firmware);
             String ts = captor.fileCapture.get(processor.getDataLogFileName()).sb.toString();
             String sd = captor.fileCapture.get(SdCardFieldsContent.SD_CARD_OUTPUT_FILE_NAME).sb.toString();
             Matcher fields = Pattern.compile("entry = (\\w+), (\"[^\"]+\")").matcher(ts);

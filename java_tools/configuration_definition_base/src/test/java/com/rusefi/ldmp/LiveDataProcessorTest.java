@@ -3,8 +3,11 @@ package com.rusefi.ldmp;
 import com.rusefi.ReaderProvider;
 import com.rusefi.output.SdCardFieldsContent;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -13,6 +16,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 public class LiveDataProcessorTest {
+    private static final Path FIRMWARE = Path.of("../../firmware");
+
+    @Test
+    public void sharedDefaultsApplyToEveryEntryAndAllowLocalOverrides(@TempDir Path temp) throws IOException {
+        Files.createDirectories(temp.resolve("integration"));
+        Files.copy(FIRMWARE.resolve(LiveDataProcessor.SHARED_PREPEND), temp.resolve(LiveDataProcessor.SHARED_PREPEND));
+        Files.writeString(temp.resolve("override.txt"), "#define PACK_MULT_VOLTAGE 2000\n");
+        String yaml = "Usages:\n"
+                + "  - name: custom\n    java: Custom.java\n    folder: test\n    prepend: override.txt\n"
+                + "  - name: standard\n    java: Standard.java\n    folder: test\n";
+        TestFileCaptor captor = new TestFileCaptor();
+        LiveDataProcessor processor = new LiveDataProcessor("test", fileName -> {
+            String name = fileName.contains("custom") ? "custom" : "standard";
+            return new StringReader("struct_no_prefix " + name + "_s\n"
+                    + "uint16_t autoscale " + name + "Voltage;;\"V\",{1/@@PACK_MULT_VOLTAGE@@},0,0,5,3\n"
+                    + "end_struct\n");
+        }, captor, "");
+        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)), temp);
+        String custom = captor.fileCapture.get("live_data_generated" + File.separator + "custom_generated.h").sb.toString();
+        String standard = captor.fileCapture.get("live_data_generated" + File.separator + "standard_generated.h").sb.toString();
+        assertTrue(custom.contains("scaled_channel<uint16_t, 2000, 1> customVoltage"), custom);
+        assertTrue(standard.contains("scaled_channel<uint16_t, 1000, 1> standardVoltage"), standard);
+    }
+
     @Test
     public void moduleLoggingSource() throws IOException {
         String yaml = "Usages:\n"
@@ -28,7 +55,7 @@ public class LiveDataProcessorTest {
                         + "float value;Sample value;\n"
                         + "bit enabled\n"
                         + "end_struct\n"), captor, "");
-        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)));
+        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)), FIRMWARE);
         String sd = captor.fileCapture.get(SdCardFieldsContent.SD_CARD_OUTPUT_FILE_NAME).sb.toString();
         String lua = captor.fileCapture.get(LiveDataProcessor.getOutputLookupFileName()).sb.toString();
         assertTrue(sd.contains("#if EFI_SAMPLE\n"), sd);
@@ -56,7 +83,7 @@ public class LiveDataProcessorTest {
                     + "float " + name + "Value;" + name + " value;\"mg\", 1, 0, 0, 100, 3\n"
                     + "end_struct\n");
         }, captor, "");
-        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)));
+        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)), FIRMWARE);
 
         for (String fileName : new String[] {processor.getOutputsSectionFileName(), processor.getDataLogFileName()}) {
             String content = captor.fileCapture.get(fileName).sb.toString();
@@ -85,7 +112,7 @@ public class LiveDataProcessorTest {
                     + "float " + name + "Mass;" + name + " mass;\"mg\", 1000, -1, 0, 100, 3\n"
                     + "end_struct\n");
         }, captor, "");
-        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)));
+        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)), FIRMWARE);
 
         String sd = captor.fileCapture.get(SdCardFieldsContent.SD_CARD_OUTPUT_FILE_NAME).sb.toString();
         String lua = captor.fileCapture.get(LiveDataProcessor.getOutputLookupFileName()).sb.toString();
@@ -157,7 +184,7 @@ public class LiveDataProcessorTest {
                 }
             }
         }, captor, destinationFolder);
-        liveDataProcessor.handleYaml(data);
+        liveDataProcessor.handleYaml(data, FIRMWARE);
         assertEquals(14, captor.fileCapture.size());
 
         captor.assertOutput("wb1tempC = scalar, U16, 0, \"C\", 1, 0\n" +

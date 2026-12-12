@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,7 +36,7 @@ public class StateDictionaryGeneratorTest {
 
         TestFileCaptor captor = new TestFileCaptor();
         LiveDataProcessor liveDataProcessor = new LiveDataProcessor("test", fileName -> new StringReader(""), captor, "./");
-        liveDataProcessor.handleYaml(data);
+        liveDataProcessor.handleYaml(data, Path.of("../../firmware"));
         assertEquals("number of outputs", 13, captor.fileCapture.size());
 
         assertEquals("        stateDictionary.register(live_data_e.LDS_output_channels, \"status_loop\");\n" +
