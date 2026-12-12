@@ -251,8 +251,7 @@ runs:
         if [ "$BUNDLE_SIMULATOR" == "true" ]; then
           SIM_REQS+=" g++-mingw-w64 gcc-mingw-w64 zip dosfstools"
         fi
-        sudo bash ${{inputs.rusefi_dir}}/misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo apt-get install sshpass mtools $SIM_REQS
+        sudo bash ${{inputs.rusefi_dir}}/misc/actions/apt-install.sh sshpass mtools $SIM_REQS
 
     - name: Repo Status
       shell: bash

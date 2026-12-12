@@ -31,8 +31,7 @@ jobs:
 
     - name: Install required software
       run: |
-        sudo bash "${{ inputs.rusefi_submodule_path }}/misc/actions/add-ubuntu-latest-apt-mirrors.sh"
-        sudo bash "${{ inputs.rusefi_submodule_path }}/misc/actions/ubuntu-install-tools.sh"
+        sudo bash "${{ inputs.rusefi_submodule_path }}/misc/actions/ubuntu-install-tools.sh" --ci
         python3 -m pip install --user gcovr
 
     - name: Build tests

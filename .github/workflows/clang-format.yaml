@@ -15,8 +15,7 @@ jobs:
 
     - name: Install clang-format
       run: |
-        sudo apt-get update
-        sudo apt-get install -y clang-format
+        sudo bash misc/actions/apt-install.sh clang-format
 
     - name: Check code formatting
       if: false

@@ -54,8 +54,7 @@ jobs:
 
     - name: Install mtools
       run: |
-        sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo apt-get install mtools dosfstools zip
+        sudo bash misc/actions/apt-install.sh mtools dosfstools zip
 
     - uses: ./.github/actions/setup-java
 

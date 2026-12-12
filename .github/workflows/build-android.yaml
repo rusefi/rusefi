@@ -22,8 +22,7 @@ jobs:
 
       - name: Install Tools
         run: |
-          sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-          sudo apt-get install mtools
+          sudo bash misc/actions/apt-install.sh mtools
 
       - name: Test Java Compiler
         run: javac -version
@@ -58,7 +57,7 @@ jobs:
           path: ./android/app/build/outputs/bundle/debug/rusEFI-debug.aab
 
       - name: Install Tools
-        run: sudo apt-get install sshpass
+        run: sudo bash misc/actions/apt-install.sh sshpass
 
       - name: Upload rusEFI Android application
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}

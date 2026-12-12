@@ -24,8 +24,7 @@ jobs:
 
       - name: Install Tools
         run: |
-          sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-          sudo apt-get install sshpass
+          sudo bash misc/actions/apt-install.sh sshpass
 
       - name: Build TS plugin body
         working-directory: .
