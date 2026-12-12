@@ -20,10 +20,14 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import static com.devexperts.logging.Logging.getLogging;
 
@@ -39,6 +43,12 @@ public class TextGauge {
     private static final Logging log = getLogging(TextGauge.class);
     private static final String NO_CONNECTION = "---";
     static final String SCALE = "Scale…";
+    /** Undo labels of this card's menu edits, as in "Undid: gauge type changed". */
+    static final String TYPE_CHANGED = "gauge type changed";
+    static final String GAUGE_CHANGED = "gauge changed";
+    static final String SCALE_CHANGED = "gauge scale changed";
+    /** Slot preference holding the card's {@link TextGaugeDisplay}. */
+    static final String DISPLAY = "display";
 
     private final LiveValueTrace trace = new LiveValueTrace();
     private final JPanel content = new JPanel(new BorderLayout(0, 0)) {
@@ -53,7 +63,8 @@ public class TextGauge {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.clip(new RoundRectangle2D.Double(1, 1, getWidth() - 2, getHeight() - 2,
                     TuningStyle.ARC - 1, TuningStyle.ARC - 1));
-                trace.paint(g2, new Rectangle(1, top, getWidth() - 2, getHeight() - 1 - top), null, valueLabel.getForeground());
+                trace.paint(g2, new Rectangle(1, top, getWidth() - 2, getHeight() - 1 - top), null,
+                    valueLabel.getForeground(), display.showsFill(), display.showsCurve(), !display.showsBigValue());
             } finally {
                 g2.dispose();
             }
@@ -62,6 +73,8 @@ public class TextGauge {
     private final JLabel titleLabel = new JLabel();
     private final JLabel valueLabel = new JLabel();
     private final JLabel unitsLabel = new JLabel();
+    /** The number in the title row, before the units, while the curve fills the body ({@link TextGaugeDisplay#CURVE}). */
+    private final JLabel headerValueLabel = new JLabel();
     private final JPanel header = new JPanel(new BorderLayout());
 
     private SensorCentral.ResponseListenerToken valueToken;
@@ -75,8 +88,14 @@ public class TextGauge {
     /** This strip slot's preferences: holds the "Scale…" settings, like a Gauges tab slot. */
     private final Node slot;
     private final LongSupplier nowMs;
+    private TextGaugeDisplay display;
+    /** The large number's font at the card's usual height; {@link #fitHeight} scales it. */
+    private Font valueFont;
     /** Adds the strip's Position and Hide items under the gauge's own items. */
     private Consumer<JPopupMenu> stripMenu = menu -> { };
+    private Supplier<List<JMenuItem>> cardItems = List::of;
+    /** Runs a menu edit of this card under a label, so the strip can record it for undo. */
+    private BiConsumer<String, Runnable> editRecorder = (label, change) -> change.run();
 
     /**
      * @param slot this strip slot's preferences, where the "Scale…" settings are kept
@@ -89,13 +108,22 @@ public class TextGauge {
               LongSupplier nowMs) {
         this.slot = slot;
         this.nowMs = nowMs;
+        display = TextGaugeDisplay.lookup(slot.getProperty(DISPLAY, TextGaugeDisplay.COMBINED.getKey()));
         TuningStyle.styleLiveValue(content, 3, 8);
+        content.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                fitValueFont();
+            }
+        });
 
         Font baseFont = UIManager.getFont("Label.font");
         if (baseFont != null) {
             titleLabel.setFont(baseFont.deriveFont(Font.PLAIN, baseFont.getSize() - 1f));
             valueLabel.setFont(baseFont.deriveFont(Font.BOLD, baseFont.getSize() + 9f));
+            valueFont = valueLabel.getFont();
             unitsLabel.setFont(baseFont.deriveFont(Font.PLAIN, baseFont.getSize() - 1f));
+            headerValueLabel.setFont(baseFont.deriveFont(Font.BOLD, baseFont.getSize() - 1f));
         }
         titleLabel.setForeground(TuningStyle.muted());
         unitsLabel.setForeground(TuningStyle.muted());
@@ -107,15 +135,20 @@ public class TextGauge {
         unitsLabel.setHorizontalAlignment(SwingConstants.RIGHT);
         unitsLabel.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
 
+        headerValueLabel.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
+        JPanel headerRight = new JPanel(new BorderLayout());
+        headerRight.setOpaque(false);
+        headerRight.add(headerValueLabel, BorderLayout.WEST);
+        headerRight.add(unitsLabel, BorderLayout.EAST);
+
         header.setOpaque(false);
         header.add(titleLabel, BorderLayout.CENTER);
-        header.add(unitsLabel, BorderLayout.EAST);
+        header.add(headerRight, BorderLayout.EAST);
 
         content.add(header, BorderLayout.NORTH);
         content.add(valueLabel, BorderLayout.CENTER);
 
-        valueLabel.setText(NO_CONNECTION);
-        valueLabel.setForeground(TuningStyle.muted());
+        setValueText(NO_CONNECTION, TuningStyle.muted());
 
         content.addMouseListener(new MouseAdapter() {
             @Override
@@ -131,8 +164,7 @@ public class TextGauge {
         connectionStatusListener = isConnected -> {
             if (!isConnected) {
                 SwingUtilities.invokeLater(() -> {
-                    valueLabel.setText(NO_CONNECTION);
-                    valueLabel.setForeground(TuningStyle.muted());
+                    setValueText(NO_CONNECTION, TuningStyle.muted());
                     trace.clear();
                     content.repaint();
                 });
@@ -243,9 +275,114 @@ public class TextGauge {
     private void showValue(double value, GaugeModel gaugeModel, long nowMs) {
         this.gaugeModel = gaugeModel;
         trace.add(value, nowMs);
-        valueLabel.setText(formatValue(value, scale));
-        valueLabel.setForeground(trace.textColor(TuningStyle.text()));
+        setValueText(formatValue(value, scale), trace.textColor(TuningStyle.text()));
         content.repaint();
+    }
+
+    /**
+     * Shows the number large in the body, or in the title row for a Curve card. A Curve card's body
+     * keeps a blank line of the large number's height, so the strip keeps its height whatever the
+     * cards show.
+     */
+    private void setValueText(String text, Color color) {
+        boolean big = display.showsBigValue();
+        String shown = big ? text : " ";
+        boolean longer = shown.length() != valueLabel.getText().length();
+        valueLabel.setText(shown);
+        valueLabel.setForeground(color);
+        if (longer) {
+            fitValueFont();
+        }
+        headerValueLabel.setText(text);
+        headerValueLabel.setForeground(color);
+        headerValueLabel.setVisible(!big);
+    }
+
+    /** Most the large number grows in a tall strip, so a tall card does not shout. */
+    static final float MAX_VALUE_SCALE = 2.5f;
+    /** Least the large number shrinks to fit a narrow card; below this it is cut after all. */
+    static final float MIN_VALUE_SCALE = 0.5f;
+    /** The card height the number is sized for; 0 or less means the usual size. */
+    private int fitHeight;
+
+    /** The card's height with the large number at its usual size. */
+    int getNaturalHeight() {
+        int height = content.getPreferredSize().height;
+        if (valueFont == null) {
+            return height;
+        }
+        return height - valueLabel.getPreferredSize().height + valueLabel.getFontMetrics(valueFont).getHeight();
+    }
+
+    /**
+     * Grows the large number to suit a card {@code height} px tall (the strip's height); the usual height or
+     * less keeps the usual size. The title row keeps its size.
+     */
+    void fitHeight(int height) {
+        fitHeight = height;
+        fitValueFont();
+    }
+
+    /**
+     * Sizes the large number for the card's height ({@link #fitHeight}) and width: it grows with a tall card,
+     * but never wider than the card, so a narrow card shrinks it rather than cutting it to "1…". The width
+     * check uses the widest of the shown value and the scale's ends, so the size does not jump as digits change.
+     */
+    private void fitValueFont() {
+        if (valueFont == null) {
+            return;
+        }
+        int natural = getNaturalHeight();
+        int usual = valueLabel.getFontMetrics(valueFont).getHeight();
+        float scale = Math.max(1f, Math.min(MAX_VALUE_SCALE, 0.85f * (usual + fitHeight - natural) / usual));
+        Insets insets = content.getInsets();
+        int room = content.getWidth() - insets.left - insets.right - 4;
+        if (room > 0) {
+            FontMetrics metrics = valueLabel.getFontMetrics(valueFont);
+            int widest = 0;
+            for (String sample : widthSamples()) {
+                widest = Math.max(widest, metrics.stringWidth(sample));
+            }
+            if (widest > 0) {
+                scale = Math.max(MIN_VALUE_SCALE, Math.min(scale, (float) room / widest));
+            }
+        }
+        float size = Math.max(1, (float) Math.floor(valueFont.getSize2D() * scale));
+        if (valueLabel.getFont().getSize2D() != size) {
+            valueLabel.setFont(valueFont.deriveFont(size));
+        }
+    }
+
+    private List<String> widthSamples() {
+        List<String> samples = new ArrayList<>();
+        samples.add(valueLabel.getText());
+        if (scale != null) {
+            samples.add(formatValue(scale.getMin(), scale));
+            samples.add(formatValue(scale.getMax(), scale));
+        }
+        return samples;
+    }
+
+    float getValueFontSizeForTests() {
+        return valueLabel.getFont().getSize2D();
+    }
+
+    TextGaugeDisplay getDisplay() {
+        return display;
+    }
+
+    /** Switches what the card draws and keeps the choice in its slot. */
+    void setDisplay(TextGaugeDisplay display) {
+        this.display = display;
+        slot.setProperty(DISPLAY, display.getKey());
+        setValueText(headerValueLabel.getText(), headerValueLabel.getForeground());
+        content.revalidate();
+        content.repaint();
+    }
+
+    /** The number as shown: in the body, or in the title row for a Curve card. */
+    String getShownValueForTests() {
+        return display.showsBigValue() ? valueLabel.getText() : headerValueLabel.getText();
     }
 
     /** Shows a reading taken at {@code nowMs}, as a live update would. */
@@ -278,38 +415,99 @@ public class TextGauge {
         this.stripMenu = stripMenu;
     }
 
-    /** "Scale…" for the current gauge, then the gauge catalog to switch to another. */
+    /** Items for this card's place in the strip (add, remove), shown after the display choices. */
+    void setCardItems(Supplier<List<JMenuItem>> cardItems) {
+        this.cardItems = cardItems;
+    }
+
+    /** Routes this card's menu edits (display, gauge, scale) through {@code editRecorder}, with a label. */
+    void setEditRecorder(BiConsumer<String, Runnable> editRecorder) {
+        this.editRecorder = editRecorder;
+    }
+
+    /** Display choices, "Scale…" for the current gauge, then the gauge catalog to switch to another. */
     // Package-private so tests drive the same menu users see.
     JPopupMenu createPopupMenu(UIContext uiContext, Consumer<String> onChannelChange) {
         JPopupMenu pm = new JPopupMenu();
+        // indexes the gauge catalog only, so the other items go in afterwards
+        addCatalog(pm, uiContext, gauge -> editRecorder.accept(GAUGE_CHANGED, () -> {
+            // scale settings were chosen for the previous gauge, as on the Gauges tab
+            GaugeScaleOverrides.clear(slot);
+            setChannel(uiContext, gauge.getName());
+            onChannelChange.accept(gauge.getName());
+        }));
+        int index = 0;
+        for (JMenuItem item : createDisplayItems()) {
+            pm.insert(item, index++);
+        }
+        pm.insert(new JPopupMenu.Separator(), index++);
+        List<JMenuItem> cardItems = this.cardItems.get();
+        if (!cardItems.isEmpty()) {
+            for (JMenuItem item : cardItems) {
+                pm.insert(item, index++);
+            }
+            pm.insert(new JPopupMenu.Separator(), index++);
+        }
+        if (gaugeModel != null) {
+            pm.insert(createScaleMenuItem(uiContext), index++);
+            if (pm.getComponentCount() > index) {
+                pm.insert(new JPopupMenu.Separator(), index);
+            }
+        } else if (pm.getComponentCount() == index) {
+            // nothing follows the display choices
+            pm.remove(index - 1);
+        }
+        return pm;
+    }
+
+    /**
+     * Adds the .ini gauge catalog, one submenu per category, and its search field to {@code pm}; picking a
+     * gauge calls {@code onPick}. Adds nothing without an .ini.
+     */
+    static void addCatalog(JPopupMenu pm, UIContext uiContext, Consumer<GaugeModel> onPick) {
         IniFileModel ini = uiContext.iniFileState.getIniFileModel();
-        if (ini != null) {
-            for (String category : ini.getGaugeCategories().keySet()) {
-                JMenu categoryMenu = new JMenu(category);
-                pm.add(categoryMenu);
-                for (GaugeModel gauge : ini.getGaugeCategories().get(category).getGauges()) {
-                    JMenuItem mi = new JMenuItem(GaugeMenuLabel.getTitle(uiContext, gauge));
-                    mi.addActionListener(ev -> {
-                        // scale settings were chosen for the previous gauge, as on the Gauges tab
-                        GaugeScaleOverrides.clear(slot);
-                        setChannel(uiContext, gauge.getName());
-                        onChannelChange.accept(gauge.getName());
-                    });
-                    categoryMenu.add(mi);
-                }
+        if (ini == null) {
+            return;
+        }
+        for (String category : ini.getGaugeCategories().keySet()) {
+            JMenu categoryMenu = new JMenu(category);
+            pm.add(categoryMenu);
+            for (GaugeModel gauge : ini.getGaugeCategories().get(category).getGauges()) {
+                JMenuItem mi = new JMenuItem(GaugeMenuLabel.getTitle(uiContext, gauge));
+                mi.addActionListener(ev -> onPick.accept(gauge));
+                categoryMenu.add(mi);
             }
         }
         if (pm.getSubElements().length > 0) {
-            // indexes the gauge catalog only, so add "Scale…" afterwards
             GaugeMenuSearch.addTo(pm);
         }
-        if (gaugeModel != null) {
-            pm.insert(createScaleMenuItem(uiContext), 0);
-            if (pm.getComponentCount() > 1) {
-                pm.insert(new JPopupMenu.Separator(), 1);
-            }
+    }
+
+    /** One radio item per {@link TextGaugeDisplay}, the current one selected. */
+    private List<JMenuItem> createDisplayItems() {
+        List<JMenuItem> items = new ArrayList<>();
+        ButtonGroup group = new ButtonGroup();
+        for (TextGaugeDisplay choice : TextGaugeDisplay.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(choice.getLabel(), choice == display);
+            item.setToolTipText(displayTooltip(choice));
+            item.addActionListener(e -> editRecorder.accept(TYPE_CHANGED, () -> setDisplay(choice)));
+            group.add(item);
+            items.add(item);
         }
-        return pm;
+        return items;
+    }
+
+    private static String displayTooltip(TextGaugeDisplay choice) {
+        switch (choice) {
+            case TEXT:
+                return "Only the number";
+            case BAR:
+                return "The number over a bar filled by where the value sits in its range";
+            case CURVE:
+                return "The last seconds as a line; the number moves to the title row";
+            default:
+                return "The number over the bar, with the last seconds as a faint line";
+        }
     }
 
     /** "Scale…": the Gauges tab's dialog, replacing the .ini min, max, danger value and decimals of this card. */
@@ -319,7 +517,7 @@ public class TextGauge {
         item.addActionListener(e -> {
             GaugeScaleOverrides overrides = createScaleDialog(uiContext).show(content);
             if (overrides != null) {
-                setScaleOverrides(uiContext, overrides);
+                editRecorder.accept(SCALE_CHANGED, () -> setScaleOverrides(uiContext, overrides));
             }
         });
         return item;

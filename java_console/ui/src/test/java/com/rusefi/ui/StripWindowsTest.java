@@ -1,6 +1,7 @@
 package com.rusefi.ui;
 
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ui.widgets.TextGaugeStrip;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -273,11 +274,74 @@ class StripWindowsTest {
         }
     }
 
+    /** A detached Tuning gauge strip in its window: the window's size is the cards' size. */
+    @Test
+    void detachedGaugeCardsGrowWithTheWindow() throws Exception {
+        TextGaugeStrip[] strip = new TextGaugeStrip[1];
+        StripWindows.Host[] host = new StripWindows.Host[1];
+        JDialog[] dialog = new JDialog[1];
+        int[] heights = new int[2];
+        try {
+            onEdt(() -> {
+                strip[0] = new TextGaugeStrip(new UIContext(), new Node());
+                host[0] = new FakeHost(strip[0].getContent(), null) {
+                    @Override
+                    public void fitWindow(int width) {
+                        strip[0].fitWidth(width);
+                    }
+
+                    @Override
+                    public boolean fillsWindowHeight() {
+                        return true;
+                    }
+                };
+                windows.register(ViewSettings.Strip.TUNING_GAUGES, host[0]);
+                view.setEdge(ViewSettings.Strip.TUNING_GAUGES, ViewSettings.Edge.FLOATING);
+                dialog[0] = windows.getWindowForTests(ViewSettings.Strip.TUNING_GAUGES).getDialogForTests();
+                // two columns of four
+                dialog[0].setSize(380, 300);
+            });
+            // the window's resize events arrive after the block that resized it
+            onEdt(() -> dialog[0].validate());
+            onEdt(() -> {
+                heights[0] = strip[0].getContent().getComponent(0).getHeight();
+                assertTrue(strip[0].getContent().getComponent(0).getWidth() < 200, "two columns");
+                dialog[0].setSize(380, 700);
+            });
+            onEdt(() -> dialog[0].validate());
+            onEdt(() -> {
+                heights[1] = strip[0].getContent().getComponent(0).getHeight();
+                assertTrue(heights[0] > 0);
+                assertTrue(heights[1] > heights[0] + 50,
+                    "the cards share the taller window: " + heights[0] + " -> " + heights[1]);
+                // eight cards in two columns make four rows; the "+" takes no row of its own
+                JComponent content = strip[0].getContent();
+                int bottom = 0;
+                for (Component part : content.getComponents()) {
+                    if (part.isVisible() && part.getWidth() > 60) {
+                        // a card, not the "+" column or a divider
+                        bottom = Math.max(bottom, part.getY() + part.getHeight());
+                    }
+                }
+                assertTrue(bottom >= content.getHeight() - 2, "the last row reaches the bottom of the window");
+            });
+        } finally {
+            onEdt(() -> {
+                if (host[0] != null) {
+                    windows.unregister(ViewSettings.Strip.TUNING_GAUGES, host[0]);
+                }
+                if (strip[0] != null) {
+                    strip[0].destroy();
+                }
+            });
+        }
+    }
+
     private static void onEdt(Runnable test) throws Exception {
         SwingUtilities.invokeAndWait(test);
     }
 
-    private static final class FakeHost implements StripWindows.Host {
+    private static class FakeHost implements StripWindows.Host {
         final JComponent content;
         final StripDragLayer target;
         final AtomicInteger changes = new AtomicInteger();

@@ -166,8 +166,8 @@ public class SensorLiveGraph extends JPanel {
         ButtonGroup mode = new ButtonGroup();
         mode.add(full);
         mode.add(zoom);
-        full.addActionListener(e -> setAutoScale(false));
-        zoom.addActionListener(e -> setAutoScale(true));
+        full.addActionListener(e -> edit(GaugeEditHistory.GRAPH_SCALE_CHANGED, () -> setAutoScale(false)));
+        zoom.addActionListener(e -> edit(GaugeEditHistory.GRAPH_SCALE_CHANGED, () -> setAutoScale(true)));
         scale.add(full);
         scale.add(zoom);
         scale.addSeparator();
@@ -176,6 +176,10 @@ public class SensorLiveGraph extends JPanel {
         lowerValue.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                edit(GaugeEditHistory.GRAPH_SCALE_CHANGED, this::askLower);
+            }
+
+            private void askLower() {
                 if (lowerValue.isSelected()) {
                     String initial = Double.isNaN(customLower) ? "" : Double.toString(customLower);
                     String lower = JOptionPane.showInputDialog("Enter lower value", initial);
@@ -191,6 +195,10 @@ public class SensorLiveGraph extends JPanel {
         upperValue.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                edit(GaugeEditHistory.GRAPH_SCALE_CHANGED, this::askUpper);
+            }
+
+            private void askUpper() {
                 if (upperValue.isSelected()) {
                     String initial = Double.isNaN(customUpper) ? "" : Double.toString(customUpper);
                     String upper = JOptionPane.showInputDialog("Enter upper value", initial);
@@ -213,6 +221,17 @@ public class SensorLiveGraph extends JPanel {
         }
         return pm;
     }
+
+    /** Routes the menu's changes through {@code recorder}, with a label, so they can be undone. */
+    void setEditRecorder(java.util.function.BiConsumer<String, Runnable> recorder) {
+        this.recorder = recorder;
+    }
+
+    private void edit(String label, Runnable change) {
+        recorder.accept(label, change);
+    }
+
+    private java.util.function.BiConsumer<String, Runnable> recorder = (label, change) -> change.run();
 
     static final String FULL_SCALE = "Full scale";
     static final String ZOOM_TO_FIT = "Zoom to readings";
@@ -264,8 +283,10 @@ public class SensorLiveGraph extends JPanel {
             i.addActionListener(new ActionListener() {
                 @Override
                 public void actionPerformed(ActionEvent e) {
-                    period = cp;
-                    config.setProperty(PERIOD, period.getMs());
+                    edit(GaugeEditHistory.GRAPH_PERIOD_CHANGED, () -> {
+                        period = cp;
+                        config.setProperty(PERIOD, period.getMs());
+                    });
                 }
             });
             mi.add(i);
@@ -283,7 +304,7 @@ public class SensorLiveGraph extends JPanel {
                     mi.addActionListener(new ActionListener() {
                         @Override
                         public void actionPerformed(ActionEvent e) {
-                            setSensor(gauge.getName());
+                            edit(GaugeEditHistory.GAUGE_CHANGED, () -> setSensor(gauge.getName()));
                         }
                     });
                     cmi.add(mi);
@@ -301,7 +322,7 @@ public class SensorLiveGraph extends JPanel {
                 mi.addActionListener(new ActionListener() {
                     @Override
                     public void actionPerformed(ActionEvent e) {
-                        setSensor(s.getName());
+                        edit(GaugeEditHistory.GAUGE_CHANGED, () -> setSensor(s.getName()));
                     }
                 });
                 cmi.add(mi);

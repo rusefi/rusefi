@@ -95,12 +95,13 @@ class TuningGaugeStripViewTest {
                 tuning.getContent();
                 JComponent indicators = tuning.getIndicatorStripForTests().getContent();
                 JComponent gauges = tuning.getGaugeStripContentForTests();
-                assertEquals(BoxLayout.X_AXIS, ((BoxLayout) gauges.getLayout()).getAxis(), "a row at the top");
+                // the strip's own layouts: cards share a row's width, or stack in a column
+                assertEquals("RowLayout", gauges.getLayout().getClass().getSimpleName(), "a row at the top");
 
                 context.viewSettings.setEdge(ViewSettings.Strip.TUNING_GAUGES, ViewSettings.Edge.LEFT);
                 SideStripHolderAccess left = new SideStripHolderAccess(tuning.getWestBarForTests(), 0);
                 assertSame(gauges, left.holder.getStrip());
-                assertEquals(BoxLayout.Y_AXIS, ((BoxLayout) gauges.getLayout()).getAxis(), "a column at a side");
+                assertEquals("ColumnLayout", gauges.getLayout().getClass().getSimpleName(), "a column at a side");
                 assertEquals(180, left.holder.getPreferredSize().width);
                 assertEquals(0, tuning.getEastBarForTests().getComponentCount());
 
@@ -122,7 +123,7 @@ class TuningGaugeStripViewTest {
 
                 context.viewSettings.resetLayout();
                 assertSame(tuning.getNorthPanelForTests(), gauges.getParent());
-                assertEquals(BoxLayout.X_AXIS, ((BoxLayout) gauges.getLayout()).getAxis(), "a row again");
+                assertEquals("RowLayout", gauges.getLayout().getClass().getSimpleName(), "a row again");
                 assertEquals(0, tuning.getEastBarForTests().getComponentCount());
             } finally {
                 tuning.destroy();

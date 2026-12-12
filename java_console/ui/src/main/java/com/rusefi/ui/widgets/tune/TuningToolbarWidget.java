@@ -17,6 +17,7 @@ import com.rusefi.tune.xml.Constant;
 import com.rusefi.tune.xml.MsqFactory;
 import com.rusefi.util.RestorePointStore;
 import com.rusefi.ui.UIContext;
+import com.rusefi.ui.UndoTimeline;
 import com.rusefi.ui.basic.LoadTuneHelper;
 import com.rusefi.ui.widgets.JoinedButtons;
 import org.jetbrains.annotations.NotNull;
@@ -135,12 +136,52 @@ public class TuningToolbarWidget {
     private static final class TuneSnapshot {
         final ConfigurationImage main;
         final Map<Integer, ConfigurationImage> secondary;
+        /** [tag:undo_timeline] when this step was made, or moved by undo or redo */
+        final long stamp;
 
-        TuneSnapshot(ConfigurationImage main, Map<Integer, ConfigurationImage> secondary) {
+        TuneSnapshot(ConfigurationImage main, Map<Integer, ConfigurationImage> secondary, long stamp) {
             this.main = main;
             this.secondary = secondary;
+            this.stamp = stamp;
         }
     }
+
+    /** [tag:undo_timeline] Stamp of the edit still being grouped into a step (undoBaseline). */
+    private long pendingStamp = UndoTimeline.NONE;
+    static final String TUNE_CHANGE = "tune change";
+
+    /** [tag:undo_timeline] The tune's history as seen by the shared undo keys. */
+    private final UndoTimeline.Source tuneSource = new UndoTimeline.Source() {
+        @Override
+        public long undoStamp() {
+            if (!undoButton.isEnabled()) {
+                return UndoTimeline.NONE;
+            }
+            if (undoBaseline.get() != null) {
+                return pendingStamp;
+            }
+            TuneSnapshot top = undoStack.peek();
+            return top == null ? UndoTimeline.NONE : top.stamp;
+        }
+
+        @Override
+        public long redoStamp() {
+            TuneSnapshot top = redoStack.peek();
+            return top == null || !redoButton.isEnabled() ? UndoTimeline.NONE : top.stamp;
+        }
+
+        @Override
+        public String undo() {
+            undoButton.doClick(0);
+            return TUNE_CHANGE;
+        }
+
+        @Override
+        public String redo() {
+            redoButton.doClick(0);
+            return TUNE_CHANGE;
+        }
+    };
 
     private final JButton undoButton = undoButton();
     private final JButton redoButton = redoButton();
@@ -283,7 +324,7 @@ public class TuningToolbarWidget {
             }
             ConfigurationImage image = sessionImage.get();
             if (image != null) {
-                redoStack.push(new TuneSnapshot(image, workingSecondary()));
+                redoStack.push(new TuneSnapshot(image, workingSecondary(), uiContext.undoTimeline.stamp()));
             }
             restoreHistory(undoStack.pop());
             String key = currentKey.get();
@@ -308,7 +349,7 @@ public class TuningToolbarWidget {
             }
             ConfigurationImage image = sessionImage.get();
             if (image != null) {
-                undoStack.push(new TuneSnapshot(image, workingSecondary()));
+                undoStack.push(new TuneSnapshot(image, workingSecondary(), uiContext.undoTimeline.stamp()));
             }
             restoreHistory(redoStack.pop());
             String key = currentKey.get();
@@ -323,6 +364,7 @@ public class TuningToolbarWidget {
         // Load Tune after the icon buttons, before the state label
         panel.add(new JoinedButtons(new JButton(loadTuneAction)), 4);
         installUndoKeys(panel, () -> true);
+        uiContext.undoTimeline.register(tuneSource);
 
         // [tag:offline_tune] Refresh the state label whenever offline mode toggles (e.g. Load Tune
         // while disconnected). Edit/discard/burn/connect/disconnect paths call refreshState() directly.
@@ -456,11 +498,11 @@ public class TuningToolbarWidget {
     }
 
     /** [tag:tune_undo_keys] Undo; Cmd is bound too, for Mac. */
-    static final List<KeyStroke> UNDO_KEYS = List.of(
+    public static final List<KeyStroke> UNDO_KEYS = List.of(
         KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z, java.awt.event.InputEvent.CTRL_DOWN_MASK),
         KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z, java.awt.event.InputEvent.META_DOWN_MASK));
     /** [tag:tune_undo_keys] Redo, as in the Gauges layout editor: Ctrl+Y or Ctrl+Shift+Z. */
-    static final List<KeyStroke> REDO_KEYS = List.of(
+    public static final List<KeyStroke> REDO_KEYS = List.of(
         KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Y, java.awt.event.InputEvent.CTRL_DOWN_MASK),
         KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z,
             java.awt.event.InputEvent.CTRL_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK),
@@ -566,22 +608,32 @@ public class TuningToolbarWidget {
             this.active = active;
         }
 
+        /**
+         * [tag:undo_timeline] The history with the most recent step, the tune or a gauge edit; the tune is left
+         * out while a table cell is being typed in or the tune cannot be edited.
+         */
+        private UndoTimeline.Source target() {
+            if (!active.getAsBoolean()) {
+                return null;
+            }
+            boolean tuneAllowed = !isTableCellBeingEdited() && uiContext.getLinkManager().canEditRemoteTune();
+            return uiContext.undoTimeline.next(undo, source -> source != tuneSource || tuneAllowed);
+        }
+
         /** Swing passes the key on when this is false. */
         @Override
         public boolean isEnabled() {
-            if (!active.getAsBoolean() || isTableCellBeingEdited()
-                || !uiContext.getLinkManager().canEditRemoteTune()) {
-                return false;
-            }
-            return (undo ? undoButton : redoButton).isEnabled();
+            return target() != null;
         }
 
         @Override
         public void actionPerformed(ActionEvent e) {
-            if (!isEnabled()) {
+            UndoTimeline.Source source = target();
+            if (source == null) {
                 return;
             }
-            (undo ? undoButton : redoButton).doClick(0);
+            String what = undo ? source.undo() : source.redo();
+            showNote((undo ? "Undid: " : "Redid: ") + what);
         }
     }
 
@@ -1133,7 +1185,7 @@ public class TuningToolbarWidget {
             return;
         }
         flushBeforeNavigate();
-        undoStack.push(new TuneSnapshot(current, workingSecondary()));
+        undoStack.push(new TuneSnapshot(current, workingSecondary(), uiContext.undoTimeline.edited()));
         if (undoStack.size() > MAX_UNDO) {
             undoStack.removeLast();
         }
@@ -1737,7 +1789,7 @@ public class TuningToolbarWidget {
         savedPages = copyPages(savedPages);
         before.forEach(savedPages::putIfAbsent);
         flushBeforeNavigate();
-        undoStack.push(new TuneSnapshot(main, before));
+        undoStack.push(new TuneSnapshot(main, before, uiContext.undoTimeline.edited()));
         if (undoStack.size() > MAX_UNDO) {
             undoStack.removeLast();
         }
@@ -1899,6 +1951,15 @@ public class TuningToolbarWidget {
                 SwingUtilities.invokeLater(() -> errorHandler.accept("Failed to create restore point: " + ex.getMessage()));
             }
         });
+    }
+
+    /** Leaves the shared undo order; the tab that owned this toolbar is gone. */
+    public void destroy() {
+        uiContext.undoTimeline.unregister(tuneSource);
+    }
+
+    UndoTimeline.Source getTuneSourceForTests() {
+        return tuneSource;
     }
 
     /** A short message in place of the toolbar state for a few seconds, e.g. "Restore point created". */
@@ -2385,6 +2446,8 @@ public class TuningToolbarWidget {
     public void onEdit(ConfigurationImage previousSessionImage) {
         editGeneration++;
         undoBaseline.compareAndSet(null, previousSessionImage);
+        // [tag:undo_timeline] the group's newest edit decides its place in the shared order
+        pendingStamp = uiContext.undoTimeline.edited();
         undoCommitTimer.restart();
         updateUndoButtons();
         // [tag:ram_write_mode] in Manual, the edit waits for Write to ECU
@@ -2419,7 +2482,7 @@ public class TuningToolbarWidget {
         undoCommitTimer.stop();
         ConfigurationImage baseline = undoBaseline.getAndSet(null);
         if (baseline != null) {
-            undoStack.push(new TuneSnapshot(baseline, workingSecondary()));
+            undoStack.push(new TuneSnapshot(baseline, workingSecondary(), pendingStamp));
             if (undoStack.size() > MAX_UNDO) undoStack.removeLast();
             redoStack.clear();
             updateUndoButtons();

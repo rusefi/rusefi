@@ -100,7 +100,13 @@ public class TuningPane {
 
         @Override
         public void fitWindow(int width) {
-            gaugeStrip.setColumns(TextGaugeStrip.columnsFor(width));
+            gaugeStrip.fitWidth(width);
+        }
+
+        /** The window's size is the cards' size, and their numbers grow with it. */
+        @Override
+        public boolean fillsWindowHeight() {
+            return true;
         }
 
         @Override
@@ -608,6 +614,8 @@ public class TuningPane {
         ViewSettings.Edge gaugesEdge = uiContext.viewSettings.getEdge(ViewSettings.Strip.TUNING_GAUGES);
         // a detached strip's window chooses its own layout
         if (gaugeStrip != null && gaugesEdge != ViewSettings.Edge.FLOATING) {
+            // the height grip faces the work area
+            gaugeStrip.setGripOnTop(gaugesEdge == ViewSettings.Edge.BOTTOM);
             gaugeStrip.setVertical(gaugesEdge.isSide());
         }
         for (JComponent strip : strips.values()) {
@@ -713,6 +721,7 @@ public class TuningPane {
             gaugeStrip.destroy();
         }
         workspace.destroy();
+        toolbar.destroy();
         uiContext.removeConfigImageListener(unburnedTreeListener);
         indicatorStrip.destroy();
         eventTriggerToken.remove();

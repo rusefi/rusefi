@@ -236,6 +236,21 @@ bound on the Tuning toolbar, its Gauges copy and each detached page window, so
 they act only where the tune is on screen, and the Edit menu only shows them.
 While a setting, cell or axis value is being typed, Ctrl+Z cancels that typing
 first.
+The keys follow one order for the whole console (`UndoTimeline`,
+`[tag:undo_timeline]`): each history (the tune, the Tuning gauge strip, and
+the Gauges tab's right-click changes) stamps its steps from a shared counter, and Ctrl+Z goes to the history whose
+newest step is most recent, Ctrl+Y to the most recently undone step. A new
+change anywhere ends what can be redone. The state line then says what was
+undone ("Undid: tune change"). The toolbar's Undo / Redo buttons and the Edit
+menu still act on the tune alone. The gauge strip (`TextGaugeStrip`) keeps
+whole copies of its settings node as steps (a drag is one step, taken at the
+press) and rebuilds its cards from the copy it restores; its steps count only
+while the strip is on screen. The Gauges tab (`GaugeEditHistory`) keeps a copy
+of one gauge slot per step (which gauge, Display as, Scale…, live graph period
+and scale), found again by the slot's name, and rebuilds only that gauge.
+Anything that renumbers or replaces the slots (arranging, a grid size, a mode
+switch, a loaded or reset layout) clears it; arranging keeps its own layout
+undo. Both copy and compare nodes with `NodeSnapshots`.
 A separate short debounce sends
 a snapshot of the working image to the ECU while connected.
 `BinaryProtocol.uploadChangesWithoutBurn` compares it with the ECU image and

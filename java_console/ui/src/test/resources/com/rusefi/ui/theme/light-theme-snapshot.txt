@@ -141,6 +141,7 @@ Console.Gauge.needle=#ffe53935
 Console.Gauge.progress=#fffce38a
 Console.Gauge.progressStrong=#fff6c445
 Console.Gauge.scale=#ff5f656d
+Console.Gauge.strip.handle=#ffb07800
 Console.Gauge.text=#ff111111
 Console.Gauge.tick=#ff9aa0a6
 Console.Gauge.track=#ffe3e5e8

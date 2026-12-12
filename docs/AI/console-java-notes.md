@@ -55,8 +55,85 @@ The indicator strip has one position for both tabs, although each tab owns its o
   that tab to keep polling while it is hidden. It waits for the owner frame to show, so a strip left
   detached does not open an ownerless window during start-up. A tab must unregister in `destroy()`;
   a rebuilt tab then takes over the window. Window tests need a display and skip on headless CI.
+  Being non-focusable, it never receives keys: Ctrl+Z / Ctrl+Y while using a detached strip reach the
+  main window's undo bindings, which is why the strip needs no key bindings of its own.
 - Painting a window into a `BufferedImage` can measure small text wider than the screen does, so a
   label may look clipped in such a capture while it fits on screen; check with a `Robot` capture.
+
+### Tuning gauge strip card display
+
+Each `TextGauge` card in the Tuning strip shows one `TextGaugeDisplay`: Combined (number, fill
+bar and faint history line), Text, Bar, or Curve. Users pick it from the card's right-click menu,
+and it is saved as the `display` property of the card's slot node. A missing or unknown key reads
+as Combined. `LiveValueTrace.paint` takes a switch for each layer. A Curve card draws the history
+line bold in its zone colour and moves the number into the title row. Its body keeps a blank line
+the height of the large number, and the title-row number uses the units label's font size. Both
+keep every card the same height: in a row, the tallest card's preferred height sets the strip's
+height, so one card switched to Curve must not change it.
+
+The strip holds 1 to 16 cards, added from the faint "+" tile at its end or with a card's "Add gauge
+after…" and taken out with "Remove gauge". `TextGaugeStrip` keeps each card's settings in its slot
+node, `gauge_<id>`, and lists the ids in strip order in the strip node's `slots` property. Without
+that property the strip has slots 0 to 7, the fixed eight from before. Removing a card clears its
+slot node, and an added card takes the lowest free id, so it never inherits a removed card's scale
+or display. Because the list keeps the order, reordering changes only `slots`. A detached strip's
+window calls `fitWidth`, which remembers the width so adding or removing a card refits the grid.
+
+A card moves by a left-button drag on it. It lifts only after `DRAG_THRESHOLD` px, so a click or
+the right-click menu never moves it. The strip panel's `paintChildren` fades the lifted card and
+draws the drop line. `dropIndexAt` goes by height alone in a column, and in reading order in a row
+or grid. Releasing off the strip cancels. The strip's own move grip is a separate glass-pane
+button in `StripDragLayer`, so the two drags do not compete.
+
+In a row (top or bottom edge) the strip uses its own `RowLayout`. The dividers between cards
+(`GAP` px wide), the gap before the "+" and the "+" keep their widths, and the cards share the rest
+by each slot's `weight` (default 1), so the row always fills the strip. Dragging a divider moves
+weight between its two cards only, and neither card gets narrower than `MIN_CARD_WIDTH`. The
+`HeightGrip` runs along the edge facing the work area: the bottom for a top strip, the top for a
+bottom strip (`setGripOnTop`, set by `TuningPane.placeStrips`). It sets the strip node's `height`,
+which is never below the cards' usual height and is dropped when it returns to it.
+`TextGauge.fitHeight` grows only the large number, up to `MAX_VALUE_SCALE`. Its
+`getNaturalHeight` measures the card with the number at its usual font, so a grown number never
+raises the floor.
+
+In a column (a side edge, or a detached window too narrow for two columns) `ColumnLayout` stacks
+the cards at full width. A divider under each card, the last one included, sets that card's own
+height (`columnHeight` on its slot). The side strip scrolls, so the cards do not share a fixed
+total. A column has no `HeightGrip`, and the row's `height` and a card's `columnHeight` are kept
+apart. In a detached grid (`GridCardsLayout`) the window size sets the row height: the rows share
+it equally, and each card refits its number when its own cell changes size. Cards built anew
+(undo, add) get their cell only after the window's last resize, so a strip-level resize listener
+alone leaves their numbers at the smallest size. The grid's preferred height uses each card's
+`getNaturalHeight()`, never its current preferred height: the window lays the strip out at its
+preferred height once that reaches the viewport, so a grown number would raise the cells and grow
+again until the number's size cap. Within a row the cards share the
+width by the same `weight` as a docked row, with a divider between neighbours on that row. The
+divider after a row's last card is hidden, because the next card starts the next row.
+
+The detached grid's lines are the user's. Dragging a card onto a line puts it there. The bottom
+band of a line, a fifth of its height and at most 24 px, starts a new line below it and shows a
+horizontal drop line. An emptied line disappears. The lines are saved as card counts in strip
+order in the strip node's `windowLines` (for example `7,1`); `add` and `remove` adjust the count of
+the affected line. Without saved lines, or when a saved line no longer fits the window at
+`MIN_CARD_WIDTH`, the lines follow the width, but the saved lines are kept for a wider window. The
+right-click item "Automatic lines" forgets them. Docked rows and columns ignore `windowLines`.
+
+The large number fits the card's width as well as its height: `TextGauge.fitValueFont` sizes it
+for the widest of the shown value and the scale's ends, down to `MIN_VALUE_SCALE`. A tall, narrow
+card therefore shrinks the number rather than cutting it to "1…". The "+" is never a grid cell: it runs the full
+height in a slim column at the right. As a ninth cell it would wrap into a row of its own, which
+the cards would then share the window's height with. For that, the gauge host's
+`StripWindows.Host.fillsWindowHeight` puts the strip in the window's centre, and
+`FloatingStripWindow`'s scrollable area tracks the viewport height while the strip fits. Otherwise
+the strip would sit at its preferred height at the top and a taller window would not reach the
+cards. The indicator strip keeps the default: its own height, scrolling when longer. Window tests
+must resize in one EDT task and measure in a later one, because the window's resize event, which
+refits the layout, is delivered in between.
+
+The drop line, dividers, height grip and the hovered "+" use the `Console.Gauge.strip.handle`
+theme colour, not `progressStrong`. The light theme's gold is too faint on a white card for a 2 to
+3 px line, so the light value is a deeper `#b07800`, about 3.6:1 on white. A Curve card's bold
+line uses the live graph's `graph.line` and `graph.warningLine` colours for the same reason.
 
 ### Indicator strip filter ("Only active & recent changes")
 
@@ -335,7 +412,10 @@ height; re-evaluate after ancestor resize/layout as well as local resize.
 - Window-wide keys (`WHEN_IN_FOCUSED_WINDOW`) fire only while their host component is showing, so binding
   a key on a toolbar ties it to the tab showing that toolbar. Swing passes the key on to the next binding when
   the bound `Action.isEnabled()` returns false; tune Undo / Redo (`[tag:tune_undo_keys]`) uses this to leave
-  Ctrl+Z to the Gauges arrange mode and to do nothing when there is nothing to undo.
+  Ctrl+Z to the Gauges arrange mode and to do nothing when there is nothing to undo. The arrange overlay
+  (`FreeGaugeArea.Editor`) binds the same keys window-wide too, besides its focused key listener. It is in
+  the window only while arranging, popped-out gauge window included, so layout undo works whatever has
+  focus, for example a toolbar field.
 - A `JTable` with `autoStartsEdit` (the default) opens a cell editor for any unbound key, Ctrl combinations
   included, and consumes it, so a window-wide Ctrl key never arrives while the table has focus. Either set
   `JTable.autoStartsEdit` to false (TuningTableView) or let the key through in `processKeyBinding` (CurveWidget).

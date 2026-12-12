@@ -100,6 +100,38 @@ class FreeGaugeAreaTest {
         });
     }
 
+    /**
+     * While arranging, Ctrl+Z / Ctrl+Y reach the layout from anywhere in the window: the tune's own keys stand
+     * down then, so a toolbar field with focus must not swallow them.
+     */
+    @Test
+    void layoutUndoKeysWorkWhateverHasFocus() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            FreeGaugeArea.Editor editor = area.getEditor();
+            mouse(editor, MouseEvent.MOUSE_PRESSED, 100, 100);
+            mouse(editor, MouseEvent.MOUSE_DRAGGED, 140, 100);
+            mouse(editor, MouseEvent.MOUSE_RELEASED, 140, 100);
+            assertBounds(0.10, 0, 0.5, 1, GaugeLayout.getBounds(config.getChild("free_0")), "dragged");
+
+            InputMap windowKeys = editor.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+            for (KeyStroke key : com.rusefi.ui.widgets.tune.TuningToolbarWidget.UNDO_KEYS) {
+                assertEquals(FreeGaugeArea.LAYOUT_UNDO, windowKeys.get(key), key + " undoes the layout window-wide");
+            }
+            for (KeyStroke key : com.rusefi.ui.widgets.tune.TuningToolbarWidget.REDO_KEYS) {
+                assertEquals(FreeGaugeArea.LAYOUT_REDO, windowKeys.get(key), key + " redoes the layout window-wide");
+            }
+            editor.getActionMap().get(FreeGaugeArea.LAYOUT_UNDO).actionPerformed(null);
+            assertBounds(0, 0, 0.5, 1, GaugeLayout.getBounds(config.getChild("free_0")), "undone");
+            editor.getActionMap().get(FreeGaugeArea.LAYOUT_REDO).actionPerformed(null);
+            assertBounds(0.10, 0, 0.5, 1, GaugeLayout.getBounds(config.getChild("free_0")), "redone");
+
+            panel.getDoneEditingButton().doClick(0);
+            assertNull(editor.getParent(), "outside arranging the overlay, and with it these keys, is gone");
+        });
+    }
+
     @Test
     void undoRedoAndResetWhileArranging() throws Exception {
         Node config = twoColumnGrid();

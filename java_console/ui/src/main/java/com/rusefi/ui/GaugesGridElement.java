@@ -35,6 +35,8 @@ public class GaugesGridElement {
     private final Node config;
     private final String gaugeName;
     private volatile boolean destroyed;
+    /** Records this slot's right-click changes for undo ([tag:undo_timeline]). */
+    private GaugeEditHistory.Recorder recorder = GaugeEditHistory.Recorder.NONE;
 
     private GaugesGridElement(UIContext uiContext, Node config, String gaugeName) {
         this.uiContext = uiContext;
@@ -47,8 +49,10 @@ public class GaugesGridElement {
         wrapper.setLayout(new BorderLayout());
 
         // One graph per slot: an RPM graph is its own slot when wanted.
-        addLiveGraph(new SensorLiveGraph(uiContext, config.getChild("top"), config.getProperty(GAUGE_TYPE),
-            createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH)));
+        SensorLiveGraph graph = new SensorLiveGraph(uiContext, config.getChild("top"), config.getProperty(GAUGE_TYPE),
+            createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH));
+        graph.setEditRecorder((label, change) -> recorder.record(config, label, change));
+        addLiveGraph(graph);
         // Lay the graphs out now, as the round gauge path does; otherwise they stay zero-sized
         // until some later layout pass and the empty graph appears with a delay.
         wrapper.doLayout();
@@ -62,7 +66,8 @@ public class GaugesGridElement {
         wrapper.add(graph, BorderLayout.CENTER);
     }
 
-    private void rebuild() {
+    /** Builds the gauge again from the slot's settings, as undo put them back. */
+    void rebuild() {
         if (destroyed) {
             return;
         }
@@ -88,9 +93,11 @@ public class GaugesGridElement {
         SensorGauge.GaugeChangeListener gaugeChangeListener = new SensorGauge.GaugeChangeListener() {
             @Override
             public void onSensorChange(String gaugeName) {
-                config.setProperty(GAUGE_TYPE, gaugeName);
-                // Scale settings were chosen for the previous channel.
-                GaugeScaleOverrides.clear(config);
+                recorder.record(config, GaugeEditHistory.GAUGE_CHANGED, () -> {
+                    config.setProperty(GAUGE_TYPE, gaugeName);
+                    // Scale settings were chosen for the previous channel.
+                    GaugeScaleOverrides.clear(config);
+                });
             }
         };
 
@@ -130,8 +137,10 @@ public class GaugesGridElement {
     }
 
     void setScaleOverrides(GaugeScaleOverrides overrides) {
-        overrides.writeTo(config);
-        rebuild();
+        recorder.record(config, GaugeEditHistory.SCALE_CHANGED, () -> {
+            overrides.writeTo(config);
+            rebuild();
+        });
     }
 
     /** "Display as" submenu with the current presentation checked. */
@@ -152,10 +161,21 @@ public class GaugesGridElement {
         if (kind == getDisplayKind()) {
             return;
         }
-        wrapper.removeAllChildrenAndListeners();
-        config.setProperty(DISPLAY, kind.getKey());
-        config.setBoolProperty(IS_LIVE_GRAPH, kind == GaugeDisplayKind.LIVE_GRAPH);
-        rebuild();
+        recorder.record(config, GaugeEditHistory.TYPE_CHANGED, () -> {
+            wrapper.removeAllChildrenAndListeners();
+            config.setProperty(DISPLAY, kind.getKey());
+            config.setBoolProperty(IS_LIVE_GRAPH, kind == GaugeDisplayKind.LIVE_GRAPH);
+            rebuild();
+        });
+    }
+
+    void setEditRecorder(GaugeEditHistory.Recorder recorder) {
+        this.recorder = recorder;
+    }
+
+    /** True for the element showing {@code slot}. */
+    boolean shows(Node slot) {
+        return slot.getConfig() == config.getConfig();
     }
 
     public JPanelWithListener getContent() {

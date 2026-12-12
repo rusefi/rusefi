@@ -139,6 +139,16 @@ public class LiveValueTrace {
      * {@code track} paints the unfilled part too (null leaves the caller's background).
      */
     public void paint(Graphics2D graphics, Rectangle area, Color track, Color lineColor) {
+        paint(graphics, area, track, lineColor, true, true, false);
+    }
+
+    /**
+     * Paints only the layers asked for. {@code boldLine} draws the history as the card's main content (a
+     * Curve strip card): opaque, thicker and in the zone's colour, with {@code lineColor} ignored; with
+     * {@code boldLine} false the faint background line is drawn.
+     */
+    public void paint(Graphics2D graphics, Rectangle area, Color track, Color lineColor,
+                      boolean showFill, boolean showLine, boolean boldLine) {
         if (!hasRange()) {
             return;
         }
@@ -150,26 +160,40 @@ public class LiveValueTrace {
                 g.fill(area);
             }
             double fraction = fraction();
-            if (Double.isFinite(fraction) && fraction > 0) {
+            if (showFill && Double.isFinite(fraction) && fraction > 0) {
                 CircularGauge.Zone zone = zone();
                 g.setColor(zone == CircularGauge.Zone.DANGER ? GaugeStyle.dangerFill()
                     : zone == CircularGauge.Zone.WARNING ? GaugeStyle.warningFill() : GaugeStyle.progress());
                 g.fillRect(area.x, area.y, (int) Math.round(area.width * fraction), area.height);
             }
-            paintHistory(g, area, lineColor);
+            if (showLine) {
+                paintHistory(g, area, boldLine ? zoneLineColor() : lineColor, boldLine);
+            }
         } finally {
             g.dispose();
         }
     }
 
+    /**
+     * A bold line's colour: the live graph's, so it reads on a light card too, or its warning or danger
+     * colour while the value is in that zone.
+     */
+    Color zoneLineColor() {
+        CircularGauge.Zone zone = zone();
+        return zone == CircularGauge.Zone.DANGER ? GaugeStyle.danger()
+            : zone == CircularGauge.Zone.WARNING ? GaugeStyle.graphWarningLine() : GaugeStyle.graphLine();
+    }
+
     /** Right-aligned to the newest sample, scaled by {@link #historyScale}, faint enough to keep text readable. */
-    private void paintHistory(Graphics2D g, Rectangle area, Color lineColor) {
+    private void paintHistory(Graphics2D g, Rectangle area, Color lineColor, boolean bold) {
         if (historySize < 2) {
             return;
         }
-        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, HISTORY_ALPHA));
+        if (!bold) {
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, HISTORY_ALPHA));
+        }
         g.setColor(lineColor);
-        g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setStroke(new BasicStroke(bold ? 2f : 1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         long newest = historyTimes[(historyStart + historySize - 1) % HISTORY_CAPACITY];
         double inset = 2;
         double height = area.height - 2 * inset;

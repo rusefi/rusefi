@@ -13,7 +13,10 @@ import com.rusefi.ui.UIContext;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.SwingUtilities;
+import java.awt.Component;
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -74,8 +77,9 @@ class TextGaugeTraceTest {
         Node slot = new Node();
         TextGauge gauge = new TextGauge(uiContext, "afr1Gauge", slot, name -> { });
         try {
+            // after the four display choices and their separator
             assertEquals(TextGauge.SCALE, ((JMenuItem) gauge.createPopupMenu(uiContext, name -> { })
-                .getComponent(0)).getText());
+                .getComponent(TextGaugeDisplay.values().length + 1)).getText());
 
             gauge.setScaleOverrides(uiContext, new GaugeScaleOverrides(10.0, 20.0, 18.0, null));
             gauge.getTraceForTests().add(15);
@@ -129,12 +133,102 @@ class TextGaugeTraceTest {
     }
 
     @Test
+    void displayChoiceIsKeptOnTheSlotAndStartsAsCombined() {
+        UIContext uiContext = withAfrGauge();
+        Node slot = new Node();
+        TextGauge gauge = new TextGauge(uiContext, "afr1Gauge", slot, name -> { });
+        try {
+            assertEquals(TextGaugeDisplay.COMBINED, gauge.getDisplay());
+            JPopupMenu menu = gauge.createPopupMenu(uiContext, name -> { });
+            JRadioButtonMenuItem combined = (JRadioButtonMenuItem) menu.getComponent(0);
+            assertEquals("Combined", combined.getText());
+            assertTrue(combined.isSelected());
+
+            ((JRadioButtonMenuItem) menu.getComponent(TextGaugeDisplay.CURVE.ordinal())).doClick();
+            assertEquals(TextGaugeDisplay.CURVE, gauge.getDisplay());
+            assertEquals("curve", slot.getProperty(TextGauge.DISPLAY, null));
+            assertTrue(((JRadioButtonMenuItem) gauge.createPopupMenu(uiContext, name -> { })
+                .getComponent(TextGaugeDisplay.CURVE.ordinal())).isSelected());
+        } finally {
+            gauge.destroy();
+        }
+
+        TextGauge restored = new TextGauge(uiContext, "afr1Gauge", slot, name -> { });
+        try {
+            assertEquals(TextGaugeDisplay.CURVE, restored.getDisplay());
+        } finally {
+            restored.destroy();
+        }
+    }
+
+    @Test
+    void curveCardKeepsShowingTheNumberAndTheStripHeight() {
+        UIContext uiContext = withAfrGauge();
+        TextGauge gauge = new TextGauge(uiContext, "afr1Gauge", new Node(), name -> { });
+        try {
+            int combinedHeight = gauge.getContent().getPreferredSize().height;
+            gauge.showValueForTests(14.7, 0);
+            gauge.setDisplay(TextGaugeDisplay.CURVE);
+            assertEquals("14.70", gauge.getShownValueForTests());
+            gauge.showValueForTests(15.1, 100);
+            assertEquals("15.10", gauge.getShownValueForTests());
+            assertEquals(combinedHeight, gauge.getContent().getPreferredSize().height);
+
+            gauge.setDisplay(TextGaugeDisplay.TEXT);
+            assertEquals("15.10", gauge.getShownValueForTests());
+        } finally {
+            gauge.destroy();
+        }
+    }
+
+    @Test
+    void aNarrowTallCardShrinksTheNumberInsteadOfCuttingIt() {
+        UIContext uiContext = withAfrGauge();
+        TextGauge gauge = new TextGauge(uiContext, "afr1Gauge", new Node(), name -> { });
+        try {
+            gauge.showValueForTests(14.7, 0);
+            javax.swing.JPanel card = gauge.getContent();
+            card.setSize(300, 200);
+            card.doLayout();
+            gauge.fitHeight(200);
+            float wide = gauge.getValueFontSizeForTests();
+            assertTrue(wide > 20, "a big card grows the number");
+
+            card.setSize(90, 200);
+            card.doLayout();
+            gauge.fitHeight(200);
+            assertTrue(gauge.getValueFontSizeForTests() < wide, "a narrow card holds it back");
+            java.awt.Insets insets = card.getInsets();
+            java.awt.FontMetrics metrics = card.getFontMetrics(card.getFont().deriveFont(java.awt.Font.BOLD,
+                gauge.getValueFontSizeForTests()));
+            // the scale's widest end, 19.40, fits the card
+            assertTrue(metrics.stringWidth("19.40") <= 90 - insets.left - insets.right,
+                "fits without an ellipsis");
+        } finally {
+            gauge.destroy();
+        }
+    }
+
+    @Test
+    void unknownDisplayKeyFallsBackToCombined() {
+        assertEquals(TextGaugeDisplay.COMBINED, TextGaugeDisplay.lookup("nonsense"));
+        for (TextGaugeDisplay display : TextGaugeDisplay.values()) {
+            assertEquals(display, TextGaugeDisplay.lookup(display.getKey()));
+        }
+    }
+
+    @Test
     void noScaleItemForAGaugeTheIniDoesNotKnow() {
         UIContext uiContext = new UIContext();
         uiContext.iniFileState.setIniFileModelForTest(mock(IniFileModel.class));
         TextGauge gauge = new TextGauge(uiContext, "noSuchGauge", new Node(), name -> { });
         try {
-            assertEquals(0, gauge.createPopupMenu(uiContext, name -> { }).getComponentCount());
+            // only the display choices
+            JPopupMenu menu = gauge.createPopupMenu(uiContext, name -> { });
+            assertEquals(TextGaugeDisplay.values().length, menu.getComponentCount());
+            for (Component item : menu.getComponents()) {
+                assertNotEquals(TextGauge.SCALE, ((JMenuItem) item).getText());
+            }
         } finally {
             gauge.destroy();
         }

@@ -22,7 +22,7 @@ final class FloatingStripWindow {
     private final ViewSettings view;
     private final ViewSettings.Strip strip;
     private final JDialog dialog;
-    private final JPanel stripArea = new StripArea();
+    private final StripArea stripArea = new StripArea();
     private final JComponent titleBar;
     private JLabel hint;
     private JComponent closeButton;
@@ -167,7 +167,8 @@ final class FloatingStripWindow {
         if (this.host != host || host.getStripContent().getParent() != stripArea) {
             this.host = host;
             stripArea.removeAll();
-            stripArea.add(host.getStripContent(), BorderLayout.NORTH);
+            stripArea.setFillsHeight(host.fillsWindowHeight());
+            stripArea.add(host.getStripContent(), host.fillsWindowHeight() ? BorderLayout.CENTER : BorderLayout.NORTH);
             stripArea.revalidate();
             stripArea.repaint();
             fitLayout();
@@ -260,6 +261,8 @@ final class FloatingStripWindow {
 
     /** The strip, as wide as the window, so the indicator chips wrap to its width. */
     private static final class StripArea extends JPanel implements Scrollable {
+        private boolean fillsHeight;
+
         StripArea() {
             super(new BorderLayout());
             setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
@@ -285,9 +288,15 @@ final class FloatingStripWindow {
             return true;
         }
 
+        void setFillsHeight(boolean fillsHeight) {
+            this.fillsHeight = fillsHeight;
+        }
+
+        /** A strip that fills the window takes the whole height while it fits, and scrolls once it no longer does. */
         @Override
         public boolean getScrollableTracksViewportHeight() {
-            return false;
+            return fillsHeight && getParent() instanceof JViewport
+                && getParent().getHeight() > getPreferredSize().height;
         }
     }
 
