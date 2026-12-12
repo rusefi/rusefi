@@ -38,16 +38,20 @@ print_diagnostics() {
 # Succeeds when the package index can satisfy the request: every requested
 # package has an install candidate, or without packages an Ubuntu archive is loaded.
 index_is_usable() {
-    local package missing=()
+    # Capture apt-cache output before matching: under "pipefail", "grep -q" exits
+    # on the first match and apt-cache then dies of SIGPIPE, failing the pipeline.
+    local package policy missing=()
     if ((${#packages[@]} == 0)); then
-        if apt-cache policy | grep -q 'o=Ubuntu'; then
+        policy="$(apt-cache policy)" || true
+        if grep -q 'o=Ubuntu' <<<"$policy"; then
             return 0
         fi
         echo "APT update loaded no Ubuntu archive index" >&2
         return 1
     fi
     for package in "${packages[@]}"; do
-        if ! apt-cache policy "$package" | grep -Eq '^ +Candidate: [^(]'; then
+        policy="$(apt-cache policy "$package")" || true
+        if ! grep -Eq '^ +Candidate: [^(]' <<<"$policy"; then
             missing+=("$package")
         fi
     done
