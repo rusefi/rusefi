@@ -22,8 +22,7 @@ packages=(
 )
 
 if [[ "$ci_download" == true ]]; then
-    bash "$(dirname "${BASH_SOURCE[0]}")/add-ubuntu-latest-apt-mirrors.sh" "${packages[@]}"
-    apt-get --no-download install -y "${packages[@]}"
+    bash "$(dirname "${BASH_SOURCE[0]}")/apt-install.sh" "${packages[@]}"
 else
     # Retry transient download failures, but fail setup if installation still fails.
     apt-get -o Acquire::Retries=3 install -y "${packages[@]}"

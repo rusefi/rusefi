@@ -30,6 +30,7 @@ if [[ "$EVENT_NAME" == pull_request ]]; then
 			':(top,exclude).github/workflows/build-firmware.yaml' \
 			':(top,exclude)firmware/bin/generate_matrix.sh' \
 			':(top,exclude)misc/actions/add-ubuntu-latest-apt-mirrors.sh' \
+			':(top,exclude)misc/actions/apt-install.sh' \
 			':(top,exclude)misc/actions/ubuntu-install-tools.sh'; then
 			PR_UAEFI_ONLY=true
 		fi
