@@ -13,6 +13,8 @@ Use `capture_engine_sniffer` for a Digital Sniffer snapshot with parsed crank/ca
 | `:mcp_ecu` | stdio JSON-RPC | Lua scripts, ECU messages/live data, engine sniffer (`capture_engine_sniffer`), host data logging with embedded tunes, offline tune extraction (`extract_tune_from_log`), SD mount control (`mount_to_ecu`, `mount_to_pc`), fresh board/universal bundle downloads (`download_bundle`), OpenBLT updates with configuration migration (`update_firmware`) |
 | `:mcp_can` | stdio JSON-RPC | Read-only CAN bus sniffing via PCAN or built-in SLCAN |
 
+`:mcp_ecu` is also packaged in the bundle's `console/rusefi_console.jar`. In the Console, **Tools > Switch to MCP mode** releases the ECU and shows the MCP client config which starts the server from that jar.
+
 #### .ini file resolution
 
 When the MCP Lua server (or the console UI) connects to an ECU it obtains a **signature** string, e.g. `rusEFI master.2026.06.07.purple-gateway.753206531`. The numeric suffix (`753206531`) is the **signature hash**. An `.ini` file matching that hash is required before the connection can proceed.

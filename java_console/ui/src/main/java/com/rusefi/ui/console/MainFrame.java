@@ -2,6 +2,8 @@ package com.rusefi.ui.console;
 
 import com.rusefi.ui.widgets.QuickAssist;
 import com.rusefi.ui.canproxy.CanProxyMode;
+import com.rusefi.ui.mcp.McpClientConfig;
+import com.rusefi.ui.mcp.McpMode;
 import com.rusefi.ui.MessagesPane;
 import com.rusefi.ui.widgets.TuningIcons;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
@@ -294,6 +296,10 @@ public class MainFrame {
     /** [tag:can_tcp_proxy] shown while the ECU is connected through a CAN adapter */
     private final JMenuItem canProxyItem = new JMenuItem(CAN_PROXY_TEXT);
     private CanProxyMode canProxyMode;
+    static final String MCP_MODE_TEXT = "Switch to MCP mode";
+    /** [tag:mcp_mode] shown while an ECU is connected */
+    private final JMenuItem mcpModeItem = new JMenuItem(MCP_MODE_TEXT);
+    private McpMode mcpMode;
 
     public final ConnectionStatusLogic.Listener listener;
 
@@ -546,6 +552,8 @@ public class MainFrame {
         toolsMenu.setMnemonic(KeyEvent.VK_T);
         canProxyItem.setToolTipText("Stop tuning here and let TunerStudio reach the CAN ECU through a local TCP port");
         canProxyItem.addActionListener(e -> startCanProxy());
+        mcpModeItem.setToolTipText("Stop tuning here and let an AI assistant reach the ECU through the bundled MCP server");
+        mcpModeItem.addActionListener(e -> startMcpMode());
         menuBar.add(toolsMenu);
         rebuildToolsMenu();
 
@@ -720,6 +728,7 @@ public class MainFrame {
             toolsMenu.add(item);
         }
         toolsMenu.add(canProxyItem);
+        toolsMenu.add(mcpModeItem);
         if (OsUtil.isWindows()) {
             if (!toolTabItems.isEmpty()) {
                 toolsMenu.addSeparator();
@@ -735,7 +744,12 @@ public class MainFrame {
         boolean available = CanProxyMode.isAvailable(linkManager.getLastTriedPort(),
             ConnectionStatusLogic.INSTANCE.isConnected()) && !consoleUI.uiContext.isRemoteOperator();
         canProxyItem.setVisible(available || canProxyMode != null);
-        canProxyItem.setEnabled(available && canProxyMode == null && toolTabsAllowed);
+        canProxyItem.setEnabled(available && canProxyMode == null && mcpMode == null && toolTabsAllowed);
+        // [tag:mcp_mode] offered for any connected ECU
+        boolean mcpAvailable = McpMode.isAvailable(linkManager.getLastTriedPort(),
+            ConnectionStatusLogic.INSTANCE.isConnected()) && !consoleUI.uiContext.isRemoteOperator();
+        mcpModeItem.setVisible(mcpAvailable || mcpMode != null);
+        mcpModeItem.setEnabled(mcpAvailable && mcpMode == null && canProxyMode == null && toolTabsAllowed);
         boolean anyItem = false;
         for (Component item : toolsMenu.getMenuComponents()) {
             anyItem |= item instanceof JMenuItem && item.isVisible();
@@ -775,13 +789,7 @@ public class MainFrame {
 
             @Override
             public Runnable suspendScanning() {
-                com.rusefi.PortScanner scanner = consoleUI.getConnectivityContext().getPortScanner();
-                try {
-                    scanner.suspend().await(30, java.util.concurrent.TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                return scanner::resume;
+                return suspendPortScanning();
             }
 
             @Override
@@ -794,6 +802,66 @@ public class MainFrame {
         });
         if (canProxyMode == null) {
             JOptionPane.showMessageDialog(frame.getFrame(), "Close the page which covers the tabs before starting the proxy.");
+        }
+        updateCanProxyItem();
+    }
+
+    private Runnable suspendPortScanning() {
+        com.rusefi.PortScanner scanner = consoleUI.getConnectivityContext().getPortScanner();
+        try {
+            scanner.suspend().await(30, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return scanner::resume;
+    }
+
+    private void startMcpMode() {
+        // [tag:ram_write_mode] MCP mode disconnects the console: unwritten tune values first
+        consoleUI.uiContext.confirmUnwrittenChanges("switch to MCP mode", this::startMcpModeNow);
+    }
+
+    private void startMcpModeNow() {
+        LinkManager linkManager = consoleUI.uiContext.getLinkManager();
+        String port = linkManager.getLastTriedPort();
+        if (mcpMode != null || canProxyMode != null
+            || !McpMode.isAvailable(port, ConnectionStatusLogic.INSTANCE.isConnected())) {
+            return;
+        }
+        int choice = JOptionPane.showConfirmDialog(frame.getFrame(),
+            "Tuning here stops in MCP mode: " + UiProperties.getDisplayName()
+                + " disconnects from the ECU so that the MCP server started by your AI assistant can use it.\n"
+                + "Changes which are not burned stay in ECU memory only. Switch to MCP mode?",
+            MCP_MODE_TEXT, JOptionPane.OK_CANCEL_OPTION);
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+        mcpMode = McpMode.start(port, supportPairingHost, new McpMode.Environment() {
+            @Override
+            public void disconnectEcu() {
+                linkManager.disconnect();
+            }
+
+            @Override
+            public void reconnectEcu(String ecuPort) {
+                linkManager.execute(() -> linkManager.reconnect(ecuPort));
+            }
+
+            @Override
+            public Runnable suspendScanning() {
+                return suspendPortScanning();
+            }
+
+            @Override
+            public String clientConfig(String ecuPort) {
+                return McpClientConfig.forThisConsole(ecuPort);
+            }
+        }, () -> {
+            mcpMode = null;
+            updateCanProxyItem();
+        });
+        if (mcpMode == null) {
+            JOptionPane.showMessageDialog(frame.getFrame(), "Close the page which covers the tabs before switching to MCP mode.");
         }
         updateCanProxyItem();
     }

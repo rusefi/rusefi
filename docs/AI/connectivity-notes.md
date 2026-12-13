@@ -9,6 +9,15 @@ rusEFI provides two MCP (Model Context Protocol) servers for LLM-driven tooling 
 - **`:mcp_ecu`** (`java_console/mcp_ecu`) — `EcuMcpServer`: connect to an ECU, upload/download Lua scripts, send commands, and capture ECU messages. Entry point: `com.rusefi.mcp.EcuMcpServer`.
 - **`:mcp_can`** (`java_console/mcp_can`) — `CanSnifferMcp`: read-only CAN bus sniffing via PCAN (default) or built-in SLCAN (`--backend slcan`, optional `--port`), with connect, read packets, wait for packet, and status tools. Entry point: `com.rusefi.mcp.CanSnifferMcp`.
 
+`:ui` depends on `:mcp_ecu`, so `rusefi_console.jar` in every bundle contains `EcuMcpServer`; `:mcp_can`
+is not packaged. The server is a stdio process started by the MCP client and needs the ECU port for
+itself. Tools > Switch to MCP mode (`McpMode`, `[tag:mcp_mode]`, offered for any connected ECU) follows
+the CAN proxy mode: `LinkManager.disconnect()`, suspended port scanner, `McpModePanel` through the
+full-screen host, and `LinkManager.reconnect(port)` on return. The panel shows the `mcpServers` entry
+from `McpClientConfig`: the running JVM's `java`, `-cp <console jar> com.rusefi.mcp.EcuMcpServer --port
+<port>`, with `java.library.path` set to the jar's folder for the PCAN libraries. The entry bypasses
+`Launcher`, which prints to stdout and would corrupt the JSON-RPC stream.
+
 ## Serial Connectivity
 
 `LinkManager.close()` disconnects but is also used before reconnecting the same
