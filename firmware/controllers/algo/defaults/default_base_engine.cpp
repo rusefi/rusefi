@@ -12,6 +12,8 @@
 
 #if EFI_ALTERNATOR_CONTROL
 static void setDefaultAlternatorParameters() {
+	setLinearCurve(config->alternatorVoltageTargetLoadBins, 20, 110, 1);
+	setLinearCurve(config->alternatorVoltageTargetRpmBins, 1000, 7000, 1);
 	setTable(config->alternatorVoltageTargetTable, 14);
 
 	engineConfiguration->alternatorControl.offset = 0;
