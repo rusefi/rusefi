@@ -534,3 +534,12 @@ Installed launchers use `installation.properties` and bypass the default launche
 lookup, so they do not necessarily preload the same classes as extracted bundles
 (#10368: `OsUtil`). Resolve launch-time dependencies before extraction; test in a
 fresh JVM so earlier tests cannot hide lazy-loading failures.
+
+### VE Autotune
+
+The active INI maps can share a target table while using distinct measured mixture and EGO
+channels. The VE and target load axes can also follow different output channels. Evaluate
+array scale expressions against the same tune as the live readings. The default array
+multiplier can represent lambda while the connected ECU reports AFR.
+Use the current poll's resolved channel map on the connection thread for analysis.
+The general sensor cache retains old values when a channel is missing from a poll.
