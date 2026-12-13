@@ -53,7 +53,11 @@ public class PCanRawPort implements RawCanPort {
     private boolean ownsChannel;
 
     public PCanRawPort() {
-        this(PCanHelper.CHANNEL, PCanBasicApi::new, SYSTEM_CLOCK);
+        this(PCanHelper.CHANNEL);
+    }
+
+    PCanRawPort(TPCANHandle channel) {
+        this(channel, PCanBasicApi::new, SYSTEM_CLOCK);
     }
 
     PCanRawPort(TPCANHandle channel, PCanApiFactory apiFactory, PCanClock clock) {

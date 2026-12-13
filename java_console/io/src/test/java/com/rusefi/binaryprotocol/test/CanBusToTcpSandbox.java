@@ -7,27 +7,21 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.CanIniDownloader;
 import com.rusefi.binaryprotocol.FsImageReader;
 import com.rusefi.config.generated.Integration;
-import com.rusefi.core.OsUtil;
 import com.rusefi.core.Pair;
 import com.rusefi.core.SignatureHelper;
 import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
-import com.rusefi.io.can.PCanHelper;
+import com.rusefi.io.can.NativeCanPorts;
 import com.rusefi.io.can.slcan.SlcanPortScanner;
 import com.rusefi.io.tcp.CanTcpProxy;
 import com.rusefi.io.tcp.TcpConnector;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 
 /**
  * Manual harness: CAN bus ECU to TCP/IP TunerStudio bridge with adapter auto-detection. The Console
@@ -50,10 +44,6 @@ import java.util.stream.Stream;
  * @see com.opensr5.ini.CanIniDownloadSandbox
  */
 public class CanBusToTcpSandbox {
-    private static final String SOCKET_CAN_DEVICE_PROPERTY = "CAN_DEVICE_NAME";
-    private static final Path SYS_CLASS_NET = Paths.get("/sys/class/net");
-    /** ARPHRD_CAN in linux/if_arp.h */
-    private static final String ARPHRD_CAN = "280";
     private static final int RESCAN_PERIOD_MS = 2000;
     private static final int PROGRESS_STEP_PERCENT = 5;
 
@@ -112,15 +102,7 @@ public class CanBusToTcpSandbox {
 
     /** @return the first transport on which a rusEFI ECU answers HELLO, or null */
     private static Connection scanOnce() {
-        List<String> candidates = new ArrayList<>();
-        // a SocketCAN candidate is "SocketCAN" or "SocketCAN:<interface>"
-        for (String device : socketCanDevices()) {
-            candidates.add(LinkManager.SOCKET_CAN + (device == null ? "" : ":" + device));
-        }
-        // no PCANBasic binding on Linux: PEAK adapters are SocketCAN interfaces there
-        if (!OsUtil.isLinux() && PCanHelper.isNativeApiAvailable()) {
-            candidates.add(LinkManager.PCAN);
-        }
+        List<String> candidates = new ArrayList<>(NativeCanPorts.listPorts());
         for (SlcanPortScanner.Result result : SlcanPortScanner.scanOnce(SlcanPortScanner.Probes.REAL)) {
             if (result.type == SlcanPortScanner.Type.SLCAN) {
                 candidates.add(LinkManager.SLCAN_PREFIX + result.port);
@@ -150,38 +132,7 @@ public class CanBusToTcpSandbox {
         return null;
     }
 
-    /**
-     * @return SocketCAN interfaces to try; a null element stands for the SocketCANHelper default
-     */
-    private static List<String> socketCanDevices() {
-        List<String> devices = new ArrayList<>();
-        if (!OsUtil.isLinux()) {
-            return devices;
-        }
-        if (System.getProperty(SOCKET_CAN_DEVICE_PROPERTY) != null) {
-            devices.add(null);
-            return devices;
-        }
-        try (Stream<Path> interfaces = Files.list(SYS_CLASS_NET)) {
-            interfaces.sorted().forEach(netInterface -> {
-                try {
-                    String type = new String(Files.readAllBytes(netInterface.resolve("type")), StandardCharsets.US_ASCII).trim();
-                    if (ARPHRD_CAN.equals(type)) {
-                        devices.add(netInterface.getFileName().toString());
-                    }
-                } catch (IOException ignored) {
-                    // not a network device we can classify
-                }
-            });
-        } catch (IOException e) {
-            status("Cannot list " + SYS_CLASS_NET + ": " + e);
-        }
-        return devices;
-    }
-
-    /**
-     * Never fails the bridge: TunerStudio can still be pointed at an .ini by hand.
-     */
+    /** Never fails the bridge: TunerStudio can still be pointed at an .ini by hand. */
     private static void ensureIniCached(Connection connection) {
         String signature = connection.signature;
         try {

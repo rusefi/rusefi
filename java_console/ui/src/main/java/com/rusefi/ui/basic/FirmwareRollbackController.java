@@ -493,7 +493,7 @@ public final class FirmwareRollbackController {
     public void refreshButton() {
         final Optional<PortResult> port = portProvider.get();
         final boolean visible = isRollbackButtonVisible(enabled, connectedFirmware())
-            && (!port.isPresent() || !LinkManager.SOCKET_CAN.equals(port.get().port));
+            && (!port.isPresent() || !LinkManager.isSocketCan(port.get().port));
         final boolean available = visible
             && port.isPresent()
             && isSerialFirmwareUpdateSupported(port.get())

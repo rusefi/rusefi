@@ -60,8 +60,8 @@ Which CAN transports are scanned:
 
 | Transport | Scanned when | Port name in the Device list | Bitrate |
 |---|---|---|---|
-| PCAN | Windows with the PEAK driver installed, or macOS with the PCBUSB library. First USB channel (`PCAN_USBBUS1`) only. | `PCAN` | 500 kbit/s, fixed |
-| SocketCAN | Linux. Interface `can0`, or the one named by `-DCAN_DEVICE_NAME=can1`. | `SocketCAN` | Whatever the interface is configured for |
+| PCAN | Windows with the PEAK driver installed, or macOS with the PCBUSB library. Each attached USB channel. | `PCAN` for channel 1, otherwise e.g. `PCAN:PCAN_USBBUS2` | 500 kbit/s, fixed |
+| SocketCAN | Linux. All CAN interfaces, or only the one named by `-DCAN_DEVICE_NAME=can1`. | `SocketCAN` for the default or explicitly configured interface, otherwise e.g. `SocketCAN:can1` | Whatever the interface is configured for |
 | SLCAN | Only when the bundle sets `use_canbus_connector=true` in `shared_io.properties`. | `SLCAN:<serial port>` | 500 kbit/s, fixed |
 
 Notes on SLCAN mode: every serial port is probed as an SLCAN adapter *instead of* as a
@@ -116,7 +116,7 @@ sudo ip link set can0 type can bitrate 500000 restart-ms 100
 sudo ip link set can0 up
 ```
 
-To use another interface: `java -DCAN_DEVICE_NAME=can1 -jar rusefi_console.jar`.
+To restrict discovery to one interface: `java -DCAN_DEVICE_NAME=can1 -jar rusefi_console.jar`.
 
 A serial SLCAN adapter can also be used this way by attaching it with `slcand` first,
 without the SLCAN mode above.
@@ -143,8 +143,7 @@ while the ECU is connected through a CAN adapter.
   that the adapter is on the bus the ECU replies on.
 - **`Cannot find device "can0"` / `Network is down`**: the SocketCAN interface does not
   exist or is not `UP`; see the commands above.
-- **PCAN never appears**: check the PEAK driver, that the adapter is the first PCAN USB
-  channel, and that no other program holds it.
+- **PCAN never appears**: check the PEAK driver and whether another program holds the channel.
 - **Connects, then times out while reading or burning the tune**: frames are being lost
   on long multi-frame transfers. Bundles can pace the transfer in
   `shared_io.properties`:

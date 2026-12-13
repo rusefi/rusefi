@@ -69,7 +69,11 @@ public class SocketCANIoStream extends AbstractIoStream {
     }
 
     public SocketCANIoStream() {
-        this(SocketCANHelper.createSocket(), Executors.newSingleThreadExecutor(BinaryProtocolServer.getThreadFactory("SocketCAN reader")));
+        this(SocketCANHelper.deviceName());
+    }
+
+    private SocketCANIoStream(String device) {
+        this(SocketCANHelper.createSocket(device), Executors.newSingleThreadExecutor(BinaryProtocolServer.getThreadFactory("SocketCAN reader")));
     }
 
     SocketCANIoStream(RawCanChannel socket, ExecutorService readerExecutor) {
@@ -81,8 +85,12 @@ public class SocketCANIoStream extends AbstractIoStream {
 
     @Nullable
     public static SocketCANIoStream create() {
-        SocketCANIoStream stream = new SocketCANIoStream();
-        log.info(CanTuningIds.openedMessage("SocketCAN " + SocketCANHelper.deviceName()));
+        return create(SocketCANHelper.deviceName());
+    }
+
+    static SocketCANIoStream create(String device) {
+        SocketCANIoStream stream = new SocketCANIoStream(device);
+        log.info(CanTuningIds.openedMessage("SocketCAN " + device));
         return stream;
     }
 

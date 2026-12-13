@@ -20,6 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class LinkManagerCompatibilityListenerTest {
     @Test
     public void canTransportsCanReconnectWithoutAppearingAsSerialPorts() {
+        for (String port : java.util.Arrays.asList("PCAN:PCAN_USBBUS2", "SocketCAN:can1")) {
+            assertTrue(LinkManager.isCanPort(port));
+            assertTrue(LinkManager.isPortAvailableForReconnect(port, Collections.emptySet()));
+        }
         assertTrue(LinkManager.isCanPort("SLCAN:COM7"));
         assertTrue(LinkManager.isSpecialNotSerial("SLCAN:COM7"));
         assertTrue(LinkManager.isPortAvailableForReconnect("SLCAN:COM7", Collections.emptySet()));

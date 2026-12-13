@@ -42,7 +42,10 @@ publishes that open before sending HELLO and waiting for an ECU signature, since
 the protocol response can time out long after the adapter is usable. A failed
 open stays unavailable; an open without a rusEFI response is an adapter with no
 detected ECU. `SerialPortScanner` validates the callback against the probe's
-port/invalidation generation and pin state before notifying adapter listeners.
+endpoint state and the scan's invalidation generation before notifying adapter listeners.
+The availability flags summarize each transport. Connection, pinning, invalidation,
+and flashing use the individual endpoint name, including its interface or channel
+suffix. The startup chooser counts responding endpoints just as it does for serial.
 `StartupFrame` schedules those listener updates on Swing's EDT.
 
 The watchdog is the fallback. When the scanner sees the lost port disappear and

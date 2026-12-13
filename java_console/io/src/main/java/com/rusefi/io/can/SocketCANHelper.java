@@ -28,8 +28,12 @@ public class SocketCANHelper {
 
     @NotNull
     public static RawCanChannel createSocket() {
+        return createSocket(deviceName());
+    }
+
+    static RawCanChannel createSocket(String device) {
         try {
-            NetworkDevice canInterface = NetworkDevice.lookup(deviceName());
+            NetworkDevice canInterface = NetworkDevice.lookup(device);
             return createSocket(canInterface, CanChannels::newRawChannel);
         } catch (IOException e) {
             throw new IllegalStateException("Error looking up", e);
