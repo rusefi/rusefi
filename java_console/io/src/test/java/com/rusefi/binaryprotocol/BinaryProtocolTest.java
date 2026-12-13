@@ -1145,6 +1145,56 @@ public class BinaryProtocolTest {
     }
 
     @Test
+    public void byteSizedFreshScatterRequiresLiveBit() {
+        // #10796: generated INIs address the capability by byte, with bit 0 or 7 depending on bit order.
+        for (int bit : new int[]{0, 7}) {
+            EnumIniField capability = new EnumIniField("supportsFreshScatter", 3, FieldType.UINT8,
+                new EnumIniField.EnumKeyValueMap(Collections.emptyMap()), bit, 0);
+            for (boolean enabled : new boolean[]{false, true}) {
+                try (ScatterHarness harness = new ScatterHarness(mock(PCanIoStream.class), "live", false, capability)) {
+                    int mask = 1 << bit;
+                    harness.capabilityReplies.add(new byte[]{0, (byte) (enabled ? mask : ~mask)});
+
+                    assertTrue(harness.poll());
+                    assertTrue(harness.poll());
+                    assertEquals(1, harness.capabilityReads());
+                    assertEquals(enabled ? 1 : 0, harness.tableWrites);
+                    assertEquals(enabled ? 2 : 0, harness.scatterReads);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void freshScatterUsesDeclaredIntegerWidth() {
+        // #10796: a change in flag storage width must not silently disable scatter.
+        EnumIniField capability = new EnumIniField("supportsFreshScatter", ScatterHarness.OUTPUT_SIZE - 2,
+            FieldType.UINT16, new EnumIniField.EnumKeyValueMap(Collections.emptyMap()), 15, 0);
+        try (ScatterHarness harness = new ScatterHarness(mock(PCanIoStream.class), "live", false, capability)) {
+            harness.capabilityReplies.add(new byte[]{0, (byte) 0x80, 0});
+            assertTrue(harness.poll());
+            assertEquals(1, harness.capabilityReads());
+            assertEquals(1, harness.tableWrites);
+            assertEquals(1, harness.scatterReads);
+        }
+    }
+
+    @Test
+    public void invalidScatterFlagsNeverProbeOrWrite() {
+        EnumIniField.EnumKeyValueMap empty = new EnumIniField.EnumKeyValueMap(Collections.emptyMap());
+        for (EnumIniField capability : new EnumIniField[]{
+                new EnumIniField("supportsFreshScatter", 3, FieldType.UINT8, empty, 8, 0),
+                new EnumIniField("supportsFreshScatter", 0, FieldType.FLOAT, empty, 0, 0),
+                new EnumIniField("supportsFreshScatter", ScatterHarness.OUTPUT_SIZE - 1, FieldType.UINT16, empty, 0, 0)}) {
+            try (ScatterHarness harness = new ScatterHarness(mock(PCanIoStream.class), "live", false, capability)) {
+                assertTrue(harness.poll());
+                assertEquals(0, harness.capabilityReads());
+                assertEquals(0, harness.tableWrites);
+            }
+        }
+    }
+
+    @Test
     public void missingInvalidAndClearFreshScatterMetadataNeverWritesScatterTable() throws Exception {
         for (IniField capability : new IniField[]{
                 null,
@@ -1272,8 +1322,10 @@ public class BinaryProtocolTest {
             }).when(protocol).executeCommand(eq(Integration.TS_GET_SCATTERED_GET_COMMAND), anyString());
             doAnswer(call -> {
                 byte[] request = call.getArgument(1);
-                int size = ByteBuffer.wrap(request).order(ByteOrder.BIG_ENDIAN).getShort(2) & 0xFFFF;
-                if (size == Integer.BYTES) {
+                ByteBuffer range = ByteBuffer.wrap(request).order(ByteOrder.BIG_ENDIAN);
+                int size = Short.toUnsignedInt(range.getShort(2));
+                if (capability != null && Short.toUnsignedInt(range.getShort(0)) == capability.getOffset()) {
+                    assertEquals(capability.getSize(), size);
                     capabilityReadCount++;
                     return capabilityReplies.isEmpty()
                         ? new byte[]{0, (byte) 0x80, 0, 0, 0}

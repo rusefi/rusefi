@@ -1546,25 +1546,24 @@ public class BinaryProtocol {
     }
 
     private EnumIniField freshScatterFlag() {
-        IniField field = iniFile.getAllOutputChannels().get("supportsFreshScatter");
-        if (!(field instanceof EnumIniField)) {
+        String name = "supportsFreshScatter";
+        IniField field = iniFile.getAllOutputChannels().get(name);
+        if (!(field instanceof EnumIniField) || !name.equals(field.getName())) {
             return null;
         }
         EnumIniField bit = (EnumIniField) field;
-        if (!"supportsFreshScatter".equals(bit.getName()) || bit.getType() != FieldType.INT || bit.getBitSize0() != 0
-                || (bit.getEnums().size() != 0 && !bit.getEnums().isBitField())
-                || bit.getBitPosition() < 0 || bit.getBitPosition() >= Integer.SIZE
-                || bit.getOffset() < 0 || bit.getOffset() > iniFile.getMetaInfo().getOchBlockSize() - Integer.BYTES) {
+        if (!bit.isSingleBitFlag()) {
             return null;
         }
-        return bit;
+        int blockSize = iniFile.getMetaInfo().getOchBlockSize();
+        return bit.getOffset() >= 0 && bit.getOffset() <= blockSize - bit.getSize() ? bit : null;
     }
 
     static boolean isFreshScatterEnabled(byte[] outputs, EnumIniField bit, ByteOrder order) {
         if (outputs.length < bit.getSize()) {
             return false;
         }
-        int packed = ByteBuffer.wrap(outputs, 0, bit.getSize()).order(order).getInt();
+        int packed = (int) bit.getType().readRawValue(ByteBuffer.wrap(outputs).order(order));
         return (packed & (1 << bit.getBitPosition())) != 0;
     }
 
