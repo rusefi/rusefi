@@ -155,16 +155,16 @@
         <constant name="alternatorControlPinMode">"default"</constant>
         <constant digits="0" name="alternatorPwmFrequency" units="Hz">300</constant>
         <constant cols="1" digits="0" name="alternatorVoltageTargetLoadBins" rows="4" units="Load">
-         0
-         0
-         0
-         0
+         20
+         50
+         80
+         110
 </constant>
         <constant cols="1" digits="0" name="alternatorVoltageTargetRpmBins" rows="4" units="RPM">
-         0
-         0
-         0
-         0
+         1000
+         3000
+         5000
+         7000
 </constant>
         <constant cols="4" digits="1" name="alternatorVoltageTargetTable" rows="4" units="volts">
          14.0 14.0 14.0 14.0
@@ -5482,7 +5482,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261213" nPages="1" signature="rusEFI master.2026.12.13.f407-discovery.2643684779" version="5.0"/>
+    <versionInfo firmwareInfo="20261213" nPages="1" signature="rusEFI master.2026.12.13.f407-discovery.859829077" version="5.0"/>
     <bibliography author="rusEFI 20261213" writeDate="date"/>
     <settings/>
     <userComments/>
