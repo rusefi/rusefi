@@ -13,8 +13,7 @@ jobs:
 
     - name: Install prerequisite software
       run: |
-        sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo apt-get install doxygen graphviz sshpass
+        sudo bash misc/actions/apt-install.sh doxygen graphviz sshpass
 
     - name: Set FTP variables
       env:

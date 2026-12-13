@@ -30,8 +30,7 @@ jobs:
 
     - name: Install Tools
       run: |
-        sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo apt-get install sshpass sshpass mtools
+        sudo bash misc/actions/apt-install.sh sshpass mtools
 
     - name: Configuration Definition and Enum to String CI, without pushing new .jar
       working-directory: .

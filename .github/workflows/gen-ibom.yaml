@@ -18,9 +18,8 @@ jobs:
 
     - name: Install prerequisite software
       run: |
-        sudo bash misc/actions/add-ubuntu-latest-apt-mirrors.sh
-        sudo add-apt-repository --yes ppa:kicad/kicad-7.0-releases
-        sudo apt-get install kicad sshpass
+        sudo add-apt-repository --yes --no-update ppa:kicad/kicad-7.0-releases
+        sudo APT_DOWNLOAD_TIMEOUT=15m bash misc/actions/apt-install.sh kicad sshpass
 
     - name: Set SSH variables
       env:

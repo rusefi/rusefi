@@ -59,8 +59,7 @@ jobs:
 
       - name: Install upload tool dependency
         run: |
-          sudo apt-get update
-          sudo apt-get install -y sshpass
+          sudo bash rusefi/misc/actions/apt-install.sh sshpass
 
       - name: Upload archive to rusEFI server
         working-directory: rusefi

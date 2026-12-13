@@ -80,6 +80,17 @@ With st-flash 1.8.0, `Mass erase completed successfully` followed by `Failed to 
 
 ### GHA apt sources
 
+Workflows install apt packages only through `sudo bash misc/actions/apt-install.sh <package>...`
+(or `ubuntu-install-tools.sh --ci` for the firmware tool set, which calls it).
+The script skips packages that are already installed without touching the
+network, and otherwise delegates acquisition to
+`add-ubuntu-latest-apt-mirrors.sh` and installs with `apt-get --no-download`.
+Do not add a bare `apt-get install` or `apt-get update` to a workflow: it has
+no index check, no download timeout and no mirror fallback. `sudo` drops the
+environment, so pass overrides inline, for example
+`sudo APT_DOWNLOAD_TIMEOUT=15m bash misc/actions/apt-install.sh kicad`. A PPA
+is added with `add-apt-repository --no-update` before the call.
+
 `misc/actions/add-ubuntu-latest-apt-mirrors.sh` owns `apt-get update` for CI.
 A hosted runner can come up with an empty `/etc/apt/sources.list.d/ubuntu.sources`:
 `apt-get update` then exits 0 after reading only third-party indexes, and
@@ -88,6 +99,13 @@ therefore does not prove the index is usable. Each attempt checks that every
 requested package has an install candidate (or, without packages, that an
 Ubuntu archive is loaded) and prints the source files and `apt-cache policy`
 on the first failure.
+
+The check captures `apt-cache policy` output into a variable before matching.
+Piping it straight into `grep -q` under `set -o pipefail` fails every time for
+the per-package form: grep exits on the `Candidate:` line, apt-cache dies of
+SIGPIPE while printing the version table, and the pipeline reports failure even
+though the candidate exists. The same applies to any `producer | grep -q` test
+in a `pipefail` script.
 
 When the update works but the index is unusable, the script writes
 `rusefi-ubuntu-fallback.sources` before trying other mirror hosts. That file
@@ -98,6 +116,20 @@ images are installed from the `amd64v3` architecture variant; a source limited
 to `amd64` makes apt resolve an install by downgrading the installed toolchain,
 which `apt-get -y` refuses (`Packages were downgraded and -y was used without
 --allow-downgrades`).
+
+### Gradle dependency downloads
+
+Gradle retries a transient repository error (HTTP 429, 408, 5xx, timeouts)
+3 times with 1 s and 2 s of back-off by default, so a Maven Central rate limit
+fails the build within seconds (`Received status code 429 from server: Too Many
+Requests`). `gradle.properties` and `android/gradle.properties` raise this to
+6 attempts with a 2 s doubling back-off through
+`systemProp.org.gradle.internal.repository.max.tentatives` and
+`systemProp.org.gradle.internal.repository.initial.backoff`. They are internal
+Gradle properties read by `ErrorHandlingModuleComponentRepository`; the
+similarly named `org.gradle.internal.network.retry.*` pair only affects
+publishing. Verify them after a Gradle upgrade by resolving a dependency from a
+local HTTP server that always answers 429 and counting the requests.
 
 ### Simulator build feature flags
 

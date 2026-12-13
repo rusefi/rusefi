@@ -36,7 +36,7 @@ jobs:
       - uses: ./.github/actions/setup-java
 
       - name: Install sshpass
-        run: sudo apt-get install -y sshpass
+        run: sudo bash misc/actions/apt-install.sh sshpass
 
       - name: Build packager jar
         run: ./gradlew :config_definition:shadowJar
