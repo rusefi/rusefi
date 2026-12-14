@@ -365,7 +365,7 @@ public class GaugesPanel {
         }));
         editMenu.add(gridSizeMenu);
 
-        addGaugeItem.setToolTipText("Add a gauge to the free layout");
+        addGaugeItem.setToolTipText("Add a gauge to the free layout: choose its style, then its channel");
         addGaugeItem.addActionListener(e ->
             createAddGaugeMenu().show(editDashboardButton, 0, editDashboardButton.getHeight()));
         editMenu.add(addGaugeItem);
@@ -632,7 +632,10 @@ public class GaugesPanel {
         redoButton.setEnabled(freeArea.canRedo());
     }
 
-    /** Gauge catalog with search; the chosen gauge is added to the free layout. */
+    /**
+     * Style row, then the gauge catalog with search; the chosen channel is added to the free layout
+     * in the chosen style.
+     */
     JPopupMenu createAddGaugeMenu() {
         JPopupMenu menu = new JPopupMenu();
         if (!freeArea.canAddGauge()) {
@@ -641,8 +644,11 @@ public class GaugesPanel {
             menu.add(full);
             return menu;
         }
-        SensorGauge.addGaugeCatalog(uiContext, menu, freeArea::addGauge);
+        GaugeStylePicker styles = new GaugeStylePicker(config);
+        SensorGauge.addGaugeCatalog(uiContext, menu, gaugeName -> freeArea.addGauge(gaugeName, styles.getSelected()));
         GaugeMenuSearch.addTo(menu);
+        menu.insert(styles, 0);
+        menu.insert(new JPopupMenu.Separator(), 1);
         return menu;
     }
 

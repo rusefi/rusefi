@@ -163,10 +163,15 @@ public class GaugesGridElement {
         }
         recorder.record(config, GaugeEditHistory.TYPE_CHANGED, () -> {
             wrapper.removeAllChildrenAndListeners();
-            config.setProperty(DISPLAY, kind.getKey());
-            config.setBoolProperty(IS_LIVE_GRAPH, kind == GaugeDisplayKind.LIVE_GRAPH);
+            writeDisplayKind(config, kind);
             rebuild();
         });
+    }
+
+    /** Stores how the slot presents its channel, as the "Display as" menu does. */
+    static void writeDisplayKind(Node config, GaugeDisplayKind kind) {
+        config.setProperty(DISPLAY, kind.getKey());
+        config.setBoolProperty(IS_LIVE_GRAPH, kind == GaugeDisplayKind.LIVE_GRAPH);
     }
 
     void setEditRecorder(GaugeEditHistory.Recorder recorder) {
