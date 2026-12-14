@@ -97,6 +97,7 @@ int16_t rpmAcceleration;dRPM;"RPM acceleration/Rate of Change/ROC",1, 0, 0, 5, 2
 	uint16_t autoscale flexWwBetaMultiplier;Flex: WW beta multiplier;"mult", 0.001, 0, 0, 5, 3
 
 	uint16_t revolutionCounterSinceStart;;"",1, 0, 0, 0, 0
+	uint16_t revolutionCounterSincePhaseSync;Engine cycles since phase sync;"",1, 0, 0, 0, 0
 
 	uint16_t canReadCounter;@@GAUGE_NAME_CAN_READ_OK@@;"",1, 0, 0, 64000, 0
 ! MS Adder: milliseconds. Percent Adder: fraction before injection-mode scaling. MAP Prediction: zero.

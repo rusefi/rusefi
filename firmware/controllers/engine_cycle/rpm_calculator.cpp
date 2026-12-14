@@ -217,6 +217,18 @@ spinning_state_e RpmCalculator::getState() const {
 void RpmCalculator::onNewEngineCycle() {
 	revolutionCounterSinceBoot++;
 	revolutionCounterSinceStart++;
+#if EFI_ENGINE_CONTROL
+	// Cranking fuel and after start enrichment are indexed by this counter:
+	// don't run it down while nothing is fired yet because we wait for phase sync.
+	if (getLimpManager()->isWaitingForPhaseSync()) {
+		return;
+	}
+#endif // EFI_ENGINE_CONTROL
+	revolutionCounterSincePhaseSync++;
+}
+
+uint32_t RpmCalculator::getRevolutionCounterSincePhaseSync() const {
+	return revolutionCounterSincePhaseSync;
 }
 
 void RpmCalculator::onEnginePhaseResync() {
@@ -257,6 +269,7 @@ void RpmCalculator::onSlowCallback() {
 void RpmCalculator::setStopSpinning() {
 	isSpinning = false;
 	revolutionCounterSinceStart = 0;
+	revolutionCounterSincePhaseSync = 0;
 	rpmRate = 0;
 	m_cyclePeriodDisturbed = false;
 
