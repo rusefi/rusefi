@@ -235,6 +235,9 @@ final class ShortcutsDialog extends JDialog {
             "Arrow keys    Move the selected gauge by 1% of the gauge area.",
             "Shift+arrows  Move the selected gauge by 5%.",
             "Delete / Backspace  Remove the selected gauge.",
+            "Ctrl+C        Copy the selected gauge: its channel, style, scale and size.",
+            "Ctrl+V        Paste the copied gauge beside the one copied; paste again for more copies.",
+            "              The copy stays available after Done, until the Console closes.",
             "Ctrl+Z        Undo the last layout change (same as the Undo button).",
             "Ctrl+Y / Ctrl+Shift+Z  Redo (same as the Redo button).",
             "Esc           Finish editing (same as the Done button).",
@@ -243,7 +246,8 @@ final class ShortcutsDialog extends JDialog {
             "While arranging, Ctrl+Z / Ctrl+Y undo the layout only; right-click changes made before can no "
                     + "longer be undone, since arranging renumbers the gauges.",
             "Mouse: drag to move, drag the blue corner to resize, click the red cross to remove, "
-                    + "right-click to bring to front or send to back.",
+                    + "right-click to bring to front, send to back, Duplicate, Copy or Paste; "
+                    + "right-click an empty spot to Paste here.",
             "",
             "CHARTS AND ENGINE SNIFFER",
             "Numpad + / -  Zoom in / out where chart zoom controls are available.",

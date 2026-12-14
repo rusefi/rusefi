@@ -7,11 +7,13 @@ import com.rusefi.ui.widgets.tune.TuningToolbarWidget;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -37,6 +39,8 @@ final class FreeGaugeArea {
     static final double MIN_EDIT_SIZE = 0.05;
     /** Width of a newly added gauge, as a fraction of the gauge area. */
     static final double NEW_GAUGE_WIDTH = 0.25;
+    /** How far a duplicated or pasted gauge sits from the one it copies, as a fraction of the gauge area. */
+    static final double COPY_OFFSET = 0.03;
     static final int HANDLE = 14;
     static final int CLOSE = 20;
     static final int MAX_HISTORY = 100;
@@ -63,6 +67,8 @@ final class FreeGaugeArea {
     private boolean active;
     private boolean editing;
     private Item selected;
+    /** Settings and bounds of the gauge last copied with Ctrl+C or Copy; kept until the console closes. */
+    private Node clipboard;
     private GaugeEditHistory.Recorder recorder = GaugeEditHistory.Recorder.NONE;
 
     FreeGaugeArea(UIContext uiContext, Node config, Runnable stateChanged) {
@@ -223,6 +229,70 @@ final class FreeGaugeArea {
         refresh();
     }
 
+    /** Adds a copy of {@code item}, settings and size included, slightly offset, and selects it while editing. */
+    void duplicateGauge(Item item) {
+        Node source = new Node();
+        GaugeLayout.copy(item.node, source);
+        addCopy(source, offset(boundsOf(item)));
+    }
+
+    /** Remembers {@code item}'s settings and size for {@link #pasteGauge}. */
+    void copyGauge(Item item) {
+        clipboard = new Node();
+        GaugeLayout.copy(item.node, clipboard);
+        GaugeLayout.setBounds(clipboard, boundsOf(item));
+    }
+
+    boolean canPaste() {
+        return clipboard != null && canAddGauge();
+    }
+
+    /** Adds the copied gauge next to where it was copied from; pasting again cascades further. */
+    void pasteGauge() {
+        pasteGauge(null);
+    }
+
+    /** Adds the copied gauge with its top left corner at {@code at}, a fraction of the area, or offset when null. */
+    void pasteGauge(Point2D.Double at) {
+        if (!canPaste()) {
+            return;
+        }
+        Rectangle2D.Double copied = GaugeLayout.getBounds(clipboard);
+        Rectangle2D.Double bounds = at == null ? offset(copied)
+            : new Rectangle2D.Double(clamp(snap(at.x), 0, 1 - copied.width),
+            clamp(snap(at.y), 0, 1 - copied.height), copied.width, copied.height);
+        addCopy(clipboard, bounds);
+        GaugeLayout.setBounds(clipboard, bounds);
+    }
+
+    private void addCopy(Node source, Rectangle2D.Double bounds) {
+        if (!canAddGauge()) {
+            return;
+        }
+        recordUndo();
+        Node node = config.getChild(GaugeLayout.FREE_ELEMENT + items.size());
+        node.getConfig().clear();
+        GaugeLayout.copy(source, node);
+        GaugeLayout.setBounds(node, bounds);
+        String gaugeName = node.getProperty("gauge", defaultGauges.isEmpty() ? null : defaultGauges.get(0));
+        Item item = addItem(node, gaugeName);
+        config.setProperty(GaugeLayout.FREE_COUNT, items.size());
+        applyZOrder();
+        if (editing) {
+            selected = item;
+            editor.requestFocusInWindow();
+        }
+        refresh();
+    }
+
+    /** {@code bounds} moved down and right by {@link #COPY_OFFSET}, or up / left where that would leave the area. */
+    private static Rectangle2D.Double offset(Rectangle2D.Double bounds) {
+        double x = bounds.x + COPY_OFFSET <= 1 - bounds.width + 1e-9 ? bounds.x + COPY_OFFSET : bounds.x - COPY_OFFSET;
+        double y = bounds.y + COPY_OFFSET <= 1 - bounds.height + 1e-9 ? bounds.y + COPY_OFFSET : bounds.y - COPY_OFFSET;
+        return new Rectangle2D.Double(clamp(snap(x), 0, 1 - bounds.width), clamp(snap(y), 0, 1 - bounds.height),
+            bounds.width, bounds.height);
+    }
+
     void removeGauge(Item item) {
         recordUndo();
         item.element.destroy();
@@ -312,7 +382,7 @@ final class FreeGaugeArea {
         panel.repaint();
     }
 
-    private void place(Item item, Rectangle2D.Double bounds) {
+    void place(Item item, Rectangle2D.Double bounds) {
         layout.setBounds(item.element.getContent(), bounds);
         GaugeLayout.setBounds(item.node, bounds);
         refresh();
@@ -379,7 +449,8 @@ final class FreeGaugeArea {
         Editor() {
             setOpaque(false);
             setFocusable(true);
-            setToolTipText("Drag to move, drag the corner to resize, right-click to arrange; Ctrl+Z to undo, Esc when done");
+            setToolTipText("Drag to move, drag the corner to resize, right-click to arrange or duplicate; "
+                + "Ctrl+C / Ctrl+V to copy, Ctrl+Z to undo, Esc when done");
             MouseAdapter mouse = new MouseAdapter() {
                 @Override
                 public void mousePressed(MouseEvent event) {
@@ -486,6 +557,9 @@ final class FreeGaugeArea {
             selected = itemAt(point);
             repaint();
             if (selected == null) {
+                if (SwingUtilities.isRightMouseButton(event)) {
+                    createEmptySpotMenu(point).show(this, point.x, point.y);
+                }
                 return;
             }
             if (SwingUtilities.isLeftMouseButton(event)) {
@@ -539,6 +613,10 @@ final class FreeGaugeArea {
                     redo();
                 } else if (event.getKeyCode() == KeyEvent.VK_Z) {
                     undo();
+                } else if (event.getKeyCode() == KeyEvent.VK_C && selected != null) {
+                    copyGauge(selected);
+                } else if (event.getKeyCode() == KeyEvent.VK_V) {
+                    pasteGauge();
                 }
                 event.consume();
                 return;
@@ -588,10 +666,41 @@ final class FreeGaugeArea {
             back.setEnabled(items.indexOf(item) > 0);
             menu.add(back);
             menu.addSeparator();
+            JMenuItem duplicate = new JMenuItem("Duplicate");
+            duplicate.setToolTipText("Add a copy of this gauge, same style and size, next to it");
+            duplicate.addActionListener(e -> duplicateGauge(item));
+            duplicate.setEnabled(canAddGauge());
+            menu.add(duplicate);
+            JMenuItem copy = new JMenuItem("Copy");
+            copy.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK));
+            copy.addActionListener(e -> copyGauge(item));
+            menu.add(copy);
+            menu.add(pasteItem("Paste", null));
+            menu.addSeparator();
             JMenuItem remove = new JMenuItem("Remove gauge");
             remove.addActionListener(e -> removeGauge(item));
             menu.add(remove);
             return menu;
+        }
+
+        /** Right-click where there is no gauge: paste the copied gauge there. */
+        JPopupMenu createEmptySpotMenu(Point point) {
+            JPopupMenu menu = new JPopupMenu();
+            Point2D.Double at = getWidth() > 0 && getHeight() > 0
+                ? new Point2D.Double((double) point.x / getWidth(), (double) point.y / getHeight()) : null;
+            menu.add(pasteItem("Paste here", at));
+            return menu;
+        }
+
+        private JMenuItem pasteItem(String text, Point2D.Double at) {
+            JMenuItem paste = new JMenuItem(text);
+            paste.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK));
+            paste.addActionListener(e -> pasteGauge(at));
+            paste.setEnabled(canPaste());
+            if (clipboard == null) {
+                paste.setToolTipText("Copy a gauge first: right-click it > Copy, or select it and press Ctrl+C");
+            }
+            return paste;
         }
 
         @Override

@@ -138,7 +138,8 @@ final class GaugeLayout {
         return Double.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
     }
 
-    private static void copy(Node source, Node target) {
+    /** Deep copy of a gauge's settings, its graph and scale settings included. */
+    static void copy(Node source, Node target) {
         for (Map.Entry<String, Object> entry : source.getConfig().entrySet()) {
             if (entry.getValue() instanceof Node) {
                 copy((Node) entry.getValue(), target.getChild(entry.getKey()));
