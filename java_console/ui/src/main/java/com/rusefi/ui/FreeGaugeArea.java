@@ -1,6 +1,9 @@
 package com.rusefi.ui;
 
+import com.opensr5.ini.GaugeModel;
+import com.opensr5.ini.IniFileModel;
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ui.widgets.GaugeMenuLabel;
 import com.rusefi.ui.widgets.GaugeDisplayKind;
 import com.rusefi.ui.widgets.GaugeStyle;
 import com.rusefi.ui.widgets.tune.TuningToolbarWidget;
@@ -300,6 +303,81 @@ final class FreeGaugeArea {
             bounds.width, bounds.height);
     }
 
+    /** Adds a gauge showing {@code gaugeName} with {@code template}'s look and size, in the first free spot. */
+    void addGauge(String gaugeName, GaugeTemplates.Template template) {
+        if (!canAddGauge()) {
+            return;
+        }
+        recordUndo();
+        Node node = config.getChild(GaugeLayout.FREE_ELEMENT + items.size());
+        node.getConfig().clear();
+        template.applyTo(node, gaugeName);
+        GaugeLayout.setBounds(node, findFreeSpot(template.getWidth(), template.getHeight()));
+        Item item = addItem(node, gaugeName);
+        config.setProperty(GaugeLayout.FREE_COUNT, items.size());
+        applyZOrder();
+        if (editing) {
+            selected = item;
+        }
+        refresh();
+    }
+
+    GaugeTemplates getTemplates() {
+        return new GaugeTemplates(config);
+    }
+
+    /** Saves {@code item}'s look and size as template {@code name}; false when there is no room for another. */
+    boolean saveTemplate(Item item, String name) {
+        GaugeTemplates templates = getTemplates();
+        if (!templates.canSave(name)) {
+            return false;
+        }
+        templates.save(name, item.node, boundsOf(item));
+        return true;
+    }
+
+    /** Asks for a name and saves {@code item} as a template; asks before replacing one of the same name. */
+    private void saveTemplateWithDialog(Item item) {
+        GaugeTemplates templates = getTemplates();
+        String name = defaultTemplateName(item);
+        while (true) {
+            name = (String) JOptionPane.showInputDialog(editor,
+                "Name for this gauge's look (style, size and scale).\n"
+                    + "It appears under Saved in Add gauge.",
+                "Save as template", JOptionPane.PLAIN_MESSAGE, null, null, name);
+            if (name == null) {
+                return;
+            }
+            String problem = GaugeTemplates.checkName(name);
+            if (problem != null) {
+                JOptionPane.showMessageDialog(editor, problem, "Save as template", JOptionPane.WARNING_MESSAGE);
+                continue;
+            }
+            if (templates.find(name) != null && JOptionPane.showConfirmDialog(editor,
+                "Replace the template \"" + templates.find(name).getName() + "\"?", "Save as template",
+                JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+                continue;
+            }
+            if (!saveTemplate(item, name)) {
+                JOptionPane.showMessageDialog(editor, "There is room for " + GaugeTemplates.MAX_TEMPLATES
+                        + " templates. Delete one first: Edit dashboard > Gauge templates.",
+                    "Save as template", JOptionPane.WARNING_MESSAGE);
+            }
+            editor.requestFocusInWindow();
+            return;
+        }
+    }
+
+    /** The gauge's title and style, such as "AFR Bar". */
+    String defaultTemplateName(Item item) {
+        String gaugeName = item.node.getProperty("gauge", "Gauge");
+        IniFileModel ini = uiContext.iniFileState.getIniFileModel();
+        GaugeModel model = ini == null ? null : ini.getGauge(gaugeName);
+        String title = model == null ? gaugeName : GaugeMenuLabel.getTitle(uiContext, model);
+        String name = title + " " + GaugeStylePicker.shortLabel(item.element.getDisplayKind());
+        return name.length() > GaugeTemplates.MAX_NAME ? name.substring(0, GaugeTemplates.MAX_NAME).trim() : name;
+    }
+
     void removeGauge(Item item) {
         recordUndo();
         item.element.destroy();
@@ -395,7 +473,7 @@ final class FreeGaugeArea {
         refresh();
     }
 
-    /** First spot, scanning rows from the top left, where a new gauge overlaps nothing. */
+    /** First spot, scanning rows from the top left, where a new gauge of {@code kind} overlaps nothing. */
     private Rectangle2D.Double findFreeSpot(GaugeDisplayKind kind) {
         double width = startingWidth(kind);
         Insets insets = panel.getInsets();
@@ -403,7 +481,13 @@ final class FreeGaugeArea {
         int areaHeight = panel.getHeight() - insets.top - insets.bottom;
         double aspect = areaWidth > 0 && areaHeight > 0 ? (double) areaWidth / areaHeight : 1.5;
         // The kind's shape on screen, whatever the area's proportions: round gauges are square.
-        double height = Math.min(1, width * aspect / startingShape(kind));
+        return findFreeSpot(width, Math.min(1, width * aspect / startingShape(kind)));
+    }
+
+    /** First spot, scanning rows from the top left, where a gauge of this size overlaps nothing. */
+    private Rectangle2D.Double findFreeSpot(double width, double height) {
+        width = clamp(width, MIN_EDIT_SIZE, 1);
+        height = clamp(height, MIN_EDIT_SIZE, 1);
         for (int row = 0; row * 0.05 <= 1 - height + 1e-9; row++) {
             for (int column = 0; column * 0.05 <= 1 - width + 1e-9; column++) {
                 Rectangle2D.Double candidate = new Rectangle2D.Double(column * 0.05, row * 0.05, width, height);
@@ -715,6 +799,10 @@ final class FreeGaugeArea {
             copy.addActionListener(e -> copyGauge(item));
             menu.add(copy);
             menu.add(pasteItem("Paste", null));
+            JMenuItem template = new JMenuItem("Save as template…");
+            template.setToolTipText("Keep this gauge's style, size and scale to add more like it from Add gauge");
+            template.addActionListener(e -> saveTemplateWithDialog(item));
+            menu.add(template);
             menu.addSeparator();
             JMenuItem remove = new JMenuItem("Remove gauge");
             remove.addActionListener(e -> removeGauge(item));

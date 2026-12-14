@@ -9,51 +9,111 @@ import java.awt.*;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Path2D;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * The "Style" row at the top of the Add gauge menu: choose how the new gauge shows its channel
- * before choosing the channel. The choice is remembered in the gauges configuration, so adding
- * several bars in a row takes one style click.
+ * before choosing the channel. Saved gauge templates follow on a "Saved" row, in the same
+ * choice. The choice is remembered in the gauges configuration, so adding several bars in a
+ * row takes one style click.
  */
 final class GaugeStylePicker extends JPanel {
-    /** Configuration key of the style last chosen. */
+    /** Configuration key of the style last chosen: a display kind's key, or {@link #TEMPLATE} and a template name. */
     static final String LAST_STYLE = "add_gauge_display";
+    static final String TEMPLATE = "template:";
+    /** Saved templates per row, so many templates do not make the menu very wide. */
+    static final int TEMPLATES_PER_ROW = 4;
     private static final int ICON = 16;
 
     private final Node config;
     private final Map<GaugeDisplayKind, JToggleButton> buttons = new EnumMap<>(GaugeDisplayKind.class);
+    private final Map<String, JToggleButton> templateButtons = new LinkedHashMap<>();
     private GaugeDisplayKind selected;
+    private GaugeTemplates.Template selectedTemplate;
 
     GaugeStylePicker(Node config) {
-        super(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         this.config = config;
         setOpaque(false);
-        selected = lastStyle(config);
-        add(new JLabel("Style:"));
+        GaugeTemplates templates = new GaugeTemplates(config);
+        String last = config.getProperty(LAST_STYLE, null);
+        selectedTemplate = last != null && last.startsWith(TEMPLATE) ? templates.find(last.substring(TEMPLATE.length())) : null;
+        selected = selectedTemplate != null ? selectedTemplate.getDisplayKind() : lastStyle(config);
+
         ButtonGroup group = new ButtonGroup();
+        JPanel styleRow = row("Style:");
         for (GaugeDisplayKind kind : GaugeDisplayKind.values()) {
-            JToggleButton button = new JToggleButton(shortLabel(kind), new StyleIcon(kind), kind == selected);
+            JToggleButton button = new JToggleButton(shortLabel(kind), new StyleIcon(kind),
+                selectedTemplate == null && kind == selected);
             button.setToolTipText("New gauge as " + kind.getLabel().toLowerCase() + "; then choose its channel");
             button.setFocusable(false);
             button.addActionListener(e -> select(kind));
             group.add(button);
             buttons.put(kind, button);
-            add(button);
+            styleRow.add(button);
+        }
+        add(styleRow);
+
+        JPanel savedRow = null;
+        for (GaugeTemplates.Template template : templates.list()) {
+            if (templateButtons.size() % TEMPLATES_PER_ROW == 0) {
+                savedRow = row(templateButtons.isEmpty() ? "Saved:" : "");
+                add(savedRow);
+            }
+            JToggleButton button = new JToggleButton(template.getName(), new StyleIcon(template.getDisplayKind()),
+                selectedTemplate != null && selectedTemplate.getName().equals(template.getName()));
+            button.setToolTipText("New gauge with this saved look; then choose its channel. "
+                + "The saved scale applies to the same channel only");
+            button.setFocusable(false);
+            button.addActionListener(e -> select(template));
+            group.add(button);
+            templateButtons.put(template.getName(), button);
+            savedRow.add(button);
         }
     }
 
+    /** One row of buttons; {@code title} is left of them, and blank rows line up with titled ones. */
+    private JPanel row(String title) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        row.setOpaque(false);
+        row.setAlignmentX(LEFT_ALIGNMENT);
+        JLabel label = new JLabel(title);
+        // Same width for "Style:" and "Saved:" so the buttons line up.
+        label.setPreferredSize(new Dimension(Math.max(new JLabel("Style:").getPreferredSize().width,
+            new JLabel("Saved:").getPreferredSize().width), label.getPreferredSize().height));
+        row.add(label);
+        return row;
+    }
+
+    /** The style of the new gauge; a template's own style when a template is chosen. */
     GaugeDisplayKind getSelected() {
         return selected;
+    }
+
+    /** The saved template chosen, or null for a plain style. */
+    GaugeTemplates.Template getSelectedTemplate() {
+        return selectedTemplate;
     }
 
     JToggleButton getButton(GaugeDisplayKind kind) {
         return buttons.get(kind);
     }
 
+    JToggleButton getTemplateButton(String name) {
+        return templateButtons.get(name);
+    }
+
     private void select(GaugeDisplayKind kind) {
         selected = kind;
+        selectedTemplate = null;
         config.setProperty(LAST_STYLE, kind.getKey());
+    }
+
+    private void select(GaugeTemplates.Template template) {
+        selected = template.getDisplayKind();
+        selectedTemplate = template;
+        config.setProperty(LAST_STYLE, TEMPLATE + template.getName());
     }
 
     static GaugeDisplayKind lastStyle(Node config) {

@@ -246,8 +246,9 @@ final class ShortcutsDialog extends JDialog {
             "While arranging, Ctrl+Z / Ctrl+Y undo the layout only; right-click changes made before can no "
                     + "longer be undone, since arranging renumbers the gauges.",
             "Mouse: drag to move, drag the blue corner to resize, click the red cross to remove, "
-                    + "right-click to bring to front, send to back, Duplicate, Copy or Paste; "
-                    + "right-click an empty spot to Paste here.",
+                    + "right-click to bring to front, send to back, Duplicate, Copy, Paste or Save as "
+                    + "template (Add gauge then offers it under Saved; Edit dashboard > Gauge templates "
+                    + "renames or deletes); right-click an empty spot to Paste here.",
             "",
             "CHARTS AND ENGINE SNIFFER",
             "Numpad + / -  Zoom in / out where chart zoom controls are available.",
