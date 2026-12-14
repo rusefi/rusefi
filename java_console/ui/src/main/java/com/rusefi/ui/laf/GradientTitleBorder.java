@@ -163,6 +163,11 @@ public class GradientTitleBorder extends AbstractBorder {
         return title;
     }
 
+    /** True while the outline is drawn in the hover colour. */
+    boolean isHighlightedForTests() {
+        return mouseOver;
+    }
+
     private static Color color(String key, Color fallback) {
         Color color = UIManager.getColor(key);
         return color != null ? color : fallback;
