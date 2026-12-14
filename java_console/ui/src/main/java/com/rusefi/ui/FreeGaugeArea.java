@@ -1,6 +1,7 @@
 package com.rusefi.ui;
 
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ui.widgets.GaugeDisplayKind;
 import com.rusefi.ui.widgets.GaugeStyle;
 import com.rusefi.ui.widgets.tune.TuningToolbarWidget;
 
@@ -204,8 +205,13 @@ final class FreeGaugeArea {
         return items.size() < GaugeLayout.MAX_FREE_GAUGES;
     }
 
-    /** Adds a gauge on top, in the first free spot, and selects it while editing. */
+    /** Adds a round gauge on top, in the first free spot, and selects it while editing. */
     void addGauge(String gaugeName) {
+        addGauge(gaugeName, GaugeDisplayKind.ROUND);
+    }
+
+    /** Adds a gauge shown as {@code kind}, at that kind's starting size, in the first free spot. */
+    void addGauge(String gaugeName, GaugeDisplayKind kind) {
         if (!canAddGauge()) {
             return;
         }
@@ -213,7 +219,8 @@ final class FreeGaugeArea {
         Node node = config.getChild(GaugeLayout.FREE_ELEMENT + items.size());
         node.getConfig().clear();
         node.setProperty("gauge", gaugeName);
-        GaugeLayout.setBounds(node, findFreeSpot());
+        GaugesGridElement.writeDisplayKind(node, kind);
+        GaugeLayout.setBounds(node, findFreeSpot(kind));
         Item item = addItem(node, gaugeName);
         config.setProperty(GaugeLayout.FREE_COUNT, items.size());
         applyZOrder();
@@ -319,14 +326,14 @@ final class FreeGaugeArea {
     }
 
     /** First spot, scanning rows from the top left, where a new gauge overlaps nothing. */
-    private Rectangle2D.Double findFreeSpot() {
-        double width = NEW_GAUGE_WIDTH;
-        // Square on screen: round gauges use the smaller side.
+    private Rectangle2D.Double findFreeSpot(GaugeDisplayKind kind) {
+        double width = startingWidth(kind);
         Insets insets = panel.getInsets();
         int areaWidth = panel.getWidth() - insets.left - insets.right;
         int areaHeight = panel.getHeight() - insets.top - insets.bottom;
         double aspect = areaWidth > 0 && areaHeight > 0 ? (double) areaWidth / areaHeight : 1.5;
-        double height = Math.min(1, width * aspect);
+        // The kind's shape on screen, whatever the area's proportions: round gauges are square.
+        double height = Math.min(1, width * aspect / startingShape(kind));
         for (int row = 0; row * 0.05 <= 1 - height + 1e-9; row++) {
             for (int column = 0; column * 0.05 <= 1 - width + 1e-9; column++) {
                 Rectangle2D.Double candidate = new Rectangle2D.Double(column * 0.05, row * 0.05, width, height);
@@ -346,6 +353,38 @@ final class FreeGaugeArea {
             }
         }
         return new Rectangle2D.Double((1 - width) / 2, (1 - height) / 2, width, height);
+    }
+
+    /** Width of a newly added gauge of {@code kind}, as a fraction of the gauge area. */
+    static double startingWidth(GaugeDisplayKind kind) {
+        switch (kind) {
+            case TEXT:
+                return 0.15;
+            case HORIZONTAL_BAR:
+                return 0.30;
+            case VERTICAL_BAR:
+                return 0.08;
+            case LIVE_GRAPH:
+                return 0.40;
+            default:
+                return NEW_GAUGE_WIDTH;
+        }
+    }
+
+    /** Width over height on screen of a newly added gauge of {@code kind}. */
+    static double startingShape(GaugeDisplayKind kind) {
+        switch (kind) {
+            case TEXT:
+                return 2;
+            case HORIZONTAL_BAR:
+                return 5;
+            case VERTICAL_BAR:
+                return 0.25;
+            case LIVE_GRAPH:
+                return 2.5;
+            default:
+                return 1;
+        }
     }
 
     static double snap(double value) {

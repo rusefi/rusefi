@@ -1,6 +1,9 @@
 package com.rusefi.ui;
 
+import com.opensr5.ini.GaugeCategoryModel;
+import com.opensr5.ini.IniFileModel;
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ui.widgets.GaugeDisplayKind;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -10,10 +13,12 @@ import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
+import java.util.Collections;
 
 import static com.rusefi.ui.GaugesPanelLayoutTest.createContext;
 import static com.rusefi.ui.GaugesPanelLayoutTest.hasDemand;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.when;
 
 class FreeGaugeAreaTest {
     private static final double EPS = 1e-9;
@@ -336,13 +341,84 @@ class FreeGaugeAreaTest {
         });
     }
 
+    @Test
+    void addGaugeMenuChoosesTheStyleFirstAndRemembersIt() throws Exception {
+        Node config = twoColumnGrid();
+        UIContext context = createContext();
+        IniFileModel ini = context.iniFileState.getIniFileModel();
+        GaugeCategoryModel engine = new GaugeCategoryModel("Engine",
+            Collections.singletonList(ini.getGauge("RPMGauge")));
+        when(ini.getGaugeCategories()).thenReturn(Collections.singletonMap("Engine", engine));
+        onPanel(context, config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            JPopupMenu menu = panel.createAddGaugeMenu();
+            GaugeStylePicker styles = (GaugeStylePicker) menu.getComponent(0);
+            assertEquals(GaugeDisplayKind.ROUND, styles.getSelected(), "Round until another style is chosen");
+            assertTrue(styles.getButton(GaugeDisplayKind.ROUND).isSelected());
+
+            styles.getButton(GaugeDisplayKind.HORIZONTAL_BAR).doClick(0);
+            firstChannel(menu).doClick(0);
+
+            assertEquals(3, area.getGaugeCount());
+            FreeGaugeArea.Item added = area.getItem(2);
+            assertEquals("hbar", added.node.getProperty("display"), "Added as the chosen style");
+            assertEquals(GaugeDisplayKind.HORIZONTAL_BAR, added.element.getDisplayKind(), "and shown that way");
+            // 400x200 px: 30% wide, five times as wide as tall on screen.
+            assertEquals(0.30, area.boundsOf(added).width, EPS);
+            assertEquals(0.12, area.boundsOf(added).height, EPS);
+
+            GaugeStylePicker next = (GaugeStylePicker) panel.createAddGaugeMenu().getComponent(0);
+            assertEquals(GaugeDisplayKind.HORIZONTAL_BAR, next.getSelected(), "The next Add gauge starts on the last style");
+            assertTrue(next.getButton(GaugeDisplayKind.HORIZONTAL_BAR).isSelected());
+
+            area.undo();
+            assertEquals(2, area.getGaugeCount(), "Adding is one undo step");
+        });
+    }
+
+    @Test
+    void eachStyleStartsAtItsOwnSize() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            area.removeGauge(area.getItem(0));
+            area.removeGauge(area.getItem(0));
+            // 400x200 px, so on screen a fraction of the height is twice a fraction of the width.
+            assertSize(area, GaugeDisplayKind.ROUND, 0.25, 0.5);
+            assertSize(area, GaugeDisplayKind.TEXT, 0.15, 0.15);
+            assertSize(area, GaugeDisplayKind.VERTICAL_BAR, 0.08, 0.64);
+            assertSize(area, GaugeDisplayKind.LIVE_GRAPH, 0.40, 0.32);
+        });
+    }
+
+    private static void assertSize(FreeGaugeArea area, GaugeDisplayKind kind, double width, double height) {
+        area.addGauge("RPMGauge", kind);
+        Rectangle2D.Double bounds = area.boundsOf(area.getItem(area.getGaugeCount() - 1));
+        assertEquals(width, bounds.width, EPS, kind + " width");
+        assertEquals(height, bounds.height, EPS, kind + " height");
+    }
+
+    /** The first channel in the catalog, under its first category. */
+    private static JMenuItem firstChannel(JPopupMenu menu) {
+        for (Component c : menu.getComponents()) {
+            if (c instanceof JMenu && ((JMenu) c).getItemCount() > 0) {
+                return ((JMenu) c).getItem(0);
+            }
+        }
+        throw new AssertionError("No gauge catalog");
+    }
+
     private interface PanelTest {
         void run(GaugesPanel panel) throws Exception;
     }
 
     private static void onPanel(Node config, PanelTest test) throws Exception {
+        onPanel(createContext(), config, test);
+    }
+
+    private static void onPanel(UIContext context, Node config, PanelTest test) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            GaugesPanel panel = new GaugesPanel(createContext(), config);
+            GaugesPanel panel = new GaugesPanel(context, config);
             try {
                 test.run(panel);
             } catch (Exception e) {
