@@ -51,20 +51,23 @@ float interpolateMsg(const char *msg, float x1, float y1, float x2, float y2, fl
  *  - a decision for the tables which are read outside of fuel and spark (ETB pedal map,
  *    boost, VVT, idle), which a fuel/spark cut does not stop
  *
- * Returns false after reporting the first broken pair. In unit tests and the simulator
- * firmwareError() throws (see EXPECT_FATAL_ERROR).
+ * By default, returns false after reporting the first broken pair. In unit tests and
+ * the simulator firmwareError() throws (see EXPECT_FATAL_ERROR). Repair callers can
+ * pass reportError=false to check without latching a fatal error before replacing an axis.
  * This header is in util/ and must not depend on controllers/: the report goes through
  * error_handling.h, state about the tune belongs to the caller.
  *
  * see also: setLinearCurve
  */
 template<typename TValue, int TSize>
-bool ensureArrayIsAscending(const char* msg, const TValue (&values)[TSize]) {
+bool ensureArrayIsAscending(const char* msg, const TValue (&values)[TSize], bool reportError = true) {
 	for (int i = 0; i < TSize - 1; i++) {
 		float cur = values[i];
 		float next = values[i + 1];
 		if (!(cur < next) || !std::isfinite(cur) || !std::isfinite(next)) {
-			firmwareError(ObdCode::CUSTOM_ERR_AXIS_ORDER, "Broken axis (must be ascending!): %s %.3f should be below next value %.3f at index %d", msg, cur, next, i);
+			if (reportError) {
+				firmwareError(ObdCode::CUSTOM_ERR_AXIS_ORDER, "Broken axis (must be ascending!): %s %.3f should be below next value %.3f at index %d", msg, cur, next, i);
+			}
 			return false;
 		}
 	}
