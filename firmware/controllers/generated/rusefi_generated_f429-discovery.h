@@ -2359,7 +2359,7 @@
 #define ts_show_wbo_canbus_set_index true
 #define ts_show_wbo_canbus_set_type false
 #define ts_show_wot_enrichment true
-#define TS_SIGNATURE "rusEFI master.2026.12.13.f429-discovery.4023702100"
+#define TS_SIGNATURE "rusEFI master.2026.12.14.f429-discovery.4023702100"
 #define TS_SIMULATE_CAN '>'
 #define TS_SIMULATE_CAN_char >
 #define TS_TEST_COMMAND 't'
