@@ -261,6 +261,119 @@ class FreeGaugeAreaTest {
     }
 
     @Test
+    void duplicateCopiesStyleAndSizeNextToTheOriginal() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            FreeGaugeArea.Item rpm = area.getItem(1);
+            rpm.node.setProperty("display", "hbar");
+            rpm.node.setProperty("min", "500");
+
+            JMenuItem duplicate = item(area.getEditor().createArrangeMenu(rpm), "Duplicate");
+            assertTrue(duplicate.isEnabled());
+            duplicate.doClick(0);
+
+            assertEquals(3, area.getGaugeCount());
+            assertEquals(3, config.getIntProperty("free_count", 0));
+            FreeGaugeArea.Item copy = area.getItem(2);
+            assertSame(copy, area.getSelected(), "The copy is selected, ready to move");
+            Node saved = config.getChild("free_2");
+            assertEquals("RPMGauge", saved.getProperty("gauge"));
+            assertEquals("hbar", saved.getProperty("display"), "Same style");
+            assertEquals("500", saved.getProperty("min"), "Same scale");
+            // The original fills the right half, so the copy steps left instead of leaving the area.
+            assertBounds(0.47, 0, 0.5, 1, area.boundsOf(copy), "Offset and the same size");
+            assertBounds(0.47, 0, 0.5, 1, GaugeLayout.getBounds(saved), "Saved");
+
+            area.undo();
+            assertEquals(2, area.getGaugeCount(), "Duplicate is one undo step");
+            assertFalse(config.getConfig().containsKey("free_2"));
+        });
+    }
+
+    @Test
+    void ctrlCAndCtrlVPasteCascadingCopies() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            FreeGaugeArea.Editor editor = area.getEditor();
+            FreeGaugeArea.Item custom = area.getItem(0);
+            area.place(custom, new Rectangle2D.Double(0.1, 0.1, 0.2, 0.4));
+            assertFalse(area.canPaste(), "Nothing copied yet");
+            assertFalse(item(editor.createArrangeMenu(custom), "Paste").isEnabled());
+
+            mouse(editor, MouseEvent.MOUSE_PRESSED, 60, 60);
+            mouse(editor, MouseEvent.MOUSE_RELEASED, 60, 60);
+            assertSame(custom, area.getSelected());
+            key(editor, KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK);
+            assertEquals(2, area.getGaugeCount(), "Copy adds nothing");
+            assertTrue(area.canPaste());
+
+            key(editor, KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK);
+            key(editor, KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK);
+            assertEquals(4, area.getGaugeCount());
+            assertEquals("CustomGauge", config.getChild("free_2").getProperty("gauge"));
+            assertBounds(0.13, 0.13, 0.2, 0.4, area.boundsOf(area.getItem(2)), "First paste beside the copied gauge");
+            assertBounds(0.16, 0.16, 0.2, 0.4, area.boundsOf(area.getItem(3)), "Each paste steps further");
+            assertSame(area.getItem(3), area.getSelected());
+
+            area.undo();
+            assertEquals(3, area.getGaugeCount(), "Each paste is its own undo step");
+        });
+    }
+
+    @Test
+    void pasteHereOnAnEmptySpotPutsTheCopyThere() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            FreeGaugeArea.Editor editor = area.getEditor();
+            FreeGaugeArea.Item rpm = area.getItem(1);
+            area.place(rpm, new Rectangle2D.Double(0.5, 0, 0.2, 0.3));
+            area.place(area.getItem(0), new Rectangle2D.Double(0, 0, 0.2, 0.3));
+            area.copyGauge(rpm);
+
+            JMenuItem pasteHere = item(editor.createEmptySpotMenu(new Point(100, 120)), "Paste here");
+            assertTrue(pasteHere.isEnabled());
+            pasteHere.doClick(0);
+
+            assertEquals(3, area.getGaugeCount());
+            assertBounds(0.25, 0.6, 0.2, 0.3, area.boundsOf(area.getItem(2)), "Top left corner at the click");
+
+            area.copyGauge(area.getItem(0));
+            item(editor.createEmptySpotMenu(new Point(399, 199)), "Paste here").doClick(0);
+            assertBounds(0.8, 0.7, 0.2, 0.3, area.boundsOf(area.getItem(3)), "Kept inside the area");
+        });
+    }
+
+    @Test
+    void duplicateAndPasteStopAtTheGaugeLimit() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            area.copyGauge(area.getItem(0));
+            while (area.canAddGauge()) {
+                area.pasteGauge();
+            }
+            assertEquals(GaugeLayout.MAX_FREE_GAUGES, area.getGaugeCount());
+            assertFalse(area.canPaste());
+            assertFalse(item(area.getEditor().createArrangeMenu(area.getItem(0)), "Duplicate").isEnabled());
+            area.duplicateGauge(area.getItem(0));
+            area.pasteGauge();
+            assertEquals(GaugeLayout.MAX_FREE_GAUGES, area.getGaugeCount());
+        });
+    }
+
+    private static JMenuItem item(JPopupMenu menu, String text) {
+        for (Component c : menu.getComponents()) {
+            if (c instanceof JMenuItem && text.equals(((JMenuItem) c).getText())) {
+                return (JMenuItem) c;
+            }
+        }
+        throw new AssertionError("No menu item " + text);
+    }
+
+    @Test
     void stackingAndRemovalKeepTheConfigurationInDrawingOrder() throws Exception {
         Node config = twoColumnGrid();
         onPanel(config, panel -> {

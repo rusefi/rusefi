@@ -416,6 +416,9 @@ height; re-evaluate after ancestor resize/layout as well as local resize.
   (`FreeGaugeArea.Editor`) binds the same keys window-wide too, besides its focused key listener. It is in
   the window only while arranging, popped-out gauge window included, so layout undo works whatever has
   focus, for example a toolbar field.
+- The arrange overlay's Ctrl+C / Ctrl+V (copy / paste a gauge) are on its focused key listener only, never
+  window-wide, so text fields in the same window keep their own copy and paste. Ctrl+D is Disconnect
+  everywhere (`ShortcutsHelper`); do not reuse it for a local action such as duplicate.
 - A `JTable` with `autoStartsEdit` (the default) opens a cell editor for any unbound key, Ctrl combinations
   included, and consumes it, so a window-wide Ctrl key never arrives while the table has focus. Either set
   `JTable.autoStartsEdit` to false (TuningTableView) or let the key through in `processKeyBinding` (CurveWidget).
