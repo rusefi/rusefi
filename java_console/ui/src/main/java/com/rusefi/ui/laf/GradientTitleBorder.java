@@ -3,10 +3,10 @@ package com.rusefi.ui.laf;
 import javax.swing.*;
 import javax.swing.border.AbstractBorder;
 import java.awt.*;
-import java.awt.event.AWTEventListener;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.lang.ref.WeakReference;
 
 /**
  * A titled group inside a Tuning dialog: a rounded outline with the bold title inside its top
@@ -104,59 +104,89 @@ public class GradientTitleBorder extends AbstractBorder {
     }
 
     /**
-     * Keeps the outline highlighted while the pointer is anywhere inside the group, including over
-     * its fields. Moving onto a child sends the group a mouseExited, so the group's own events alone
-     * would make the outline flicker; while highlighted, a toolkit-wide listener watches every mouse
-     * event and turns the highlight off once the pointer is outside the group's bounds.
+     * Lights the outline of the innermost hover group under the pointer, and only that one.
+     * The group is worked out from where each mouse event says the pointer is, not from the
+     * group's own enter / exit events: a quick move skips a group's thin margin and lands straight
+     * on one of its fields, so the group itself may never see mouseEntered.
      */
     public void installMouseListener(Component c) {
-        AWTEventListener watcher = new AWTEventListener() {
-            @Override
-            public void eventDispatched(AWTEvent event) {
-                if (!(event instanceof MouseEvent)) {
-                    return;
-                }
-                MouseEvent e = (MouseEvent) event;
-                Component source = e.getComponent();
-                boolean inside = source != null && c.isShowing() && source.isShowing()
-                    && c.contains(SwingUtilities.convertPoint(source, e.getPoint(), c));
-                if (!inside) {
-                    setMouseOver(c, false, this);
-                }
-            }
-        };
-        c.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                setMouseOver(c, true, watcher);
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                if (!c.contains(e.getPoint())) {
-                    setMouseOver(c, false, watcher);
-                }
-            }
-        });
+        hoverGroup = c;
+        installHoverTracker();
         c.addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !c.isShowing()) {
-                setMouseOver(c, false, watcher);
+                setMouseOver(false);
             }
         });
     }
 
-    private void setMouseOver(Component c, boolean over, AWTEventListener watcher) {
+    /** The group whose outline this border lights under the mouse, or null for a plain border. */
+    private Component hoverGroup;
+    /** The one border lit right now; weak so a closed dialog is not kept alive. */
+    private static WeakReference<GradientTitleBorder> lit = new WeakReference<>(null);
+    private static boolean trackerInstalled;
+
+    private static void installHoverTracker() {
+        if (trackerInstalled) {
+            return;
+        }
+        trackerInstalled = true;
+        Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+            if (event instanceof MouseEvent) {
+                light(groupUnderPointer((MouseEvent) event));
+            }
+        }, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
+    }
+
+    /**
+     * The innermost hover group under the pointer, or null when the pointer is over none or has
+     * left the window. During a drag Swing keeps sending events to the pressed component, so the
+     * pointer is looked up from the top of its hierarchy rather than taken as the event's source.
+     */
+    static GradientTitleBorder groupUnderPointer(MouseEvent e) {
+        Component source = e.getComponent();
+        if (source == null || e.getID() == MouseEvent.MOUSE_EXITED && source instanceof Window) {
+            return null;
+        }
+        Component root = source;
+        while (root.getParent() != null && !(root instanceof Window)) {
+            root = root.getParent();
+        }
+        Point p = SwingUtilities.convertPoint(source, e.getPoint(), root);
+        Component under = SwingUtilities.getDeepestComponentAt(root, p.x, p.y);
+        for (Component c = under; c != null; c = c.getParent()) {
+            if (c instanceof JComponent && ((JComponent) c).getBorder() instanceof GradientTitleBorder) {
+                GradientTitleBorder border = (GradientTitleBorder) ((JComponent) c).getBorder();
+                if (border.hoverGroup == c) {
+                    return border;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void light(GradientTitleBorder border) {
+        GradientTitleBorder previous = lit.get();
+        if (previous == border) {
+            return;
+        }
+        if (previous != null) {
+            previous.setMouseOver(false);
+        }
+        lit = new WeakReference<>(border);
+        if (border != null) {
+            border.setMouseOver(true);
+        }
+    }
+
+    private void setMouseOver(boolean over) {
         if (mouseOver == over) {
             return;
         }
         mouseOver = over;
-        Toolkit toolkit = Toolkit.getDefaultToolkit();
-        if (over) {
-            toolkit.addAWTEventListener(watcher, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
-        } else {
-            toolkit.removeAWTEventListener(watcher);
+        if (!over && lit.get() == this) {
+            lit = new WeakReference<>(null);
         }
-        c.repaint();
+        hoverGroup.repaint();
     }
 
     public String getTitle() {

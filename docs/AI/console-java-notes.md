@@ -348,6 +348,18 @@ click. Act on release within a few pixels of the press, and treat a drag
 dropped back on its origin row as a click (see `LogViewerPanel.rowMouse`
 and `dropOnList`).
 
+### Hover effects on containers
+
+Swing sends `mouseEntered` only to the component the pointer lands on. A quick
+move skips a container's thin margin and lands straight on a child, so a
+container that listens for its own enter / exit events misses the hover, and
+nested containers end up lit inconsistently. Work hover out from where each
+mouse event puts the pointer instead: one toolkit-wide `AWTEventListener`,
+`SwingUtilities.getDeepestComponentAt` from the top of the source's hierarchy,
+then walk up to the innermost container that wants the effect (see
+`GradientTitleBorder.groupUnderPointer`). Toolkit listeners also see events
+sent with `Component.dispatchEvent` in headless tests.
+
 ### Native Swing screenshots under WSLg
 
 Xvfb without a window manager verifies shaped-window input but cannot reveal
