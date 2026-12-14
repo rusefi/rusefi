@@ -95,6 +95,10 @@ class TsChannelBase;
 using board_ts_binary_command_type = bool (*)(TsChannelBase* /*tsChannel*/, char /*command*/, uint8_t* /*data*/, uint16_t /*size*/);
 extern std::optional<board_ts_binary_command_type> custom_board_ts_binary_command;
 
+using board_ts_can_ready_type = bool (*)(const TsChannelBase& channel);
+extern std::optional<board_ts_can_ready_type> custom_board_tsCanReady;
+extern std::optional<setup_custom_board_overrides_type> custom_board_tsCanRead;
+
 #if !defined(EFI_BOOTLOADER) && EFI_FILE_LOGGING && EFI_PROD_CODE
 #include "ff.h"
 using setup_custom_board_write_error_file_type = void (*)(FIL * /*fd*/);

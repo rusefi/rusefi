@@ -11,6 +11,7 @@
 #include "tunerstudio_io.h"
 
 #if EFI_CAN_SERIAL
+#include "board_overrides.h"
 #include "serial_can.h"
 #include "can_hw.h"
 #include "can_common.h"
@@ -19,6 +20,8 @@
 #error "EFI_CAN_SERIAL requires EFI_CAN_SUPPORT"
 #endif
 
+std::optional<setup_custom_board_overrides_type> custom_board_tsCanRead;
+std::optional<board_ts_can_ready_type> custom_board_tsCanReady;
 
 class CanTsChannel final : public TsChannelBase {
 public:
@@ -77,6 +80,9 @@ void CanTsChannel::write(const uint8_t* buffer, size_t size, bool) {
 
 size_t CanTsChannel::readTimeout(uint8_t* buffer, size_t size, int timeout) {
 	canStreamReceiveTimeout(&size, buffer, timeout);
+	if (size != 0) {
+		call_board_override(custom_board_tsCanRead);
+	}
 	return size;
 }
 
@@ -85,8 +91,8 @@ void CanTsChannel::flush() {
 }
 
 bool CanTsChannel::isReady() const {
-	// this channel is always ready
-	return true;
+	// [tag:ts_can_handoff] Keep ownership across all ISO-TP chunks and flow waits.
+	return get_board_override_result(custom_board_tsCanReady, true, *this);
 }
 
 static CanTsChannel canChannel;
