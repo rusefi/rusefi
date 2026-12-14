@@ -455,14 +455,85 @@ class FreeGaugeAreaTest {
     }
 
     @Test
-    void addGaugeMenuChoosesTheStyleFirstAndRemembersIt() throws Exception {
+    void aSavedTemplateAddsGaugesWithItsLook() throws Exception {
         Node config = twoColumnGrid();
+        onPanel(contextWithCatalog(), config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            FreeGaugeArea.Item rpm = area.getItem(1);
+            rpm.element.setDisplayKind(GaugeDisplayKind.HORIZONTAL_BAR);
+            rpm.node.setProperty("max", "9000");
+            JMenuItem save = item(area.getEditor().createArrangeMenu(rpm), "Save as template…");
+            assertTrue(save.isEnabled());
+            assertEquals("RPMGauge Bar", area.defaultTemplateName(rpm), "Suggested name: the gauge and its style");
+            assertTrue(area.saveTemplate(rpm, "RPM bar"));
+
+            JPopupMenu menu = panel.createAddGaugeMenu();
+            GaugeStylePicker styles = (GaugeStylePicker) menu.getComponent(0);
+            JToggleButton saved = styles.getTemplateButton("RPM bar");
+            assertNotNull(saved, "Saved templates are offered in Add gauge");
+            assertFalse(saved.isSelected());
+            saved.doClick(0);
+            assertEquals(GaugeDisplayKind.HORIZONTAL_BAR, styles.getSelected());
+            firstChannel(menu).doClick(0);
+
+            assertEquals(3, area.getGaugeCount());
+            FreeGaugeArea.Item added = area.getItem(2);
+            assertEquals(GaugeDisplayKind.HORIZONTAL_BAR, added.element.getDisplayKind());
+            assertEquals("9000", added.node.getProperty("max"), "Same channel: the saved scale too");
+            assertEquals(0.5, area.boundsOf(added).width, EPS, "The saved size");
+            assertEquals(1, area.boundsOf(added).height, EPS);
+            assertFalse(config.getChild(GaugeTemplates.NODE).getChild("template_0").getConfig()
+                .containsKey(GaugeLayout.X));
+
+            GaugeStylePicker next = (GaugeStylePicker) panel.createAddGaugeMenu().getComponent(0);
+            assertTrue(next.getTemplateButton("RPM bar").isSelected(), "The next Add gauge starts on the template");
+            assertFalse(next.getButton(GaugeDisplayKind.ROUND).isSelected());
+
+            area.undo();
+            assertEquals(2, area.getGaugeCount(), "Adding from a template is one undo step");
+            assertNotNull(area.getTemplates().find("RPM bar"), "Undo leaves templates alone");
+        });
+    }
+
+    @Test
+    void renamingOrDeletingATemplateKeepsAddGaugeConsistent() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            panel.fillTemplatesMenu(panel.getTemplatesMenu());
+            assertFalse(panel.getTemplatesMenu().getItem(0).isEnabled(), "Explains how to save one");
+
+            area.saveTemplate(area.getItem(0), "Custom");
+            ((GaugeStylePicker) panel.createAddGaugeMenu().getComponent(0)).getTemplateButton("Custom").doClick(0);
+            panel.fillTemplatesMenu(panel.getTemplatesMenu());
+            assertEquals("Custom", panel.getTemplatesMenu().getItem(0).getText());
+
+            assertTrue(panel.renameTemplate(area.getTemplates().find("Custom"), "Mine"));
+            GaugeStylePicker picker = (GaugeStylePicker) panel.createAddGaugeMenu().getComponent(0);
+            assertTrue(picker.getTemplateButton("Mine").isSelected(), "Still the last choice after renaming");
+
+            panel.deleteTemplate(area.getTemplates().find("Mine"));
+            picker = (GaugeStylePicker) panel.createAddGaugeMenu().getComponent(0);
+            assertNull(picker.getTemplateButton("Mine"));
+            assertNull(picker.getSelectedTemplate());
+            assertTrue(picker.getButton(GaugeDisplayKind.ROUND).isSelected(), "Back to Round");
+        });
+    }
+
+    /** A test context whose gauge catalog lists RPMGauge under Engine. */
+    private static UIContext contextWithCatalog() {
         UIContext context = createContext();
         IniFileModel ini = context.iniFileState.getIniFileModel();
         GaugeCategoryModel engine = new GaugeCategoryModel("Engine",
             Collections.singletonList(ini.getGauge("RPMGauge")));
         when(ini.getGaugeCategories()).thenReturn(Collections.singletonMap("Engine", engine));
-        onPanel(context, config, panel -> {
+        return context;
+    }
+
+    @Test
+    void addGaugeMenuChoosesTheStyleFirstAndRemembersIt() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(contextWithCatalog(), config, panel -> {
             FreeGaugeArea area = startEditing(panel);
             JPopupMenu menu = panel.createAddGaugeMenu();
             GaugeStylePicker styles = (GaugeStylePicker) menu.getComponent(0);

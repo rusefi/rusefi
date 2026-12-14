@@ -11,6 +11,7 @@ import com.rusefi.ui.widgets.EditIcon;
 import com.rusefi.ui.widgets.StripBar;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.DetachedSensor;
+import com.rusefi.ui.widgets.GaugeDisplayKind;
 import com.rusefi.ui.widgets.GaugeMenuSearch;
 import com.rusefi.ui.widgets.SensorGauge;
 import com.rusefi.ui.widgets.tune.IndicatorStrip;
@@ -90,6 +91,7 @@ public class GaugesPanel {
     private final JRadioButtonMenuItem freeModeItem = new JRadioButtonMenuItem("Free layout");
     private final JMenu gridSizeMenu = new JMenu("Grid size");
     private final JMenuItem addGaugeItem = new JMenuItem("Add gauge…");
+    private final JMenu templatesMenu = new JMenu("Gauge templates");
     private final JMenuItem editLayoutItem = new JMenuItem(EDIT_LAYOUT);
     private final JMenu indicatorsMenu = new JMenu(INDICATORS);
     /** Stands in for {@link #indicatorsMenu} while View > Indicators is off, and says how to turn them on. */
@@ -372,6 +374,22 @@ public class GaugesPanel {
         editLayoutItem.setToolTipText("Move, resize, stack and remove gauges");
         editLayoutItem.addActionListener(e -> freeArea.setEditing(true));
         editMenu.add(editLayoutItem);
+        templatesMenu.setToolTipText("Rename or delete saved gauge looks; save one by right-clicking a gauge while arranging");
+        templatesMenu.addMenuListener(new MenuListener() {
+            @Override
+            public void menuSelected(MenuEvent e) {
+                fillTemplatesMenu(templatesMenu);
+            }
+
+            @Override
+            public void menuDeselected(MenuEvent e) {
+            }
+
+            @Override
+            public void menuCanceled(MenuEvent e) {
+            }
+        });
+        editMenu.add(templatesMenu);
         editMenu.addSeparator();
 
         // the same menu as right-clicking the indicator strip, filled when opened since it lists the hidden chips
@@ -632,6 +650,77 @@ public class GaugesPanel {
         redoButton.setEnabled(freeArea.canRedo());
     }
 
+    /** One submenu per saved template, with Rename… and Delete; refilled each time it opens. */
+    void fillTemplatesMenu(JMenu menu) {
+        menu.removeAll();
+        GaugeTemplates templates = freeArea.getTemplates();
+        if (templates.list().isEmpty()) {
+            JMenuItem none = new JMenuItem("None saved yet: while arranging, right-click a gauge > Save as template…");
+            none.setEnabled(false);
+            menu.add(none);
+            return;
+        }
+        for (GaugeTemplates.Template template : templates.list()) {
+            JMenu entry = new JMenu(template.getName());
+            JMenuItem rename = new JMenuItem("Rename…");
+            rename.addActionListener(e -> renameTemplateWithDialog(template));
+            entry.add(rename);
+            JMenuItem delete = new JMenuItem("Delete");
+            delete.addActionListener(e -> {
+                if (JOptionPane.showConfirmDialog(this.content, "Delete the template \"" + template.getName()
+                    + "\"? Gauges already made from it stay as they are.", "Gauge templates",
+                    JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                    deleteTemplate(template);
+                }
+            });
+            entry.add(delete);
+            menu.add(entry);
+        }
+    }
+
+    private void renameTemplateWithDialog(GaugeTemplates.Template template) {
+        String name = template.getName();
+        while (true) {
+            name = (String) JOptionPane.showInputDialog(this.content, "New name:", "Rename template",
+                JOptionPane.PLAIN_MESSAGE, null, null, name);
+            if (name == null) {
+                return;
+            }
+            String problem = GaugeTemplates.checkName(name);
+            if (problem == null && !renameTemplate(template, name)) {
+                problem = "Another template is called \"" + name.trim() + "\".";
+            }
+            if (problem == null) {
+                return;
+            }
+            JOptionPane.showMessageDialog(this.content, problem, "Rename template", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    /** Renames {@code template}, keeping Add gauge's last choice on it; false when the name is taken. */
+    boolean renameTemplate(GaugeTemplates.Template template, String newName) {
+        String oldName = template.getName();
+        if (!freeArea.getTemplates().rename(template, newName)) {
+            return false;
+        }
+        if ((GaugeStylePicker.TEMPLATE + oldName).equals(config.getProperty(GaugeStylePicker.LAST_STYLE, null))) {
+            config.setProperty(GaugeStylePicker.LAST_STYLE, GaugeStylePicker.TEMPLATE + newName.trim());
+        }
+        return true;
+    }
+
+    /** Deletes {@code template}; Add gauge goes back to Round if it was the last choice. */
+    void deleteTemplate(GaugeTemplates.Template template) {
+        if ((GaugeStylePicker.TEMPLATE + template.getName()).equals(config.getProperty(GaugeStylePicker.LAST_STYLE, null))) {
+            config.setProperty(GaugeStylePicker.LAST_STYLE, GaugeDisplayKind.ROUND.getKey());
+        }
+        freeArea.getTemplates().delete(template);
+    }
+
+    JMenu getTemplatesMenu() {
+        return templatesMenu;
+    }
+
     /**
      * Style row, then the gauge catalog with search; the chosen channel is added to the free layout
      * in the chosen style.
@@ -645,7 +734,14 @@ public class GaugesPanel {
             return menu;
         }
         GaugeStylePicker styles = new GaugeStylePicker(config);
-        SensorGauge.addGaugeCatalog(uiContext, menu, gaugeName -> freeArea.addGauge(gaugeName, styles.getSelected()));
+        SensorGauge.addGaugeCatalog(uiContext, menu, gaugeName -> {
+            GaugeTemplates.Template template = styles.getSelectedTemplate();
+            if (template != null) {
+                freeArea.addGauge(gaugeName, template);
+            } else {
+                freeArea.addGauge(gaugeName, styles.getSelected());
+            }
+        });
         GaugeMenuSearch.addTo(menu);
         menu.insert(styles, 0);
         menu.insert(new JPopupMenu.Separator(), 1);
