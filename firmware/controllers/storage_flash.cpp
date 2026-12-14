@@ -9,6 +9,7 @@
 #include "pch.h"
 
 #include "storage.h"
+#include "flash_main.h"
 
 #if EFI_STORAGE_INT_FLASH == TRUE
 
@@ -84,6 +85,11 @@ StorageStatus SettingStorageFlash::store(size_t id, const uint8_t *ptr, size_t s
 
 	efiPrintf("Flash: Writing storage ID %d  @0x%x... %d bytes", id, addr, size);
 	efitick_t startNt = getTimeNowNt();
+
+	// Erasing/programming internal flash can stall execution long enough to trip the
+	// linear time check. Settings writes already suspend it in writeToFlashNowImpl(),
+	// but other records (LTFT, extra pages) are stored through here directly.
+	suspendLinearTimeWatcher();
 
 	if (!mcuCanFlashWhileRunning()) {
 		// there's no wdgStop() for STM32, so we cannot disable it.
