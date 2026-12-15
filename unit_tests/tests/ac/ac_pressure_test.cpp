@@ -178,6 +178,18 @@ namespace {
         );
     }
 
+    TEST_F(AcPressureTest, HighPressureUsesWideHysteresis) {
+        doTest(
+            /* config = */ { { 225 }, { 3170 }, { 500.0f } },
+            /* testData = */ {
+                { "normal pressure", 2000, false, false },
+                { "above high limit", 3171, false, true },
+                { "at recovery boundary", 2670, false, true },
+                { "below recovery boundary", 2669, false, false },
+            }
+        );
+    }
+
     TEST_F(AcPressureTest, FailedPressureFeedbackKeepsCompressorOffAfterCut) {
         setUpTestConfig(TEST_AC_PRESSURE_CONFIG);
         engineConfiguration->acDelay = 0;
