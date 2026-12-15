@@ -49,12 +49,55 @@ class TuningToolbarPersistenceDefectTest {
             try (Fixture fixture = new Fixture()) {
                 java.util.List<String> order = new java.util.ArrayList<>();
                 collectButtonNames(fixture.toolbar.getPanel(), order);
-                // [tag:ram_write_mode] Write sits after Burn, as on the Lua page
+                // [tag:ram_write_mode] Write sits after Burn, as on the Lua page, with Auto / Manual right after it
                 assertEquals(java.util.Arrays.asList(TuningToolbarWidget.BURN, TuningToolbarWidget.WRITE,
-                    TuningToolbarWidget.DISCARD,
+                    WRITE_AUTO, WRITE_MANUAL, TuningToolbarWidget.DISCARD,
                     TuningToolbarWidget.UNDO, TuningToolbarWidget.REDO, LoadTuneHelper.LOAD_TUNE_TEXT), order);
             }
         });
+    }
+
+    private static final String WRITE_AUTO = TuneWriteSwitch.LABEL + ": " + TuneWriteSwitch.AUTO;
+    private static final String WRITE_MANUAL = TuneWriteSwitch.LABEL + ": " + TuneWriteSwitch.MANUAL;
+
+    @Test
+    void writeModeSwitchFollowsWriteInTheMirrorAndPlaceholder() throws Exception {
+        runOnEdt(() -> {
+            try (Fixture fixture = new Fixture()) {
+                java.util.List<String> expected = java.util.Arrays.asList(TuningToolbarWidget.BURN,
+                    TuningToolbarWidget.WRITE, WRITE_AUTO, WRITE_MANUAL, TuningToolbarWidget.DISCARD,
+                    TuningToolbarWidget.UNDO, TuningToolbarWidget.REDO);
+                java.util.List<String> mirror = new java.util.ArrayList<>();
+                collectButtonNames(fixture.toolbar.createMirrorControls(), mirror);
+                assertEquals(expected, mirror);
+                java.util.List<String> placeholder = new java.util.ArrayList<>();
+                Container placeholderControls = TuningToolbarWidget.createPlaceholderControls();
+                collectButtonNames(placeholderControls, placeholder);
+                assertEquals(expected, placeholder);
+                assertFalse(findToggle(placeholderControls, WRITE_MANUAL).isEnabled(), "placeholder is inert");
+
+                // [tag:ram_write_mode] every copy follows the one setting
+                findToggle(fixture.toolbar.createMirrorControls(), WRITE_MANUAL).doClick();
+                assertTrue(findToggle(fixture.toolbar.getPanel(), WRITE_MANUAL).isSelected());
+                findToggle(fixture.toolbar.getPanel(), WRITE_AUTO).doClick();
+            }
+        });
+    }
+
+    private static JToggleButton findToggle(Container container, String name) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JToggleButton
+                && name.equals(((JToggleButton) component).getAccessibleContext().getAccessibleName())) {
+                return (JToggleButton) component;
+            }
+            if (component instanceof Container) {
+                JToggleButton found = findToggle((Container) component, name);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     @Test
@@ -78,8 +121,8 @@ class TuningToolbarPersistenceDefectTest {
 
     private static void collectButtonNames(Container container, java.util.List<String> names) {
         for (Component component : container.getComponents()) {
-            if (component instanceof JButton) {
-                names.add(((JButton) component).getAccessibleContext().getAccessibleName());
+            if (component instanceof AbstractButton) {
+                names.add(((AbstractButton) component).getAccessibleContext().getAccessibleName());
             } else if (component instanceof Container) {
                 collectButtonNames((Container) component, names);
             }

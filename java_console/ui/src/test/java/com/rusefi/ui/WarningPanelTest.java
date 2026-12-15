@@ -149,7 +149,19 @@ public class WarningPanelTest {
             assertTrue(recordX > clearX);
 
             assertNull(findButton(new WarningPanel(new Node()).getPanel(null), "Record"), "no console, no button");
+            // [tag:ram_write_mode] Auto / Manual is on the tune toolbar, next to Write, not here
+            assertFalse(hasToggle(strip), "no ECU RAM write switch in the status strip");
         });
+    }
+
+    private static boolean hasToggle(java.awt.Container container) {
+        for (java.awt.Component child : container.getComponents()) {
+            if (child instanceof JToggleButton
+                || child instanceof java.awt.Container && hasToggle((java.awt.Container) child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void layoutAll(java.awt.Container container) {
