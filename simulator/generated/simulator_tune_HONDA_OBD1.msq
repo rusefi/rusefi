@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="16720">
+    <page number="0" size="16724">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -591,7 +591,7 @@
          1050
 </constant>
         <constant digits="0" name="byFirmwareVersion" units="index">0</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261213</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20261215</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -5481,7 +5481,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261213" nPages="1" signature="rusEFI master.2026.12.13.f407-discovery.859829077" version="5.0"/>
+    <versionInfo firmwareInfo="20261213" nPages="1" signature="rusEFI master.2026.12.15.f407-discovery.3639141752" version="5.0"/>
     <bibliography author="rusEFI 20261213" writeDate="date"/>
     <settings/>
     <userComments/>
