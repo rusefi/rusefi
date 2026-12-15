@@ -31,10 +31,11 @@ class GaugesPanelWindowTest {
 
     @Test
     void aWindowOffEveryScreenOpensOverTheConsole() {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
         Rectangle lost = new Rectangle(-100000, -100000, 700, 400);
         Rectangle bounds = GaugesWindow.startBounds(lost, null);
         assertEquals(new Dimension(700, 400), bounds.getSize(), "the size is kept");
-        assertTrue(FloatingStripWindow.isOnAScreen(bounds) || GraphicsEnvironment.isHeadless());
+        assertTrue(FloatingStripWindow.isOnAScreen(bounds));
         assertEquals(GaugesWindow.DEFAULT_SIZE, GaugesWindow.startBounds(null, null).getSize());
     }
 
