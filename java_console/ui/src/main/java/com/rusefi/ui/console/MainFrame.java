@@ -1387,6 +1387,12 @@ public class MainFrame {
         // disconnected) — otherwise the title would lag until the next connection event. #9730
         consoleUI.uiContext.addOfflineModeListener(o -> SwingUtilities.invokeLater(this::setTitle));
         consoleUI.uiContext.addTuneFileListener(() -> SwingUtilities.invokeLater(this::setTitle));
+        // The tab row carries the connection chip; the wizard and rollback screens hide it.
+        tabbedPane.tabbedPane.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) {
+                SwingUtilities.invokeLater(this::setTitle);
+            }
+        });
 
         ConnectionStatusLogic.INSTANCE.addListener(isConnected -> {
             SwingUtilities.invokeLater(() -> {
@@ -1688,13 +1694,14 @@ public class MainFrame {
         java.util.List<String> chips;
         String connectedBranch = null;
         Object bootloaderMode = tabbedPane.tabbedPane.getClientProperty("bootloaderMode");
+        boolean connectionChipShown = tabbedPane.tabbedPane.isShowing();
         if (Boolean.TRUE.equals(tabbedPane.tabbedPane.getClientProperty("isUpdating"))) {
             frameTitle = "UPDATING " + consoleVersion;
             chips = java.util.Collections.singletonList("UPDATING");
         } else if (bootloaderMode != null) {
             // Board sitting in a bootloader [tag:better_ux_for_flashing] — not connected, but not a plain "disconnected" state.
             frameTitle = bootloaderMode + " BOOTLOADER " + consoleVersion;
-            chips = java.util.Collections.singletonList(bootloaderMode + " BOOTLOADER");
+            chips = connectionStateChip(bootloaderMode + " BOOTLOADER", connectionChipShown);
         } else if (ConnectionStatusLogic.INSTANCE.isConnected()) {
             BinaryProtocol bp = consoleUI.uiContext.getBinaryProtocol();
             String signature = bp == null ? "not loaded" : bp.signature;
@@ -1710,10 +1717,11 @@ public class MainFrame {
             IniFileModel ini = consoleUI.uiContext.iniFileState.getIniFileModel();
             String signature = ini != null ? ini.getSignature() : "no INI";
             frameTitle = "OFFLINE " + consoleVersion + " " + signature;
-            chips = java.util.Arrays.asList("OFFLINE", TitleBarPanel.firmwareLabel(signature));
+            chips = new java.util.ArrayList<>(connectionStateChip("OFFLINE", connectionChipShown));
+            chips.add(TitleBarPanel.firmwareLabel(signature));
         } else {
             frameTitle = "DISCONNECTED " + consoleVersion;
-            chips = java.util.Collections.singletonList("DISCONNECTED");
+            chips = connectionStateChip("DISCONNECTED", connectionChipShown);
         }
         String tuneFile = tuneFileLabel(consoleUI.uiContext.getTuneFilePath());
         if (tuneFile != null && !Boolean.TRUE.equals(tabbedPane.tabbedPane.getClientProperty("isUpdating"))
@@ -1728,6 +1736,16 @@ public class MainFrame {
             titleBarPanel.setConnectedBranch(connectedBranch);
             titleBarPanel.update(softwareVersion, chips, frameTitle);
         }
+    }
+
+    /**
+     * The title bar's chip for a connection state the top-right connection chip also shows
+     * (offline, disconnected, bootloader): none while that chip is on screen, so the state appears
+     * once; the chip itself while the wizard or rollback screen hides the tab row and its chip.
+     * The window title, used by the taskbar, keeps the state either way.
+     */
+    static java.util.List<String> connectionStateChip(String state, boolean connectionChipShown) {
+        return connectionChipShown ? java.util.Collections.emptyList() : java.util.Collections.singletonList(state);
     }
 
     /** "base.msq" for the title bar; null when no tune file is loaded. */
