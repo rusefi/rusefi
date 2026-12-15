@@ -230,6 +230,10 @@ final class ShortcutsDialog extends JDialog {
             "Text fields also support standard Ctrl+A/C/X/V for select all/copy/cut/paste "
                     + "(typically Command instead of Ctrl on macOS).",
             "",
+            "GAUGES",
+            "F11  Show only the gauges on the whole screen, e.g. on a tablet during runs; F11 or Esc leaves.",
+            "     A tap or mouse move shows the Exit full screen button in the top right corner.",
+            "",
             "GAUGES: EDIT LAYOUT (FREE LAYOUT)",
             "Available after Edit Layout in Free mode; click a gauge to select it.",
             "Arrow keys    Move the selected gauge by 1% of the gauge area.",

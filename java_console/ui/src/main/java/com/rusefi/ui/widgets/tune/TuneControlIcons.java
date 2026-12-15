@@ -74,6 +74,66 @@ public final class TuneControlIcons {
         return new LineIcon(size, 24, TuneControlIcons::drawUndo);
     }
 
+    /** A window with an arrow leaving its top-right corner: open in a window of its own. */
+    public static Icon popOut(int size) {
+        return new LineIcon(size, 24, g2 -> {
+            Path2D box = new Path2D.Float();
+            box.moveTo(11, 5);
+            box.lineTo(4, 5);
+            box.lineTo(4, 20);
+            box.lineTo(19, 20);
+            box.lineTo(19, 13);
+            g2.draw(box);
+            Path2D arrow = new Path2D.Float();
+            arrow.moveTo(11, 13);
+            arrow.lineTo(20, 4);
+            arrow.moveTo(14, 4);
+            arrow.lineTo(20, 4);
+            arrow.lineTo(20, 10);
+            g2.draw(arrow);
+        });
+    }
+
+    /** Four corners pointing out: fill the screen. */
+    public static Icon fullScreen(int size) {
+        return new LineIcon(size, 24, g2 -> {
+            Path2D corners = new Path2D.Float();
+            corners.moveTo(4, 9);
+            corners.lineTo(4, 4);
+            corners.lineTo(9, 4);
+            corners.moveTo(15, 4);
+            corners.lineTo(20, 4);
+            corners.lineTo(20, 9);
+            corners.moveTo(20, 15);
+            corners.lineTo(20, 20);
+            corners.lineTo(15, 20);
+            corners.moveTo(9, 20);
+            corners.lineTo(4, 20);
+            corners.lineTo(4, 15);
+            g2.draw(corners);
+        });
+    }
+
+    /** Four corners pointing in: leave full screen. */
+    public static Icon exitFullScreen(int size) {
+        return new LineIcon(size, 24, g2 -> {
+            Path2D corners = new Path2D.Float();
+            corners.moveTo(4, 9);
+            corners.lineTo(9, 9);
+            corners.lineTo(9, 4);
+            corners.moveTo(15, 4);
+            corners.lineTo(15, 9);
+            corners.lineTo(20, 9);
+            corners.moveTo(20, 15);
+            corners.lineTo(15, 15);
+            corners.lineTo(15, 20);
+            corners.moveTo(9, 20);
+            corners.lineTo(9, 15);
+            corners.lineTo(4, 15);
+            g2.draw(corners);
+        });
+    }
+
     /** Undo's arrow, mirrored. */
     public static Icon redo(int size) {
         return new LineIcon(size, 24, g2 -> {

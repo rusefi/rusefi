@@ -23,6 +23,9 @@ public class ViewSettings {
     static final String MENU_SIDE_KEY = "settings_menu_side";
     /** Strips from the outside in, where they share an edge; missing while it is the default order. */
     static final String STRIP_ORDER_KEY = "strip_order";
+    /** The Gauges tab's gauges are in a window of their own. */
+    static final String GAUGES_WINDOW_KEY = "gauges_in_window";
+    static final String GAUGES_WINDOW_BOUNDS_KEY = "gauges_window";
 
     /** The settings menus, each on its own side. */
     public enum Menu {
@@ -319,7 +322,41 @@ public class ViewSettings {
 
     /** Where the strip's own window was last, on screen; null before it was first detached. */
     public Rectangle getWindowBounds(Strip strip) {
-        String stored = config.getProperty(strip.windowKey, null);
+        return parseBounds(config.getProperty(strip.windowKey, null));
+    }
+
+    /**
+     * [tag:gauges_window] Whether the Gauges tab's gauges are popped out into a window of their own; the
+     * tab then shows how to bring them back. View > Gauges in own window, the tab and the window's title
+     * bar change it; closing the window brings them back.
+     */
+    public boolean isGaugesInWindow() {
+        return config.getBoolProperty(GAUGES_WINDOW_KEY, false);
+    }
+
+    public void setGaugesInWindow(boolean inWindow) {
+        if (inWindow == isGaugesInWindow()) {
+            return;
+        }
+        if (inWindow) {
+            config.setBoolProperty(GAUGES_WINDOW_KEY, true);
+        } else {
+            config.getConfig().remove(GAUGES_WINDOW_KEY);
+        }
+        fireChanged();
+    }
+
+    /** Where the gauges' window was last, on screen; null before it first opened. */
+    public Rectangle getGaugesWindowBounds() {
+        return parseBounds(config.getProperty(GAUGES_WINDOW_BOUNDS_KEY, null));
+    }
+
+    /** Remembers the gauges' window place; the window already shows it, so no event is sent. */
+    public void setGaugesWindowBounds(Rectangle bounds) {
+        config.setProperty(GAUGES_WINDOW_BOUNDS_KEY, bounds.x + "," + bounds.y + "," + bounds.width + "," + bounds.height);
+    }
+
+    private static Rectangle parseBounds(String stored) {
         if (stored == null) {
             return null;
         }
@@ -411,7 +448,8 @@ public class ViewSettings {
     }
 
     /**
-     * Puts every strip back at the top in the default order, side by side, with its default width (closing any strip window and forgetting
+     * Brings the gauges back from their window, puts every strip back at the top in the default order, side
+     * by side, with its default width (closing any strip window and forgetting
      * its place), the settings menus on the left, and shows every part; the indicator strip's own flag is
      * the caller's.
      */
@@ -426,6 +464,8 @@ public class ViewSettings {
             changed |= config.getConfig().remove(part.key) != null;
         }
         changed |= config.getConfig().remove(STRIP_ORDER_KEY) != null;
+        changed |= config.getConfig().remove(GAUGES_WINDOW_KEY) != null;
+        changed |= config.getConfig().remove(GAUGES_WINDOW_BOUNDS_KEY) != null;
         for (Edge side : new Edge[]{Edge.LEFT, Edge.RIGHT}) {
             changed |= config.getConfig().remove(stackedKey(side)) != null;
             changed |= config.getConfig().remove(splitKey(side)) != null;

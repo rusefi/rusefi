@@ -193,6 +193,11 @@ final class FreeGaugeArea {
     }
 
     /** Remembers the layout before a change. */
+    /** Shrink trims and moves the gauges in one step: it records the undo before either. */
+    void recordUndoForShrink() {
+        recordUndo();
+    }
+
     private void recordUndo() {
         pushUndo(GaugeLayout.copyFreeLayout(config));
     }
@@ -418,6 +423,102 @@ final class FreeGaugeArea {
 
     Editor getEditor() {
         return editor;
+    }
+
+    /** The smallest rectangle holding every gauge, as fractions of the area; null without gauges. */
+    Rectangle2D.Double usedBounds() {
+        Rectangle2D.Double used = null;
+        for (Item item : items) {
+            Rectangle2D.Double b = boundsOf(item);
+            if (used == null) {
+                used = b;
+            } else {
+                used.add(b);
+            }
+        }
+        return used;
+    }
+
+    /**
+     * [tag:gauges_window] Trims each round gauge to its dial: a dial is drawn as a square of its shorter
+     * side, so the rest of a long rectangle is empty. The rectangle keeps its centre and its padding around
+     * the dial. Text, bars and graphs fill their rectangle and keep it. Needs the gauges laid out.
+     *
+     * @return whether any gauge changed
+     */
+    boolean trimToDials() {
+        Insets insets = panel.getInsets();
+        double areaWidth = panel.getWidth() - insets.left - insets.right;
+        double areaHeight = panel.getHeight() - insets.top - insets.bottom;
+        if (areaWidth <= 0 || areaHeight <= 0) {
+            return false;
+        }
+        boolean changed = false;
+        for (Item item : items) {
+            com.rusefi.ui.widgets.CircularGauge dial = findDial(item.element.getContent());
+            if (dial == null) {
+                continue;
+            }
+            Insets dialInsets = dial.getInsets();
+            int width = dial.getWidth() - dialInsets.left - dialInsets.right;
+            int height = dial.getHeight() - dialInsets.top - dialInsets.bottom;
+            int size = Math.min(width, height);
+            if (size <= 0 || width == height) {
+                continue;
+            }
+            double excessX = (width - size) / areaWidth;
+            double excessY = (height - size) / areaHeight;
+            Rectangle2D.Double b = boundsOf(item);
+            Rectangle2D.Double trimmed = new Rectangle2D.Double(b.x + excessX / 2, b.y + excessY / 2,
+                Math.max(GaugeLayout.MIN_FREE_SIZE, b.width - excessX), Math.max(GaugeLayout.MIN_FREE_SIZE, b.height - excessY));
+            layout.setBounds(item.element.getContent(), trimmed);
+            GaugeLayout.setBounds(item.node, trimmed);
+            changed = true;
+        }
+        if (changed) {
+            panel.doLayout();
+            refresh();
+        }
+        return changed;
+    }
+
+    private static com.rusefi.ui.widgets.CircularGauge findDial(Component component) {
+        if (component instanceof com.rusefi.ui.widgets.CircularGauge) {
+            return (com.rusefi.ui.widgets.CircularGauge) component;
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                com.rusefi.ui.widgets.CircularGauge found = findDial(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * [tag:gauges_window] Moves and scales every gauge by the same amount: what was at {@code used} goes to
+     * the top left, and every fraction is multiplied by {@code scaleX} / {@code scaleY}. The window that
+     * shrank to the gauges uses it to keep each gauge's size in pixels.
+     *
+     * @param undoStep record an undo step while arranging; false when the caller already did
+     */
+    void moveAndScale(Rectangle2D.Double used, double scaleX, double scaleY, boolean undoStep) {
+        if (editing && undoStep) {
+            recordUndo();
+        }
+        for (Item item : items) {
+            Rectangle2D.Double b = boundsOf(item);
+            double width = Math.min(1, b.width * scaleX);
+            double height = Math.min(1, b.height * scaleY);
+            Rectangle2D.Double moved = new Rectangle2D.Double(
+                clamp((b.x - used.x) * scaleX, 0, 1 - width), clamp((b.y - used.y) * scaleY, 0, 1 - height),
+                width, height);
+            layout.setBounds(item.element.getContent(), moved);
+            GaugeLayout.setBounds(item.node, moved);
+        }
+        refresh();
     }
 
     Rectangle2D.Double boundsOf(Item item) {

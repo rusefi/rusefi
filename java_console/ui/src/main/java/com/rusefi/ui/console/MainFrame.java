@@ -322,6 +322,7 @@ public class MainFrame {
     private BinaryLoggingMenu binaryLoggingMenu;
     static final String VIEW_INDICATORS = "Indicators";
     static final String VIEW_TUNING_GAUGES = "Tuning Gauges";
+    static final String VIEW_GAUGES_WINDOW = "Gauges in own window";
     static final String VIEW_INDICATORS_POSITION = "Indicators position";
     static final String VIEW_GAUGES_POSITION = "Tuning Gauges position";
     static final String VIEW_SETTINGS_MENU = "Tuning settings menu";
@@ -576,6 +577,12 @@ public class MainFrame {
         gaugesItem.addActionListener(e -> view.setShown(ViewSettings.Part.TUNING_GAUGES, gaugesItem.isSelected()));
         view.addListener(() -> gaugesItem.setSelected(view.isShown(ViewSettings.Part.TUNING_GAUGES)));
         viewMenu.add(gaugesItem);
+        // [tag:gauges_window]
+        JCheckBoxMenuItem gaugesWindowItem = new JCheckBoxMenuItem(VIEW_GAUGES_WINDOW, view.isGaugesInWindow());
+        gaugesWindowItem.setToolTipText("Show the Gauges tab's gauges in a window of their own, e.g. on a second screen");
+        gaugesWindowItem.addActionListener(e -> view.setGaugesInWindow(gaugesWindowItem.isSelected()));
+        view.addListener(() -> gaugesWindowItem.setSelected(view.isGaugesInWindow()));
+        viewMenu.add(gaugesWindowItem);
         viewMenu.addSeparator();
         JMenu indicatorsPosition = StripMenus.createPositionMenu(VIEW_INDICATORS_POSITION, view,
             ViewSettings.Strip.INDICATORS);
@@ -593,7 +600,7 @@ public class MainFrame {
         viewMenu.add(gaugesMenuSide);
         viewMenu.addSeparator();
         JMenuItem resetLayoutItem = new JMenuItem(VIEW_RESET_LAYOUT);
-        resetLayoutItem.setToolTipText("Show the indicators and gauges again at the top, and the settings menus on the left");
+        resetLayoutItem.setToolTipText("Bring the gauges back to their tab, show the indicators and gauges again at the top, and the settings menus on the left");
         resetLayoutItem.addActionListener(e -> resetViewLayout(consoleUI.uiContext));
         viewMenu.add(resetLayoutItem);
         menuBar.add(viewMenu);
