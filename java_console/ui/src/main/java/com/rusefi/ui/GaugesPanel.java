@@ -28,6 +28,7 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
+import java.awt.geom.Rectangle2D;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -74,6 +75,11 @@ public class GaugesPanel {
     static final String LOAD_LAYOUT = "Load layout…";
     static final String RESET = "Reset layout…";
     static final String INDICATORS = "Indicators";
+    static final String POP_OUT = "Pop out gauges";
+    static final String POPPED_OUT = "The gauges are in their own window.";
+    static final String SHOW_WINDOW = "Show window";
+    static final String FULL_SCREEN = "Full screen";
+    static final String FULL_SCREEN_NOTICE = "The gauges are full screen.";
     static final int MENU_WIDTH = 260;
     static final String INDICATORS_HIDDEN =
         "The indicators are hidden. Go to View > Indicators to show them.";
@@ -82,6 +88,34 @@ public class GaugesPanel {
     private final GaugesGrid gauges;
     private final FreeGaugeArea freeArea;
     private final JPanel layoutArea = new JPanel(new BorderLayout());
+    /** The grid or the free layout: on the tab in {@link #layoutArea}, or in {@link #gaugesWindow}. */
+    private final JPanel gaugeArea = new JPanel(new BorderLayout());
+    /** [tag:gauges_window] The gauges' own window while they are popped out; null while they are on the tab. */
+    private GaugesWindow gaugesWindow;
+    /** Stands in for the gauges on the tab while they are in their window. */
+    private final JPanel poppedOutNotice = new JPanel(new GridBagLayout());
+    private final JButton popOutButton = TuneControlIcons.iconButton(POP_OUT,
+        TuneControlIcons.popOut(TuneControlIcons.TOOLBAR_SIZE),
+        "Move the gauges into a window of their own, e.g. for a second screen");
+    private final JComponent popOutGroup = new JoinedButtons(popOutButton);
+    private final JButton fullScreenButton = TuneControlIcons.iconButton(FULL_SCREEN,
+        TuneControlIcons.fullScreen(TuneControlIcons.TOOLBAR_SIZE),
+        "Show only the gauges, on the whole screen, e.g. on a tablet during runs (F11; Esc leaves)");
+    /** [tag:gauges_full_screen] The gauges on a whole screen; null while they are on the tab or in their window. */
+    private GaugesFullScreen fullScreen;
+    /** Stands where the gauges were, on the tab or in their window, while they are full screen. */
+    private JComponent fullScreenNotice;
+    /** The toolbar's command row and its right-hand part, the layout controls that travel with the gauges. */
+    private JPanel commandRow;
+    private JPanel layoutControls;
+    /** Opens a window asked for at start-up once the tab is in the console window, and that is on screen. */
+    private final java.awt.event.HierarchyListener consoleWatcher = e -> {
+        if ((e.getChangeFlags() & (java.awt.event.HierarchyEvent.PARENT_CHANGED
+            | java.awt.event.HierarchyEvent.SHOWING_CHANGED)) != 0) {
+            applyGaugesWindow();
+        }
+    };
+    private Window watchedConsole;
     /*
      * Dashboard editing lives in one "Edit dashboard" menu; the toolbar only shows the current
      * layout and, while gauges are being arranged, Undo / Redo / Reset and a Done button to leave that mode.
@@ -174,6 +208,17 @@ public class GaugesPanel {
     public GaugesPanel(UIContext uiContext, final Node config) {
         this.uiContext = uiContext;
         gauges = new GaugesGrid(DEFAULT_ROWS, DEFAULT_COLUMNS);
+        layoutArea.add(gaugeArea, BorderLayout.CENTER);
+        // [tag:gauges_full_screen] F11 goes in and out, wherever the gauges are: tab, own window or full screen
+        gaugeArea.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+            .put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F11, 0), FULL_SCREEN_KEY);
+        gaugeArea.getActionMap().put(FULL_SCREEN_KEY, new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                toggleFullScreen();
+            }
+        });
+        createPoppedOutNotice();
         this.config = config;
         freeArea = new FreeGaugeArea(uiContext, config, this::updateFreeControls);
         gaugeEdits = new GaugeEditHistory(uiContext.undoTimeline, config, this::rebuildSlot,
@@ -227,6 +272,273 @@ public class GaugesPanel {
         autoHideMenu.setKeepOpen(((StripDragLayer) dragLayer.getUI())::isMenuDragged);
         // [tag:strip_window] a detached indicator strip may move into its window
         uiContext.stripWindows.register(ViewSettings.Strip.INDICATORS, indicatorsHost);
+        // [tag:gauges_window] gauges popped out last time open in their window once the console shows
+        dragLayer.addHierarchyListener(consoleWatcher);
+        applyGaugesWindow();
+    }
+
+    private void createPoppedOutNotice() {
+        JLabel message = new JLabel(POPPED_OUT);
+        message.setFont(message.getFont().deriveFont(message.getFont().getSize2D() + 2f));
+        JButton show = new JButton(SHOW_WINDOW);
+        show.setToolTipText("Bring the gauges' window to the front");
+        show.addActionListener(e -> {
+            if (gaugesWindow != null) {
+                gaugesWindow.toFront();
+            }
+        });
+        JButton bringBack = new JButton(GaugesWindow.BRING_BACK);
+        bringBack.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
+        bringBack.setToolTipText(GaugesWindow.BRING_BACK_TOOLTIP);
+        bringBack.addActionListener(e -> uiContext.viewSettings.setGaugesInWindow(false));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
+        buttons.setOpaque(false);
+        buttons.add(show);
+        buttons.add(bringBack);
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.gridy = 0;
+        c.insets = new Insets(0, 0, 12, 0);
+        poppedOutNotice.add(message, c);
+        c.gridy = 1;
+        c.insets = new Insets(0, 0, 0, 0);
+        poppedOutNotice.add(buttons, c);
+    }
+
+    /**
+     * [tag:gauges_window] Moves the gauges and their layout controls into their window or back, as
+     * View > Gauges in own window says. A window asked for before the console is on screen waits for it.
+     */
+    private void applyGaugesWindow() {
+        if (dragLayer == null || commandRow == null) {
+            // still being built; the constructor applies it at the end
+            return;
+        }
+        if (fullScreen != null) {
+            // leaving full screen applies the window setting
+            return;
+        }
+        boolean wanted = uiContext.viewSettings.isGaugesInWindow() && !GraphicsEnvironment.isHeadless();
+        if (wanted && gaugesWindow == null) {
+            Window console = SwingUtilities.getWindowAncestor(dragLayer);
+            if (console == null || !console.isShowing()) {
+                watchConsole(console);
+                return;
+            }
+            gaugesWindow = new GaugesWindow(console, () -> uiContext.viewSettings.setGaugesInWindow(false),
+                this::shrinkGaugesWindow, uiContext.viewSettings::setGaugesWindowBounds);
+            gaugesWindow.setShrinkEnabled(GaugeLayout.isFreeMode(config));
+            commandRow.remove(layoutControls);
+            layoutArea.remove(gaugeArea);
+            layoutArea.add(poppedOutNotice, BorderLayout.CENTER);
+            popOutGroup.setVisible(false);
+            gaugesWindow.show(layoutControls, gaugeArea,
+                GaugesWindow.startBounds(uiContext.viewSettings.getGaugesWindowBounds(), console));
+        } else if (!wanted && gaugesWindow != null) {
+            GaugesWindow window = gaugesWindow;
+            gaugesWindow = null;
+            window.close();
+            layoutArea.remove(poppedOutNotice);
+            layoutArea.add(gaugeArea, BorderLayout.CENTER);
+            commandRow.add(layoutControls, BorderLayout.EAST);
+            popOutGroup.setVisible(true);
+        } else {
+            return;
+        }
+        applyGaugeActivity();
+        for (JComponent changed : new JComponent[]{commandRow, layoutArea, gaugeArea}) {
+            changed.revalidate();
+            changed.repaint();
+        }
+    }
+
+    /**
+     * [tag:gauges_window] Shrink: the window fits the free gauges. The gauges keep their size in pixels and
+     * their place on screen; the empty space around them goes, and the free layout is rescaled to the new
+     * area, so the gauges also fill the tab once brought back.
+     */
+    void shrinkGaugesWindow() {
+        if (gaugesWindow == null || !GaugeLayout.isFreeMode(config) || freeArea.getGaugeCount() == 0) {
+            return;
+        }
+        // a round dial's rectangle may be mostly empty: measure what the gauges draw
+        if (freeArea.isEditing()) {
+            // trimming and fitting are one undo step
+            freeArea.recordUndoForShrink();
+        }
+        freeArea.trimToDials();
+        Rectangle2D.Double used = freeArea.usedBounds();
+        Dimension before = innerSize(freeArea.getPanel());
+        if (before.width <= 0 || before.height <= 0) {
+            return;
+        }
+        Dimension wanted = new Dimension((int) Math.ceil(used.width * before.width),
+            (int) Math.ceil(used.height * before.height));
+        Point shift = new Point((int) Math.round(used.x * before.width), (int) Math.round(used.y * before.height));
+        gaugesWindow.resizeArea(before, wanted, shift);
+        Dimension after = innerSize(freeArea.getPanel());
+        if (after.width <= 0 || after.height <= 0) {
+            return;
+        }
+        freeArea.moveAndScale(used, (double) before.width / after.width, (double) before.height / after.height,
+            false);
+    }
+
+    /** The part of the free area the gauges are laid out in, inside its border. */
+    private static Dimension innerSize(JComponent area) {
+        Insets insets = area.getInsets();
+        return new Dimension(area.getWidth() - insets.left - insets.right,
+            area.getHeight() - insets.top - insets.bottom);
+    }
+
+    private void watchConsole(Window console) {
+        if (console == null || console == watchedConsole) {
+            return;
+        }
+        watchedConsole = console;
+        console.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowOpened(java.awt.event.WindowEvent e) {
+                applyGaugesWindow();
+            }
+        });
+    }
+
+    /**
+     * [tag:gauges_full_screen] The gauges, from the tab or their window, on the whole screen that holds
+     * them. Arranging ends first: full screen is for watching. Does nothing while already full screen.
+     */
+    void toggleFullScreen() {
+        if (fullScreen != null) {
+            exitFullScreen();
+        } else {
+            enterFullScreen();
+        }
+    }
+
+    private static final String FULL_SCREEN_KEY = "gaugesFullScreen.toggle";
+
+    void enterFullScreen() {
+        if (fullScreen != null) {
+            return;
+        }
+        freeArea.setEditing(false);
+        Container from = gaugeArea.getParent();
+        Window screenOf = from == null ? null : SwingUtilities.getWindowAncestor(from);
+        if (from != null) {
+            from.remove(gaugeArea);
+            fullScreenNotice = createFullScreenNotice();
+            from.add(fullScreenNotice, BorderLayout.CENTER);
+            from.revalidate();
+            from.repaint();
+        }
+        fullScreen = new GaugesFullScreen(this::exitFullScreen);
+        fullScreen.show(gaugeArea, screenOf);
+        fullScreenButton.setEnabled(false);
+        applyGaugeActivity();
+        gaugeArea.revalidate();
+        gaugeArea.repaint();
+    }
+
+    /** [tag:gauges_full_screen] Puts the gauges back where they came from: the tab or their window. */
+    void exitFullScreen() {
+        if (fullScreen == null) {
+            return;
+        }
+        GaugesFullScreen leaving = fullScreen;
+        fullScreen = null;
+        leaving.close();
+        if (fullScreenNotice != null) {
+            Container notice = fullScreenNotice.getParent();
+            if (notice != null) {
+                notice.remove(fullScreenNotice);
+                notice.add(gaugeArea, BorderLayout.CENTER);
+                notice.revalidate();
+                notice.repaint();
+            }
+            fullScreenNotice = null;
+        }
+        if (gaugeArea.getParent() == null) {
+            // the place it came from went away meanwhile
+            layoutArea.add(gaugeArea, BorderLayout.CENTER);
+        }
+        fullScreenButton.setEnabled(true);
+        // View > Gauges in own window may have changed meanwhile
+        applyGaugesWindow();
+        applyGaugeActivity();
+        gaugeArea.revalidate();
+        gaugeArea.repaint();
+    }
+
+    private JComponent createFullScreenNotice() {
+        JPanel notice = new JPanel(new GridBagLayout());
+        JLabel message = new JLabel(FULL_SCREEN_NOTICE);
+        message.setFont(message.getFont().deriveFont(message.getFont().getSize2D() + 2f));
+        JButton exit = new JButton(GaugesFullScreen.EXIT);
+        exit.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
+        exit.addActionListener(e -> exitFullScreen());
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.gridy = 0;
+        c.insets = new Insets(0, 0, 12, 0);
+        notice.add(message, c);
+        c.gridy = 1;
+        c.insets = new Insets(0, 0, 0, 0);
+        notice.add(exit, c);
+        return notice;
+    }
+
+    GaugesFullScreen getFullScreenForTests() {
+        return fullScreen;
+    }
+
+    JButton getFullScreenButtonForTests() {
+        return fullScreenButton;
+    }
+
+    JComponent getGaugeAreaForTests() {
+        return gaugeArea;
+    }
+
+    /** Gauges in their window or full screen keep polling while another tab is open. */
+    private boolean gaugesActive() {
+        return active || gaugesWindow != null || fullScreen != null;
+    }
+
+    private void applyGaugeActivity() {
+        boolean polling = gaugesActive();
+        for (GaugesGridElement element : gaugeElements) {
+            element.setActive(polling);
+        }
+        freeArea.setActive(polling);
+    }
+
+    /** Where this tab's dialogs open: over the gauges' window while they are in it. */
+    private Component dialogParent() {
+        if (fullScreen != null) {
+            return fullScreen.dialogParent();
+        }
+        return gaugesWindow != null ? gaugesWindow.dialogParent() : content;
+    }
+
+    GaugesWindow getGaugesWindowForTests() {
+        return gaugesWindow;
+    }
+
+    JComponent getPoppedOutNoticeForTests() {
+        return poppedOutNotice;
+    }
+
+    JButton getPopOutButtonForTests() {
+        return popOutButton;
+    }
+
+    boolean isPollingGaugesForTests() {
+        return gaugesActive();
+    }
+
+    JComponent getLayoutAreaForTests() {
+        return layoutArea;
     }
 
     @NotNull
@@ -249,11 +561,12 @@ public class GaugesPanel {
         // [tag:tune_controls_position] Burn sits where it does on the Tuning tab
         toolbar.setBorder(BorderFactory.createEmptyBorder(TuningToolbarWidget.CONTROLS_TOP, 0, 7, rightInset));
 
-        JPanel commandRow = new JPanel(new BorderLayout());
+        commandRow = new JPanel(new BorderLayout());
         commandRow.setOpaque(false);
         commandRow.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
         JPanel left = createLeftTopPanel();
         JPanel right = createRightTopPanel();
+        layoutControls = right;
         left.setOpaque(false);
         right.setOpaque(false);
         // Burn / Discard / Undo / Redo for settings windows opened from here (Ctrl+K); first and never
@@ -276,6 +589,7 @@ public class GaugesPanel {
     private void applyViewSettings() {
         placeIndicators();
         autoHideMenu.apply();
+        applyGaugesWindow();
     }
 
     /** Docks the indicator strip where View > Indicators position says: under the command bar, or at an edge. */
@@ -411,7 +725,7 @@ public class GaugesPanel {
         });
         editMenu.add(indicatorsMenu);
         indicatorsHiddenItem.setToolTipText("The indicators are hidden; show them from the View menu");
-        indicatorsHiddenItem.addActionListener(e -> JOptionPane.showMessageDialog(content, INDICATORS_HIDDEN,
+        indicatorsHiddenItem.addActionListener(e -> JOptionPane.showMessageDialog(dialogParent(), INDICATORS_HIDDEN,
             INDICATORS, JOptionPane.INFORMATION_MESSAGE));
         editMenu.add(indicatorsHiddenItem);
         editMenu.addPopupMenuListener(new PopupMenuListener() {
@@ -450,6 +764,13 @@ public class GaugesPanel {
         editDashboardButton.setToolTipText("Layout, gauges and saved dashboards");
         editDashboardButton.addActionListener(e ->
             editMenu.show(editDashboardButton, 0, editDashboardButton.getHeight()));
+        popOutButton.setPreferredSize(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT));
+        popOutButton.addActionListener(e -> uiContext.viewSettings.setGaugesInWindow(true));
+        rightUpperPanel.add(popOutGroup);
+        // [tag:gauges_full_screen] travels with the layout controls into the gauges' window
+        fullScreenButton.setPreferredSize(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT));
+        fullScreenButton.addActionListener(e -> enterFullScreen());
+        rightUpperPanel.add(new JoinedButtons(fullScreenButton));
         rightUpperPanel.add(new JoinedButtons(editDashboardButton));
 
         return rightUpperPanel;
@@ -472,7 +793,7 @@ public class GaugesPanel {
         if (save) {
             chooser.setSelectedFile(new File("dashboard.gauges"));
         }
-        int result = save ? chooser.showSaveDialog(content) : chooser.showOpenDialog(content);
+        int result = save ? chooser.showSaveDialog(dialogParent()) : chooser.showOpenDialog(dialogParent());
         if (result != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -480,7 +801,7 @@ public class GaugesPanel {
         if (save && !file.getName().toLowerCase(Locale.ROOT).endsWith(".gauges")) {
             file = new File(file.getPath() + ".gauges");
         }
-        if (save && file.exists() && JOptionPane.showConfirmDialog(content,
+        if (save && file.exists() && JOptionPane.showConfirmDialog(dialogParent(),
             "Replace " + file.getName() + "?", "Save Gauge Layout",
             JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
             return;
@@ -493,7 +814,7 @@ public class GaugesPanel {
                 PersistentConfiguration.getConfig().save();
             }
         } catch (IOException e) {
-            JOptionPane.showMessageDialog(content, "Could not " + (save ? "save" : "load")
+            JOptionPane.showMessageDialog(dialogParent(), "Could not " + (save ? "save" : "load")
                 + " gauge layout: " + e.getMessage(), "Gauge Layout", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -535,7 +856,7 @@ public class GaugesPanel {
         String question = GaugeLayout.isFreeMode(config)
             ? "Undo all free layout changes and return to the grid you started from?"
             : "Replace the gauges with the default " + DEFAULT_ROWS + "x" + DEFAULT_COLUMNS + " layout?";
-        if (JOptionPane.showConfirmDialog(content, question, RESET_LAYOUT,
+        if (JOptionPane.showConfirmDialog(dialogParent(), question, RESET_LAYOUT,
             JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
             resetLayout();
         }
@@ -592,22 +913,22 @@ public class GaugesPanel {
             element.destroy();
         }
         gaugeElements.clear();
-        layoutArea.removeAll();
+        gaugeArea.removeAll();
         freeArea.destroy();
 
         boolean free = GaugeLayout.isFreeMode(config);
         if (free) {
-            freeArea.setActive(active);
+            freeArea.setActive(gaugesActive());
             freeArea.rebuild(getDefaultLayout());
         } else {
             freeArea.setEditing(false);
             showGrid(config.getIntProperty(GaugeLayout.ROWS, DEFAULT_ROWS),
                 config.getIntProperty(GaugeLayout.COLUMNS, DEFAULT_COLUMNS));
         }
-        layoutArea.add(free ? freeArea.getPanel() : gauges.panel, BorderLayout.CENTER);
+        gaugeArea.add(free ? freeArea.getPanel() : gauges.panel, BorderLayout.CENTER);
         updateFreeControls();
-        layoutArea.revalidate();
-        layoutArea.repaint();
+        gaugeArea.revalidate();
+        gaugeArea.repaint();
     }
 
     private void showGrid(int rows, int columns) {
@@ -620,7 +941,7 @@ public class GaugesPanel {
             GaugesGridElement element = GaugesGridElement.create(uiContext,
                 config.getChild(GaugeLayout.GRID_ELEMENT + i), defaultGaugeName);
             element.setEditRecorder(gaugeEdits.recorder);
-            element.setActive(active);
+            element.setActive(gaugesActive());
             gaugeElements.add(element);
             gauges.panel.add(element.getContent());
         }
@@ -640,6 +961,9 @@ public class GaugesPanel {
         gridModeItem.setSelected(!free);
         freeModeItem.setSelected(free);
         gridSizeMenu.setEnabled(!free);
+        if (gaugesWindow != null) {
+            gaugesWindow.setShrinkEnabled(free);
+        }
         addGaugeItem.setEnabled(free);
         editLayoutItem.setEnabled(free && !editing);
         doneEditingButton.setVisible(editing);
@@ -881,10 +1205,7 @@ public class GaugesPanel {
         this.active = active;
         rpmDemandToken.setActive(active);
         indicatorStrip.setActive(active || uiContext.stripWindows.isHosting(indicatorsHost));
-        for (GaugesGridElement element : gaugeElements) {
-            element.setActive(active);
-        }
-        freeArea.setActive(active);
+        applyGaugeActivity();
     }
 
     /** Puts back the gauge of a slot whose settings undo or redo restored. */
@@ -912,6 +1233,13 @@ public class GaugesPanel {
     public void destroy() {
         uiContext.undoTimeline.unregister(gaugeEdits);
         autoHideMenu.close();
+        dragLayer.removeHierarchyListener(consoleWatcher);
+        exitFullScreen();
+        if (gaugesWindow != null) {
+            // the console is closing: the setting stays, so the window opens again next time
+            gaugesWindow.close();
+            gaugesWindow = null;
+        }
         for (GaugesGridElement element : gaugeElements) {
             element.destroy();
         }

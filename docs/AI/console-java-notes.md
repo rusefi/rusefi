@@ -43,6 +43,32 @@ The indicator strip has one position for both tabs, although each tab owns its o
   reverse at the bottom and right; a stack has the outermost on top), and `ViewSettings.placeBeside`
   applies edge, order and stacking as one change, so the tab rebuilds once. A floating window's title
   bar dragged over the tab still offers only the edges.
+- `[tag:gauges_window]` The Gauges tab's gauges can pop out into `GaugesWindow`, an ordinary FlatLaf-
+  decorated `JFrame` (taskbar entry, native snapping, double-click maximizes), not an undecorated strip
+  window: the native caption handles double-click itself, so docking back is a title-bar button
+  (a `FlatTitlePane` subclass, as `DetachedPanelTitleBar` does for settings panels) plus the window's
+  close, the tab's placeholder and View > Gauges in own window (`ViewSettings.isGaugesInWindow`). The
+  grid or free layout lives in `GaugesPanel.gaugeArea`, which moves with the toolbar's layout controls;
+  the gauges poll while popped out whatever tab is open. A window asked for at start-up waits for the
+  console window (`dragLayer` hierarchy listener, then `windowOpened`). `destroy()` closes it but keeps
+  the setting so it reopens next time; Reset layout brings the gauges back.
+  Shrink (free layout only) first trims each round gauge's rectangle to its dial
+  (`FreeGaugeArea.trimToDials`; `CircularGauge` paints a centred square of the shorter side, so a
+  rectangle seeded from a grid cell is mostly empty), then resizes the window to `usedBounds()` in pixels, shifted so the
+  gauges keep their screen place, then rescales every fraction by old/new inner size
+  (`moveAndScale`); free fractions are relative to the whole area, so the rescaled layout also fills
+  the tab once docked.
+- `[tag:gauges_full_screen]` Full screen (toolbar button, F11) moves `gaugeArea` alone, from the tab or
+  the gauges' window, into `GaugesFullScreen`: an undecorated `JFrame` sized to its monitor's
+  `GraphicsConfiguration.getBounds()` (taskbar covered), not `GraphicsDevice.setFullScreenWindow`,
+  which breaks dialogs, Alt+Tab and the touch keyboard on Windows. `UiHelper` turns on
+  `JFrame.setDefaultLookAndFeelDecorated`, so the frame also needs `JRootPane.NONE` or FlatLaf draws
+  its title bar. A notice stands where the gauges were; leaving puts them back there, then re-applies
+  the window setting (ignored while full screen). The F11 binding is on `gaugeArea` itself
+  (`WHEN_IN_FOCUSED_WINDOW`) and toggles, so it works on the tab, in the window and in full screen.
+  Tablets may lack a keyboard: a 56 px Exit button floats top right, shown on entry and on any mouse
+  move or press in the frame (toolkit `AWTEventListener`, removed on close) and hidden after 3 s.
+  Arranging ends on entry. Not saved: the console always starts with the gauges on the tab or in their window.
 - The Gauges tab's copy of the settings menu is an `AutoHideMenu` [tag:auto_hide_menu]: unpinned (the
   default) it moves out of its `SideMenuSplit` into a slide-out panel on a `JLayeredPane` above the gauges,
   beside a thin rail; pinned it goes back into the split. Whether the pointer has left is polled with
