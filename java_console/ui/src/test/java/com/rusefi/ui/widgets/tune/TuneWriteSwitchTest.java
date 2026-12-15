@@ -8,7 +8,7 @@ import java.awt.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** [tag:ram_write_mode] The status strip's ECU RAM write switch and its saved setting. */
+/** [tag:ram_write_mode] The tune toolbar's ECU RAM write switch and its saved setting. */
 class TuneWriteSwitchTest {
 
     @Test
@@ -48,7 +48,7 @@ class TuneWriteSwitchTest {
             assertTrue(auto.isSelected());
             assertFalse(manual.isSelected());
 
-            // the saved choice arrives after the strip is built
+            // the saved choice arrives after the toolbar is built
             Node saved = new Node();
             saved.setBoolProperty(TuneWriteSettings.MANUAL_KEY, true);
             settings.bind(saved);

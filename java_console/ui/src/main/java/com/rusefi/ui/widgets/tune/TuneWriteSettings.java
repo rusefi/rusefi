@@ -7,8 +7,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * [tag:ram_write_mode] Whether tune edits reach ECU RAM on their own (Auto, the default) or wait in the
- * console until Write to ECU / Ctrl+W (Manual). One console preference, switched from the status strip
- * ({@link TuneWriteSwitch}) and followed by the Tuning toolbar ({@link TuningToolbarWidget}).
+ * console until Write to ECU / Ctrl+W (Manual). One console preference, switched next to Write on the tune
+ * toolbar ({@link TuneWriteSwitch}) and followed by the Tuning toolbar ({@link TuningToolbarWidget}).
  */
 public class TuneWriteSettings {
     public static final String NODE = "tune_write";

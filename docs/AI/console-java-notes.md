@@ -438,8 +438,9 @@ height; re-evaluate after ancestor resize/layout as well as local resize.
 ## ECU RAM write mode
 
 `[tag:ram_write_mode]` `TuneWriteSettings` (UIContext, saved under `tune_write`) holds Auto, the default, or
-Manual. The status strip (`WarningPanel`) shows the switch for it (`TuneWriteSwitch`), next to Start Data
-Logging. `TuningToolbarWidget` follows it:
+Manual. Its switch (`TuneWriteSwitch`, Auto | Manual) sits right after Write in `TuningToolbarWidget.layOut`,
+so the Tuning toolbar, its Gauges copy and their placeholder all show it; every copy follows the one setting.
+The status strip (`WarningPanel`) does not. `TuningToolbarWidget` follows it:
 
 - Auto: each edit restarts the 100 ms upload debounce, and Undo / Redo write the restored tune right away.
   Write to ECU (pen icon, after Burn) and Ctrl+W stay off. Burn (`tuneBurn`) is filled orange and Write (`tuneWrite`)

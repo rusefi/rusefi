@@ -360,9 +360,10 @@ public class TuningToolbarWidget {
         });
 
         // sits on the Tuning tab's toolbar strip (TuningPane), which supplies the colour
-        panel = layOut(CONTROLS_TOP, stateLabel, burnButton, writeButton, discardButton, undoButton, redoButton);
+        panel = layOut(CONTROLS_TOP, stateLabel, burnButton, writeButton,
+            TuneWriteSwitch.create(uiContext.tuneWriteSettings), discardButton, undoButton, redoButton);
         // Load Tune after the icon buttons, before the state label
-        panel.add(new JoinedButtons(new JButton(loadTuneAction)), 4);
+        panel.add(new JoinedButtons(new JButton(loadTuneAction)), panel.getComponentCount() - 1);
         installUndoKeys(panel, () -> true);
         uiContext.undoTimeline.register(tuneSource);
 
@@ -398,8 +399,8 @@ public class TuningToolbarWidget {
      * [tag:tune_controls_position] Burn sits {@link #CONTROLS_LEFT} px from the screen edge and
      * {@link #CONTROLS_TOP} px below the tab row on both Tuning and Gauges, so switching tabs never moves it.
      */
-    private static JPanel layOut(int vgap, JLabel label, JButton burn, JButton write, JButton discard,
-                                 JButton undo, JButton redo) {
+    private static JPanel layOut(int vgap, JLabel label, JButton burn, JButton write, JComponent writeMode,
+                                 JButton discard, JButton undo, JButton redo) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, vgap));
         row.setOpaque(false);
         // icon-only: square buttons, Burn as tall as the joined groups
@@ -411,6 +412,8 @@ public class TuningToolbarWidget {
         // [tag:ram_write_mode] a plain filled button like Burn: inside JoinedButtons it would be a flat
         // toolbar button, which does not paint its style's background, so on would look like off
         row.add(write);
+        // [tag:ram_write_mode] Auto / Manual right after the Write pen it switches on and off
+        row.add(writeMode);
         row.add(new JoinedButtons(discard));
         row.add(new JoinedButtons(undo, redo));
         label.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
@@ -424,7 +427,7 @@ public class TuningToolbarWidget {
     public static final int CONTROLS_TOP = 6;
 
     /**
-     * Disabled Burn / Discard / Undo / Redo laid out exactly like {@link #createMirrorControls()}, holding
+     * Disabled Burn / Write / Auto-Manual / Discard / Undo / Redo laid out exactly like {@link #createMirrorControls()}, holding
      * their place on another screen until the Tuning pane (built on first use) supplies the live ones.
      */
     public static JComponent createPlaceholderControls() {
@@ -433,11 +436,12 @@ public class TuningToolbarWidget {
         for (JButton button : buttons) {
             button.setEnabled(false);
         }
-        return layOut(0, new JLabel(), buttons[0], buttons[1], buttons[2], buttons[3], buttons[4]);
+        return layOut(0, new JLabel(), buttons[0], buttons[1], TuneWriteSwitch.createPlaceholder(), buttons[2],
+            buttons[3], buttons[4]);
     }
 
     /**
-     * Burn / Discard / Undo / Redo for another screen, e.g. the Gauges toolbar, where settings windows edit
+     * Burn / Write / Auto-Manual / Discard / Undo / Redo for another screen, e.g. the Gauges toolbar, where settings windows edit
      * the same tune. Each button runs this toolbar's own handler and follows its enabled state, so both
      * places always agree; the label repeats the unburned-changes text.
      */
@@ -462,7 +466,8 @@ public class TuningToolbarWidget {
         stateLabel.addPropertyChangeListener("text", e -> syncLabel.run());
         stateLabel.addPropertyChangeListener("foreground", e -> syncLabel.run());
         syncLabel.run();
-        JPanel row = layOut(0, label, mirrorOf(burnButton), mirrorOf(writeButton), mirrorOf(discardButton),
+        JPanel row = layOut(0, label, mirrorOf(burnButton), mirrorOf(writeButton),
+            TuneWriteSwitch.create(uiContext.tuneWriteSettings), mirrorOf(discardButton),
             mirrorOf(undoButton), mirrorOf(redoButton));
         installUndoKeys(row, keysActive);
         return row;

@@ -130,7 +130,7 @@ final class ShortcutsDialog extends JDialog {
             "Ctrl+Y / Ctrl+Shift+Z  Redo, most recently undone first. A new change ends what can be redone.",
             "The Undo / Redo buttons and Edit > Undo / Redo act on the tune only.",
             "Ctrl+W  Write the changed values to ECU RAM (same as the Write to ECU button), where Ctrl+Z works.",
-            "        Only with ECU RAM write set to Manual in the bottom bar; in Auto every change is",
+            "        Only with ECU RAM write set to Manual (beside Write); in Auto every change is",
             "        written as you make it. Undo and Redo stay in the console until you write.",
             "While a table, curve or axis value is being typed, Ctrl+Z drops the typing like Esc",
             "and Ctrl+Y does nothing; the next Ctrl+Z undoes the tune. Typing in a setting's field",
