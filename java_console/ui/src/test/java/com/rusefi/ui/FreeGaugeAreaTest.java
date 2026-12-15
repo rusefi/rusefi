@@ -64,6 +64,66 @@ class FreeGaugeAreaTest {
     }
 
     @Test
+    void resizingSnapsToTheNeighboursEdgeAndAltPlacesFreely() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            FreeGaugeArea.Editor editor = area.getEditor();
+            FreeGaugeArea.Item gauge = area.getItem(0);
+            area.place(gauge, new Rectangle2D.Double(0, 0, 0.2, 0.3));
+            area.place(area.getItem(1), new Rectangle2D.Double(0.47, 0.5, 0.3, 0.3));
+            mouse(editor, MouseEvent.MOUSE_PRESSED, 30, 30);
+            mouse(editor, MouseEvent.MOUSE_RELEASED, 30, 30);
+
+            Rectangle handle = editor.resizeHandle(gauge);
+            Point start = new Point(handle.x + handle.width / 2, handle.y + handle.height / 2);
+            mouse(editor, MouseEvent.MOUSE_PRESSED, start.x, start.y);
+            // 400x200 px: the right edge 2 px short of the neighbour's left edge, the bottom edge nowhere special.
+            editor.dragged(new Point(start.x + 105, start.y + 12));
+            assertBounds(0, 0, 0.47, 0.36, area.boundsOf(gauge), "Right edge on the neighbour's, bottom on the 1% steps");
+            assertEquals(0.47, editor.getGuideX(), EPS, "The edge it lines up with is shown");
+            assertNull(editor.getGuideY());
+
+            editor.dragged(new Point(start.x + 105, start.y + 12), true);
+            assertBounds(0, 0, 0.4625, 0.36, area.boundsOf(gauge), "Alt: where the pointer is");
+            assertNull(editor.getGuideX());
+
+            editor.dragged(new Point(start.x + 160, start.y + 8));
+            assertEquals(0.6, area.boundsOf(gauge).width, EPS, "Within 6 px of a 10% guide");
+            assertEquals(0.6, editor.getGuideX(), EPS);
+            mouse(editor, MouseEvent.MOUSE_RELEASED, start.x + 160, start.y + 8);
+            assertNull(editor.getGuideX(), "Guides go when the drag ends");
+            area.undo();
+            assertBounds(0, 0, 0.2, 0.3, area.boundsOf(area.getItem(0)), "One resize, one undo step");
+        });
+    }
+
+    @Test
+    void movingSnapsWhicheverEdgeIsNearer() throws Exception {
+        Node config = twoColumnGrid();
+        onPanel(config, panel -> {
+            FreeGaugeArea area = startEditing(panel);
+            FreeGaugeArea.Editor editor = area.getEditor();
+            FreeGaugeArea.Item gauge = area.getItem(0);
+            area.place(gauge, new Rectangle2D.Double(0, 0, 0.2, 0.3));
+            area.place(area.getItem(1), new Rectangle2D.Double(0.47, 0.5, 0.3, 0.3));
+
+            mouse(editor, MouseEvent.MOUSE_PRESSED, 40, 30);
+            // Left edge to 0.26, right edge to 0.46: the right one is 4 px from the neighbour's left edge.
+            editor.dragged(new Point(40 + 104, 30 + 108));
+            assertBounds(0.27, 0.54, 0.2, 0.3, area.boundsOf(gauge), "Touches the neighbour; top on the 1% steps");
+            assertEquals(0.47, editor.getGuideX(), EPS);
+            assertNull(editor.getGuideY());
+
+            // Top edge 4 px above the neighbour's top edge.
+            editor.dragged(new Point(40 + 104, 30 + 96));
+            assertEquals(0.5, area.boundsOf(gauge).y, EPS, "Lines up with the neighbour's top");
+            assertEquals(0.5, editor.getGuideY(), EPS);
+            mouse(editor, MouseEvent.MOUSE_RELEASED, 40 + 104, 30 + 96);
+        });
+    }
+
+    @Test
     void dragMovesAndResizesWithSnappingInsideTheArea() throws Exception {
         Node config = twoColumnGrid();
         onPanel(config, panel -> {
