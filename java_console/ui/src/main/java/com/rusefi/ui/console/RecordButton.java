@@ -123,7 +123,7 @@ final class RecordButton extends JButton {
             setEnabled(logging.isStarting() || logging.canStart());
             setToolTipText(logging.isStarting()
                     ? "Reading the tune from the ECU to save with the log - click to record without it (Ctrl+S)"
-                    : isEnabled() ? "Start recording a data log into the rusEFI logs folder (Ctrl+S)"
+                    : isEnabled() ? "Start recording a data log into " + logging.logsFolder().getPath() + " (Ctrl+S)"
                     : "Connect to an ECU to record a data log");
         }
         boolean readingTune = !recording && logging.isStarting();

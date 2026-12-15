@@ -131,7 +131,30 @@ public class WarningPanelTest {
         });
     }
 
-    /** The console's logging button sits at the right end of the strip, after the warnings and log controls. */
+    /**
+     * Only data logging is a logging control here: no always-on "writing logs" line, which read as a
+     * recording light, and no on-screen buffer size, which belongs to the Messages tab.
+     */
+    @Test
+    public void statusStripHasNoTextLogControls() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext uiContext = new UIContext();
+            uiContext.recordButtonFactory = () -> new JButton("Record");
+            JPanel strip = new WarningPanel(new Node(), uiContext).getPanel(null);
+            for (Component component : com.rusefi.ui.util.UiUtils.getAllComponents(strip)) {
+                if (component instanceof JLabel) {
+                    String text = String.valueOf(((JLabel) component).getText());
+                    assertFalse(text.startsWith("Writing logs"), text);
+                    assertNotEquals(LogSizeControl.CAPTION, text);
+                }
+                assertFalse(component instanceof JTextField, "no buffer size field");
+            }
+            assertNotNull(findButton(strip, "Clear warning"));
+            assertNotNull(findButton(strip, "Record"));
+        });
+    }
+
+    /** The console's logging button sits at the right end of the strip, after the warnings. */
     @Test
     public void recordButtonFromTheConsoleSitsAtTheRight() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

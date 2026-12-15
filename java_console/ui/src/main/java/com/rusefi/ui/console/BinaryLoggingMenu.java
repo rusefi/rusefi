@@ -17,6 +17,7 @@ import com.rusefi.util.TuneSnapshot;
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.Component;
+import java.awt.Desktop;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.File;
@@ -271,7 +272,7 @@ final class BinaryLoggingMenu {
         startItem.setText(isStarting ? SKIP_TUNE : "Start");
         startItem.setToolTipText(isStarting
                 ? "Stop waiting for the tune and record the data log without it (Ctrl+S)"
-                : "Record a data log into the rusEFI logs folder (Ctrl+S)");
+                : "Record a data log into " + logsFolder().getPath() + " (Ctrl+S)");
         startItem.setEnabled(isStarting || (isConnected && !isLogging));
         startAsItem.setEnabled(isConnected && !isLogging && !isStarting);
         stopItem.setEnabled(isLogging || isStarting);
@@ -332,6 +333,49 @@ final class BinaryLoggingMenu {
         item.setToolTipText("Add or remove signals, or make your own profiles");
         item.addActionListener(e -> editProfiles());
         return item;
+    }
+
+    static final String OPEN_LOGS_FOLDER = "Open logs folder";
+
+    /** Opens the folder data logs and the console's own text log are saved to, e.g. to attach one to a report. */
+    JMenuItem openLogsFolderItem() {
+        JMenuItem item = new JMenuItem(OPEN_LOGS_FOLDER);
+        item.setToolTipText(logsFolder().getPath());
+        item.setEnabled(folderOpener != null
+            || Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN));
+        item.addActionListener(e -> openLogsFolder());
+        return item;
+    }
+
+    void openLogsFolder() {
+        File folder = logsFolder();
+        folder.mkdirs();
+        try {
+            if (folderOpener != null) {
+                folderOpener.accept(folder);
+            } else {
+                Desktop.getDesktop().open(folder);
+            }
+        } catch (IOException | RuntimeException failure) {
+            JOptionPane.showMessageDialog(parent, "Could not open " + folder.getPath() + ": " + failure.getMessage(),
+                OPEN_LOGS_FOLDER, JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    /** The logs folder as a full path, shown in tooltips so users know where recordings go. */
+    File logsFolder() {
+        return logsFolder.getAbsoluteFile();
+    }
+
+    interface FolderOpener {
+        void accept(File folder) throws IOException;
+    }
+
+    /** Replaces the file manager in tests; null for the system one. */
+    private FolderOpener folderOpener;
+
+    void setFolderOpenerForTests(FolderOpener opener) {
+        folderOpener = opener;
     }
 
     void editProfiles() {

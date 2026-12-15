@@ -12,7 +12,8 @@ import java.awt.event.ActionListener;
 
 /**
  * One of console top level tabs. Laid out like the Gauges tab [tag:console_theme]: a toolbar with
- * RPM, the command box and Clear/Pause, the messages beside the quick commands, warnings below.
+ * RPM, the command box, Clear/Pause and the on-screen log buffer size, the messages beside the quick
+ * commands, warnings below.
  * @see MessagesPanel
  */
 public class MessagesPane {
@@ -44,6 +45,12 @@ public class MessagesPane {
             actions.add(command.getContent());
         }
         actions.add(new JoinedButtons(messages.getButtons()));
+        // the buffer limits these messages, so its size is set here rather than in the status strip
+        Component logSize = new LogSizeControl(config).getContent();
+        if (logSize instanceof JComponent) {
+            ((JComponent) logSize).setOpaque(false);
+        }
+        actions.add(logSize);
         // GridBagLayout centres the link vertically in the toolbar
         JPanel help = new JPanel(new GridBagLayout());
         help.setOpaque(false);

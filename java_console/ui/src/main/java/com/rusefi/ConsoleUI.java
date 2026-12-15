@@ -407,8 +407,7 @@ public class ConsoleUI {
         rootPanel.add(consoleCard, "console");
         MainFrame mainFrame = new MainFrame(this, tabbedPane, reuseFrame, unsupportedEcuHost,
             softwareUpdateCoordinator);
-        // One status strip under every tab, after MainFrame has set the Record button factory. Its
-        // on-screen log buffer size is the Messages tab's setting.
+        // One status strip under every tab, after MainFrame has set the Record button factory.
         Node messagesConfig = getConfig().getRoot().getChild("messages");
         WarningPanel statusStrip = new WarningPanel(messagesConfig, uiContext);
         // The startup content is replaced during handoff; keep ECU INI lookup status in this visible owner.

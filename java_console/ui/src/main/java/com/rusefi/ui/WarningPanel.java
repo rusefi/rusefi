@@ -1,13 +1,11 @@
 package com.rusefi.ui;
 
-import com.devexperts.logging.FileLogger;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.core.MessagesCentral;
 import com.rusefi.core.preferences.storage.Node;
 import com.opensr5.ini.IniLocator;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
-import com.rusefi.ui.startup.StatusDotIcon;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.WarningIcon;
 import com.rusefi.ui.widgets.tune.TuneWriteSwitch;
@@ -19,12 +17,11 @@ import java.awt.event.ActionListener;
 
 /**
  * Status strip at the bottom of the console window, under every tab (built once in ConsoleUI): the
- * latest firmware warning or error (critical errors blink), Clear warning, the log folder and the
- * on-screen log buffer size. Colours from the theme files [tag:console_theme].
+ * latest firmware warning or error (critical errors blink) and Clear warning on the left, data logging on
+ * the right. The Messages tab has the on-screen log buffer size. Colours from the theme files [tag:console_theme].
  */
 public class WarningPanel {
 
-    public static final String LOG_INFO_TEXT = "Writing logs to '" + FileLogger.DIR + "'";
     static final String NO_WARNINGS = "No active warnings";
     private static final String WARNING = "WARNING";
     private static final String ERROR = "firmware error";
@@ -148,25 +145,6 @@ public class WarningPanel {
 
         // same outlined style as the toolbar buttons (Edit dashboard)
         left.add(new JoinedButtons(reset));
-        left.add(divider());
-        // todo: only display label if logs are being recorded
-        // the dot is drawn in its label's colour, so it gets its own label: green dot, normal text
-        JPanel logRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        logRow.setOpaque(false);
-        logRow.add(new JLabel(new StatusDotIcon()) {
-            {
-                setForeground(themed("Console.Status.connected.dot", new Color(0x16a34a)));
-                setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
-            }
-        });
-        logRow.add(new JLabel(LOG_INFO_TEXT));
-        left.add(logRow);
-        left.add(divider());
-        Component logSize = new LogSizeControl(config).getContent();
-        if (logSize instanceof JComponent) {
-            ((JComponent) logSize).setOpaque(false);
-        }
-        left.add(logSize);
     }
 
     private void showWarning(String message) {

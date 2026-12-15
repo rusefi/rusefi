@@ -17,8 +17,8 @@ import java.awt.RenderingHints;
 
 /**
  * "Profile: Trigger ^" beside the Start Data Logging button: shows which signals the next recording keeps and
- * opens a menu to choose another logging profile. The choice is locked while recording, since the file's
- * fields are fixed when it starts. Hidden together with the record button. [tag:console_theme]
+ * opens a menu to choose another logging profile, or to open the logs folder. The choice is locked while
+ * recording, since the file's fields are fixed when it starts. Hidden together with the record button. [tag:console_theme]
  */
 final class ProfileButton extends JButton {
     static final String PREFIX = "Profile: ";
@@ -84,6 +84,8 @@ final class ProfileButton extends JButton {
         }
         menu.addSeparator();
         menu.add(logging.editProfilesItem());
+        menu.addSeparator();
+        menu.add(logging.openLogsFolderItem());
         return menu;
     }
 
