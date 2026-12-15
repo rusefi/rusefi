@@ -27,7 +27,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | stepper | 400 | 280 | dual H-bridge stepping | 228 | 228 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 17 unknown, 5 indirect |
 | firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 344 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 104 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 932 | REVIEW PROXY +24; partial proxy: 64 unknown, 43 indirect |
+| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 916 | REVIEW PROXY +8; partial proxy: 64 unknown, 43 indirect |
 | firmware | USB mass storage | 256 | 240 | SD block read | 216 | 216 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -94,7 +94,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | stepper | 400 | 220 | normal startup positioning | 212 | 212 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 9 unknown, 5 indirect |
 | firmware | storage manager | 400 | 308 | internal-flash tune burn | 320 | 320 | PROXY +0; partial proxy: 16 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 112 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 876 | PROXY -28; partial proxy: 52 unknown, 41 indirect |
+| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 892 | PROXY -12; partial proxy: 52 unknown, 41 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
@@ -117,7 +117,7 @@ Calls into these functions are not followed in the table above: they are entered
 | firmware | 400 | canDashboardHondaK(CanCycle) | controllers/can/can_dash_honda.cpp:46:6 |
 | firmware | 248 | CanWrite::ThreadTask() | controllers/can/can_tx.cpp:34:6 |
 | firmware | 248 | luaO_pushvfstring | ext/lua/lobject.c:480:13 |
-| firmware | 240 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:635:6 |
+| firmware | 240 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:636:6 |
 | firmware | 240 | luaO_str2num | ext/lua/lobject.c:308:8 |
 | firmware | 200 | luaD_rawrunprotected | ext/lua/ldo.c:135:5 |
 | firmware | 192 | f_parser | ext/lua/ldo.c:999:13 |
@@ -162,7 +162,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | stepper | 400 | - | - | - | 228 | NOT REVIEWED: 17 unknown, 5 indirect |
 | firmware | storage manager | 1200 | - | - | - | 344 | NOT REVIEWED: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
-| firmware | TunerStudio | 1200 | - | - | - | 916 | NOT REVIEWED: 64 unknown, 44 indirect |
+| firmware | TunerStudio | 1200 | - | - | - | 900 | NOT REVIEWED: 64 unknown, 44 indirect |
 | firmware | USB mass storage | 256 | - | - | - | 216 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -231,7 +231,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | stepper | 400 | - | - | - | 212 | NOT REVIEWED: 9 unknown, 5 indirect |
 | firmware | storage manager | 1200 | - | - | - | 320 | NOT REVIEWED: 18 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
-| firmware | TunerStudio | 1200 | - | - | - | 872 | NOT REVIEWED: 55 unknown, 44 indirect |
+| firmware | TunerStudio | 1200 | - | - | - | 888 | NOT REVIEWED: 55 unknown, 44 indirect |
 | firmware | USB mass storage | 2048 | - | - | - | 220 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
