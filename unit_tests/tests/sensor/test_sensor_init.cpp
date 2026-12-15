@@ -294,6 +294,29 @@ TEST(SensorInit, OilPressure) {
 	EXPECT_POINT_INVALID(s, 5.0f);
 }
 
+TEST(SensorInit, AcPressureChannelChange) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->acPressure.hwChannel = EFI_ADC_0;
+	engineConfiguration->acPressure.v1 = 0.5f;
+	engineConfiguration->acPressure.value1 = 0;
+	engineConfiguration->acPressure.v2 = 4.5f;
+	engineConfiguration->acPressure.value2 = 3000;
+	initFluidPressure();
+	ASSERT_TRUE(Sensor::hasSensor(SensorType::AcPressure));
+	EXPECT_NEAR(1500, convertRaw(SensorType::AcPressure, 2.5f).value_or(-1), EPS2D);
+
+	engineConfiguration->acPressure.hwChannel = EFI_ADC_NONE;
+	deinitFluidPressure();
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::AcPressure));
+	initFluidPressure();
+	EXPECT_FALSE(Sensor::hasSensor(SensorType::AcPressure));
+
+	engineConfiguration->acPressure.hwChannel = EFI_ADC_1;
+	initFluidPressure();
+	ASSERT_TRUE(Sensor::hasSensor(SensorType::AcPressure));
+	EXPECT_NEAR(1500, convertRaw(SensorType::AcPressure, 2.5f).value_or(-1), EPS2D);
+}
+
 TEST(SensorInit, Clt) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
