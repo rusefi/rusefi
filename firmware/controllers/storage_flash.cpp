@@ -89,6 +89,7 @@ StorageStatus SettingStorageFlash::store(size_t id, const uint8_t *ptr, size_t s
 	// Erasing/programming internal flash can stall execution long enough to trip the
 	// linear time check. Settings writes already suspend it in writeToFlashNowImpl(),
 	// but other records (LTFT, extra pages) are stored through here directly.
+	// problem: this line seems to be useful for single bank flash, probably not needed for some other layouts like dual or external?
 	suspendLinearTimeWatcher();
 
 	if (!mcuCanFlashWhileRunning()) {

@@ -473,6 +473,7 @@ void Engine::setConfig() {
 
 /**
  * This code asserts that we do not have unexpected gaps in time flow with the exception of internal flash burn.
+ * PS: open question how useful that whole mechanism is
  */
 static void assertTimeIsLinear() {
 #if ! EFI_UNIT_TEST
