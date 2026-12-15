@@ -253,6 +253,9 @@ final class ShortcutsDialog extends JDialog {
                     + "right-click to bring to front, send to back, Duplicate, Copy, Paste or Save as "
                     + "template (Add gauge then offers it under Saved; Edit dashboard > Gauge templates "
                     + "renames or deletes); right-click an empty spot to Paste here.",
+            "While moving or resizing, an edge within 6 px of another gauge's edge, a 10% guide or the area's "
+                    + "edge lands on it and a blue line shows what it lined up with.",
+            "Alt (held while dragging)  Move or resize freely, without snapping.",
             "",
             "CHARTS AND ENGINE SNIFFER",
             "Numpad + / -  Zoom in / out where chart zoom controls are available.",

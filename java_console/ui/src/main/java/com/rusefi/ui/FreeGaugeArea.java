@@ -662,6 +662,58 @@ final class FreeGaugeArea {
 
     private enum Drag {NONE, MOVE, RESIZE}
 
+    /** How close, in pixels, an edge must come to another gauge's edge or a guide to land on it. */
+    static final int MAGNET = 6;
+
+    /** Where an edge lands along one axis, and the line it was pulled to, or null. */
+    static final class Snap {
+        final double value;
+        final Double guide;
+
+        Snap(double value, Double guide) {
+            this.value = value;
+            this.guide = guide;
+        }
+
+        static Snap none(double value) {
+            return new Snap(value, null);
+        }
+    }
+
+    /** {@code edge} pulled to the nearest of {@code edges} within {@link #MAGNET} pixels, else to the {@link #SNAP} steps. */
+    static Snap edgeSnap(double edge, List<Double> edges, int pixels) {
+        Double target = nearest(edge, edges, (double) MAGNET / pixels);
+        return target != null ? new Snap(target, target) : Snap.none(snap(edge));
+    }
+
+    /**
+     * Where a gauge of {@code size} starting at {@code start} lands: whichever of its two edges is
+     * nearer to one of {@code edges}, within {@link #MAGNET} pixels, lands on it; else {@link #SNAP} steps.
+     */
+    static Snap moveSnap(double start, double size, List<Double> edges, int pixels) {
+        double reach = (double) MAGNET / pixels;
+        Double near = nearest(start, edges, reach);
+        Double far = nearest(start + size, edges, reach);
+        if (near != null && (far == null || Math.abs(near - start) <= Math.abs(far - start - size))) {
+            return new Snap(near, near);
+        }
+        if (far != null) {
+            return new Snap(far - size, far);
+        }
+        return Snap.none(snap(start));
+    }
+
+    private static Double nearest(double value, List<Double> edges, double reach) {
+        Double best = null;
+        for (double edge : edges) {
+            double distance = Math.abs(edge - value);
+            if (distance <= reach + 1e-9 && (best == null || distance < Math.abs(best - value))) {
+                best = edge;
+            }
+        }
+        return best;
+    }
+
     /** Transparent overlay that edits the gauges below it. */
     final class Editor extends JComponent {
         private Drag drag = Drag.NONE;
@@ -669,12 +721,16 @@ final class FreeGaugeArea {
         private Rectangle2D.Double startBounds;
         /** Layout before the current drag, kept as an undo step only if the drag changed it. */
         private Node beforeDrag;
+        /** Edge the dragged gauge is snapped to, shown as a guide line; null when not snapped. */
+        private Double guideX;
+        private Double guideY;
 
         Editor() {
             setOpaque(false);
             setFocusable(true);
-            setToolTipText("Drag to move, drag the corner to resize, right-click to arrange or duplicate; "
-                + "Ctrl+C / Ctrl+V to copy, Ctrl+Z to undo, Esc when done");
+            setToolTipText("Drag to move, drag the corner to resize; edges snap to other gauges and the guides, "
+                + "hold Alt to place freely. Right-click to arrange or duplicate; Ctrl+C / Ctrl+V to copy, "
+                + "Ctrl+Z to undo, Esc when done");
             MouseAdapter mouse = new MouseAdapter() {
                 @Override
                 public void mousePressed(MouseEvent event) {
@@ -683,7 +739,7 @@ final class FreeGaugeArea {
 
                 @Override
                 public void mouseDragged(MouseEvent event) {
-                    dragged(event.getPoint());
+                    dragged(event.getPoint(), event.isAltDown());
                 }
 
                 @Override
@@ -806,23 +862,72 @@ final class FreeGaugeArea {
             }
             drag = Drag.NONE;
             beforeDrag = null;
+            guideX = null;
+            guideY = null;
+            repaint();
         }
 
         void dragged(Point point) {
+            dragged(point, false);
+        }
+
+        /**
+         * Moves or resizes the selected gauge with the pointer. An edge within {@link #MAGNET} pixels
+         * of another gauge's edge, a 10% guide or the area's edge lands on it; elsewhere edges snap
+         * to {@link #SNAP}. {@code free} (Alt held) places the gauge where the pointer is, unsnapped.
+         */
+        void dragged(Point point, boolean free) {
             if (drag == Drag.NONE || selected == null || getWidth() <= 0 || getHeight() <= 0) {
                 return;
             }
             double dx = (double) (point.x - dragStart.x) / getWidth();
             double dy = (double) (point.y - dragStart.y) / getHeight();
             Rectangle2D.Double b = (Rectangle2D.Double) startBounds.clone();
+            guideX = null;
+            guideY = null;
             if (drag == Drag.MOVE) {
-                b.x = clamp(snap(b.x + dx), 0, 1 - b.width);
-                b.y = clamp(snap(b.y + dy), 0, 1 - b.height);
+                Snap x = free ? Snap.none(b.x + dx) : moveSnap(b.x + dx, b.width, edges(true), getWidth());
+                Snap y = free ? Snap.none(b.y + dy) : moveSnap(b.y + dy, b.height, edges(false), getHeight());
+                b.x = clamp(x.value, 0, 1 - b.width);
+                b.y = clamp(y.value, 0, 1 - b.height);
+                guideX = x.guide;
+                guideY = y.guide;
             } else {
-                b.width = clamp(snap(b.x + b.width + dx), b.x + MIN_EDIT_SIZE, 1) - b.x;
-                b.height = clamp(snap(b.y + b.height + dy), b.y + MIN_EDIT_SIZE, 1) - b.y;
+                Snap right = free ? Snap.none(b.x + b.width + dx) : edgeSnap(b.x + b.width + dx, edges(true), getWidth());
+                Snap bottom = free ? Snap.none(b.y + b.height + dy) : edgeSnap(b.y + b.height + dy, edges(false), getHeight());
+                b.width = clamp(right.value, b.x + MIN_EDIT_SIZE, 1) - b.x;
+                b.height = clamp(bottom.value, b.y + MIN_EDIT_SIZE, 1) - b.y;
+                guideX = right.guide;
+                guideY = bottom.guide;
             }
             place(selected, b);
+            repaint();
+        }
+
+        /** Where edges like to land along one axis: the area's edges, the 10% guides and the other gauges' edges. */
+        private List<Double> edges(boolean horizontal) {
+            List<Double> edges = new ArrayList<>();
+            for (int i = 0; i <= 10; i++) {
+                edges.add(i / 10.0);
+            }
+            for (Item item : items) {
+                if (item == selected) {
+                    continue;
+                }
+                Rectangle2D.Double other = boundsOf(item);
+                edges.add(horizontal ? other.x : other.y);
+                edges.add(horizontal ? other.x + other.width : other.y + other.height);
+            }
+            return edges;
+        }
+
+        /** The guide lines shown while an edge is snapped to something, as fractions of the area, or null. */
+        Double getGuideX() {
+            return guideX;
+        }
+
+        Double getGuideY() {
+            return guideY;
         }
 
         private void key(KeyEvent event) {
@@ -942,6 +1047,16 @@ final class FreeGaugeArea {
                     int x = (int) Math.round(getWidth() * i / 10.0);
                     int y = (int) Math.round(getHeight() * i / 10.0);
                     g.drawLine(x, 0, x, getHeight());
+                    g.drawLine(0, y, getWidth(), y);
+                }
+                // While dragging, the line an edge snapped to.
+                g.setColor(GaugeStyle.editAccent());
+                if (guideX != null) {
+                    int x = (int) Math.round(guideX * getWidth());
+                    g.drawLine(x, 0, x, getHeight());
+                }
+                if (guideY != null) {
+                    int y = (int) Math.round(guideY * getHeight());
                     g.drawLine(0, y, getWidth(), y);
                 }
                 g.setStroke(new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{4, 4}, 0));
