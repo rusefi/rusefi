@@ -149,7 +149,20 @@ public class TSProjectConsumerTest {
         TSProjectConsumer consumer = new TestTSProjectConsumer(state);
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> consumer.getTsFileContent(
                 new ByteArrayInputStream("@@BOARD_MENU@@\n".getBytes(StandardCharsets.UTF_8))));
-        assertTrue(e.getMessage().contains("Unresolved or malformed template marker"), e.getMessage());
+        assertTrue(e.getMessage().contains("Malformed condition marker"), e.getMessage());
+    }
+
+    @Test
+    public void substitutedFragmentConditionUsesRegistryValue() throws IOException {
+        for (String value : new String[]{"true", "false"}) {
+            ReaderStateImpl state = new ReaderStateImpl();
+            state.getVariableRegistry().put("BOARD_PANELS", "field = \"WARNING: DEV\"@@if_ts_show_dev_warning\nfield = \"Firmware\"");
+            state.getVariableRegistry().put("ts_show_dev_warning", value);
+            String rendered = new TestTSProjectConsumer(state).getTsFileContent(
+                    new ByteArrayInputStream("@@BOARD_PANELS@@\n".getBytes(StandardCharsets.UTF_8))).getPrefix();
+            assertEquals(value.equals("true") ? "field = \"WARNING: DEV\"\nfield = \"Firmware\"\n"
+                    : "field = \"Firmware\"\n", rendered);
+        }
     }
 
     @Test

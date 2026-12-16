@@ -354,7 +354,7 @@ public class TSProjectConsumer implements ConfigurationConsumer {
                         location = RootHolder.ROOT + fileName + ":" + ++includedLineNumber;
                         if (isConditionalBlockSkip(includedLine, location))
                             continue;
-                        processAndUse(includedLine, isBeforeStartTag, prefix, isAfterEndTag, postfix);
+                        processAndUse(includedLine, location, isBeforeStartTag, prefix, isAfterEndTag, postfix);
                     }
                     continue;
                 }
@@ -366,7 +366,7 @@ public class TSProjectConsumer implements ConfigurationConsumer {
                     isAfterEndTag = true;
                     continue;
                 }
-                processAndUse(line, isBeforeStartTag, prefix, isAfterEndTag, postfix);
+                processAndUse(line, location, isBeforeStartTag, prefix, isAfterEndTag, postfix);
             }
             if (blockStart != null)
                 throw new IllegalStateException("Unterminated conditional block opened at " + blockStart);
@@ -469,7 +469,8 @@ public class TSProjectConsumer implements ConfigurationConsumer {
         return skippingBlock;
     }
 
-    private void processAndUse(String line, boolean isBeforeStartTag, StringBuilder prefix, boolean isAfterEndTag, StringBuilder postfix) {
+    private void processAndUse(String line, String location, boolean isBeforeStartTag, StringBuilder prefix,
+                               boolean isAfterEndTag, StringBuilder postfix) {
         if (line.trim().startsWith(";") && dropComments) {
             return;
         }
@@ -485,11 +486,30 @@ public class TSProjectConsumer implements ConfigurationConsumer {
 
         line = state.getVariableRegistry().applyVariables(line);
 
-        // Substitutions can insert multiple lines, including board-provided fragments.
-        for (String expandedLine : line.split("\\R"))
+        // Substitutions can insert multiple lines, including board-provided fragments. Evaluate
+        // conditions in those fragments just like conditions physically present in the template.
+        StringBuilder expandedContent = new StringBuilder();
+        boolean firstExpandedLine = true;
+        for (String expandedLine : line.split("\\R")) {
+            if (isConditionalBlockSkip(expandedLine, location))
+                continue;
+            String expandedActive = GeneratedIniValidator.withoutComment(expandedLine);
+            if (expandedActive.contains(TS_CONDITION)) {
+                String token = getToken(expandedActive);
+                if (!conditionValue(token))
+                    continue;
+                expandedLine = removeToken(expandedActive) + expandedLine.substring(expandedActive.length());
+            }
             GeneratedIniValidator.validateLine(expandedLine);
+            if (!firstExpandedLine)
+                expandedContent.append(ToolUtil.EOL);
+            expandedContent.append(expandedLine);
+            firstExpandedLine = false;
+        }
+        if (firstExpandedLine)
+            return;
 
-        line = ignoreList.filterGauges(line);
+        line = ignoreList.filterGauges(expandedContent.toString());
         if (line == null)
             return;
 
