@@ -174,7 +174,7 @@ bool AemXSeriesWideband::decodeAemXSeries(const CANRxFrame& frame, efitick_t now
 	fwOutdated = false;
 
 	// reports in 0.0001 lambda per LSB
-	uint16_t lambdaInt = SWAP_UINT16(frame.data16[0]);
+	uint16_t lambdaInt = wireBe16(frame.data16[0]);
 	float lambdaFloat = 0.0001f * lambdaInt;
 
 	// Bytes 2-3 - Oxygen in 0.001% units
