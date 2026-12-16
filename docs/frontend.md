@@ -142,9 +142,10 @@ auto-connects to a single attached ECU.
    `TunerUpdateButton`: it reads like the plain title when there is nothing to do and gets a coloured
    badge right after the name otherwise (**● Update available**, **Downloading update…**, **↻ Restart
    to update**, **! Update failed**); next to the name the badge cannot be read as an ECU update. On
-   macOS, which has no custom title, the button sits at the right end of the menu bar. A click or Help >
-   **About rusEFI Tuner…**, the Help menu's only item, opens the `TunerUpdateWindow`. Its **Check for
-   updates** button runs the launch-time check again (`SoftwareUpdateCoordinator.checkAgain`, only
+   macOS, which has no custom title, the button sits at the right end of the menu bar. The title-bar
+   button, **Help → About rusEFI Tuner…**, and the main window's **Actions → Update Software** all
+   open the `TunerUpdateWindow`. Its **Check for updates** button runs the launch-time check again
+   (`SoftwareUpdateCoordinator.checkAgain`, only
    when nothing else is going on; a version found this way gets the badge but no pop-up). The window
    shows the installed version, channel, the current state, the one action it
    allows (**Check for updates**, **Download**, **Restart tuner** or **Try again**) and the **Update the rusEFI Tuner automatically when it starts** setting
