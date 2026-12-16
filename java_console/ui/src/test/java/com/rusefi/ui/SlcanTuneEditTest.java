@@ -36,7 +36,7 @@ class SlcanTuneEditTest {
                 context.setTuneEditor(tuning::applyEdit);
                 assertTrue(tuning.applyEdit(image -> image.getContent()[2] = 42));
                 sniffer = new SlcanTab(context, message -> fail(message), false);
-                JCheckBox checkbox = checkbox(sniffer.getContent());
+                JToggleButton checkbox = checkbox(sniffer.getContent());
                 assertNotNull(checkbox);
                 checkbox.doClick(0);
 
@@ -62,13 +62,13 @@ class SlcanTuneEditTest {
         });
     }
 
-    private static JCheckBox checkbox(Container parent) {
+    private static JToggleButton checkbox(Container parent) {
         for (Component component : parent.getComponents()) {
-            if (component instanceof JCheckBox) {
-                return (JCheckBox) component;
+            if (component instanceof JToggleButton) {
+                return (JToggleButton) component;
             }
             if (component instanceof Container) {
-                JCheckBox found = checkbox((Container) component);
+                JToggleButton found = checkbox((Container) component);
                 if (found != null) {
                     return found;
                 }

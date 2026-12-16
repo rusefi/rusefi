@@ -141,7 +141,6 @@ public class ThemeParityTest {
                 check(failures, "TextArea.foreground", "Console.Log." + log, TEXT);
             }
             check(failures, "Console.Overlay.warning", "Panel.background", TEXT);
-            check(failures, "CheckBox.foreground", "Console.Checkbox.mixedBackground", TEXT);
             // line icons: every tone shows on pages, toolbars and cards
             for (String icon : new String[]{"neutral", "accent", "good", "bad", "spark", "fuel", "sparkle"}) {
                 for (String background : page) {

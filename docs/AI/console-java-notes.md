@@ -85,6 +85,9 @@ The indicator strip has one position for both tabs, although each tab owns its o
   main window's undo bindings, which is why the strip needs no key bindings of its own.
 - Painting a window into a `BufferedImage` can measure small text wider than the screen does, so a
   label may look clipped in such a capture while it fits on screen; check with a `Robot` capture.
+- A panel painted into a `BufferedImage` without ever being shown has no `JTable` header row: `JTable`
+  puts its header into the enclosing `JScrollPane` only in `addNotify`. For such a capture, call
+  `scrollPane.setColumnHeaderView(table.getTableHeader())` first.
 
 ### Tuning gauge strip card display
 
