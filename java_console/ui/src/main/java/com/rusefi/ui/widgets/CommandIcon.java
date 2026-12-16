@@ -32,6 +32,21 @@ public enum CommandIcon implements Icon {
             g.fill(new Ellipse2D.Double(7.1, 11, 1.8, 1.8));
         }
     },
+    /** Start a recording: a filled dot. */
+    RECORD("bad", 0xDC2626) {
+        @Override
+        void paint(Graphics2D g) {
+            g.fill(new Ellipse2D.Double(2.5, 2.5, 11, 11));
+        }
+    },
+    /** Pause a running capture: two bars. */
+    PAUSE("accent", 0x1D4ED8) {
+        @Override
+        void paint(Graphics2D g) {
+            g.fill(new RoundRectangle2D.Double(3.5, 2.5, 3, 11, 1.5, 1.5));
+            g.fill(new RoundRectangle2D.Double(9.5, 2.5, 3, 11, 1.5, 1.5));
+        }
+    },
     STOP("bad", 0xDC2626) {
         @Override
         void paint(Graphics2D g) {

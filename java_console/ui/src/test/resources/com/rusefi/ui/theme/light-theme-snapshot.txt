@@ -84,7 +84,6 @@ Console.Calibration.selection=#ff2563eb
 Console.Card.background=#ffffffff
 Console.Card.borderColor=#ffdfe3e9
 Console.Card.sectionBackground=#fff7f8fa
-Console.Checkbox.mixedBackground=#ffc0c0c0
 Console.EngineSniffer.dark.coil=#fff0abfc
 Console.EngineSniffer.dark.durationText=#fff6839d
 Console.EngineSniffer.dark.engineCycle=#ff77e2ab

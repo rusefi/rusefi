@@ -44,7 +44,7 @@ class SlcanTabLifecycleDefectTest {
             when(ini.getDialogs()).thenReturn(dialogs);
             context.iniFileState.setIniFileModelForTest(ini);
             JTabbedPane tabs = new JTabbedPane();
-            List<JCheckBox> removedCheckboxes = new ArrayList<>();
+            List<JToggleButton> removedCheckboxes = new ArrayList<>();
             List<SlcanTab> createdTabs = new ArrayList<>();
             SlcanTabController controller = new SlcanTabController(tabs,
                 () -> {
@@ -64,7 +64,7 @@ class SlcanTabLifecycleDefectTest {
                     } finally {
                         graphics.dispose();
                     }
-                    List<JCheckBox> currentCheckboxes = new ArrayList<>();
+                    List<JToggleButton> currentCheckboxes = new ArrayList<>();
                     findCheckboxes(lazyTab, currentCheckboxes);
                     assertEquals(3, currentCheckboxes.size());
                     context.deliveries = 0;
@@ -93,9 +93,9 @@ class SlcanTabLifecycleDefectTest {
         });
     }
 
-    private static void findCheckboxes(Component component, List<JCheckBox> checkboxes) {
-        if (component instanceof JCheckBox) {
-            checkboxes.add((JCheckBox) component);
+    private static void findCheckboxes(Component component, List<JToggleButton> checkboxes) {
+        if (component instanceof JToggleButton) {
+            checkboxes.add((JToggleButton) component);
         }
         if (component instanceof Container) {
             for (Component child : ((Container) component).getComponents()) {

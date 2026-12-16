@@ -36,6 +36,9 @@ final class VeAutotune {
     double measured;
     double desired;
     double ego;
+    /** VE cell nearest the last valid sample, collected or not; -1 when the last frame had none. */
+    int liveRow = -1;
+    int liveCol = -1;
 
     VeAutotune(IniFileModel ini, ConfigurationImage image, VeAnalyzeMap map) {
         this.map = map;
@@ -66,12 +69,16 @@ final class VeAutotune {
         Double y = LiveOperatingPoint.axisPosition(ve.y, ve.y.length, frame.getOrDefault(ve.yChannel, Double.NaN));
         // EGO is a percentage of base fuel, with 100 meaning no correction.
         double factor = measured / desired * ego / 100;
+        liveRow = -1;
+        liveCol = -1;
         if (x == null || y == null || !(desired > 0 && measured > 0 && ego > 0 && factor >= 0.5 && factor <= 1.5)) {
             return false;
         }
+        int row = (int) Math.round(y);
+        int col = (int) Math.round(x);
+        liveRow = row;
+        liveCol = col;
         if (collect) {
-            int row = (int) Math.round(y);
-            int col = (int) Math.round(x);
             sums[row][col] += factor;
             hits[row][col]++;
             ready |= hits[row][col] >= MIN_SAMPLES;
