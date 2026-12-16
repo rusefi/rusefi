@@ -510,10 +510,10 @@ for related device transition details.
 updates the **rusEFI Tuner** (the Console program) itself. It checks in the
 background when enabled; a downloaded replacement JAR is finalized on the next
 launch. That path is separate from flashing ECU firmware through the ECU
-Firmware tab: its state, action and auto-update setting appear only in the
-`TunerUpdateButton` (the product name in the title bar), the Help menu and
-the `TunerUpdateWindow` they open, in both
-windows, never in the ECU Firmware card (`[tag:tuner_vs_ecu_update_wording]`).
+Firmware tab: the `TunerUpdateButton` (the product name in the title bar),
+**Help → About rusEFI Tuner…**, and the main window's **Actions → Update Software**
+open the `TunerUpdateWindow`, which holds the update action and auto-update
+setting (`[tag:tuner_vs_ecu_update_wording]`).
 
 ### Console channel and ECU firmware branch
 

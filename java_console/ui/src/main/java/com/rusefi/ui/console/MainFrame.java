@@ -515,6 +515,12 @@ public class MainFrame {
             softwareUpdateCoordinator, String.valueOf(Launcher.CONSOLE_VERSION), BundleUtil.readBundleFullNameNotNull().getBranchName(),
             this::restartApplication, () -> tunerActionsAllowed), UiProperties.getDisplayName());
 
+        JMenuItem updateSoftwareItem = new JMenuItem(TunerUpdateText.MENU_UPDATE_SOFTWARE, loadMenuIcon("refresh"));
+        updateSoftwareItem.setToolTipText(TunerUpdateText.BUTTON_TOOLTIP);
+        updateSoftwareItem.addActionListener(e -> tunerUpdateButton.openWindow());
+        actionsMenu.add(updateSoftwareItem);
+        actionsMenu.addSeparator();
+
         checkEcuUpdateItem = new JMenuItem("Compare ECU with Downloaded Firmware…");
         checkEcuUpdateItem.setIcon(loadMenuIcon("refresh"));
         checkEcuUpdateItem.setEnabled(false);
@@ -605,7 +611,7 @@ public class MainFrame {
         viewMenu.add(resetLayoutItem);
         menuBar.add(viewMenu);
 
-        // [tag:tuner_vs_ecu_update_wording] About and the tuner's own update; Actions keeps the ECU actions
+        // [tag:tuner_vs_ecu_update_wording] About opens the same tuner window as Actions > Update Software.
         menuBar.add(tunerUpdateButton.createHelpMenu());
 
         menuBar.add(new MenuBarDivider());
