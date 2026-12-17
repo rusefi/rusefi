@@ -75,6 +75,11 @@ sample after reset, sensor loss or a detection gap establishes switch history
 without synthesizing a press edge. A held pedal must be released and pressed
 again to open a new window.
 
+Known limitation: with Clutch Up selected for upshifts and Clutch Down for
+downshifts, a pedal press opens the window on the Clutch Up edge as an upshift
+candidate and the following Clutch Down edge is ignored, so downshifts are not
+recognized. Selecting the same switch for both directions avoids this.
+
 Disable, engine stop and configuration changes clear flags, windows, latches,
 accumulators, RPM samples and hold timers. The reset reports Off until the next
 enabled callback classifies current inputs; `engineSmEnabled` continues to
@@ -97,6 +102,10 @@ also permits a raw RPM-rate fallback when no vehicle-speed sensor is configured;
 that fallback does not change primary-state classification. Overrun fuel-cut
 eligibility is evaluated independently of the SM's physical Overrun state.
 
+Flat shift reports an upshift without any shift-direction switch selected, so it
+also suppresses fuel cut. With `torqueReductionArmingApp` at zero this includes a
+clutch press with the throttle closed.
+
 ## Regression coverage
 
 `unit_tests/tests/engine_state_machine/test_engine_state_machine.cpp` covers
@@ -110,4 +119,11 @@ the pedal held does not invent a press edge or revive an expired shift.
 The suite also covers state priority, transient hold, rate cadence, clutch
 edges, accumulator direction, latches, stale-window timeout and temperature
 overlays.
-`unit_tests/tests/test_stft.cpp` covers region mapping and threshold fallback.
+`unit_tests/tests/test_stft.cpp` covers region mapping, threshold fallback,
+learning in the cell of the state, and the cruise cell used between a burn and
+the next slow callback.
+
+`RunningStateMachineAloneDoesNotChangeFueling` in
+`unit_tests/tests/ignition_injection/test_fuelCut.cpp` drives through every
+fueling region and requires identical output with `useEngineStateMachine` on and
+off while its consumers are at their defaults.
