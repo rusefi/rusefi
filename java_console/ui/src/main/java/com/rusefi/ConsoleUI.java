@@ -44,6 +44,7 @@ import com.rusefi.ui.widgets.StatusPanel;
 import com.rusefi.ui.widgets.TextZoom;
 import com.rusefi.ui.widgets.tune.CalibrationPanelWorkspace;
 import com.rusefi.ui.widgets.tune.PinoutLink;
+import com.rusefi.ui.widgets.tune.VeAutotunePane;
 import com.rusefi.ui.widgets.tune.SettingsSearchPopup;
 import com.rusefi.ui.wizard.WizardCatalog;
 import com.rusefi.ui.wizard.WizardContainer;
@@ -346,6 +347,7 @@ public class ConsoleUI {
         // Pass the tabbed pane so the icon can turn purple when a board is in a DFU/OpenBLT bootloader
         // (DevicePane publishes the "bootloaderMode" client property on it). [tag:better_ux_for_flashing]
         ConnectionStatusIcon connectionStatus = new ConnectionStatusIcon(linkManager, tabbedPane.tabbedPane);
+        connectionStatus.setBeforeDisconnect(disconnect -> uiContext.confirmUnwrittenChanges("disconnect", disconnect));
 
         // [tag:offline_tune] Mirror offline mode onto a tabbedPane client property so the connection
         // status icon (and anything else watching) can surface it, same mechanism as "bootloaderMode".
@@ -405,8 +407,7 @@ public class ConsoleUI {
         rootPanel.add(consoleCard, "console");
         MainFrame mainFrame = new MainFrame(this, tabbedPane, reuseFrame, unsupportedEcuHost,
             softwareUpdateCoordinator);
-        // One status strip under every tab, after MainFrame has set the Record button factory. Its
-        // on-screen log buffer size is the Messages tab's setting.
+        // One status strip under every tab, after MainFrame has set the Record button factory.
         Node messagesConfig = getConfig().getRoot().getChild("messages");
         WarningPanel statusStrip = new WarningPanel(messagesConfig, uiContext);
         // The startup content is replaced during handoff; keep ECU INI lookup status in this visible owner.
@@ -510,6 +511,8 @@ public class ConsoleUI {
         // before the Gauges and Tuning tabs build their indicator strips
         uiContext.indicatorStripSettings.bind(getConfig().getRoot().getChild(IndicatorStripSettings.NODE));
         uiContext.viewSettings.bind(getConfig().getRoot().getChild(ViewSettings.NODE));
+        uiContext.tuneWriteSettings.bind(getConfig().getRoot().getChild(
+            com.rusefi.ui.widgets.tune.TuneWriteSettings.NODE));
         if (isOffline || !linkManager.isLogViewer()) {
             gaugesPanel = new GaugesPanel(uiContext, getConfig().getRoot().getChild("gauges"));
             gaugesTab = gaugesPanel.getContent();
@@ -701,6 +704,7 @@ console live data tab is broken #8402
                 }
             }.getContent();
             tabbedPane.insertTab("Tuning", tuningTab, tuningIndex);
+            tabbedPane.insertTab("VE Autotune", new VeAutotunePane(uiContext), tuningIndex + 1);
             // Until Tuning is built, the menu actions build it on first click then delegate; once
             // built, buildTuning re-points the menu at the real actions.
             mainFrame.setTuneActions(
@@ -725,6 +729,16 @@ console live data tab is broken #8402
                     tuningHolder[0].getTuneImage());
             }, (pageKey, fieldKey) -> tuningHolder[0].openSettingsWindow(consoleFrame, pageKey, fieldKey));
             settingsSearchBox.setVisible(true);
+            if (gaugesPanel != null) {
+                // the Gauges tab's settings menu opens pages the same way
+                gaugesPanel.setSettingsPageOpener((pageKey, fieldKey) -> {
+                    if (deviceSessionManager.getState() == SessionState.FLASHING) {
+                        return;
+                    }
+                    buildTuning.run();
+                    tuningHolder[0].openSettingsWindow(consoleFrame, pageKey, fieldKey);
+                });
+            }
 
             // Restore detached calibration windows even when another tab was selected at exit.
             if (getConfig().getRoot().getChild("tuning").getChild(

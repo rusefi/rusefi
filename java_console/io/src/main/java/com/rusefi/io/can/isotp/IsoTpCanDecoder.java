@@ -29,6 +29,13 @@ public abstract class IsoTpCanDecoder {
     private int waitingForFrameIndex = 0;
     private int framesInBlock = 0;
     private boolean isComplete;
+    private byte[] lastSegmentFrame;
+    private int duplicateFrames;
+
+    /** Retransmitted first/consecutive frames dropped so far. */
+    public int getDuplicateFrames() {
+        return duplicateFrames;
+    }
 
     public IsoTpCanDecoder() {
         this(0);
@@ -49,6 +56,27 @@ public abstract class IsoTpCanDecoder {
         }
 //        log.info("Decoding " + printHexBinary(data));
         int frameType = (data[isoHeaderByteIndex] >> 4) & 0xf;
+        if (frameType == IsoTpConstants.ISO_TP_FRAME_FIRST || frameType == IsoTpConstants.ISO_TP_FRAME_CONSECUTIVE) {
+            // [tag:isotp_duplicate_frame] A sender that misses our acknowledgement retransmits a frame
+            // we already accepted. The repeat is byte-identical and directly follows the original;
+            // a genuine next frame always differs in its index nibble. Drop it without touching state.
+            byte[] frame = java.util.Arrays.copyOf(data, dataSize);
+            if (java.util.Arrays.equals(frame, lastSegmentFrame)) {
+                duplicateFrames++;
+                if (log.debugEnabled())
+                    log.debug("Ignoring duplicated ISO-TP frame");
+                return new byte[0];
+            }
+            lastSegmentFrame = frame;
+        } else {
+            lastSegmentFrame = null;
+        }
+        // A tuning reader may already have delivered the prefix to its binary-protocol caller.
+        // Check after duplicate suppression so a retransmitted first frame is still harmless.
+        if (waitingForNumBytes > 0 && (frameType == IsoTpConstants.ISO_TP_FRAME_SINGLE
+                || frameType == IsoTpConstants.ISO_TP_FRAME_FIRST)) {
+            return malformedFrame("New ISO-TP message with " + waitingForNumBytes + " bytes outstanding");
+        }
         int numBytesAvailable;
         int frameIdx;
         int dataOffset;
@@ -160,6 +188,7 @@ public abstract class IsoTpCanDecoder {
     }
 
     private void reset() {
+        lastSegmentFrame = null;
         waitingForNumBytes = 0;
         waitingForFrameIndex = 0;
         framesInBlock = 0;

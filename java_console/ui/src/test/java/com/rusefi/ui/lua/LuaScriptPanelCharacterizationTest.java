@@ -300,7 +300,7 @@ class LuaScriptPanelCharacterizationTest {
 
     private static JButton findButton(java.awt.Container parent, String text) {
         for (java.awt.Component child : parent.getComponents()) {
-            if (child instanceof JButton && text.equals(((JButton) child).getText())) {
+            if (child instanceof JButton && text.equals(((JButton) child).getAccessibleContext().getAccessibleName())) {
                 return (JButton) child;
             }
             if (child instanceof java.awt.Container) {

@@ -22,6 +22,8 @@ public final class TunerUpdateText {
     public static final String AVAILABLE_TITLE = "rusEFI Tuner update available";
     public static final String INSTALLED_TITLE = "rusEFI Tuner update installed";
 
+    public static final String MENU_UPDATE_SOFTWARE = "Update Software";
+
     /** The Help menu's one item; it opens the rusEFI Tuner window, where updates are checked and installed. */
     public static final String MENU_HELP = "Help";
     public static final String MENU_ABOUT = "About rusEFI Tuner…";

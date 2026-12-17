@@ -129,6 +129,16 @@ public interface IniFileModel {
 
     List<VeAnalyzeFilter> getVeAnalyzeFilters();
 
+    /** {@code option = ...} values of the [VeAnalyze] section. */
+    default List<String> getVeAnalyzeOptions() {
+        return Collections.emptyList();
+    }
+
+    /** Content of the [WueAnalyze] section; empty when the ini has no such section. */
+    default WueAnalyzeModel getWueAnalyze() {
+        return WueAnalyzeModel.EMPTY;
+    }
+
     List<EventTriggerModel> getEventTriggers();
 
     /**

@@ -12,8 +12,7 @@ import com.rusefi.core.SignatureHelper;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
-import com.rusefi.io.can.PCanRawPort;
-import com.rusefi.io.can.SocketCanRawPort;
+import com.rusefi.io.can.NativeCanPorts;
 import com.rusefi.io.serial.BufferedSerialIoStream;
 import com.rusefi.maintenance.jobs.OpenbltRebooter;
 import com.rusefi.updater.OpenbltDetectorStrategy;
@@ -404,7 +403,7 @@ public final class FirmwareOperations {
             connectivityContext.getPortScanner(),
             (firmware, openbltCallbacks) -> OpenBltFlasher.flashCan(
                 preparedFirmware,
-                LinkManager.SOCKET_CAN.equals(canPort) ? new SocketCanRawPort() : new PCanRawPort(),
+                NativeCanPorts.rawPort(canPort),
                 openbltCallbacks));
     }
 

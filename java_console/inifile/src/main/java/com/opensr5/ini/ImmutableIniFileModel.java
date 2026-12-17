@@ -37,6 +37,8 @@ public class ImmutableIniFileModel implements IniFileModel {
     private final List<VeAnalyzeMap> veAnalyzeMaps;
     private final List<String> lambdaTargetTables;
     private final List<VeAnalyzeFilter> veAnalyzeFilters;
+    private final List<String> veAnalyzeOptions;
+    private final WueAnalyzeModel wueAnalyze;
     private final List<EventTriggerModel> eventTriggers;
     private final Set<String> requiresPowerCycle;
     private final Map<String, String> maintainedPcVariableExpressions;
@@ -88,6 +90,8 @@ public class ImmutableIniFileModel implements IniFileModel {
                                  List<VeAnalyzeMap> veAnalyzeMaps,
                                  List<String> lambdaTargetTables,
                                   List<VeAnalyzeFilter> veAnalyzeFilters,
+                                  List<String> veAnalyzeOptions,
+                                  WueAnalyzeModel wueAnalyze,
                                   List<EventTriggerModel> eventTriggers,
                                   Collection<String> requiresPowerCycle,
                                   Map<String, String> maintainedPcVariableExpressions,
@@ -138,6 +142,8 @@ public class ImmutableIniFileModel implements IniFileModel {
         this.veAnalyzeMaps = Collections.unmodifiableList(new ArrayList<>(veAnalyzeMaps));
         this.lambdaTargetTables = Collections.unmodifiableList(new ArrayList<>(lambdaTargetTables));
         this.veAnalyzeFilters = Collections.unmodifiableList(new ArrayList<>(veAnalyzeFilters));
+        this.veAnalyzeOptions = Collections.unmodifiableList(new ArrayList<>(veAnalyzeOptions));
+        this.wueAnalyze = wueAnalyze;
         this.eventTriggers = Collections.unmodifiableList(new ArrayList<>(eventTriggers));
         // field names compare case-insensitively, as in allIniFields
         TreeSet<String> powerCycle = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -433,6 +439,16 @@ public class ImmutableIniFileModel implements IniFileModel {
     @Override
     public List<VeAnalyzeFilter> getVeAnalyzeFilters() {
         return veAnalyzeFilters;
+    }
+
+    @Override
+    public List<String> getVeAnalyzeOptions() {
+        return veAnalyzeOptions;
+    }
+
+    @Override
+    public WueAnalyzeModel getWueAnalyze() {
+        return wueAnalyze;
     }
 
     @Override

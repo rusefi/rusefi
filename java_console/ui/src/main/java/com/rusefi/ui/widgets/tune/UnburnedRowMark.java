@@ -19,16 +19,17 @@ import java.util.function.Supplier;
 
 /**
  * [tag:unburned_marks] Marks one setting row whose value differs from the last burned tune (#10671):
- * a light warning background with a bar in the row's empty left margin, and at the end of the row the
- * burned value with a Revert button. Painted by a border that keeps the row's own insets, so nothing
- * moves when the mark comes and goes; {@link FieldHighlight} wraps this border and keeps it.
+ * a light warning background with a bar in the row's empty left margin, and at the end of the row a
+ * revert icon whose tooltip gives the burned value. Painted by a border that keeps the row's own
+ * insets, and the icon's slot is kept on every row, so nothing moves when the mark comes and goes
+ * ([tag:unburned_revert_slot]); {@link FieldHighlight} wraps this border and keeps it.
  * <p>
  * {@link CalibrationFieldFactory} leaves an empty slot at the end of every setting row and a setter
  * for the row's editor ({@link #SLOT}, {@link #EDITOR}); {@link CalibrationDialogWidget} installs the
  * mark and refreshes it after every edit on the page.
  */
 final class UnburnedRowMark {
-    /** Client property on a setting row: the panel at the end of the row that holds the burned value. */
+    /** Client property on a setting row: the panel at the end of the row that holds the revert icon. */
     static final String SLOT = "rusefi.unburnedSlot";
     /** Client property on a setting row: {@code Consumer<String>} showing a stored value in the editor. */
     static final String EDITOR = "rusefi.unburnedEditor";
@@ -42,9 +43,10 @@ final class UnburnedRowMark {
     @Nullable
     private final IniFileModel ini;
     private final JPanel slot;
-    private final JLabel burnedLabel = new JLabel();
-    private final JButton revertButton = new JButton("Revert");
+    private final JButton revertButton = new JButton(TuneControlIcons.revert(16));
     private boolean changed;
+    /** [tag:ram_write_mode] ECU RAM does not have this setting's value yet: outlined. */
+    private boolean unwritten;
 
     private UnburnedRowMark(JComponent row, IniField field, @Nullable IniFileModel ini, JPanel slot) {
         this.row = row;
@@ -53,13 +55,27 @@ final class UnburnedRowMark {
         this.slot = slot;
     }
 
-    /** The empty, hidden slot a setting row ends with; filled when the setting is changed. */
+    /** Room before the revert icon. */
+    static final int SLOT_GAP = 4;
+    /** Width and height of the revert icon's button, as the panels' header buttons. */
+    static final int BUTTON_SIZE = PanelMaximizer.BUTTON_SIZE;
+
+    /**
+     * [tag:unburned_revert_slot] The slot a setting row ends with: always there and always as wide,
+     * so the row keeps its width (and does not wrap) when a change shows the revert icon in it.
+     */
     static JPanel createSlot() {
         JPanel slot = new JPanel();
         slot.setName("unburnedSlot");
         slot.setLayout(new BoxLayout(slot, BoxLayout.X_AXIS));
         slot.setOpaque(false);
-        slot.setVisible(false);
+        Dimension size = new Dimension(SLOT_GAP + BUTTON_SIZE, BUTTON_SIZE);
+        slot.setPreferredSize(size);
+        slot.setMinimumSize(size);
+        slot.setMaximumSize(size);
+        // Centred like the label and editor whatever the slot holds: left to its BoxLayout, an empty
+        // slot reports a top alignment and the row grows to fit it [tag:unburned_revert_slot].
+        slot.setAlignmentY(Component.CENTER_ALIGNMENT);
         return slot;
     }
 
@@ -88,17 +104,18 @@ final class UnburnedRowMark {
 
     private void build(Supplier<ConfigurationImage> workingImage, Supplier<ConfigurationImage> burned,
                        Runnable onReverted) {
-        burnedLabel.setName("unburnedValue");
-        burnedLabel.setForeground(foreground());
         revertButton.setName("unburnedRevert");
         revertButton.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         revertButton.setForeground(foreground());
+        revertButton.setMargin(new Insets(0, 0, 0, 0));
+        Dimension size = new Dimension(BUTTON_SIZE, BUTTON_SIZE);
+        revertButton.setPreferredSize(size);
+        revertButton.setMinimumSize(size);
+        revertButton.setMaximumSize(size);
         revertButton.setFocusable(false);
-        revertButton.setToolTipText(UnburnedWording.BURNED.revertTooltip);
+        revertButton.setVisible(false);
         revertButton.addActionListener(e -> revert(workingImage.get(), burned.get(), onReverted));
-        slot.add(Box.createHorizontalStrut(12));
-        slot.add(burnedLabel);
-        slot.add(Box.createHorizontalStrut(4));
+        slot.add(Box.createHorizontalStrut(SLOT_GAP));
         slot.add(revertButton);
     }
 
@@ -109,23 +126,77 @@ final class UnburnedRowMark {
 
     /** Shows or hides the mark for {@code changes}, naming the reference tune by {@code wording}. */
     void refresh(UnburnedChanges changes, @Nullable ConfigurationImage burned, UnburnedWording wording) {
+        refresh(changes, burned, wording, UnburnedChanges.none());
+    }
+
+    /**
+     * As {@link #refresh(UnburnedChanges, ConfigurationImage, UnburnedWording)}, also outlining the row while
+     * {@code unwritten} (the tune against ECU RAM, in Manual write mode) reports the setting changed.
+     */
+    void refresh(UnburnedChanges changes, @Nullable ConfigurationImage burned, UnburnedWording wording,
+                 UnburnedChanges unwritten) {
+        boolean nowUnwritten = unwritten.isChanged(field);
+        if (nowUnwritten != this.unwritten) {
+            this.unwritten = nowUnwritten;
+            row.putClientProperty(UNWRITTEN, nowUnwritten ? Boolean.TRUE : null);
+            row.repaint();
+        }
         boolean nowChanged = burned != null && changes.isChanged(field);
         if (nowChanged) {
-            burnedLabel.setText(wording.reference + ": " + burnedText(field, ini, burned));
-            revertButton.setToolTipText(wording.revertTooltip);
-            revertButton.getAccessibleContext().setAccessibleName("Revert to " + burnedLabel.getText());
+            String reference = wording.reference + ": " + burnedText(field, ini, burned);
+            revertButton.setToolTipText("<html>" + escape(reference) + "<br>" + escape(wording.revertTooltip) + "</html>");
+            revertButton.getAccessibleContext().setAccessibleName("Revert to " + reference);
+            revertButton.getAccessibleContext().setAccessibleDescription(reference);
         }
         if (nowChanged == changed) {
             return;
         }
         changed = nowChanged;
-        slot.setVisible(nowChanged);
-        row.revalidate();
+        // [tag:unburned_revert_slot] the slot keeps its size: only the icon comes and goes
+        revertButton.setVisible(nowChanged);
         row.repaint();
+    }
+
+    private static String escape(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /** The reference value the revert icon names, such as "Burned: 440 cc/min"; for tests. */
+    static String referenceText(JComponent row) {
+        Object slot = row.getClientProperty(SLOT);
+        if (slot instanceof JPanel) {
+            for (Component c : ((JPanel) slot).getComponents()) {
+                if (c instanceof JButton) {
+                    return ((JButton) c).getAccessibleContext().getAccessibleDescription();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** True when the row shows its revert icon: the slot itself stays visible on every row. */
+    static boolean isMarked(JComponent row) {
+        Object slot = row.getClientProperty(SLOT);
+        if (slot instanceof JPanel) {
+            for (Component c : ((JPanel) slot).getComponents()) {
+                if (c instanceof JButton && c.isVisible()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     boolean isChanged() {
         return changed;
+    }
+
+    /** Client property on a setting row: {@code Boolean.TRUE} while it is outlined as not written. */
+    static final String UNWRITTEN = "rusefi.unwritten";
+
+    /** [tag:ram_write_mode] True while the row is outlined as not written. */
+    static boolean isUnwrittenMarked(JComponent row) {
+        return Boolean.TRUE.equals(row.getClientProperty(UNWRITTEN));
     }
 
     /**
@@ -189,17 +260,27 @@ final class UnburnedRowMark {
             if (inner != null) {
                 inner.paintBorder(c, g, x, y, width, height);
             }
-            if (!changed) {
+            if (!changed && !unwritten) {
                 return;
             }
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                // painted before the row's children, so the fill sits behind the label and editors
-                g2.setColor(background());
-                g2.fill(new RoundRectangle2D.Double(x, y, width, height, ARC, ARC));
-                g2.setColor(bar());
-                g2.fill(new RoundRectangle2D.Double(x + 2, y + 2, BAR_WIDTH, height - 4, BAR_WIDTH, BAR_WIDTH));
+                if (changed) {
+                    // painted before the row's children, so the fill sits behind the label and editors
+                    g2.setColor(background());
+                    g2.fill(new RoundRectangle2D.Double(x, y, width, height, ARC, ARC));
+                    g2.setColor(bar());
+                    g2.fill(new RoundRectangle2D.Double(x + 2, y + 2, BAR_WIDTH, height - 4, BAR_WIDTH, BAR_WIDTH));
+                }
+                if (unwritten) {
+                    // [tag:ram_write_mode] a solid outline around the row: ECU RAM does not have it yet
+                    float stroke = UnburnedCellMark.UNWRITTEN_STROKE;
+                    g2.setColor(UnburnedCellMark.unwrittenColor());
+                    g2.setStroke(new BasicStroke(stroke));
+                    g2.draw(new RoundRectangle2D.Double(x + stroke / 2, y + stroke / 2, width - stroke,
+                        height - stroke, ARC, ARC));
+                }
             } finally {
                 g2.dispose();
             }

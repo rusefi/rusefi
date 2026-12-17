@@ -186,7 +186,7 @@ class TuningRestorePointTest {
 
     private static JButton button(Container parent, String text) {
         for (Component c : all(parent)) {
-            if (c instanceof JButton && text.equals(((JButton) c).getText())) {
+            if (c instanceof JButton && text.equals(((JButton) c).getAccessibleContext().getAccessibleName())) {
                 return (JButton) c;
             }
         }

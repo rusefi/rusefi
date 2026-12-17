@@ -45,6 +45,8 @@ public class IniFileReader {
                 veAnalyzeMaps,
                 lambdaTargetTables,
                 veAnalyzeFilters,
+                veAnalyzeOptions,
+                new WueAnalyzeModel(wueAnalyzeMaps, wueLambdaTargetTables, wueAnalyzeFilters, wueAnalyzeOptions, wuePercentOffset),
                 eventTriggers,
                 requiresPowerCycle,
                 maintainedPcVariableExpressions,
@@ -141,6 +143,14 @@ public class IniFileReader {
     private final List<VeAnalyzeMap> veAnalyzeMaps = new ArrayList<>();
     private final List<String> lambdaTargetTables = new ArrayList<>();
     private final List<VeAnalyzeFilter> veAnalyzeFilters = new ArrayList<>();
+    private final List<String> veAnalyzeOptions = new ArrayList<>();
+
+    private boolean isWueAnalyzeSection = false;
+    private final List<WueAnalyzeMap> wueAnalyzeMaps = new ArrayList<>();
+    private final List<String> wueLambdaTargetTables = new ArrayList<>();
+    private final List<VeAnalyzeFilter> wueAnalyzeFilters = new ArrayList<>();
+    private final List<String> wueAnalyzeOptions = new ArrayList<>();
+    private double wuePercentOffset;
 
     private boolean isEventTriggersSection = false;
     private final List<EventTriggerModel> eventTriggers = new ArrayList<>();
@@ -265,6 +275,7 @@ public class IniFileReader {
                 isControllerCommandsSection = first.equalsIgnoreCase("[ControllerCommands]");
                 isFrontPageSection = first.equalsIgnoreCase("[FrontPage]");
                 isVeAnalyzeSection = first.equalsIgnoreCase("[VeAnalyze]");
+                isWueAnalyzeSection = first.equalsIgnoreCase("[WueAnalyze]");
                 isEventTriggersSection = first.equalsIgnoreCase("[EventTriggers]");
 
                 if (wasGaugeSection && !isGaugeConfigurationsSection) {
@@ -318,7 +329,10 @@ public class IniFileReader {
                 handleFrontPage(list);
                 return;
             } else if (isVeAnalyzeSection) {
-                handleVeAnalyze(list);
+                handleVeAnalyze(list, rawText);
+                return;
+            } else if (isWueAnalyzeSection) {
+                handleWueAnalyze(list, rawText);
                 return;
             } else if (isEventTriggersSection) {
                 handleEventTrigger(list);
@@ -1116,7 +1130,7 @@ public class IniFileReader {
         }
     }
 
-    private void handleVeAnalyze(LinkedList<String> list) {
+    private void handleVeAnalyze(LinkedList<String> list, String rawText) {
         if (list.size() < 2) {
             return;
         }
@@ -1125,28 +1139,109 @@ public class IniFileReader {
             if (list.size() >= 6) {
                 veAnalyzeMaps.add(new VeAnalyzeMap(list.get(1), list.get(2), list.get(3), list.get(4), list.get(5)));
             }
-        } else if (key.equalsIgnoreCase("lambdaTargetTables")) {
-            for (int i = 1; i < list.size(); i++) {
+        } else {
+            handleAnalyzeCommonLine(list, rawText, lambdaTargetTables, veAnalyzeFilters, veAnalyzeOptions);
+        }
+    }
+
+    private void handleWueAnalyze(LinkedList<String> list, String rawText) {
+        if (list.size() < 2) {
+            return;
+        }
+        String key = list.get(0);
+        if (key.equalsIgnoreCase("wueAnalyzeMap")) {
+            if (list.size() >= 9) {
+                wueAnalyzeMaps.add(new WueAnalyzeMap(list.get(1), list.get(2), list.get(3), list.get(4),
+                        list.get(5), list.get(6), list.get(7), list.get(8)));
+            }
+        } else if (key.equalsIgnoreCase("wuePercentOffset")) {
+            wuePercentOffset = Double.parseDouble(list.get(1));
+        } else {
+            handleAnalyzeCommonLine(list, rawText, wueLambdaTargetTables, wueAnalyzeFilters, wueAnalyzeOptions);
+        }
+    }
+
+    /** Lines shared by [VeAnalyze] and [WueAnalyze]: lambdaTargetTables, filter and option. */
+    private static void handleAnalyzeCommonLine(LinkedList<String> list, String rawText, List<String> lambdaTargetTables,
+                                                List<VeAnalyzeFilter> filters, List<String> options) {
+        String key = list.get(0);
+        if (key.equalsIgnoreCase("lambdaTargetTables")) {
+            for (int i = 1; i < list.size() && !list.get(i).startsWith(";"); i++) {
                 lambdaTargetTables.add(list.get(i));
             }
+        } else if (key.equalsIgnoreCase("option")) {
+            options.add(list.get(1));
         } else if (key.equalsIgnoreCase("filter")) {
-            if (list.size() >= 6) {
-                String name = list.get(1);
-                String displayName = list.get(2);
-                String outputChannel = list.get(3);
-                String operator = list.get(4);
-                double defaultValue = Double.parseDouble(list.get(5));
-
-                boolean userAdjustable = false;
-                for (int i = 6; i < list.size(); i++) {
-                    if (list.get(i).equalsIgnoreCase("true")) {
-                        userAdjustable = true;
-                        break;
-                    }
-                }
-                veAnalyzeFilters.add(new VeAnalyzeFilter(name, displayName, outputChannel, operator, defaultValue, userAdjustable));
+            VeAnalyzeFilter filter = parseAnalyzeFilter(rawText);
+            if (filter != null) {
+                filters.add(filter);
             }
         }
+    }
+
+    /**
+     * Filter lines are parsed from the raw text: the shared tokenizer treats '=' as a separator, which would
+     * drop the '=' comparison operator. Commas between channel, operator and value are optional in real files.
+     */
+    @Nullable
+    static VeAnalyzeFilter parseAnalyzeFilter(String rawText) {
+        int assignment = rawText.indexOf('=');
+        if (assignment < 0) {
+            return null;
+        }
+        // name, optional quoted display name, then bare words separated by commas and/or whitespace
+        List<String> words = new ArrayList<>();
+        String displayName = null;
+        StringBuilder sb = new StringBuilder();
+        boolean inQuote = false;
+        String value = rawText.substring(assignment + 1);
+        for (int i = 0; i <= value.length(); i++) {
+            char c = i < value.length() ? value.charAt(i) : ';';
+            if (inQuote) {
+                if (c == '"' || i == value.length()) {
+                    inQuote = false;
+                    displayName = sb.toString();
+                    sb.setLength(0);
+                } else {
+                    sb.append(c);
+                }
+                continue;
+            }
+            if (c == '"') {
+                inQuote = true;
+            } else if (c == ',' || c == ';' || Character.isWhitespace(c)) {
+                if (sb.length() > 0) {
+                    words.add(sb.toString());
+                    sb.setLength(0);
+                }
+                if (c == ';') {
+                    // inline comment
+                    break;
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        if (words.isEmpty()) {
+            return null;
+        }
+        String name = words.get(0);
+        if (displayName == null && words.size() == 1) {
+            return VeAnalyzeFilter.standard(name);
+        }
+        if (displayName == null || words.size() < 4) {
+            log.warn("Unexpected analyze filter: " + rawText);
+            return null;
+        }
+        double defaultValue;
+        try {
+            defaultValue = Double.parseDouble(words.get(3));
+        } catch (NumberFormatException e) {
+            log.warn("Unexpected analyze filter value: " + rawText);
+            return null;
+        }
+        boolean userAdjustable = words.size() > 4 && words.get(4).equalsIgnoreCase("true");
+        return new VeAnalyzeFilter(name, displayName, words.get(1), words.get(2), defaultValue, userAdjustable);
     }
 
     private void handleEventTrigger(LinkedList<String> list) {

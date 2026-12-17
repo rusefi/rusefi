@@ -32,7 +32,7 @@ public class SerialPortScannerTest {
         Set<String> serialPorts = new TreeSet<>();
         /** Scripted per-port inspection results; a missing entry means a dead port (null result). */
         final Map<String, PortResult> inspectResults = new HashMap<>();
-        final Map<String, Integer> inspectCalls = new HashMap<>();
+        final Map<String, Integer> inspectCalls = new java.util.concurrent.ConcurrentHashMap<>();
         Collection<String> tcpPorts = new ArrayList<>();
         int tcpInspectionCalls;
         PortResult tcpResult;
@@ -79,17 +79,32 @@ public class SerialPortScannerTest {
             return tcpResult != null ? tcpResult : new PortResult(tcpPort, SerialPortType.Unknown);
         }
 
+        final Map<String, PortResult> extraNativePorts = new java.util.LinkedHashMap<>();
+
         @Override
-        public PortResult inspectSocketCan() {
-            socketCanInspectionCalls++;
-            awaitBlockedProbe(socketCanProbeEntered, releaseSocketCanProbe);
-            return socketCanResult;
+        public Collection<String> listNativeCanPorts() {
+            List<String> ports = new ArrayList<>(java.util.Arrays.asList(LinkManager.PCAN, LinkManager.SOCKET_CAN));
+            ports.addAll(extraNativePorts.keySet());
+            return ports;
         }
 
         @Override
-        public PortResult inspectSocketCan(Runnable onAdapterOpened) {
+        public PortResult inspectNativeCanPort(String port, Runnable onAdapterOpened) {
+            if (LinkManager.SOCKET_CAN.equals(port)) {
+                return inspectSocketCan(onAdapterOpened);
+            }
+            PortResult result = extraNativePorts.containsKey(port) ? extraNativePorts.get(port) : inspectPcan();
+            if (result != null) {
+                onAdapterOpened.run();
+            }
+            return result;
+        }
+
+        private PortResult inspectSocketCan(Runnable onAdapterOpened) {
             if (socketCanOpenEntered == null) {
-                PortResult result = inspectSocketCan();
+                socketCanInspectionCalls++;
+                awaitBlockedProbe(socketCanProbeEntered, releaseSocketCanProbe);
+                PortResult result = socketCanResult;
                 if (result != null) {
                     onAdapterOpened.run();
                 }
@@ -113,8 +128,7 @@ public class SerialPortScannerTest {
             }
         }
 
-        @Override
-        public PortResult inspectPcan() {
+        private PortResult inspectPcan() {
             pcanInspectionCalls++;
             awaitBlockedProbe(pcanProbeEntered, releasePcanProbe);
             return pcanResult;
@@ -529,6 +543,33 @@ public class SerialPortScannerTest {
         assertEquals(1, probes.pcanInspectionCalls);
         assertTrue(scanner.getCurrentHardware().isPCANConnected());
         assertTrue(knownPorts().isEmpty(), "a PCAN adapter without an ECU is status, not a connect target");
+    }
+
+    @Test
+    public void scanPublishesAllRespondingEndpointsAcrossAndWithinTransports() {
+        addPort("SLCAN:COM7", SerialPortType.Ecu);
+        addPort("SLCAN:COM8", SerialPortType.Ecu);
+        probes.pcanResult = new PortResult(LinkManager.PCAN, SerialPortType.Ecu);
+        probes.socketCanResult = new PortResult(LinkManager.SOCKET_CAN, SerialPortType.Ecu);
+        for (String port : java.util.Arrays.asList("PCAN:PCAN_USBBUS2", "SocketCAN:can1")) {
+            probes.extraNativePorts.put(port, new PortResult(port, SerialPortType.Ecu));
+        }
+        probes.extraNativePorts.put("SocketCAN:can2", new PortResult("SocketCAN:can2", SerialPortType.CAN));
+
+        scan(false);
+        List<String> expected = java.util.Arrays.asList("SLCAN:COM7", "SLCAN:COM8", LinkManager.PCAN,
+            "PCAN:PCAN_USBBUS2", LinkManager.SOCKET_CAN, "SocketCAN:can1");
+        assertEquals(expected.size(), knownPorts().size());
+        for (String port : expected) {
+            assertTrue(knownPorts().contains(new PortResult(port, SerialPortType.Ecu)), port);
+        }
+
+        scanner.invalidatePort("SocketCAN:can1");
+        probes.extraNativePorts.remove("SocketCAN:can1");
+        scan(false);
+        assertEquals(expected.size() - 1, knownPorts().size());
+        assertTrue(knownPorts().contains(probes.socketCanResult));
+        assertFalse(knownPorts().contains(new PortResult("SocketCAN:can1", SerialPortType.Ecu)));
     }
 
     /** PCAN is published by its dedicated probe; SLCAN remains normally discoverable. */

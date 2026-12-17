@@ -194,6 +194,8 @@ public class TuningTableView {
     private boolean invertY;
     /** [tag:unburned_marks] The last burned tune; null marks nothing. */
     private Supplier<ConfigurationImage> burnedImage = () -> null;
+    /** [tag:ram_write_mode] What ECU RAM holds in Manual write mode; null marks nothing. */
+    private Supplier<ConfigurationImage> ramImage = () -> null;
     private Supplier<UnburnedWording> unburnedWording = () -> UnburnedWording.BURNED;
     private final JLabel unburnedCountLabel = UnburnedCellMark.createCountLabel();
     private final JToggleButton tableSegment = SegmentedControl.segment("Table");
@@ -780,7 +782,8 @@ public class TuningTableView {
                 ? axisHighlight(background) : background);
             renderer.setForeground(CalibrationColorPalette.axisForeground());
             renderer.setFont(axisFont(table.getTableHeader().getFont()));
-            UnburnedCellMark.apply(renderer, String.valueOf(value), burnedXAxisText(column), unburnedWording.get());
+            UnburnedCellMark.apply(renderer, String.valueOf(value), burnedXAxisText(column),
+                xAxisText(column, ramImage.get()), unburnedWording.get());
             return renderer;
         });
         table.getSelectionModel().addListSelectionListener(e -> repaintAxes());
@@ -2599,6 +2602,12 @@ public class TuningTableView {
         refreshUnburnedMarks();
     }
 
+    /** [tag:ram_write_mode] Supplies what ECU RAM holds in Manual write mode, so unwritten cells are outlined. */
+    public void setRamImage(Supplier<ConfigurationImage> ramImage) {
+        this.ramImage = ramImage == null ? () -> null : ramImage;
+        refreshUnburnedMarks();
+    }
+
     /** Names the reference tune in the cell tooltips: burned, or loaded while offline. */
     public void setUnburnedWording(Supplier<UnburnedWording> wording) {
         unburnedWording = wording == null ? () -> UnburnedWording.BURNED : wording;
@@ -2606,14 +2615,19 @@ public class TuningTableView {
 
     /** Re-marks the cells and recounts them, after an edit or when the burned tune changes. */
     public void refreshUnburnedMarks() {
-        UnburnedCellMark.updateCountLabel(unburnedCountLabel, unburnedCellCount());
+        UnburnedCellMark.updateCountLabel(unburnedCountLabel, unburnedCellCount(),
+            changedCellCount(ramImage.get()));
         table.repaint();
         table.getTableHeader().repaint();
     }
 
     /** Changed values cells plus changed axis values. */
     int unburnedCellCount() {
-        ConfigurationImage burned = burnedImage.get();
+        return changedCellCount(burnedImage.get());
+    }
+
+    /** Values cells plus axis values that differ from {@code burned}; 0 without it. */
+    int changedCellCount(ConfigurationImage burned) {
         UnburnedChanges values = UnburnedChanges.of(imageTarget, burned);
         UnburnedChanges xAxis = UnburnedChanges.of(axisImageTarget, burned);
         UnburnedChanges yAxis = UnburnedChanges.of(yAxisImageTarget, burned);
@@ -2686,7 +2700,16 @@ public class TuningTableView {
 
     /** The burned value of table cell ({@code row}, {@code column}) when it differs, else null. */
     String burnedCellText(int row, int column) {
-        ConfigurationImage burned = burnedImage.get();
+        return cellText(row, column, burnedImage.get());
+    }
+
+    /** [tag:ram_write_mode] The ECU RAM value of table cell ({@code row}, {@code column}) when it differs. */
+    String ramCellText(int row, int column) {
+        return cellText(row, column, ramImage.get());
+    }
+
+    /** The value of table cell ({@code row}, {@code column}) in {@code burned} when it differs, else null. */
+    private String cellText(int row, int column, ConfigurationImage burned) {
         if (burned == null || !(table.getModel() instanceof TuningTableModel)) {
             return null;
         }
@@ -2714,7 +2737,11 @@ public class TuningTableView {
 
     /** The burned value of X axis header {@code column} when it differs, else null. */
     String burnedXAxisText(int column) {
-        ConfigurationImage burned = burnedImage.get();
+        return xAxisText(column, burnedImage.get());
+    }
+
+    /** The value of X axis header {@code column} in {@code burned} when it differs, else null. */
+    private String xAxisText(int column, ConfigurationImage burned) {
         if (burned == null || column < 1 || xBinsField == null || !(table.getModel() instanceof TuningTableModel)) {
             return null;
         }
@@ -2960,7 +2987,8 @@ public class TuningTableView {
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
             Component c = renderCell(table, value, isSelected, hasFocus, row, column);
             // [tag:unburned_marks] after the renderer set its own border for this cell
-            UnburnedCellMark.apply(c, String.valueOf(value), burnedCellText(row, column), unburnedWording.get());
+            UnburnedCellMark.apply(c, String.valueOf(value), burnedCellText(row, column), ramCellText(row, column),
+                unburnedWording.get());
             if (isSelected && column > 0 && !selectionInput.isEmpty()) {
                 // [tag:pending_selection_entry] the typed number, in italics until it is accepted
                 setText(selectionInput);

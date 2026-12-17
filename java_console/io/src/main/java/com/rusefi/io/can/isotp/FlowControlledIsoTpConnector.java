@@ -59,7 +59,7 @@ public abstract class FlowControlledIsoTpConnector extends IsoTpConnector {
     }
 
     static int configuredFlowControlTimeoutMs() {
-        String value = PropertiesHolder.getProperty(FLOW_CONTROL_TIMEOUT_PROPERTY,
+        String value = PropertiesHolder.getOverridableProperty(FLOW_CONTROL_TIMEOUT_PROPERTY,
                 Integer.toString(DEFAULT_FLOW_CONTROL_TIMEOUT_MS)).trim();
         try {
             int milliseconds = Integer.parseInt(value);

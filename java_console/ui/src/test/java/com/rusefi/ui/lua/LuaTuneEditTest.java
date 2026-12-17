@@ -217,7 +217,7 @@ class LuaTuneEditTest {
 
     private static JButton writeButton(LuaScriptPanel panel) {
         for (Component component : UiUtils.getAllComponents(panel.getPanel())) {
-            if (component instanceof JButton && LuaScriptPanel.WRITE.equals(((JButton) component).getText())) {
+            if (component instanceof JButton && LuaScriptPanel.WRITE.equals(((JButton) component).getAccessibleContext().getAccessibleName())) {
                 return (JButton) component;
             }
         }

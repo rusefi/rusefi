@@ -2,10 +2,14 @@ package com.rusefi.io.can;
 
 import com.rusefi.config.generated.VariableRegistryValues;
 import com.rusefi.core.net.PropertiesHolder;
+import com.rusefi.io.can.isotp.FlowControlledIsoTpConnector;
 import com.rusefi.io.can.isotp.IsoTpConnector;
+import com.rusefi.io.can.isotp.TestIsoTpCanDecoder;
 import com.rusefi.util.HexBinary;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +55,74 @@ public class IsoTpConnectorTest {
                 properties.put(PACING_PROPERTY, old);
             }
         }
+    }
+
+    private static List<byte[]> segment(byte[] payload) {
+        List<byte[]> frames = new ArrayList<>();
+        withPacing("0", () -> IsoTpConnector.sendStrategy(payload, new IsoTpConnector(0x710) {
+            @Override
+            public void sendCanData(byte[] data) {
+                frames.add(data);
+            }
+        }));
+        return frames;
+    }
+
+    @Test
+    void largestTwelveBitMessageRoundTripsAcrossSequenceRollover() {
+        byte[] payload = new byte[4095];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) i;
+        }
+        List<byte[]> frames = segment(payload);
+        assertEquals(0x1f, frames.get(0)[0]);
+        assertEquals(0xff, frames.get(0)[1] & 0xff);
+        TestIsoTpCanDecoder decoder = new TestIsoTpCanDecoder();
+        ByteArrayOutputStream result = new ByteArrayOutputStream();
+        for (byte[] frame : frames) {
+            result.writeBytes(decoder.decodePacket(frame, frame.length));
+        }
+        assertTrue(decoder.isComplete());
+        assertArrayEquals(payload, result.toByteArray());
+    }
+
+    @Test
+    void oversizedMessageCurrentlyAnnouncesZeroLengthAndSendsAllBytes() {
+        List<byte[]> frames = segment(new byte[4096]);
+        assertArrayEquals(new byte[]{0x10, 0, 0, 0, 0, 0, 0, 0}, frames.get(0));
+        int consecutivePayload = frames.stream().skip(1).mapToInt(frame -> frame.length - 1).sum();
+        assertEquals(4096 - 6, consecutivePayload);
+    }
+
+    @Test
+    void emptyWriteCurrentlyEmitsZeroLengthSingleFrame() {
+        List<byte[]> frames = segment(new byte[0]);
+        assertEquals(1, frames.size());
+        assertArrayEquals(new byte[]{0}, frames.get(0));
+    }
+
+    @Test
+    void closeDuringPacingCurrentlyAllowsRemainingFramesToBeSent() {
+        withPacing("1", () -> {
+            List<Integer> headers = new ArrayList<>();
+            FlowControlledIsoTpConnector connector = new FlowControlledIsoTpConnector(0x710) {
+                @Override
+                public void sendCanData(byte[] frame) {
+                    headers.add((int) frame[0]);
+                    if (frame[0] == 0x10) {
+                        acceptFlowControl(new byte[]{0x30, 0, 0});
+                    }
+                }
+
+                @Override
+                protected void pauseBetweenConsecutiveFrames(int milliseconds) {
+                    close();
+                }
+            };
+            assertDoesNotThrow(() -> connector.write(new byte[20]));
+            assertEquals(List.of(0x10, 0x21, 0x22), headers);
+            assertThrows(IOException.class, () -> connector.write(new byte[]{1}));
+        });
     }
 
     @Test

@@ -305,6 +305,9 @@ public class TabbedPanel {
             case "Tuning":
                 iconName = "dialog";
                 break;
+            case "VE Autotune":
+                iconName = "table";
+                break;
             case "Knock Analyzer":
                 iconName = "curve";
                 break;

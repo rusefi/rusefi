@@ -1,7 +1,9 @@
 package com.rusefi.ui.logview;
 
 import com.rusefi.logview.CsvLogReader;
+import com.rusefi.ui.RunOnEdtExtension;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
@@ -15,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@ExtendWith(RunOnEdtExtension.class)
 class SignalSectionsTest {
     /** RPM and CLT change; Knock: count stays 0; Fuel: injector lag stays at 1.2. */
     private static CsvLogReader log() throws IOException {

@@ -22,6 +22,7 @@ import javax.swing.tree.DefaultTreeSelectionModel;
 import javax.swing.tree.TreePath;
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.font.TextAttribute;
 import java.awt.font.TextLayout;
@@ -189,6 +190,8 @@ public class SettingsMenuTree {
             "selectFirst", "selectFirstChangeLead", "selectFirstExtendSelection",
             "scrollDownChangeSelection", "scrollDownChangeLead", "scrollDownExtendSelection");
         installNavigationActions(1, true, "selectChild", "selectChildChangeLead");
+        // Left steps out to the group above when there is nothing to collapse.
+        installNavigationActions(-1, false, "selectParent");
         tree.setToggleClickCount(1);
         Font font = tree.getFont();
         tree.setFont(new Font(font.getName(), font.getStyle(), (int) (font.getSize() * 1.2)));
@@ -632,6 +635,94 @@ public class SettingsMenuTree {
     /** Called with the path of an already-selected row the user clicks again. */
     public void setOnSelectedRowClicked(Consumer<TreePath> onSelectedRowClicked) {
         this.onSelectedRowClicked = onSelectedRowClicked;
+    }
+
+    /** True while an arrow or page key moves the selection: hosts open pages on Enter, not on these moves. */
+    public boolean isKeyboardNavigating() {
+        return keyboardNavigationDirection != 0;
+    }
+
+    /**
+     * [tag:settings_menu_keys] One keyboard scheme for every settings menu: the Tuning and Gauges menus
+     * and their search fields, and the Ctrl+K search. Up / Down (and Page Up / Down) move without opening,
+     * Right expands a group or steps into an expanded one, Left collapses a group or steps out to its parent,
+     * Enter opens the page or setting (on a group: expands or collapses it).
+     * <p>
+     * In a text field Left / Right act on the tree only with the caret at the end of the text, so what
+     * was typed can still be edited.
+     *
+     * @param target the tree itself, or a search field that drives it
+     * @param open   opens the selected page or setting row
+     * @return the key strokes bound on {@code target}, so a host can remove them again
+     */
+    public List<KeyStroke> installKeys(JComponent target, Consumer<TreePath> open) {
+        List<KeyStroke> bound = new ArrayList<>();
+        boolean text = target instanceof javax.swing.text.JTextComponent;
+        bindKey(target, bound, KeyEvent.VK_UP, "settingsMenu.up", () -> treeAction("selectPrevious", 1));
+        bindKey(target, bound, KeyEvent.VK_DOWN, "settingsMenu.down", () -> treeAction("selectNext", 1));
+        int page = Math.max(1, tree.getVisibleRowCount() - 1);
+        bindKey(target, bound, KeyEvent.VK_PAGE_UP, "settingsMenu.pageUp", () -> treeAction("selectPrevious", page));
+        bindKey(target, bound, KeyEvent.VK_PAGE_DOWN, "settingsMenu.pageDown", () -> treeAction("selectNext", page));
+        bindArrow(target, bound, text, KeyEvent.VK_RIGHT, "settingsMenu.right", "selectChild");
+        bindArrow(target, bound, text, KeyEvent.VK_LEFT, "settingsMenu.left", "selectParent");
+        bindKey(target, bound, KeyEvent.VK_ENTER, "settingsMenu.enter", () -> {
+            TreePath path = tree.getSelectionPath();
+            if (path == null) {
+                return;
+            }
+            if (pageOf(((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject()) != null) {
+                open.accept(path);
+            } else if (tree.isExpanded(path)) {
+                tree.collapsePath(path);
+            } else {
+                tree.expandPath(path);
+            }
+        });
+        return bound;
+    }
+
+    private void bindArrow(JComponent target, List<KeyStroke> bound, boolean text, int key, String name, String treeAction) {
+        KeyStroke stroke = KeyStroke.getKeyStroke(key, 0);
+        bindKey(target, bound, key, name, () -> {
+            if (text) {
+                javax.swing.text.JTextComponent field = (javax.swing.text.JTextComponent) target;
+                if (field.getCaretPosition() < field.getDocument().getLength()
+                    || field.getSelectionStart() != field.getSelectionEnd()) {
+                    // the field's own caret action, looked up now: a theme change reinstalls it
+                    InputMap fieldKeys = field.getInputMap(JComponent.WHEN_FOCUSED).getParent();
+                    Object fieldName = fieldKeys == null ? null : fieldKeys.get(stroke);
+                    Action fieldAction = fieldName == null ? null : field.getActionMap().get(fieldName);
+                    if (fieldAction != null) {
+                        fieldAction.actionPerformed(new ActionEvent(field, ActionEvent.ACTION_PERFORMED, null));
+                    }
+                    return;
+                }
+            }
+            treeAction(treeAction, 1);
+        });
+    }
+
+    private static void bindKey(JComponent target, List<KeyStroke> bound, int key, String name, Runnable action) {
+        KeyStroke stroke = KeyStroke.getKeyStroke(key, 0);
+        bound.add(stroke);
+        target.getInputMap(JComponent.WHEN_FOCUSED).put(stroke, name);
+        target.getActionMap().put(name, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                action.run();
+            }
+        });
+    }
+
+    /** Runs one of the tree's own (wrapped) navigation actions, also when the tree does not have the focus. */
+    private void treeAction(String name, int times) {
+        Action action = tree.getActionMap().get(name);
+        if (action == null) {
+            return;
+        }
+        for (int i = 0; i < times; i++) {
+            action.actionPerformed(new ActionEvent(tree, ActionEvent.ACTION_PERFORMED, name));
+        }
     }
 
     private void installNavigationActions(int direction, boolean childNavigation, String... names) {

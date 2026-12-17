@@ -2,9 +2,13 @@ package com.rusefi.ui.console;
 
 import com.rusefi.ui.widgets.QuickAssist;
 import com.rusefi.ui.canproxy.CanProxyMode;
+import com.rusefi.ui.mcp.McpClientConfig;
+import com.rusefi.ui.mcp.McpMode;
 import com.rusefi.ui.MessagesPane;
 import com.rusefi.ui.widgets.TuningIcons;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
+import com.rusefi.ui.StripMenus;
+import com.rusefi.ui.UIContext;
 import com.rusefi.ui.ViewSettings;
 import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
@@ -292,6 +296,10 @@ public class MainFrame {
     /** [tag:can_tcp_proxy] shown while the ECU is connected through a CAN adapter */
     private final JMenuItem canProxyItem = new JMenuItem(CAN_PROXY_TEXT);
     private CanProxyMode canProxyMode;
+    static final String MCP_MODE_TEXT = "Switch to MCP mode";
+    /** [tag:mcp_mode] shown while an ECU is connected */
+    private final JMenuItem mcpModeItem = new JMenuItem(MCP_MODE_TEXT);
+    private McpMode mcpMode;
 
     public final ConnectionStatusLogic.Listener listener;
 
@@ -314,6 +322,12 @@ public class MainFrame {
     private BinaryLoggingMenu binaryLoggingMenu;
     static final String VIEW_INDICATORS = "Indicators";
     static final String VIEW_TUNING_GAUGES = "Tuning Gauges";
+    static final String VIEW_GAUGES_WINDOW = "Gauges in own window";
+    static final String VIEW_INDICATORS_POSITION = "Indicators position";
+    static final String VIEW_GAUGES_POSITION = "Tuning Gauges position";
+    static final String VIEW_SETTINGS_MENU = "Tuning settings menu";
+    static final String VIEW_GAUGES_SETTINGS_MENU = "Gauges settings menu";
+    static final String VIEW_RESET_LAYOUT = "Reset layout";
     private JMenu toolsMenu;
     private final List<JMenuItem> toolTabItems = new ArrayList<>();
     private boolean toolTabsAllowed = true;
@@ -501,6 +515,12 @@ public class MainFrame {
             softwareUpdateCoordinator, String.valueOf(Launcher.CONSOLE_VERSION), BundleUtil.readBundleFullNameNotNull().getBranchName(),
             this::restartApplication, () -> tunerActionsAllowed), UiProperties.getDisplayName());
 
+        JMenuItem updateSoftwareItem = new JMenuItem(TunerUpdateText.MENU_UPDATE_SOFTWARE, loadMenuIcon("refresh"));
+        updateSoftwareItem.setToolTipText(TunerUpdateText.BUTTON_TOOLTIP);
+        updateSoftwareItem.addActionListener(e -> tunerUpdateButton.openWindow());
+        actionsMenu.add(updateSoftwareItem);
+        actionsMenu.addSeparator();
+
         checkEcuUpdateItem = new JMenuItem("Compare ECU with Downloaded Firmware…");
         checkEcuUpdateItem.setIcon(loadMenuIcon("refresh"));
         checkEcuUpdateItem.setEnabled(false);
@@ -539,10 +559,12 @@ public class MainFrame {
         toolsMenu.setMnemonic(KeyEvent.VK_T);
         canProxyItem.setToolTipText("Stop tuning here and let TunerStudio reach the CAN ECU through a local TCP port");
         canProxyItem.addActionListener(e -> startCanProxy());
+        mcpModeItem.setToolTipText("Stop tuning here and let an AI assistant reach the ECU through the bundled MCP server");
+        mcpModeItem.addActionListener(e -> startMcpMode());
         menuBar.add(toolsMenu);
         rebuildToolsMenu();
 
-        // show/hide parts of the window; items are added as each part becomes hideable
+        // show/hide parts of the window and choose the edge each strip docks at
         JMenu viewMenu = new JMenu("View");
         viewMenu.setMnemonic(KeyEvent.VK_V);
         IndicatorStripSettings stripSettings = consoleUI.uiContext.indicatorStripSettings;
@@ -561,9 +583,35 @@ public class MainFrame {
         gaugesItem.addActionListener(e -> view.setShown(ViewSettings.Part.TUNING_GAUGES, gaugesItem.isSelected()));
         view.addListener(() -> gaugesItem.setSelected(view.isShown(ViewSettings.Part.TUNING_GAUGES)));
         viewMenu.add(gaugesItem);
+        // [tag:gauges_window]
+        JCheckBoxMenuItem gaugesWindowItem = new JCheckBoxMenuItem(VIEW_GAUGES_WINDOW, view.isGaugesInWindow());
+        gaugesWindowItem.setToolTipText("Show the Gauges tab's gauges in a window of their own, e.g. on a second screen");
+        gaugesWindowItem.addActionListener(e -> view.setGaugesInWindow(gaugesWindowItem.isSelected()));
+        view.addListener(() -> gaugesWindowItem.setSelected(view.isGaugesInWindow()));
+        viewMenu.add(gaugesWindowItem);
+        viewMenu.addSeparator();
+        JMenu indicatorsPosition = StripMenus.createPositionMenu(VIEW_INDICATORS_POSITION, view,
+            ViewSettings.Strip.INDICATORS);
+        indicatorsPosition.setToolTipText("Where the indicator strip sits on the Gauges and Tuning tabs");
+        viewMenu.add(indicatorsPosition);
+        JMenu gaugesPosition = StripMenus.createPositionMenu(VIEW_GAUGES_POSITION, view,
+            ViewSettings.Strip.TUNING_GAUGES);
+        gaugesPosition.setToolTipText("Where the row of live values sits on the Tuning tab");
+        viewMenu.add(gaugesPosition);
+        JMenu menuSide = StripMenus.createMenuSideMenu(VIEW_SETTINGS_MENU, view, ViewSettings.Menu.TUNING);
+        menuSide.setToolTipText("Which side of the Tuning tab the settings menu is on");
+        viewMenu.add(menuSide);
+        JMenu gaugesMenuSide = StripMenus.createMenuSideMenu(VIEW_GAUGES_SETTINGS_MENU, view, ViewSettings.Menu.GAUGES);
+        gaugesMenuSide.setToolTipText("Which side of the Gauges tab the settings menu is on");
+        viewMenu.add(gaugesMenuSide);
+        viewMenu.addSeparator();
+        JMenuItem resetLayoutItem = new JMenuItem(VIEW_RESET_LAYOUT);
+        resetLayoutItem.setToolTipText("Bring the gauges back to their tab, show the indicators and gauges again at the top, and the settings menus on the left");
+        resetLayoutItem.addActionListener(e -> resetViewLayout(consoleUI.uiContext));
+        viewMenu.add(resetLayoutItem);
         menuBar.add(viewMenu);
 
-        // [tag:tuner_vs_ecu_update_wording] About and the tuner's own update; Actions keeps the ECU actions
+        // [tag:tuner_vs_ecu_update_wording] About opens the same tuner window as Actions > Update Software.
         menuBar.add(tunerUpdateButton.createHelpMenu());
 
         menuBar.add(new MenuBarDivider());
@@ -643,6 +691,12 @@ public class MainFrame {
         supportPairingHost = host;
     }
 
+    /** View > Reset layout: every strip shown again, back at the top. */
+    static void resetViewLayout(UIContext uiContext) {
+        uiContext.viewSettings.resetLayout();
+        uiContext.indicatorStripSettings.setStripVisible(true);
+    }
+
     /**
      * Enables File > Open Data Log… and Binary Logging > View Last Log, and reports stopped recordings.
      *
@@ -687,6 +741,7 @@ public class MainFrame {
             toolsMenu.add(item);
         }
         toolsMenu.add(canProxyItem);
+        toolsMenu.add(mcpModeItem);
         if (OsUtil.isWindows()) {
             if (!toolTabItems.isEmpty()) {
                 toolsMenu.addSeparator();
@@ -702,7 +757,12 @@ public class MainFrame {
         boolean available = CanProxyMode.isAvailable(linkManager.getLastTriedPort(),
             ConnectionStatusLogic.INSTANCE.isConnected()) && !consoleUI.uiContext.isRemoteOperator();
         canProxyItem.setVisible(available || canProxyMode != null);
-        canProxyItem.setEnabled(available && canProxyMode == null && toolTabsAllowed);
+        canProxyItem.setEnabled(available && canProxyMode == null && mcpMode == null && toolTabsAllowed);
+        // [tag:mcp_mode] offered for any connected ECU
+        boolean mcpAvailable = McpMode.isAvailable(linkManager.getLastTriedPort(),
+            ConnectionStatusLogic.INSTANCE.isConnected()) && !consoleUI.uiContext.isRemoteOperator();
+        mcpModeItem.setVisible(mcpAvailable || mcpMode != null);
+        mcpModeItem.setEnabled(mcpAvailable && mcpMode == null && canProxyMode == null && toolTabsAllowed);
         boolean anyItem = false;
         for (Component item : toolsMenu.getMenuComponents()) {
             anyItem |= item instanceof JMenuItem && item.isVisible();
@@ -711,6 +771,11 @@ public class MainFrame {
     }
 
     private void startCanProxy() {
+        // [tag:ram_write_mode] the proxy disconnects the console: unwritten tune values first
+        consoleUI.uiContext.confirmUnwrittenChanges("start the proxy", this::startCanProxyNow);
+    }
+
+    private void startCanProxyNow() {
         LinkManager linkManager = consoleUI.uiContext.getLinkManager();
         String port = linkManager.getLastTriedPort();
         if (canProxyMode != null || !CanProxyMode.isAvailable(port, ConnectionStatusLogic.INSTANCE.isConnected())) {
@@ -737,13 +802,7 @@ public class MainFrame {
 
             @Override
             public Runnable suspendScanning() {
-                com.rusefi.PortScanner scanner = consoleUI.getConnectivityContext().getPortScanner();
-                try {
-                    scanner.suspend().await(30, java.util.concurrent.TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                return scanner::resume;
+                return suspendPortScanning();
             }
 
             @Override
@@ -756,6 +815,66 @@ public class MainFrame {
         });
         if (canProxyMode == null) {
             JOptionPane.showMessageDialog(frame.getFrame(), "Close the page which covers the tabs before starting the proxy.");
+        }
+        updateCanProxyItem();
+    }
+
+    private Runnable suspendPortScanning() {
+        com.rusefi.PortScanner scanner = consoleUI.getConnectivityContext().getPortScanner();
+        try {
+            scanner.suspend().await(30, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return scanner::resume;
+    }
+
+    private void startMcpMode() {
+        // [tag:ram_write_mode] MCP mode disconnects the console: unwritten tune values first
+        consoleUI.uiContext.confirmUnwrittenChanges("switch to MCP mode", this::startMcpModeNow);
+    }
+
+    private void startMcpModeNow() {
+        LinkManager linkManager = consoleUI.uiContext.getLinkManager();
+        String port = linkManager.getLastTriedPort();
+        if (mcpMode != null || canProxyMode != null
+            || !McpMode.isAvailable(port, ConnectionStatusLogic.INSTANCE.isConnected())) {
+            return;
+        }
+        int choice = JOptionPane.showConfirmDialog(frame.getFrame(),
+            "Tuning here stops in MCP mode: " + UiProperties.getDisplayName()
+                + " disconnects from the ECU so that the MCP server started by your AI assistant can use it.\n"
+                + "Changes which are not burned stay in ECU memory only. Switch to MCP mode?",
+            MCP_MODE_TEXT, JOptionPane.OK_CANCEL_OPTION);
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+        mcpMode = McpMode.start(port, supportPairingHost, new McpMode.Environment() {
+            @Override
+            public void disconnectEcu() {
+                linkManager.disconnect();
+            }
+
+            @Override
+            public void reconnectEcu(String ecuPort) {
+                linkManager.execute(() -> linkManager.reconnect(ecuPort));
+            }
+
+            @Override
+            public Runnable suspendScanning() {
+                return suspendPortScanning();
+            }
+
+            @Override
+            public String clientConfig(String ecuPort) {
+                return McpClientConfig.forThisConsole(ecuPort);
+            }
+        }, () -> {
+            mcpMode = null;
+            updateCanProxyItem();
+        });
+        if (mcpMode == null) {
+            JOptionPane.showMessageDialog(frame.getFrame(), "Close the page which covers the tabs before switching to MCP mode.");
         }
         updateCanProxyItem();
     }
@@ -1281,6 +1400,12 @@ public class MainFrame {
         // disconnected) — otherwise the title would lag until the next connection event. #9730
         consoleUI.uiContext.addOfflineModeListener(o -> SwingUtilities.invokeLater(this::setTitle));
         consoleUI.uiContext.addTuneFileListener(() -> SwingUtilities.invokeLater(this::setTitle));
+        // The tab row carries the connection chip; the wizard and rollback screens hide it.
+        tabbedPane.tabbedPane.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) {
+                SwingUtilities.invokeLater(this::setTitle);
+            }
+        });
 
         ConnectionStatusLogic.INSTANCE.addListener(isConnected -> {
             SwingUtilities.invokeLater(() -> {
@@ -1582,13 +1707,14 @@ public class MainFrame {
         java.util.List<String> chips;
         String connectedBranch = null;
         Object bootloaderMode = tabbedPane.tabbedPane.getClientProperty("bootloaderMode");
+        boolean connectionChipShown = tabbedPane.tabbedPane.isShowing();
         if (Boolean.TRUE.equals(tabbedPane.tabbedPane.getClientProperty("isUpdating"))) {
             frameTitle = "UPDATING " + consoleVersion;
             chips = java.util.Collections.singletonList("UPDATING");
         } else if (bootloaderMode != null) {
             // Board sitting in a bootloader [tag:better_ux_for_flashing] — not connected, but not a plain "disconnected" state.
             frameTitle = bootloaderMode + " BOOTLOADER " + consoleVersion;
-            chips = java.util.Collections.singletonList(bootloaderMode + " BOOTLOADER");
+            chips = connectionStateChip(bootloaderMode + " BOOTLOADER", connectionChipShown);
         } else if (ConnectionStatusLogic.INSTANCE.isConnected()) {
             BinaryProtocol bp = consoleUI.uiContext.getBinaryProtocol();
             String signature = bp == null ? "not loaded" : bp.signature;
@@ -1604,10 +1730,11 @@ public class MainFrame {
             IniFileModel ini = consoleUI.uiContext.iniFileState.getIniFileModel();
             String signature = ini != null ? ini.getSignature() : "no INI";
             frameTitle = "OFFLINE " + consoleVersion + " " + signature;
-            chips = java.util.Arrays.asList("OFFLINE", TitleBarPanel.firmwareLabel(signature));
+            chips = new java.util.ArrayList<>(connectionStateChip("OFFLINE", connectionChipShown));
+            chips.add(TitleBarPanel.firmwareLabel(signature));
         } else {
             frameTitle = "DISCONNECTED " + consoleVersion;
-            chips = java.util.Collections.singletonList("DISCONNECTED");
+            chips = connectionStateChip("DISCONNECTED", connectionChipShown);
         }
         String tuneFile = tuneFileLabel(consoleUI.uiContext.getTuneFilePath());
         if (tuneFile != null && !Boolean.TRUE.equals(tabbedPane.tabbedPane.getClientProperty("isUpdating"))
@@ -1622,6 +1749,16 @@ public class MainFrame {
             titleBarPanel.setConnectedBranch(connectedBranch);
             titleBarPanel.update(softwareVersion, chips, frameTitle);
         }
+    }
+
+    /**
+     * The title bar's chip for a connection state the top-right connection chip also shows
+     * (offline, disconnected, bootloader): none while that chip is on screen, so the state appears
+     * once; the chip itself while the wizard or rollback screen hides the tab row and its chip.
+     * The window title, used by the taskbar, keeps the state either way.
+     */
+    static java.util.List<String> connectionStateChip(String state, boolean connectionChipShown) {
+        return connectionChipShown ? java.util.Collections.emptyList() : java.util.Collections.singletonList(state);
     }
 
     /** "base.msq" for the title bar; null when no tune file is loaded. */

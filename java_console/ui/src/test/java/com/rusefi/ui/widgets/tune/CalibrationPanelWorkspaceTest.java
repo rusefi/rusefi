@@ -174,7 +174,7 @@ class CalibrationPanelWorkspaceTest {
 
     private static boolean hasVisibleUnburnedMark(Container parent) {
         for (Component child : parent.getComponents()) {
-            if ("unburnedSlot".equals(child.getName()) && child.isVisible()) {
+            if ("unburnedRevert".equals(child.getName()) && child.isVisible()) {
                 return true;
             }
             if (child instanceof Container && hasVisibleUnburnedMark((Container) child)) {
@@ -1150,7 +1150,7 @@ class CalibrationPanelWorkspaceTest {
     private static JButton button(JPanel panel, String text) {
         // buttons sit inside JoinedButtons groups, so search the whole toolbar
         return UiUtils.getAllComponents(panel).stream().filter(component -> component instanceof JButton)
-            .map(component -> (JButton) component).filter(button -> text.equals(button.getText())).findFirst().get();
+            .map(component -> (JButton) component).filter(button -> text.equals(button.getAccessibleContext().getAccessibleName())).findFirst().get();
     }
 
     private static void edit(JTable table, int row, int column, String value) {

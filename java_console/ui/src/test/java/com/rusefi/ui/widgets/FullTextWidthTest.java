@@ -2,6 +2,7 @@ package com.rusefi.ui.widgets;
 
 import com.rusefi.ui.basic.UiHelper;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -13,9 +14,30 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class FullTextWidthTest {
     private static final double[] DISPLAY_SCALES = {1, 1.25, 1.5, 1.75, 2, 2.25, 2.5};
 
+    private LookAndFeel previous;
+    private boolean previousFrameDecorated;
+    private boolean previousDialogDecorated;
+
+    @BeforeEach
+    void rememberTheme() {
+        previous = UIManager.getLookAndFeel();
+        previousFrameDecorated = JFrame.isDefaultLookAndFeelDecorated();
+        previousDialogDecorated = JDialog.isDefaultLookAndFeelDecorated();
+    }
+
+    /** Puts back the look this test found, or later tests in the JVM run with the console theme. */
     @AfterEach
-    void restoreTheme() {
-        UiHelper.unregisterThemeForUnitTest();
+    void restoreTheme() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            UiHelper.unregisterThemeForUnitTest();
+            JFrame.setDefaultLookAndFeelDecorated(previousFrameDecorated);
+            JDialog.setDefaultLookAndFeelDecorated(previousDialogDecorated);
+            try {
+                UIManager.setLookAndFeel(previous);
+            } catch (UnsupportedLookAndFeelException e) {
+                throw new AssertionError(e);
+            }
+        });
     }
 
     @Test

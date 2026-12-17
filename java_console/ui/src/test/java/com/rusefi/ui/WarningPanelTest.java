@@ -131,7 +131,30 @@ public class WarningPanelTest {
         });
     }
 
-    /** The console's logging button sits at the right end of the strip, after the warnings and log controls. */
+    /**
+     * Only data logging is a logging control here: no always-on "writing logs" line, which read as a
+     * recording light, and no on-screen buffer size, which belongs to the Messages tab.
+     */
+    @Test
+    public void statusStripHasNoTextLogControls() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext uiContext = new UIContext();
+            uiContext.recordButtonFactory = () -> new JButton("Record");
+            JPanel strip = new WarningPanel(new Node(), uiContext).getPanel(null);
+            for (Component component : com.rusefi.ui.util.UiUtils.getAllComponents(strip)) {
+                if (component instanceof JLabel) {
+                    String text = String.valueOf(((JLabel) component).getText());
+                    assertFalse(text.startsWith("Writing logs"), text);
+                    assertNotEquals(LogSizeControl.CAPTION, text);
+                }
+                assertFalse(component instanceof JTextField, "no buffer size field");
+            }
+            assertNotNull(findButton(strip, "Clear warning"));
+            assertNotNull(findButton(strip, "Record"));
+        });
+    }
+
+    /** The console's logging button sits at the right end of the strip, after the warnings. */
     @Test
     public void recordButtonFromTheConsoleSitsAtTheRight() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
@@ -149,7 +172,19 @@ public class WarningPanelTest {
             assertTrue(recordX > clearX);
 
             assertNull(findButton(new WarningPanel(new Node()).getPanel(null), "Record"), "no console, no button");
+            // [tag:ram_write_mode] Auto / Manual is on the tune toolbar, next to Write, not here
+            assertFalse(hasToggle(strip), "no ECU RAM write switch in the status strip");
         });
+    }
+
+    private static boolean hasToggle(java.awt.Container container) {
+        for (java.awt.Component child : container.getComponents()) {
+            if (child instanceof JToggleButton
+                || child instanceof java.awt.Container && hasToggle((java.awt.Container) child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void layoutAll(java.awt.Container container) {

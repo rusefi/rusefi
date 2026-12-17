@@ -71,6 +71,29 @@ class ProfileButtonTest {
         throw new AssertionError("no " + text + " item");
     }
 
+    /** Where logs go is one click away and named in full, not only after a recording. */
+    @Test
+    void menuOpensTheLogsFolderAndTooltipsNameIt(@TempDir Path temp) throws Exception {
+        connected(() -> {
+            File folder = temp.resolve("logs").toFile();
+            BinaryLoggingMenu logging = menu(context(), new Node());
+            logging.setLogsFolderForTests(folder);
+            File[] opened = new File[1];
+            logging.setFolderOpenerForTests(f -> opened[0] = f);
+            ProfileButton button = new ProfileButton(logging);
+
+            JMenuItem open = item(button.menu(), BinaryLoggingMenu.OPEN_LOGS_FOLDER);
+            assertTrue(open.isEnabled());
+            assertEquals(folder.getAbsolutePath(), open.getToolTipText());
+            open.doClick();
+            assertEquals(folder.getAbsoluteFile(), opened[0]);
+            assertTrue(folder.isDirectory(), "made on first use, before anything is recorded");
+
+            RecordButton record = new RecordButton(logging);
+            assertTrue(record.getToolTipText().contains(folder.getAbsolutePath()), record.getToolTipText());
+        });
+    }
+
     @Test
     void choosingAProfileUpdatesBothPlacesAndIsRemembered() throws Exception {
         connected(() -> {
@@ -81,8 +104,9 @@ class ProfileButtonTest {
             assertEquals("Profile: Full", logging.profileMenu().getText());
 
             JPopupMenu popup = button.menu();
-            assertEquals(5, popup.getComponentCount(), "Full, Trigger, Idle, a separator, Edit profiles…");
+            assertEquals(7, popup.getComponentCount(), "Full, Trigger, Idle, a separator, Edit profiles…, a separator, Open logs folder");
             assertEquals("Edit profiles…", ((JMenuItem) popup.getComponent(4)).getText());
+            assertEquals(BinaryLoggingMenu.OPEN_LOGS_FOLDER, ((JMenuItem) popup.getComponent(6)).getText());
             item(popup, "Trigger").doClick();
             assertEquals("Profile: Trigger", button.getText());
             assertEquals("Profile: Trigger", logging.profileMenu().getText());

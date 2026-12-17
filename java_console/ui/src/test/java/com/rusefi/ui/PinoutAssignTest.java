@@ -338,7 +338,7 @@ class PinoutAssignTest {
                     "the open Tuning page shows the new pin");
 
                 JButton undo = components(tuningRef.get().getContent(), JButton.class).stream()
-                    .filter(b -> "Undo".equals(b.getText())).findFirst().orElseThrow(AssertionError::new);
+                    .filter(b -> "Undo".equals(b.getAccessibleContext().getAccessibleName())).findFirst().orElseThrow(AssertionError::new);
                 assertTrue(undo.isEnabled(), "the assignment is one undo step");
                 undo.doClick();
                 assertEquals(B7, value(ini, tuningRef.get().getDialogForTests().getWorkingImage(), "fanPin"));

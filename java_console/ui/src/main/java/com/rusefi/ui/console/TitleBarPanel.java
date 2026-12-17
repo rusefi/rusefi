@@ -9,6 +9,7 @@ import com.rusefi.ui.widgets.ConsoleFonts;
 import javax.swing.*;
 import java.awt.*;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Centre of the console title bar: product name, console version and short labels for the
@@ -37,7 +38,8 @@ public class TitleBarPanel extends JPanel {
         super(new DroppingRowLayout());
         this.name = name;
         setOpaque(false);
-        caption(this);
+        // Let FlatLaf inspect child hit targets (notably the tuner button) before defaulting to draggable caption.
+        putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, (Function<Point, Boolean>) point -> null);
         add(name);
         add(version);
         add(leftBranchIcon);

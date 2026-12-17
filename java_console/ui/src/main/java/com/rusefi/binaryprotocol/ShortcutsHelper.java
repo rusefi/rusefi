@@ -16,14 +16,17 @@ public class ShortcutsHelper {
         installKeyAction(connectKeyStroke, "connectCommand", control, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                runIfAllowed(connectionActionsAllowed, () -> reconnect(uiContext));
+                // [tag:ram_write_mode] a reconnect drops the session, unwritten values with it
+                runIfAllowed(connectionActionsAllowed,
+                    () -> uiContext.confirmUnwrittenChanges("reconnect", () -> reconnect(uiContext)));
             }
         });
 
         installKeyAction(disconnectKeyStroke, "disconnectCommand", control, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                runIfAllowed(connectionActionsAllowed, () -> disconnect(uiContext));
+                runIfAllowed(connectionActionsAllowed,
+                    () -> uiContext.confirmUnwrittenChanges("disconnect", () -> disconnect(uiContext)));
             }
         });
     }

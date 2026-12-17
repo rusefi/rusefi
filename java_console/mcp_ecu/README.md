@@ -616,6 +616,16 @@ Serial is USB CDC, so baud rate is irrelevant.
 }
 ```
 
+### From a rusEFI bundle
+
+The server is packaged in `console/rusefi_console.jar`. Connect the Console to the ECU and
+choose **Tools > Switch to MCP mode**: the Console releases the ECU and shows the client
+config for that jar and port, ready to copy. The equivalent command is:
+
+```
+java -cp console/rusefi_console.jar com.rusefi.mcp.EcuMcpServer [--port COM7]
+```
+
 A Python client (`McpClient` in `java_console/mcp_python/`) is also available for
 scripted/CI use — see [README-mcp.md](../../README-mcp.md).
 
