@@ -114,6 +114,9 @@ public class LuaService {
         CountDownLatch done = new CountDownLatch(1);
 
         linkManager.submit(() -> {
+            int fieldSize = 0;
+            int bytesWritten = 0;
+            boolean burned = false;
             try {
                 BinaryProtocol bp = linkManager.getBinaryProtocol();
                 if (bp == null) {
@@ -130,23 +133,25 @@ public class LuaService {
                             script.length() + " bytes does not fit lua script field size " + field.getSize()));
                     return;
                 }
-                byte[] padded = new byte[field.getSize()];
+                fieldSize = field.getSize();
+                byte[] padded = new byte[fieldSize];
                 byte[] scriptBytes = script.getBytes(StandardCharsets.US_ASCII);
                 System.arraycopy(scriptBytes, 0, padded, 0, scriptBytes.length);
                 log.info("Writing " + scriptBytes.length + " bytes to ECU at offset " + field.getOffset()
                         + " page " + field.getPageIndex());
                 bp.writeInBlocks(padded, 0, field.getOffset(), padded.length, field.getPageIndex());
-                boolean burned = BurnCommand.execute(bp, field.getPageIndex());
-                // Send luareset synchronously and verify: the old fire-and-forget
-                // write() sent once with a 500 ms confirmation wait and reported
-                // success regardless - in short-lived headless sessions the JVM
-                // could exit with the reset still queued, leaving the OLD VM
-                // silently running (the recurring "stale VM after set_lua").
-                boolean resetConfirmed = sendLuaResetConfirmed(linkManager);
-                result.set(LuaApplyResult.success(scriptBytes.length, field.getSize(), burned, resetConfirmed));
+                bytesWritten = scriptBytes.length;
+                burned = BurnCommand.execute(bp, field.getPageIndex());
+                if (!burned) {
+                    result.set(LuaApplyResult.failure("Burn failed", bytesWritten, fieldSize, false));
+                } else if (!bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET)) {
+                    result.set(LuaApplyResult.failure("Lua reset was not acknowledged", bytesWritten, fieldSize, true));
+                } else {
+                    result.set(LuaApplyResult.success(bytesWritten, fieldSize));
+                }
             } catch (Throwable t) {
                 log.error("applyLuaScript failed", t);
-                result.set(LuaApplyResult.failure(t.toString()));
+                result.set(LuaApplyResult.failure(t.toString(), bytesWritten, fieldSize, burned));
             } finally {
                 done.countDown();
             }
@@ -155,28 +160,6 @@ public class LuaService {
         if (!done.await(timeoutMs, TimeUnit.MILLISECONDS))
             return LuaApplyResult.failure("Timeout after " + timeoutMs + "ms");
         return result.get();
-    }
-
-    private static final int LUARESET_ATTEMPTS = 3;
-    private static final long LUARESET_CONFIRM_WAIT_MS = 2000;
-
-    /**
-     * Send {@code luareset} and wait for its confirmation echo, retrying a few
-     * times. Returns whether a confirmation was ever seen. Note the echo rides
-     * the firmware's small text ring which a chatty Lua script can flood, so
-     * {@code false} means "unverified", not necessarily "not executed" -
-     * callers should re-check the running build (e.g. a version marker print).
-     */
-    private static boolean sendLuaResetConfirmed(LinkManager linkManager) throws InterruptedException {
-        for (int attempt = 1; attempt <= LUARESET_ATTEMPTS; attempt++) {
-            CountDownLatch confirmed = new CountDownLatch(1);
-            linkManager.getCommandQueue().write(Integration.CMD_LUA_RESET,
-                    (int) LUARESET_CONFIRM_WAIT_MS, confirmed::countDown);
-            if (confirmed.await(LUARESET_CONFIRM_WAIT_MS + 500, TimeUnit.MILLISECONDS))
-                return true;
-            log.warn("luareset attempt " + attempt + "/" + LUARESET_ATTEMPTS + " not confirmed, retrying");
-        }
-        return false;
     }
 
     /** Read the current LUASCRIPT field: cached image for page 0, live page read otherwise. */
@@ -259,12 +242,16 @@ public class LuaService {
             this.resetConfirmed = resetConfirmed;
         }
 
-        static LuaApplyResult success(int bytesWritten, int fieldSize, boolean burnSucceeded, boolean resetConfirmed) {
-            return new LuaApplyResult(true, null, bytesWritten, fieldSize, burnSucceeded, resetConfirmed);
+        static LuaApplyResult success(int bytesWritten, int fieldSize) {
+            return new LuaApplyResult(true, null, bytesWritten, fieldSize, true, true);
         }
 
         static LuaApplyResult failure(String error) {
-            return new LuaApplyResult(false, error, 0, 0, false, false);
+            return failure(error, 0, 0, false);
+        }
+
+        static LuaApplyResult failure(String error, int bytesWritten, int fieldSize, boolean burnSucceeded) {
+            return new LuaApplyResult(false, error, bytesWritten, fieldSize, burnSucceeded, false);
         }
 
         @Override

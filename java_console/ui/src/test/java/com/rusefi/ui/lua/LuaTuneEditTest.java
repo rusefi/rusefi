@@ -7,6 +7,7 @@ import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.RawIniFile;
 import com.opensr5.ini.field.StringIniField;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.MessagesCentral;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.ui.TuningPane;
@@ -85,13 +86,14 @@ class LuaTuneEditTest {
 
     @Test
     void secondaryPageWriteDoesNotModifyTheMainTune() throws Throwable {
-        IniFileModel ini = ini();
+        IniFileModel ini = secondaryPageIni();
         StringIniField field = (StringIniField) ini.findIniField("luaScript").get();
-        field.setPageIndex(0x400);
         SwingUtilities.invokeAndWait(() -> {
             UIContext context = new UIContext();
             BinaryProtocol protocol = mock(BinaryProtocol.class);
             when(protocol.getIniFileNullable()).thenReturn(ini);
+            when(protocol.getWireByteOrder()).thenReturn(java.nio.ByteOrder.LITTLE_ENDIAN);
+            when(protocol.readFromPage(field.getPageIndex(), 0, 128)).thenReturn(new byte[128]);
             context.getLinkManager().setBinaryProtocolForTests(protocol);
             context.setTuneEditor(edit -> {
                 fail("An extra Lua page is not part of the main tune");
@@ -107,6 +109,48 @@ class LuaTuneEditTest {
                 context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
             }
         });
+    }
+
+    @Test
+    void failedSecondaryPageReadBeforeWrite() throws Throwable {
+        IniFileModel ini = secondaryPageIni();
+        StringIniField field = (StringIniField) ini.findIniField("luaScript").get();
+
+        UIContext context = new UIContext();
+        BinaryProtocol protocol = mock(BinaryProtocol.class);
+        when(protocol.getIniFileNullable()).thenReturn(ini);
+        when(protocol.readFromPage(eq(field.getPageIndex()), eq(0), eq(128))).thenReturn(null);
+        context.getLinkManager().setBinaryProtocolForTests(protocol);
+        ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+        List<String> resets = new ArrayList<>();
+        AtomicReference<String> reportedFailure = new AtomicReference<>();
+        MessagesCentral.MessageListener listener = (source, message) -> {
+            if (source == LuaScriptPanel.class) {
+                reportedFailure.set(message);
+            }
+        };
+        MessagesCentral central = MessagesCentral.getInstance();
+        central.addListener(listener);
+        try {
+            AtomicReference<LuaScriptPanel> panel = new AtomicReference<>();
+            SwingUtilities.invokeAndWait(() -> {
+                panel.set(new LuaScriptPanel(context, new Node(), tasks::add, ignored -> {}, resets::add));
+                ((RSyntaxTextArea) panel.get().getZoomableText()[0]).setText(SCRIPT);
+                writeButton(panel.get()).doClick(0);
+            });
+            while (!tasks.isEmpty()) {
+                tasks.remove().run();
+            }
+
+            verify(protocol).readFromPage(field.getPageIndex(), 0, 128);
+            verify(protocol, never()).writeInBlocks(any(byte[].class), anyInt(), anyInt(), anyInt(), anyInt());
+            assertTrue(resets.isEmpty(), "A failed pre-write page read must not reset Lua");
+            SwingUtilities.invokeAndWait(() -> {});
+            assertEquals("Failed to write Lua: Unable to read the Lua calibration page.", reportedFailure.get());
+        } finally {
+            central.removeListener(listener);
+            context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
+        }
     }
 
     @Test
@@ -126,15 +170,16 @@ class LuaTuneEditTest {
 
     @Test
     void acknowledgingDifferentWritePreservesTextRevertedBeforeAcknowledgement() throws Throwable {
-        IniFileModel ini = ini();
+        IniFileModel ini = secondaryPageIni();
         StringIniField field = (StringIniField) ini.findIniField("luaScript").get();
-        field.setPageIndex(0x400);
         String initial = "return 'accepted A'";
         String written = "return 'written B'";
         UIContext context = new UIContext();
         BinaryProtocol protocol = mock(BinaryProtocol.class);
         when(protocol.getIniFileNullable()).thenReturn(ini);
-        when(protocol.readFromPage(0x400, 4, 64)).thenReturn(
+        when(protocol.getWireByteOrder()).thenReturn(java.nio.ByteOrder.LITTLE_ENDIAN);
+        when(protocol.readFromPage(field.getPageIndex(), 0, 128)).thenReturn(new byte[128]);
+        when(protocol.readFromPage(field.getPageIndex(), 4, 64)).thenReturn(
             Arrays.copyOf(initial.getBytes(StandardCharsets.US_ASCII), 64),
             Arrays.copyOf(written.getBytes(StandardCharsets.US_ASCII), 64));
         context.getLinkManager().setBinaryProtocolForTests(protocol);
@@ -164,7 +209,7 @@ class LuaTuneEditTest {
 
             org.mockito.ArgumentCaptor<byte[]> transmitted =
                 org.mockito.ArgumentCaptor.forClass(byte[].class);
-            verify(protocol).writeInBlocks(transmitted.capture(), eq(0), eq(4), eq(64), eq(0x400));
+            verify(protocol).writeInBlocks(transmitted.capture(), eq(0), eq(4), eq(64), eq(field.getPageIndex()));
             assertEquals(written, new String(transmitted.getValue(), 0, written.length(), StandardCharsets.US_ASCII));
         } finally {
             context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
@@ -172,27 +217,40 @@ class LuaTuneEditTest {
     }
 
     private static void refreshAfterWrite(boolean failWrite, boolean editDuringWrite) throws Throwable {
-        IniFileModel ini = ini();
+        IniFileModel ini = secondaryPageIni();
         StringIniField field = (StringIniField) ini.findIniField("luaScript").get();
-        field.setPageIndex(0x400);
         UIContext context = new UIContext();
         BinaryProtocol protocol = mock(BinaryProtocol.class);
         when(protocol.getIniFileNullable()).thenReturn(ini);
         String refreshed = "return 'ECU refreshed'";
-        when(protocol.readFromPage(0x400, 4, 64)).thenReturn(
+        when(protocol.getWireByteOrder()).thenReturn(java.nio.ByteOrder.LITTLE_ENDIAN);
+        when(protocol.readFromPage(field.getPageIndex(), 0, 128)).thenReturn(new byte[128]);
+        when(protocol.readFromPage(field.getPageIndex(), 4, 64)).thenReturn(
             Arrays.copyOf(refreshed.getBytes(StandardCharsets.US_ASCII), 64));
         if (failWrite) {
-            doThrow(new IllegalStateException("write failed")).when(protocol)
+            doAnswer(invocation -> {
+                // BinaryProtocol closes its stream when write retries are exhausted.
+                when(protocol.isClosed()).thenReturn(true);
+                throw new IllegalStateException("write failed");
+            }).when(protocol)
                 .writeInBlocks(any(byte[].class), anyInt(), anyInt(), anyInt(), anyInt());
         }
         context.getLinkManager().setBinaryProtocolForTests(protocol);
         ArrayDeque<Runnable> tasks = new ArrayDeque<>();
         List<String> resets = new ArrayList<>();
         AtomicReference<LuaScriptPanel> panel = new AtomicReference<>();
+        AtomicReference<String> reportedFailure = new AtomicReference<>();
+        MessagesCentral central = MessagesCentral.getInstance();
+        MessagesCentral.MessageListener listener = (source, message) -> {
+            if (source == LuaScriptPanel.class) {
+                reportedFailure.set(message);
+            }
+        };
+        central.addListener(listener);
         String newer = SCRIPT + "\n-- newer edit";
         try {
             SwingUtilities.invokeAndWait(() -> {
-                panel.set(new LuaScriptPanel(context, new Node(), tasks::add, listener -> {}, resets::add));
+                panel.set(new LuaScriptPanel(context, new Node(), tasks::add, ignored -> {}, resets::add));
                 RSyntaxTextArea editor = (RSyntaxTextArea) panel.get().getZoomableText()[0];
                 editor.setText(SCRIPT);
                 writeButton(panel.get()).doClick(0);
@@ -204,6 +262,9 @@ class LuaTuneEditTest {
                 tasks.remove().run();
             }
             SwingUtilities.invokeAndWait(() -> {});
+            if (failWrite) {
+                assertEquals("Failed to write Lua: write failed", reportedFailure.get());
+            }
             panel.get().readFromECU();
             SwingUtilities.invokeAndWait(() -> {
                 String expected = editDuringWrite ? newer : failWrite ? SCRIPT : refreshed;
@@ -211,6 +272,7 @@ class LuaTuneEditTest {
             });
             assertEquals(failWrite ? 0 : 1, resets.size());
         } finally {
+            central.removeListener(listener);
             context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
         }
     }
@@ -237,6 +299,17 @@ class LuaTuneEditTest {
             + "pageReadCommand = \"r\"\nochBlockSize = 0\npage = 1\n"
             + "fuel = scalar, U08, 0, \"\", 1, 0, 0, 100, 0\n"
             + "luaScript = string, ASCII, 4, 64\n"
+            + "[Menu]\nmenu = \"Setup\"\nsubMenu = fuelSettings, \"Fuel\"\n"
+            + "[UserDefined]\ndialog = fuelSettings, \"Fuel\"\nfield = \"Fuel\", fuel\n";
+        RawIniFile raw = IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+        return IniFileReaderUtil.readIniFile(raw, "lua-tune-test.ini", new IniFileMetaInfoImpl(raw));
+    }
+
+    private static IniFileModel secondaryPageIni() throws Throwable {
+        String text = "[Constants]\nsignature = \"lua-tune-test\"\nnPages = 2\npageSize = 128, 128\n"
+            + "pageReadCommand = \"r\", \"r\"\npageIdentifier = \"\\x00\\x00\", \"\\x00\\x04\"\n"
+            + "ochBlockSize = 0\npage = 1\nfuel = scalar, U08, 0, \"\", 1, 0, 0, 100, 0\n"
+            + "page = 2\nluaScript = string, ASCII, 4, 64\n"
             + "[Menu]\nmenu = \"Setup\"\nsubMenu = fuelSettings, \"Fuel\"\n"
             + "[UserDefined]\ndialog = fuelSettings, \"Fuel\"\nfield = \"Fuel\", fuel\n";
         RawIniFile raw = IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));

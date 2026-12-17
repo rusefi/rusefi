@@ -839,16 +839,38 @@ public class BinaryProtocol {
             }
             int thisRead = Math.min(size - idx, blockingFactor);
             byte[] packet = smartPacketPrefix(page, offset + idx, thisRead);
-            byte[] response = executeCommand(Integration.TS_READ_COMMAND, packet,
+            byte[] response = executeWhenReady(Integration.TS_READ_COMMAND, packet,
                 "readFromPage page=" + page + " offset=" + (offset + idx) + " size=" + thisRead);
             if (!checkResponseCode(response) || response.length != thisRead + 1) {
-                log.error("readFromPage failed at page=" + page + " offset=" + (offset + idx));
+                log.error("readFromPage failed at page=" + page + " offset=" + (offset + idx)
+                    + " response=" + getCode(response));
                 return null;
             }
             System.arraycopy(response, 1, result, idx, thisRead);
             idx += thisRead;
         }
         return result;
+    }
+
+    // A settings save may temporarily reject requests. Only retry an explicit busy reply:
+    // a missing or malformed reply does not tell us whether the ECU processed the request.
+    private byte[] executeWhenReady(char opcode, byte[] packet, String message) {
+        long deadline = currentTimeMillis.getAsLong() + Timeouts.BINARY_IO_TIMEOUT;
+        byte[] response;
+        do {
+            response = executeCommand(opcode, packet, message);
+            if (!checkResponseCode(response, (byte) Integration.TS_RESPONSE_OVERRUN) || response.length != 1
+                    || currentTimeMillis.getAsLong() >= deadline) {
+                return response;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        } while (!stream.isClosed() && currentTimeMillis.getAsLong() < deadline);
+        return response;
     }
 
     public byte @NotNull [] smartPacketPrefix(int offset, int requestSize) {
@@ -925,6 +947,8 @@ public class BinaryProtocol {
     private static String getCode(byte[] response) {
         int b = extractCode(response);
         switch (b) {
+            case Integration.TS_RESPONSE_OVERRUN:
+                return "OVERRUN";
             case TS_RESPONSE_CRC_FAILURE:
                 return "CRC_FAILURE";
             case TS_RESPONSE_UNRECOGNIZED_COMMAND:
@@ -1310,6 +1334,12 @@ public class BinaryProtocol {
             return false;
         }
         return true;
+    }
+
+    /** Execute inline on the communication thread. An ACK confirms dispatch, not command output. */
+    public boolean executeTextCommandOnLinkThread(String text) {
+        byte[] response = executeWhenReady(Integration.TS_EXECUTE, getTextCommandBytesOnlyText(text), "execute");
+        return checkResponseCode(response) && response.length == 1;
     }
 
     public static byte[] getTextCommandBytes(String text) {

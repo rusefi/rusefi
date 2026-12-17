@@ -411,6 +411,12 @@ ECU RAM and sends a Lua reset command so the running VM reloads the script.
 That action does not issue a settings burn. This matters when diagnosing
 why a script ran immediately but did not survive an ECU power cycle.
 
+Reselecting Lua Scripting refreshes a clean editor. Pending edits take
+precedence over a late ECU read. MCP `set_lua` writes, requests a burn,
+then sends `luareset` directly on the link worker. Waiting there for a
+queued command would block the same worker needed to send it. A reset
+acknowledgement confirms dispatch; use a script marker to verify execution.
+
 ## Recording and viewing data logs
 
 The main window's Logging menu owns Start, Stop, Save tune, and View Last
