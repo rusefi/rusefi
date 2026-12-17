@@ -374,6 +374,11 @@ const burst_knock_state_s* getLiveData(size_t) {
 }
 
 template<>
+const ghost_cam_state_s* getLiveData(size_t) {
+	return &engine->module<GhostCam>().unmock();
+}
+
+template<>
 const engine_state_machine_state_s* getLiveData(size_t) {
 	return &engine->module<EngineStateMachine>().unmock();
 }

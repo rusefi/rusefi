@@ -50,6 +50,7 @@ DOCS_ENUMS_INPUTS = \
   $(PROJECT_DIR)/controllers/modules/injector_deadtime_autotune/injector_deadtime_autotune_state.txt \
   $(PROJECT_DIR)/controllers/modules/rolling_launch/rolling_launch_state.txt \
   $(PROJECT_DIR)/controllers/modules/burst_knock/burst_knock_state.txt \
+  $(PROJECT_DIR)/controllers/modules/ghost_cam/ghost_cam_state.txt \
   $(PROJECT_DIR)/controllers/modules/engine_state_machine/engine_state_machine_state.txt \
   $(PROJECT_DIR)/controllers/modules/wot_enrichment/wot_enrichment_state.txt \
   $(PROJECT_DIR)/integration/rusefi_config_trigger.txt \

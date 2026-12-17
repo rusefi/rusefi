@@ -107,7 +107,7 @@
 ! This is the version of the data stored in flash configuration
 ! Any time an incompatible change is made to the configuration format stored in flash,
 ! update this string to the current date!
-#define FLASH_DATA_VERSION 261214
+#define FLASH_DATA_VERSION 261217
 
 ! Remove next line when Java toolset gets adjusted to load those from json config into VariablesRegistry
 ! Also remove file integration/generated/rusefi_config_generated_enums.txt
@@ -2053,6 +2053,7 @@ include_file controllers/modules/rolling_launch/rolling_launch_engineConfigurati
     float tpsExpAverageResetThreshold;If TPS changes by at least this much within tpsExpAverageResetTimeMs, the ExpAverage filter resets and jumps straight to the new raw value instead of smoothing into it. Set to 0 to disable.;"%", 1, 0, 0, 100, 1
     float tpsExpAverageResetTimeMs;Time window for tpsExpAverageResetThreshold - a change of that size within this many milliseconds triggers an immediate ExpAverage reset. Set to 0 to disable.;"ms", 1, 0, 0, 1000, 0
 include_file controllers/modules/burst_knock/burst_knock_engineConfiguration.txt
+include_file controllers/modules/ghost_cam/ghost_cam_engineConfiguration.txt
 include_file controllers/modules/engine_state_machine/engine_state_machine_engineConfiguration.txt
 include_file controllers/modules/wot_enrichment/wot_enrichment_engineConfiguration.txt
 include_file controllers/actuators/vvt_advanced_engineConfiguration.txt
@@ -2669,6 +2670,7 @@ end_struct
 #define ts_show_vvl_control true
 #define ts_show_rolling_launch true
 #define ts_show_burst_knock true
+#define ts_show_ghost_cam true
 #define ts_show_engine_state_machine true
 #define ts_show_wot_enrichment true
 #define ts_show_hbridge_function true
