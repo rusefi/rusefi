@@ -1,13 +1,17 @@
 package com.rusefi.ui.console;
 
 import com.rusefi.UiProperties;
+import com.formdev.flatlaf.FlatClientProperties;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Point;
 import java.util.Arrays;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -19,6 +23,23 @@ public class TitleBarPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             TitleBarPanel panel = new TitleBarPanel();
             assertEquals(UiProperties.getDisplayName(), ((JLabel) panel.getComponent(0)).getText());
+        });
+    }
+
+    @Test
+    public void titleBarCaptionHitTestLetsFlatLafInspectNestedButton() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JButton button = new JButton("Tuner");
+            button.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, false);
+            TitleBarPanel panel = new TitleBarPanel(button);
+            panel.update("20261026", Arrays.asList(), "full title");
+
+            @SuppressWarnings("unchecked")
+            Function<Point, Boolean> hitTest = (Function<Point, Boolean>) panel.getClientProperty(
+                FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION);
+            assertNull(hitTest.apply(new Point(0, 0)), "Null tells FlatLaf to inspect children then use caption default");
+            assertEquals(Boolean.FALSE, button.getClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION));
+            assertTrue(panel.getMouseListeners().length > 0, "The tooltip makes the panel a mouse-listening component");
         });
     }
 

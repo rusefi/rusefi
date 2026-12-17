@@ -14,9 +14,8 @@ import com.rusefi.core.RusEfiSignature;
 import com.rusefi.core.io.UnsupportedEcuInfo;
 import com.rusefi.io.serial.BufferedSerialIoStream;
 import com.rusefi.io.serial.StreamConnector;
-import com.rusefi.io.can.PCanIoStream;
+import com.rusefi.io.can.NativeCanPorts;
 import com.rusefi.io.can.SLCANConnector;
-import com.rusefi.io.can.SocketCANIoStream;
 import com.rusefi.io.tcp.TcpConnector;
 import com.rusefi.io.tcp.TcpIoStream;
 import com.rusefi.util.ExitUtil;
@@ -666,8 +665,8 @@ public class LinkManager implements Closeable {
         lastTriedPort = port; // Save port before connection attempt
         if (isLogViewerMode(port)) {
             setConnector(LinkConnector.VOID);
-        } else if (isPcanPort(port)) {
-            Callable<IoStream> streamFactory = PCanIoStream::createStream;
+        } else if (isNativeCanPort(port)) {
+            Callable<IoStream> streamFactory = () -> NativeCanPorts.open(port);
             setConnector(new StreamConnector(this, streamFactory));
         } else if (isSlcanPort(port)) {
             setConnector(new StreamConnector(this, () -> {
@@ -678,9 +677,6 @@ public class LinkManager implements Closeable {
                     return null;
                 }
             }));
-        } else if (isSocketCan(port)) {
-            Callable<IoStream> streamFactory = SocketCANIoStream::createStream;
-            setConnector(new StreamConnector(this, streamFactory));
         } else if (TcpConnector.isTcpPort(port)) {
             Callable<IoStream> streamFactory = new Callable<IoStream>() {
                 @Override
@@ -715,16 +711,25 @@ public class LinkManager implements Closeable {
         }
     }
 
-    private static boolean isSocketCan(String port) {
-        return SOCKET_CAN.equals(port);
+    private static boolean matchesNativePort(String port, String transport) {
+        return transport.equals(port) || (port != null && port.startsWith(transport + ":")
+            && port.length() > transport.length() + 1);
     }
 
-    private static boolean isPcanPort(String port) {
-        return PCAN.equals(port);
+    public static boolean isSocketCan(String port) {
+        return matchesNativePort(port, SOCKET_CAN);
+    }
+
+    public static boolean isPcanPort(String port) {
+        return matchesNativePort(port, PCAN);
+    }
+
+    public static boolean isNativeCanPort(String port) {
+        return isPcanPort(port) || isSocketCan(port);
     }
 
     public static boolean isCanPort(String port) {
-        return PCAN.equals(port) || SOCKET_CAN.equals(port) || isSlcanPort(port);
+        return isNativeCanPort(port) || isSlcanPort(port);
     }
 
     /**
@@ -732,7 +737,7 @@ public class LinkManager implements Closeable {
      * excluded: automatic OpenBLT flashing over SLCAN is not supported (see OpenBltAutoJob).
      */
     public static boolean isAutomaticOpenBltCanPort(String port) {
-        return PCAN.equals(port) || SOCKET_CAN.equals(port);
+        return isNativeCanPort(port);
     }
 
     public static boolean isSlcanPort(String port) {

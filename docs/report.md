@@ -476,3 +476,22 @@ Open follow-ups:
 - Migration is staged and uncommitted, pending commit review.
 - Hardware behavior and platform-specific native packaging are not validated
   by these host Java checks.
+
+## 2026-12-17 - Lima-dev Tuner refresh
+
+| Area | Change |
+|------|--------|
+| Tuner | Gauge windows and layouts, tuning controls, VE Autotune, MCP mode, CAN port chooser |
+| Lima compatibility | Keep board and generator inputs, generated definitions, trigger mappings and INI file closing |
+| Versions | Console and updater 20261217; the updater uses the new shared ZIP extraction behavior |
+
+Lima reports raw VE and AFR load in kPa even with imperial display units.
+VE Autotune keeps the corresponding bins in kPa and applies display scaling
+only for display channels. This keeps target interpolation and VE cell
+selection consistent. The WUE parser test uses Lima's two maps and four
+active filters. Gauge display tests respect the local decimal separator.
+
+Validation: 4144 headless Java tests passed, 65 skipped, zero failures.
+Both shadow JARs built. The packaged console passed 168 synthetic VE checks
+across 42 checked-in board INIs (AFR/Lambda and metric/imperial). Interactive
+display and hardware behavior were not exercised.

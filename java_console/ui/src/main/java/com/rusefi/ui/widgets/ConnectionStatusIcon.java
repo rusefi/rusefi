@@ -56,6 +56,8 @@ public class ConnectionStatusIcon extends JButton {
     private final JTabbedPane tabbedPane;
     private final LinkManager linkManager;
     private State state = State.DISCONNECTED;
+    /** [tag:ram_write_mode] Runs the disconnect a click asks for, after asking about unwritten tune values. */
+    private java.util.function.Consumer<Runnable> beforeDisconnect = Runnable::run;
 
     public ConnectionStatusIcon(LinkManager linkManager, JTabbedPane tabbedPane) {
         this.tabbedPane = tabbedPane;
@@ -131,13 +133,22 @@ public class ConnectionStatusIcon extends JButton {
 
         addActionListener(e -> {
             if (ConnectionStatusLogic.INSTANCE.isConnected()) {
-                linkManager.disconnect();
+                // [tag:ram_write_mode] asks about unwritten tune values first
+                beforeDisconnect.accept(() -> {
+                    linkManager.disconnect();
+                    updateButton.run();
+                });
             } else {
                 linkManager.reconnect();
             }
             // reconnect() clears "disconnected by user" without a status change to announce it
             updateButton.run();
         });
+    }
+
+    /** [tag:ram_write_mode] Set by ConsoleUI to {@code UIContext.confirmUnwrittenChanges}. */
+    public void setBeforeDisconnect(java.util.function.Consumer<Runnable> beforeDisconnect) {
+        this.beforeDisconnect = beforeDisconnect == null ? Runnable::run : beforeDisconnect;
     }
 
     /** After an unplug the watchdog keeps retrying, so the link is on its way back, not just down. */

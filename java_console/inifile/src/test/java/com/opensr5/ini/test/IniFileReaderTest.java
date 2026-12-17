@@ -14,6 +14,11 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
@@ -117,6 +122,201 @@ public class IniFileReaderTest {
         assertEquals("<", filters.get(0).getOperator());
         assertEquals(500.0, filters.get(0).getDefaultValue());
         assertTrue(filters.get(0).isUserAdjustable());
+    }
+
+    /**
+     * Line shapes of firmware/tunerstudio/tunerstudio.template.ini: commas between channel, operator and value
+     * are optional, and standard filters are referenced by name only.
+     */
+    @Test
+    public void testVeAnalyzeFilterShapes() {
+        String string = "[VeAnalyze]\n" +
+                "\t\tveAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n" +
+                "\t\tlambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom ; trailing comment\n" +
+                "\t\toption = disableLiveUpdates\n" +
+                "\t\toption = burnOnSend ; trailing comment\n" +
+                "\t\tfilter = std_DeadLambda ; Auto build\n" +
+                "\t\tfilter = deltaTps, \"dTPS\", deltaTps\t\t>\t\t, 50,\t\t, true\n" +
+                "\t\tfilter = overrunFilter, \"Overrun; really\"\t, actualLastInjection,  =\t\t, 0,\t\t\t\t, false\n" +
+                "\t\tfilter = accelFilterTp, \"TP Accel Enrich\"\t, engine,\t\t\t&\t, 16,\t\t, false ; comment, true\n" +
+                "\t\t;filter = decelFilter, \"Decel Flag\" , tpsaccden,\t\t\t>\t\t, 0,\t\t, false\n" +
+                "\t\tfilter = std_Custom\n" +
+                "[OutputChannels]\n" +
+                "\tfilter = notAFilter\n";
+
+        IniFileModel model = readLines(fromString(string));
+
+        assertEquals(1, model.getVeAnalyzeMaps().size());
+        assertEquals("{ 1 }", model.getVeAnalyzeMaps().get(0).getActiveCondition());
+        assertEquals(Arrays.asList("veAnalyzeTargetTableTbl", "afrTSCustom"), model.getLambdaTargetTables());
+        assertEquals(Arrays.asList("disableLiveUpdates", "burnOnSend"), model.getVeAnalyzeOptions());
+
+        List<VeAnalyzeFilter> filters = model.getVeAnalyzeFilters();
+        assertEquals(5, filters.size());
+
+        assertStandardFilter("std_DeadLambda", filters.get(0));
+        assertFilter(filters.get(1), "deltaTps", "dTPS", "deltaTps", ">", 50, true);
+        assertFilter(filters.get(2), "overrunFilter", "Overrun; really", "actualLastInjection", "=", 0, false);
+        assertFilter(filters.get(3), "accelFilterTp", "TP Accel Enrich", "engine", "&", 16, false);
+        assertStandardFilter("std_Custom", filters.get(4));
+
+        assertTrue(model.getWueAnalyze().getMaps().isEmpty());
+        assertTrue(model.getWueAnalyze().getFilters().isEmpty());
+    }
+
+    @Test
+    public void testWueAnalyze() {
+        String string = "[VeAnalyze]\n" +
+                "\t\tlambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n" +
+                "\t\tfilter = minRPMFilter, \"Minimum RPM\", RPMValue,\t\t\t<\t\t, 500,\t\t, true\n" +
+                "[WueAnalyze]\n" +
+                "\twueAnalyzeMap = wueAnalyzer_warmup_curve, wueAfrTargetOffsetCurve, wueAnalyzeTargetTableTbl, afrGasolineScale, coolantTemperature, wueAnalyzePercent, egoCorrectionForVeAnalyze, { 1 }\n" +
+                "\tlambdaTargetTables = wueAnalyzeTargetTableTbl, afrTSCustom\n" +
+                "\twuePercentOffset = 100 ; for working with 0 based enrichment set to 100\n" +
+                "\toption = disableLiveUpdates\n" +
+                "\toption = burnOnSend\n" +
+                "\tfilter = highThrottle, \"High Throttle\"\t, TPSValue,  >\t\t, 15,\t\t\t, true\n" +
+                "\tfilter = std_Custom ; Standard Custom Expression Filter.\n";
+
+        IniFileModel model = readLines(fromString(string));
+
+        // the two sections do not leak into each other
+        assertEquals(Arrays.asList("veAnalyzeTargetTableTbl", "afrTSCustom"), model.getLambdaTargetTables());
+        assertEquals(1, model.getVeAnalyzeFilters().size());
+        assertTrue(model.getVeAnalyzeOptions().isEmpty());
+
+        WueAnalyzeModel wue = model.getWueAnalyze();
+        assertEquals(1, wue.getMaps().size());
+        WueAnalyzeMap map = wue.getMaps().get(0);
+        assertEquals("wueAnalyzer_warmup_curve", map.getWueCurveName());
+        assertEquals("wueAfrTargetOffsetCurve", map.getAfrTempCompensationCurve());
+        assertEquals("wueAnalyzeTargetTableTbl", map.getTargetTableName());
+        assertEquals("afrGasolineScale", map.getMeasuredChannel());
+        assertEquals("coolantTemperature", map.getCoolantTempChannel());
+        assertEquals("wueAnalyzePercent", map.getWueChannel());
+        assertEquals("egoCorrectionForVeAnalyze", map.getEgoCorrectionChannel());
+        assertEquals("{ 1 }", map.getActiveCondition());
+
+        assertEquals(Arrays.asList("wueAnalyzeTargetTableTbl", "afrTSCustom"), wue.getLambdaTargetTables());
+        assertEquals(100.0, wue.getWuePercentOffset());
+        assertEquals(Arrays.asList("disableLiveUpdates", "burnOnSend"), wue.getOptions());
+        assertEquals(2, wue.getFilters().size());
+        assertFilter(wue.getFilters().get(0), "highThrottle", "High Throttle", "TPSValue", ">", 15, true);
+        assertStandardFilter("std_Custom", wue.getFilters().get(1));
+    }
+
+    @Test
+    public void testNoAnalyzeSections() {
+        IniFileModel model = readLines(fromString("  signature      = \"unit test\"\n"));
+        assertTrue(model.getVeAnalyzeMaps().isEmpty());
+        assertTrue(model.getVeAnalyzeFilters().isEmpty());
+        assertTrue(model.getVeAnalyzeOptions().isEmpty());
+        assertTrue(model.getWueAnalyze().getMaps().isEmpty());
+        assertEquals(0.0, model.getWueAnalyze().getWuePercentOffset());
+    }
+
+    /** Every active line of the real [VeAnalyze] template section must land in the model. */
+    @Test
+    public void testVeAnalyzeSectionOfTemplateIni() throws IOException {
+        List<String> section = readSection(FIRMWARE_TUNERSTUDIO.resolve("tunerstudio.template.ini"), "[VeAnalyze]");
+        IniFileModel model = readLines(fromString(String.join("\n", section) + "\n"));
+
+        assertEquals(countKey(section, "veAnalyzeMap"), model.getVeAnalyzeMaps().size());
+        assertEquals(countKey(section, "filter"), model.getVeAnalyzeFilters().size());
+        assertEquals(countKey(section, "option"), model.getVeAnalyzeOptions().size());
+
+        VeAnalyzeMap map = model.getVeAnalyzeMaps().get(0);
+        assertEquals("veTableTbl", map.getTableName());
+        assertEquals("veAnalyzeTargetTableTbl", map.getLambdaTargetTableName());
+        assertEquals("veAnalyzeAfrLambda1", map.getLambdaChannel());
+        assertEquals("egoCorrectionForVeAnalyze", map.getEgoCorrectionChannel());
+        assertEquals("{ 1 }", map.getActiveCondition());
+        assertEquals(Arrays.asList("veAnalyzeTargetTableTbl", "afrTSCustom"), model.getLambdaTargetTables());
+
+        List<VeAnalyzeFilter> filters = model.getVeAnalyzeFilters();
+        assertEquals(6, filters.size());
+        assertFilter(filters.get(0), "minRPMFilter", "Minimum RPM", "RPMValue", "<", 500, true);
+        assertFilter(filters.get(1), "minCltFilter", "Minimum CLT", "coolant", "<", 60, true);
+        assertFilter(filters.get(2), "deltaTps", "dTPS", "deltaTps", ">", 50, true);
+        assertFilter(filters.get(3), "VBatt", "VBatt", "VBatt", "<", 12, true);
+        assertFilter(filters.get(4), "minTps", "Minimum TPS", "TPSValue", "<", 1, true);
+        assertStandardFilter("std_Custom", filters.get(5));
+    }
+
+    /** Every active line of the real firmware/tunerstudio/WueAnalyze.ini must land in the model. */
+    @Test
+    public void testWueAnalyzeIniFile() throws IOException {
+        List<String> section = readSection(FIRMWARE_TUNERSTUDIO.resolve("WueAnalyze.ini"), "[WueAnalyze]");
+        WueAnalyzeModel wue = readLines(fromString(String.join("\n", section) + "\n")).getWueAnalyze();
+
+        assertEquals(countKey(section, "wueAnalyzeMap"), wue.getMaps().size());
+        assertEquals(countKey(section, "filter"), wue.getFilters().size());
+        assertEquals(countKey(section, "option"), wue.getOptions().size());
+
+        // Lima selects between separate Lambda and AFR maps using the current tune.
+        assertEquals(2, wue.getMaps().size());
+        WueAnalyzeMap lambda = wue.getMaps().get(0);
+        WueAnalyzeMap afr = wue.getMaps().get(1);
+        assertEquals("wueAnalyzer_warmup_curve", lambda.getWueCurveName());
+        assertEquals("lambdaTableTbl", lambda.getTargetTableName());
+        assertEquals("lambdaValue", lambda.getMeasuredChannel());
+        assertEquals("{ useLambdaOnInterface }", lambda.getActiveCondition());
+        assertEquals("afrTableTbl", afr.getTargetTableName());
+        assertEquals("AFRValue", afr.getMeasuredChannel());
+        assertEquals("{ !useLambdaOnInterface }", afr.getActiveCondition());
+        assertEquals(Arrays.asList("lambdaTableTbl", "afrTSCustom"), wue.getLambdaTargetTables());
+        assertEquals(0.0, wue.getWuePercentOffset());
+        assertEquals(Arrays.asList("disableLiveUpdates", "burnOnSend"), wue.getOptions());
+
+        List<VeAnalyzeFilter> filters = wue.getFilters();
+        assertEquals(4, filters.size());
+        assertFilter(filters.get(0), "overrunFilter", "Overrun", "actualLastInjection", "=", 0, false);
+        assertFilter(filters.get(1), "highThrottle", "High Throttle", "TPSValue", ">", 15, true);
+        assertFilter(filters.get(2), "lowRpm", "Low RPM", "RPMValue", "<", 300, false);
+        assertStandardFilter("std_Custom", filters.get(3));
+    }
+
+    private static final Path FIRMWARE_TUNERSTUDIO = Paths.get("..", "..", "firmware", "tunerstudio");
+
+    /** Lines from the section header up to the next section or template placeholder. */
+    private static List<String> readSection(Path file, String header) throws IOException {
+        List<String> result = new ArrayList<>();
+        boolean inside = false;
+        for (String line : Files.readAllLines(file)) {
+            String trimmed = line.trim();
+            if (trimmed.equalsIgnoreCase(header)) {
+                inside = true;
+            } else if (inside && (trimmed.startsWith("[") || trimmed.startsWith("@@"))) {
+                break;
+            }
+            if (inside) {
+                result.add(line);
+            }
+        }
+        assertFalse(result.isEmpty(), header + " not found in " + file);
+        return result;
+    }
+
+    private static long countKey(List<String> lines, String key) {
+        return lines.stream().filter(line -> line.trim().matches(key + "\\s*=.*")).count();
+    }
+
+    private static void assertFilter(VeAnalyzeFilter filter, String name, String displayName, String outputChannel,
+                                     String operator, double defaultValue, boolean userAdjustable) {
+        assertEquals(name, filter.getName());
+        assertEquals(displayName, filter.getDisplayName());
+        assertEquals(outputChannel, filter.getOutputChannel());
+        assertEquals(operator, filter.getOperator());
+        assertEquals(defaultValue, filter.getDefaultValue());
+        assertEquals(userAdjustable, filter.isUserAdjustable());
+        assertFalse(filter.isStandard());
+    }
+
+    private static void assertStandardFilter(String name, VeAnalyzeFilter filter) {
+        assertEquals(name, filter.getName());
+        assertTrue(filter.isStandard());
+        assertEquals("", filter.getOutputChannel());
+        assertTrue(Double.isNaN(filter.getDefaultValue()));
     }
 
     @NotNull

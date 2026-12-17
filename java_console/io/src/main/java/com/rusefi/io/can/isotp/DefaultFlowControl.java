@@ -18,7 +18,7 @@ public class DefaultFlowControl {
     }
 
     private static int configuredByte(String property, int maximum) {
-        String value = PropertiesHolder.getProperty(property, "0").trim();
+        String value = PropertiesHolder.getOverridableProperty(property, "0").trim();
         try {
             int parsed = Integer.parseInt(value);
             if (parsed >= 0 && parsed <= maximum) {

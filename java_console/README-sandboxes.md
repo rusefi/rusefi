@@ -82,6 +82,7 @@ sandbox class also carries a brief comment on top describing what it does.
 | `TableTracerSandboxMocked` | Table-tracer overlay using fully mocked data. |
 | `CurveTracerSandbox` | Curve-tracer overlay over a calibration table fed from a live ECU. |
 | `LiveDataPaneSandbox` | Live-data pane. |
+| `VeAutotunePaneSandbox` | VE Autotune pane against a mocked `BinaryProtocol` and a simulated engine: every sample filter passes, the VE table starts up to 12% off the engine's true VE, and each Apply moves it closer. Run `./gradlew :ui:runVeAutotunePaneSandbox`. |
 | `LiveDataParserSandbox` | Live-data parser panel using mocked variable values. |
 | `MsgPanelSandbox` | Messages pane. |
 | `WavePanelSandbox` | Engine-sniffer wave panel. |

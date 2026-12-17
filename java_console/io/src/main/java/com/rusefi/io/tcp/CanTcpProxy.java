@@ -2,9 +2,8 @@ package com.rusefi.io.tcp;
 
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
-import com.rusefi.io.can.PCanIoStream;
+import com.rusefi.io.can.NativeCanPorts;
 import com.rusefi.io.can.SLCANConnector;
-import com.rusefi.io.can.SocketCANIoStream;
 import com.rusefi.ui.StatusConsumer;
 
 import java.io.Closeable;
@@ -18,9 +17,6 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class CanTcpProxy implements Closeable {
     private static final int SLCAN_BITRATE_500K = 6;
-    /** SocketCANHelper reads the interface name from this property on every open */
-    private static final String SOCKET_CAN_DEVICE_PROPERTY = "CAN_DEVICE_NAME";
-
     private final IoStream ecu;
     private final ServerSocketReference server;
     private final AtomicLong bytesToEcu = new AtomicLong();
@@ -51,24 +47,14 @@ public final class CanTcpProxy implements Closeable {
     }
 
     /**
-     * @param port {@link LinkManager#PCAN}, {@link LinkManager#SOCKET_CAN} optionally followed by
-     *             ":" and an interface name, or an {@link LinkManager#SLCAN_PREFIX} serial port
+     * @param port a discovered PCAN channel, SocketCAN interface, or SLCAN serial port
      */
     public static IoStream openCanStream(String port) throws IOException {
         IoStream stream;
-        if (LinkManager.PCAN.equals(port)) {
-            stream = PCanIoStream.createStream();
+        if (LinkManager.isNativeCanPort(port)) {
+            stream = NativeCanPorts.open(port);
         } else if (LinkManager.isSlcanPort(port)) {
             stream = SLCANConnector.createStream(port.substring(LinkManager.SLCAN_PREFIX.length()), SLCAN_BITRATE_500K);
-        } else if (port.startsWith(LinkManager.SOCKET_CAN + ":")) {
-            System.setProperty(SOCKET_CAN_DEVICE_PROPERTY, port.substring(LinkManager.SOCKET_CAN.length() + 1));
-            try {
-                stream = SocketCANIoStream.createStream();
-            } finally {
-                System.clearProperty(SOCKET_CAN_DEVICE_PROPERTY);
-            }
-        } else if (LinkManager.SOCKET_CAN.equals(port)) {
-            stream = SocketCANIoStream.createStream();
         } else {
             throw new IllegalArgumentException("Not a CAN port: " + port);
         }

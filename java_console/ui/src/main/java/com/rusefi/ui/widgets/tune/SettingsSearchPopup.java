@@ -148,11 +148,10 @@ public final class SettingsSearchPopup {
         tree.setFocusable(false);
         tree.putClientProperty(FlatClientProperties.STYLE_CLASS, "tuningMenu tuningSearch");
         tree.addMouseListener(rowClick);
-        bind(KeyEvent.VK_DOWN, "nextPage", () -> move("selectNext", 1));
-        bind(KeyEvent.VK_UP, "previousPage", () -> move("selectPrevious", 1));
-        bind(KeyEvent.VK_PAGE_DOWN, "nextPages", () -> move("selectNext", VISIBLE_ROWS - 1));
-        bind(KeyEvent.VK_PAGE_UP, "previousPages", () -> move("selectPrevious", VISIBLE_ROWS - 1));
-        bind(KeyEvent.VK_ENTER, "openPage", this::openSelected);
+        // Page Up / Down step by one screen of results
+        tree.setVisibleRowCount(VISIBLE_ROWS);
+        // [tag:settings_menu_keys] the same keys as the Tuning and Gauges menus
+        boundKeys.addAll(menuTree.installKeys(search, path -> openSelected()));
         bind(KeyEvent.VK_ESCAPE, "closeSearch", close);
 
         scroll = new JScrollPane(tree);
@@ -223,7 +222,8 @@ public final class SettingsSearchPopup {
      * leaves a match below the fold as the last visible row.
      */
     private void showAtTop(TreePath choice) {
-        // Update the filtered tree's size before scrollbar limits can clamp the new position.
+        // the tree takes the size of the new results only at the next layout, and FlatLaf holds a scroll to
+        // the current size: lay it out now, or a match below the previous, shorter results stays out of view
         scroll.getViewport().doLayout();
         Rectangle row = tree.getPathBounds(choice);
         if (row == null) {
@@ -248,17 +248,6 @@ public final class SettingsSearchPopup {
         }
         int maxTop = Math.max(0, tree.getPreferredSize().height - height);
         scroll.getViewport().setViewPosition(new Point(0, Math.max(0, Math.min(top, maxTop))));
-    }
-
-    /** Runs the tree's own up/down navigation, which skips separators and greyed-out pages. */
-    private void move(String treeAction, int steps) {
-        Action action = tree.getActionMap().get(treeAction);
-        if (action == null) {
-            return;
-        }
-        for (int i = 0; i < steps; i++) {
-            action.actionPerformed(new ActionEvent(tree, ActionEvent.ACTION_PERFORMED, treeAction));
-        }
     }
 
     @Nullable

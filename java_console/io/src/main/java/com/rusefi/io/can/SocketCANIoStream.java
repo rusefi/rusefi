@@ -3,7 +3,6 @@ package com.rusefi.io.can;
 import com.devexperts.logging.Logging;
 import com.opensr5.io.DataListener;
 import com.rusefi.binaryprotocol.IncomingDataBuffer;
-import com.rusefi.uds.CanConnector;
 import com.rusefi.util.HexBinary;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.can.isotp.IsoTpCanDecoder;
@@ -12,11 +11,14 @@ import com.rusefi.io.can.isotp.DefaultFlowControl;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.tcp.BinaryProtocolServer;
 import org.jetbrains.annotations.Nullable;
+import tel.schich.javacan.CanFrame;
 import tel.schich.javacan.RawCanChannel;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.config.generated.VariableRegistryValues.*;
@@ -25,6 +27,7 @@ public class SocketCANIoStream extends AbstractIoStream {
     static Logging log = getLogging(SocketCANIoStream.class);
     private final IncomingDataBuffer dataBuffer;
     private final RawCanChannel socket;
+    private final AtomicBoolean closeStarted = new AtomicBoolean();
     private final ExecutorService readerExecutor;
 
     private final IsoTpCanDecoder canDecoder = new IsoTpCanDecoder() {
@@ -36,6 +39,11 @@ public class SocketCANIoStream extends AbstractIoStream {
         @Override
         protected int flowControlBlockSize() {
             return DefaultFlowControl.configuredBlockSize();
+        }
+
+        @Override
+        protected void onTpDecodeError(String message) {
+            throw new UncheckedIOException(new IOException(message));
         }
     };
 
@@ -61,7 +69,11 @@ public class SocketCANIoStream extends AbstractIoStream {
     }
 
     public SocketCANIoStream() {
-        this(SocketCANHelper.createSocket(), Executors.newSingleThreadExecutor(BinaryProtocolServer.getThreadFactory("SocketCAN reader")));
+        this(SocketCANHelper.deviceName());
+    }
+
+    private SocketCANIoStream(String device) {
+        this(SocketCANHelper.createSocket(device), Executors.newSingleThreadExecutor(BinaryProtocolServer.getThreadFactory("SocketCAN reader")));
     }
 
     SocketCANIoStream(RawCanChannel socket, ExecutorService readerExecutor) {
@@ -73,8 +85,12 @@ public class SocketCANIoStream extends AbstractIoStream {
 
     @Nullable
     public static SocketCANIoStream create() {
-        SocketCANIoStream stream = new SocketCANIoStream();
-        log.info(CanTuningIds.openedMessage("SocketCAN " + SocketCANHelper.deviceName()));
+        return create(SocketCANHelper.deviceName());
+    }
+
+    static SocketCANIoStream create(String device) {
+        SocketCANIoStream stream = new SocketCANIoStream(device);
+        log.info(CanTuningIds.openedMessage("SocketCAN " + device));
         return stream;
     }
 
@@ -91,51 +107,60 @@ public class SocketCANIoStream extends AbstractIoStream {
     @Override
     public void setInputListener(DataListener listener) {
         readerExecutor.execute(() -> {
-            while (!isClosed()) {
-                readOnePacket(listener);
+            try {
+                while (!closeStarted.get()) {
+                    readOnePacket(listener);
+                }
+            } catch (IOException | RuntimeException e) {
+                if (!closeStarted.get()) {
+                    log.warn("SocketCAN reader failed, closing stream", e);
+                }
+            } finally {
+                close();
             }
         });
     }
 
-    void readOnePacket(DataListener listener) {
-        try {
-            CanConnector.CanPacket rx = SocketCANHelper.read(socket);
-            // A 29-bit value: only an extended frame can carry this ID.
-            if (rx.id() == CanTuningAnnouncement.ADDRESS.getId()) {
-                tuningAnnouncement.onFrame(rx.payload());
-                return;
-            }
-            if (rx.id() != CAN_ECU_SERIAL_TX_ID) {
-                if (log.debugEnabled())
-                    log.debug("Skipping non " + String.format("%X", CAN_ECU_SERIAL_TX_ID) + " packet: " + String.format("%X", rx.id()));
-                return;
-            }
-            if (isoTpConnector.acceptFlowControl(rx.payload())) {
-                return;
-            }
-            byte[] decode = canDecoder.decodePacket(rx.payload());
-            listener.onDataArrived(decode);
-        } catch (IOException e) {
-            if (isClosed())
-                return;
-            log.warn("SocketCAN read failed, closing stream: " + e.getMessage());
-            close();
+    void readOnePacket(DataListener listener) throws IOException {
+        CanFrame rx = SocketCANHelper.readFrame(socket);
+        if (rx.isRemoteTransmissionRequest() || rx.isError() || rx.isFDFrame()) {
+            return;
         }
+        if (CanTuningAnnouncement.isAnnouncement(rx.getId(), rx.isExtended())) {
+            tuningAnnouncement.onFrame(SocketCANHelper.payloadOf(rx));
+            return;
+        }
+        if (rx.isExtended() || rx.getId() != CAN_ECU_SERIAL_TX_ID) {
+            if (log.debugEnabled()) {
+                log.debug(String.format("Skipping raw CAN ID 0x%X, expected standard ID 0x%X", rx.getRawId(), CAN_ECU_SERIAL_TX_ID));
+            }
+            return;
+        }
+        byte[] payload = SocketCANHelper.payloadOf(rx);
+        if (isoTpConnector.acceptFlowControl(payload)) {
+            return;
+        }
+        byte[] decode = canDecoder.decodePacket(payload, payload.length);
+        listener.onDataArrived(decode);
     }
 
     @Override
     public void close() {
-        if (isClosed())
+        if (!closeStarted.compareAndSet(false, true)) {
             return;
-
+        }
         isoTpConnector.close();
-        super.close();
         try {
             socket.close();
         } catch (IOException e) {
             log.warn("Error closing SocketCAN channel", e);
+        } finally {
+            try {
+                super.close();
+            } finally {
+                readerExecutor.shutdownNow();
+            }
         }
-        readerExecutor.shutdownNow();
     }
 
     @Override

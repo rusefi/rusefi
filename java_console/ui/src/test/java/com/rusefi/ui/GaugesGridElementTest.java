@@ -45,7 +45,7 @@ class GaugesGridElementTest {
                 menu.getItem(4).doClick(0);
                 assertEquals("graph", config.getProperty(GaugesGridElement.DISPLAY));
                 assertTrue(config.getBoolProperty("type"), "Older consoles still see a live graph");
-                assertEquals(2, element.getContent().getComponentCount(), "Live graph mode shows two graphs");
+                assertEquals(1, element.getContent().getComponentCount(), "Live graph mode shows only the chosen channel");
                 assertTrue(element.getContent().getComponent(0) instanceof SensorLiveGraph);
                 assertTrue(element.createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH).getItem(4).isSelected());
 
@@ -79,7 +79,7 @@ class GaugesGridElementTest {
     }
 
     /**
-     * Switching a slot to Live graph used to add the two graphs without laying them out, unlike
+     * Switching a slot to Live graph used to add the graph without laying it out, unlike
      * the round gauge path. They stayed zero-sized until some other layout pass, which users saw
      * as a delay before the graph appeared.
      */
@@ -92,10 +92,9 @@ class GaugesGridElementTest {
                 JPanel wrapper = element.getContent();
                 wrapper.setSize(400, 300);
                 element.setDisplayKind(GaugeDisplayKind.LIVE_GRAPH);
-                Component top = wrapper.getComponent(0);
-                Component bottom = wrapper.getComponent(1);
-                assertEquals(new Rectangle(0, 0, 400, 150), top.getBounds(), "Sized immediately, still empty");
-                assertEquals(new Rectangle(0, 150, 400, 150), bottom.getBounds());
+                assertEquals(1, wrapper.getComponentCount(), "No RPM graph under the chosen channel");
+                assertEquals(new Rectangle(0, 0, 400, 300), wrapper.getComponent(0).getBounds(),
+                    "Sized immediately to the whole slot, still empty");
             } finally {
                 element.destroy();
             }

@@ -9,11 +9,12 @@ import java.awt.event.ActionEvent;
 
 public class LogSizeControl {
     private static final String BYTES = "SCREEN_LOG_BYTES";
+    static final String CAPTION = "On-screen log buffer";
 
     private final JPanel content = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
 
     public LogSizeControl(Node config) {
-        JLabel caption = new JLabel("On-screen log buffer");
+        JLabel caption = new JLabel(CAPTION);
         content.add(caption);
         JTextField lines = new JTextField(8);
         caption.setLabelFor(lines);

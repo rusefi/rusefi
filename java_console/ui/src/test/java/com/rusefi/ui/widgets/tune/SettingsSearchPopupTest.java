@@ -173,6 +173,44 @@ class SettingsSearchPopupTest {
     }
 
     @Test
+    void rightAndLeftExpandAndCollapseOnlyWithTheCaretAtTheEnd() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SettingsSearchPopup popup = popup(page -> true, () -> { });
+            assertEquals("Idle", selected(popup));
+
+            press(popup.search, KeyEvent.VK_RIGHT);
+            assertEquals("Idle settings", rows(popup).get(1), "Right expands the category");
+            press(popup.search, KeyEvent.VK_RIGHT);
+            assertEquals("Idle settings", selected(popup), "Right again steps into it");
+            press(popup.search, KeyEvent.VK_LEFT);
+            assertEquals("Idle", selected(popup), "Left on a page steps out to its category");
+            press(popup.search, KeyEvent.VK_LEFT);
+            assertEquals(Arrays.asList("Idle", "Fuel"), rows(popup), "Left collapses the category");
+
+            popup.search.setText("idle");
+            List<String> found = rows(popup);
+            String chosen = selected(popup);
+            // a headless field cannot measure text, so record the caret actions instead of moving the caret
+            List<String> caretMoves = new ArrayList<>();
+            for (String caretAction : new String[]{"caret-forward", "caret-backward"}) {
+                popup.search.getActionMap().put(caretAction, new AbstractAction() {
+                    @Override
+                    public void actionPerformed(ActionEvent e) {
+                        caretMoves.add(caretAction);
+                    }
+                });
+            }
+            popup.search.setCaretPosition(1);
+            press(popup.search, KeyEvent.VK_RIGHT);
+            press(popup.search, KeyEvent.VK_LEFT);
+            assertEquals(Arrays.asList("caret-forward", "caret-backward"), caretMoves,
+                "inside the text Right and Left move the caret");
+            assertEquals(found, rows(popup));
+            assertEquals(chosen, selected(popup), "the tree is left alone");
+        });
+    }
+
+    @Test
     void typingKeepsTheMatchesUnderTheirCategoriesAndEnterOpensTheChosenPage() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             List<String> opened = new ArrayList<>();
@@ -202,13 +240,51 @@ class SettingsSearchPopupTest {
         });
     }
 
-    @Test
-    void realIniFindsTheUsualPages() throws Throwable {
-        IniFileModel ini;
+    private static IniFileModel realIni() throws Throwable {
         try (InputStream input = SettingsSearchPopupTest.class.getResourceAsStream("/26october.ini")) {
             RawIniFile raw = IniFileReaderUtil.read(input, "26october.ini");
-            ini = IniFileReaderUtil.readIniFile(raw, "26october.ini", new IniFileMetaInfoImpl(raw));
+            return IniFileReaderUtil.readIniFile(raw, "26october.ini", new IniFileMetaInfoImpl(raw));
         }
+    }
+
+    /**
+     * Under FlatLaf, the console's look, a scroll is held to the view's current size. The tree gets the size of
+     * the new results only at the next layout, so a match below the end of the previous, shorter results
+     * must still be scrolled into view.
+     */
+    @Test
+    void aMatchBelowThePreviousResultsIsScrolledIntoViewUnderFlatLaf() throws Throwable {
+        IniFileModel ini = realIni();
+        LookAndFeel previous = UIManager.getLookAndFeel();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                com.formdev.flatlaf.FlatLightLaf.setup();
+                SettingsSearchPopup popup = new SettingsSearchPopup(null, ini, null, (page, field) -> true, () -> { });
+                JComponent content = popup.getContent();
+                content.setSize(content.getPreferredSize());
+                // a few results first: the tree is laid out short
+                popup.search.setText("PID");
+                layOut(content);
+                popup.search.setText("vvt");
+                layOut(content);
+                Rectangle row = popup.tree.getPathBounds(popup.tree.getSelectionPath());
+                Rectangle view = popup.scroll.getViewport().getViewRect();
+                assertTrue(view.contains(row), "the chosen row is in view: row " + row + ", view " + view);
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    UIManager.setLookAndFeel(previous);
+                } catch (UnsupportedLookAndFeelException e) {
+                    throw new AssertionError(e);
+                }
+            });
+        }
+    }
+
+    @Test
+    void realIniFindsTheUsualPages() throws Throwable {
+        IniFileModel ini = realIni();
         SwingUtilities.invokeAndWait(() -> {
             SettingsSearchPopup popup = new SettingsSearchPopup(null, ini, null, (page, field) -> true, () -> { });
             List<String> pages = new ArrayList<>();
@@ -245,8 +321,7 @@ class SettingsSearchPopupTest {
                 TreePath choice = popup.tree.getSelectionPath();
                 Rectangle row = popup.tree.getPathBounds(choice);
                 Rectangle view = popup.scroll.getViewport().getViewRect();
-                assertTrue(view.contains(row), query + ": the chosen row is in view: row=" + row
-                    + ", view=" + view + ", preferred=" + popup.tree.getPreferredSize());
+                assertTrue(view.contains(row), query + ": the chosen row is in view");
                 int rowsAbove = (row.y - view.y) / row.height;
                 assertTrue(rowsAbove <= choice.getPathCount() - 2,
                     query + ": near the top, under its nearby headings only, not " + rowsAbove + " rows down");

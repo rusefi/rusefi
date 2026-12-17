@@ -89,7 +89,6 @@ import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import java.net.URI;
 
 import static com.devexperts.logging.Logging.getLogging;
@@ -1074,15 +1073,25 @@ public class StartupFrame {
 
         // Kick off auto-connect last — combo is already populated, so if this fails and we revert
         // to manual mode, the user has options to pick from without waiting for another scan event.
-        List<PortResult> ecuPorts = ports.stream()
-            .filter(p -> p.type == SerialPortType.Ecu || p.type == EcuWithOpenblt)
-            .collect(Collectors.toList());
-        if (ecuPorts.size() == 1 && firstTimeAutoConnect && shouldAutoConnect()) {
+        PortResult target = singleEcuForAutoConnect(ports);
+        if (target != null && firstTimeAutoConnect && shouldAutoConnect()) {
             firstTimeAutoConnect = false;
-            PortResult target = ecuPorts.get(0);
             log.info("Single ECU detected, auto-connecting in background: " + target);
             autoConnect(target);
         }
+    }
+
+    static PortResult singleEcuForAutoConnect(List<PortResult> ports) {
+        PortResult target = null;
+        for (PortResult port : ports) {
+            if (port.isEcu()) {
+                if (target != null) {
+                    return null;
+                }
+                target = port;
+            }
+        }
+        return target;
     }
 
     static String emptyHardwareMessage(AvailableHardware hardware) {
@@ -1103,13 +1112,9 @@ public class StartupFrame {
         } else {
             return null;
         }
-        boolean ecuDetected = hardware.getKnownPorts().stream()
-            .anyMatch(knownPort -> port.equals(knownPort.port) && knownPort.isEcu());
-        if (ecuDetected) {
-            return null;
-        }
-        String adapter = LinkManager.SOCKET_CAN.equals(port) ? "SocketCAN" : "PCAN";
-        return "Detected " + adapter + ": scanning for ECU";
+        boolean ecuDetected = hardware.getKnownPorts().stream().anyMatch(knownPort -> knownPort.isEcu()
+            && LinkManager.isNativeCanPort(knownPort.port));
+        return ecuDetected ? null : "Detected " + port + ": scanning for ECU";
     }
 
     private void onCanAdapterHardwareChanged(AvailableHardware adapterHardware) {
@@ -2155,7 +2160,7 @@ public class StartupFrame {
     static void invalidatePortAndRefresh(PortScanner scanner, String port,
                                         Consumer<AvailableHardware> refresh) {
         scanner.invalidatePort(port);
-        if (LinkManager.PCAN.equals(port) || LinkManager.SOCKET_CAN.equals(port)) {
+        if (LinkManager.isNativeCanPort(port)) {
             // CAN invalidation mutates the current snapshot without notifying scanner listeners.
             refresh.accept(scanner.getCurrentHardware());
         }

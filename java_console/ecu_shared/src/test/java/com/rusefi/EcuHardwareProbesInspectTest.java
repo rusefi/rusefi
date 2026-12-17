@@ -100,20 +100,16 @@ public class EcuHardwareProbesInspectTest {
         return calibrations;
     }
 
-    private static class FakeSocketCanProbe implements EcuHardwareProbes.SocketCanProbe {
-        boolean supported = true;
+    private static class FakeCanProbe implements EcuHardwareProbes.CanProbe {
+        String openedPort;
         RuntimeException openFailure;
         String signature;
         final IoStream stream = mock(IoStream.class);
         int openCalls;
 
         @Override
-        public boolean isSupported() {
-            return supported;
-        }
-
-        @Override
-        public IoStream open() {
+        public IoStream open(String port) {
+            openedPort = port;
             openCalls++;
             if (openFailure != null) {
                 throw openFailure;
@@ -127,9 +123,6 @@ public class EcuHardwareProbesInspectTest {
         }
     }
 
-    private static class FakePcanProbe extends FakeSocketCanProbe implements EcuHardwareProbes.PCanProbe {
-    }
-
     @AfterEach
     public void clearInterruptFlag() {
         // the interrupt-during-backoff path re-interrupts the thread; never leak that into other tests
@@ -137,12 +130,14 @@ public class EcuHardwareProbesInspectTest {
     }
 
     @Test
-    public void unsupportedPlatformDoesNotOpenSocketCan() {
-        FakeSocketCanProbe probe = new FakeSocketCanProbe();
-        probe.supported = false;
-
-        assertNull(EcuHardwareProbes.inspectSocketCan(probe));
-        assertEquals(0, probe.openCalls);
+    public void qualifiedNativeProbeUsesAndReportsTheExactEndpoint() {
+        for (String port : Arrays.asList("SocketCAN:can1", "PCAN:PCAN_USBBUS2")) {
+            FakeCanProbe probe = new FakeCanProbe();
+            probe.signature = "rusEFI master.2026.09.02.test.123456";
+            assertEquals(new PortResult(port, SerialPortType.Ecu), EcuHardwareProbes.inspectCan(port, probe, () -> {}));
+            assertEquals(port, probe.openedPort);
+            verify(probe.stream).close();
+        }
     }
 
     @Test
@@ -198,18 +193,18 @@ public class EcuHardwareProbesInspectTest {
 
     @Test
     public void missingSocketCanInterfaceIsUnavailable() {
-        FakeSocketCanProbe probe = new FakeSocketCanProbe();
+        FakeCanProbe probe = new FakeCanProbe();
         probe.openFailure = new IllegalStateException("no can0");
 
-        assertNull(EcuHardwareProbes.inspectSocketCan(probe));
+        assertNull(EcuHardwareProbes.inspectCan(LinkManager.SOCKET_CAN, probe, () -> {}));
         assertEquals(1, probe.openCalls);
     }
 
     @Test
     public void socketCanWithoutEcuReplyReportsTheInterfaceOnly() {
-        FakeSocketCanProbe probe = new FakeSocketCanProbe();
+        FakeCanProbe probe = new FakeCanProbe();
 
-        PortResult result = EcuHardwareProbes.inspectSocketCan(probe);
+        PortResult result = EcuHardwareProbes.inspectCan(LinkManager.SOCKET_CAN, probe, () -> {});
 
         assertEquals(new PortResult(LinkManager.SOCKET_CAN, SerialPortType.CAN), result);
         verify(probe.stream).close();
@@ -217,29 +212,20 @@ public class EcuHardwareProbesInspectTest {
 
     @Test
     public void socketCanWithValidSignatureReportsAnEcu() {
-        FakeSocketCanProbe probe = new FakeSocketCanProbe();
+        FakeCanProbe probe = new FakeCanProbe();
         probe.signature = "rusEFI master.2026.09.02.test.123456";
 
-        PortResult result = EcuHardwareProbes.inspectSocketCan(probe);
+        PortResult result = EcuHardwareProbes.inspectCan(LinkManager.SOCKET_CAN, probe, () -> {});
 
         assertEquals(new PortResult(LinkManager.SOCKET_CAN, SerialPortType.Ecu), result);
         verify(probe.stream).close();
     }
 
     @Test
-    public void unsupportedPlatformDoesNotOpenPcan() {
-        FakePcanProbe probe = new FakePcanProbe();
-        probe.supported = false;
-
-        assertNull(EcuHardwareProbes.inspectPcan(probe));
-        assertEquals(0, probe.openCalls);
-    }
-
-    @Test
     public void pcanWithoutEcuReplyReportsTheAdapterOnly() {
-        FakePcanProbe probe = new FakePcanProbe();
+        FakeCanProbe probe = new FakeCanProbe();
 
-        PortResult result = EcuHardwareProbes.inspectPcan(probe);
+        PortResult result = EcuHardwareProbes.inspectCan(LinkManager.PCAN, probe, () -> {});
 
         assertEquals(new PortResult(LinkManager.PCAN, SerialPortType.CAN), result);
         verify(probe.stream).close();
@@ -247,10 +233,10 @@ public class EcuHardwareProbesInspectTest {
 
     @Test
     public void pcanWithValidSignatureReportsAnEcu() {
-        FakePcanProbe probe = new FakePcanProbe();
+        FakeCanProbe probe = new FakeCanProbe();
         probe.signature = "rusEFI master.2026.09.04.test.123456";
 
-        PortResult result = EcuHardwareProbes.inspectPcan(probe);
+        PortResult result = EcuHardwareProbes.inspectCan(LinkManager.PCAN, probe, () -> {});
 
         assertEquals(new PortResult(LinkManager.PCAN, SerialPortType.Ecu), result);
         verify(probe.stream).close();
@@ -259,14 +245,14 @@ public class EcuHardwareProbesInspectTest {
     @Test
     public void canAdapterOpenCallbacksPrecedeSignatureReadsForBothDrivers() {
         List<String> order = new ArrayList<>();
-        FakeSocketCanProbe socketCan = new FakeSocketCanProbe() {
+        FakeCanProbe socketCan = new FakeCanProbe() {
             @Override
             public String readSignature(IoStream stream) {
                 order.add("SocketCAN signature");
                 return null;
             }
         };
-        FakePcanProbe pcan = new FakePcanProbe() {
+        FakeCanProbe pcan = new FakeCanProbe() {
             @Override
             public String readSignature(IoStream stream) {
                 order.add("PCAN signature");
@@ -274,8 +260,8 @@ public class EcuHardwareProbesInspectTest {
             }
         };
 
-        EcuHardwareProbes.inspectSocketCan(socketCan, () -> order.add("SocketCAN opened"));
-        EcuHardwareProbes.inspectPcan(pcan, () -> order.add("PCAN opened"));
+        EcuHardwareProbes.inspectCan(LinkManager.SOCKET_CAN, socketCan, () -> order.add("SocketCAN opened"));
+        EcuHardwareProbes.inspectCan(LinkManager.PCAN, pcan, () -> order.add("PCAN opened"));
 
         assertEquals(Arrays.asList(
             "SocketCAN opened", "SocketCAN signature", "PCAN opened", "PCAN signature"), order);
