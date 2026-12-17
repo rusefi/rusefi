@@ -53,6 +53,7 @@ LDS_live_data_rotational_idle,
 LDS_injector_deadtime_autotune_state,
 LDS_rolling_launch_state,
 LDS_burst_knock_state,
+LDS_ghost_cam_state,
 LDS_engine_state_machine_state,
 LDS_wot_enrichment_state,
 } live_data_e;
@@ -99,5 +100,6 @@ LDS_wot_enrichment_state,
 #define INJECTOR_DEADTIME_AUTOTUNE_STATE_BASE_ADDRESS 2184
 #define ROLLING_LAUNCH_STATE_BASE_ADDRESS 2188
 #define BURST_KNOCK_STATE_BASE_ADDRESS 2212
-#define ENGINE_STATE_MACHINE_STATE_BASE_ADDRESS 2224
-#define WOT_ENRICHMENT_STATE_BASE_ADDRESS 2240
+#define GHOST_CAM_STATE_BASE_ADDRESS 2224
+#define ENGINE_STATE_MACHINE_STATE_BASE_ADDRESS 2228
+#define WOT_ENRICHMENT_STATE_BASE_ADDRESS 2244

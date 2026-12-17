@@ -1414,6 +1414,15 @@ float getOutputValueByHash(const int hash) {
 // burstKnockTpsRate
 		case -864794418:
 			return engine->module<BurstKnock>()->burstKnockTpsRate;
+// isGhostCamActive
+		case 1714983507:
+			return engine->module<GhostCam>()->isGhostCamActive;
+// ghostCamSwitchState
+		case 1808481710:
+			return engine->module<GhostCam>()->ghostCamSwitchState;
+// luaGhostCamState
+		case -997382274:
+			return engine->module<GhostCam>()->luaGhostCamState;
 // engineSmEnabled
 		case -1253164602:
 			return engine->module<EngineStateMachine>()->engineSmEnabled;

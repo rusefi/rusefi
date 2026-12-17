@@ -2176,6 +2176,48 @@ Pull ignition timing while the TPS acceleration-enrichment threshold is exceeded
 ### burstKnockDecayTime
 Linear decay time measured from the last above-threshold TPS sample. Zero removes retard as soon as the transient ends.
 
+### ghostCamEnabled
+Ghost Cam: master enable. Requires the Engine State Machine.
+
+### ghostCamCltMin
+Ghost Cam: minimum coolant temperature required to engage. Below this the mode cannot activate.
+
+### ghostCamIdleBaseDuty
+Ghost Cam: open-loop idle valve base duty override. Replaces the CLT-table idle position while active (closed-loop idle correction still adds on top).
+
+### ghostCamIdleRpm
+Ghost Cam: idle RPM target override. Used as the closed-loop idle RPM setpoint while active.
+
+### ghostCamTargetAfr
+Ghost Cam: AFR target override. Short term trim stays active and chases this target.
+
+### ghostCamIntakeCamAngle
+Ghost Cam: VVT intake cam target override. Cam overlap is the primary lope mechanism on VVT engines.
+
+### ghostCamExhaustCamAngle
+Ghost Cam: VVT exhaust cam target override.
+
+### ghostCamTimingPid.pFactor
+
+
+### ghostCamTimingPid.iFactor
+
+
+### ghostCamTimingPid.dFactor
+
+
+### ghostCamTimingPid.offset
+Linear addition to PID logic\nAlso known as feedforward.
+
+### ghostCamTimingPid.periodMs
+PID dTime
+
+### ghostCamTimingPid.minValue
+Output Min Duty Cycle
+
+### ghostCamTimingPid.maxValue
+Output Max Duty Cycle
+
 ### useEngineStateMachine
 Classify engine operating state and recognize shifts. State-based STFT is separately enabled below.
 

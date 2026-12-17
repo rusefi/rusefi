@@ -28,6 +28,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x0131398B, // wastegatePositionClosedVoltage
 		[]() -> float { return engineConfiguration->wastegatePositionClosedVoltage; },
 		[](float value) { engineConfiguration->wastegatePositionClosedVoltage = value; } },
+	{ 0x018B02E8, // ghostCamIdleRpm
+		[]() -> float { return engineConfiguration->ghostCamIdleRpm; },
+		[](float value) { engineConfiguration->ghostCamIdleRpm = static_cast<uint16_t>(value); } },
 	{ 0x01C23879, // idleTimingPid.periodMs
 		[]() -> float { return engineConfiguration->idleTimingPid.periodMs; },
 		[](float value) { engineConfiguration->idleTimingPid.periodMs = static_cast<int16_t>(value); } },
@@ -292,6 +295,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x1BC65308, // engineSnifferFocusOnInputs
 		[]() -> float { return engineConfiguration->engineSnifferFocusOnInputs; },
 		[](float value) { engineConfiguration->engineSnifferFocusOnInputs = value != 0; } },
+	{ 0x1BDED336, // ghostCamTimingPid.iFactor
+		[]() -> float { return engineConfiguration->ghostCamTimingPid.iFactor; },
+		[](float value) { engineConfiguration->ghostCamTimingPid.iFactor = value; } },
 	{ 0x1C0C1A99, // canInputBCM
 		[]() -> float { return engineConfiguration->canInputBCM; },
 		[](float value) { engineConfiguration->canInputBCM = value != 0; } },
@@ -490,6 +496,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x35EE5CDC, // launchRpmThreshold
 		[]() -> float { return engineConfiguration->launchRpmThreshold; },
 		[](float value) { engineConfiguration->launchRpmThreshold = static_cast<uint16_t>(value); } },
+	{ 0x36B67C7D, // ghostCamTimingPid.pFactor
+		[]() -> float { return engineConfiguration->ghostCamTimingPid.pFactor; },
+		[](float value) { engineConfiguration->ghostCamTimingPid.pFactor = value; } },
 	{ 0x37063022, // enableExtendedCanBroadcast
 		[]() -> float { return engineConfiguration->enableExtendedCanBroadcast; },
 		[](float value) { engineConfiguration->enableExtendedCanBroadcast = value != 0; } },
@@ -640,6 +649,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x467B8467, // mc33_hvolt
 		[]() -> float { return engineConfiguration->mc33_hvolt; },
 		[](float value) { engineConfiguration->mc33_hvolt = static_cast<uint8_t>(value); } },
+	{ 0x467DAC3A, // ghostCamIdleBaseDuty
+		[]() -> float { return engineConfiguration->ghostCamIdleBaseDuty; },
+		[](float value) { engineConfiguration->ghostCamIdleBaseDuty = static_cast<uint8_t>(value); } },
 	{ 0x46BA8093, // smHotTempThreshold
 		[]() -> float { return engineConfiguration->smHotTempThreshold; },
 		[](float value) { engineConfiguration->smHotTempThreshold = static_cast<int16_t>(value); } },
@@ -688,12 +700,18 @@ const ConfigParameter allParameters[] = {
 	{ 0x4EDA3A9E, // warningPeriod
 		[]() -> float { return engineConfiguration->warningPeriod; },
 		[](float value) { engineConfiguration->warningPeriod = static_cast<int16_t>(value); } },
+	{ 0x4F4FAE4F, // ghostCamTimingPid.minValue
+		[]() -> float { return engineConfiguration->ghostCamTimingPid.minValue; },
+		[](float value) { engineConfiguration->ghostCamTimingPid.minValue = static_cast<int16_t>(value); } },
 	{ 0x50B34AE4, // coastingFuelCutRequiresGear
 		[]() -> float { return engineConfiguration->coastingFuelCutRequiresGear; },
 		[](float value) { engineConfiguration->coastingFuelCutRequiresGear = value != 0; } },
 	{ 0x513152C4, // overrideTriggerGaps
 		[]() -> float { return engineConfiguration->overrideTriggerGaps; },
 		[](float value) { engineConfiguration->overrideTriggerGaps = value != 0; } },
+	{ 0x520F86D5, // ghostCamExhaustCamAngle
+		[]() -> float { return engineConfiguration->ghostCamExhaustCamAngle; },
+		[](float value) { engineConfiguration->ghostCamExhaustCamAngle = value; } },
 	{ 0x5345BBED, // fan1ExtraIdle
 		[]() -> float { return engineConfiguration->fan1ExtraIdle; },
 		[](float value) { engineConfiguration->fan1ExtraIdle = static_cast<uint8_t>(value); } },
@@ -880,6 +898,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x5F3BB70C, // afrExpAverageAlpha
 		[]() -> float { return engineConfiguration->afrExpAverageAlpha; },
 		[](float value) { engineConfiguration->afrExpAverageAlpha = value; } },
+	{ 0x5F3D7342, // ghostCamCltMin
+		[]() -> float { return engineConfiguration->ghostCamCltMin; },
+		[](float value) { engineConfiguration->ghostCamCltMin = static_cast<int8_t>(value); } },
 	{ 0x60121CA8, // fuelClosedLoopCorrectionEnabled
 		[]() -> float { return engineConfiguration->fuelClosedLoopCorrectionEnabled; },
 		[](float value) { engineConfiguration->fuelClosedLoopCorrectionEnabled = value != 0; } },
@@ -913,6 +934,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x63F06A30, // dfcoDelay
 		[]() -> float { return engineConfiguration->dfcoDelay; },
 		[](float value) { engineConfiguration->dfcoDelay = value; } },
+	{ 0x642F7E15, // ghostCamTimingPid.offset
+		[]() -> float { return engineConfiguration->ghostCamTimingPid.offset; },
+		[](float value) { engineConfiguration->ghostCamTimingPid.offset = static_cast<int16_t>(value); } },
 	{ 0x652D8F9A, // fuelLevelLowThresholdVoltage
 		[]() -> float { return engineConfiguration->fuelLevelLowThresholdVoltage; },
 		[](float value) { engineConfiguration->fuelLevelLowThresholdVoltage = value; } },
@@ -1066,6 +1090,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x7A17F506, // isFasterEngineSpinUpEnabled
 		[]() -> float { return engineConfiguration->isFasterEngineSpinUpEnabled; },
 		[](float value) { engineConfiguration->isFasterEngineSpinUpEnabled = value != 0; } },
+	{ 0x7A53AFEF, // ghostCamIntakeCamAngle
+		[]() -> float { return engineConfiguration->ghostCamIntakeCamAngle; },
+		[](float value) { engineConfiguration->ghostCamIntakeCamAngle = value; } },
 	{ 0x7A6D85CA, // mainRelayDisableTime
 		[]() -> float { return engineConfiguration->mainRelayDisableTime; },
 		[](float value) { engineConfiguration->mainRelayDisableTime = static_cast<uint8_t>(value); } },
@@ -1411,6 +1438,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x9AA39278, // smRpmRateWindowMs
 		[]() -> float { return engineConfiguration->smRpmRateWindowMs; },
 		[](float value) { engineConfiguration->smRpmRateWindowMs = static_cast<uint16_t>(value); } },
+	{ 0x9AFBA371, // ghostCamTimingPid.dFactor
+		[]() -> float { return engineConfiguration->ghostCamTimingPid.dFactor; },
+		[](float value) { engineConfiguration->ghostCamTimingPid.dFactor = value; } },
 	{ 0x9B7C8470, // ltft.correctionEnabled
 		[]() -> float { return engineConfiguration->ltft.correctionEnabled; },
 		[](float value) { engineConfiguration->ltft.correctionEnabled = value != 0; } },
@@ -1438,6 +1468,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x9DF7E212, // fan2PwmFrequency
 		[]() -> float { return engineConfiguration->fan2PwmFrequency; },
 		[](float value) { engineConfiguration->fan2PwmFrequency = static_cast<uint16_t>(value); } },
+	{ 0x9E89449B, // ghostCamTargetAfr
+		[]() -> float { return engineConfiguration->ghostCamTargetAfr; },
+		[](float value) { engineConfiguration->ghostCamTargetAfr = value; } },
 	{ 0x9F4073B3, // alternatorControl.maxValue
 		[]() -> float { return engineConfiguration->alternatorControl.maxValue; },
 		[](float value) { engineConfiguration->alternatorControl.maxValue = static_cast<int16_t>(value); } },
@@ -2179,6 +2212,9 @@ const ConfigParameter allParameters[] = {
 	{ 0xE3FD215A, // nitrousActivationRpm
 		[]() -> float { return engineConfiguration->nitrousActivationRpm; },
 		[](float value) { engineConfiguration->nitrousActivationRpm = static_cast<uint16_t>(value); } },
+	{ 0xE42CD886, // ghostCamEnabled
+		[]() -> float { return engineConfiguration->ghostCamEnabled; },
+		[](float value) { engineConfiguration->ghostCamEnabled = value != 0; } },
 	{ 0xE448FABC, // mc33810DisableRecoveryMode
 		[]() -> float { return engineConfiguration->mc33810DisableRecoveryMode; },
 		[](float value) { engineConfiguration->mc33810DisableRecoveryMode = value != 0; } },
@@ -2224,6 +2260,9 @@ const ConfigParameter allParameters[] = {
 	{ 0xE86E6B19, // fuelReferencePressure
 		[]() -> float { return engineConfiguration->fuelReferencePressure; },
 		[](float value) { engineConfiguration->fuelReferencePressure = value; } },
+	{ 0xE89D2831, // ghostCamTimingPid.periodMs
+		[]() -> float { return engineConfiguration->ghostCamTimingPid.periodMs; },
+		[](float value) { engineConfiguration->ghostCamTimingPid.periodMs = static_cast<int16_t>(value); } },
 	{ 0xE8ABCD5C, // dynoSaeBaro
 		[]() -> float { return config->dynoSaeBaro; },
 		[](float value) { config->dynoSaeBaro = value; } },
@@ -2419,6 +2458,9 @@ const ConfigParameter allParameters[] = {
 	{ 0xFE8D021F, // pauseEtbControl
 		[]() -> float { return engineConfiguration->pauseEtbControl; },
 		[](float value) { engineConfiguration->pauseEtbControl = value != 0; } },
+	{ 0xFED15E91, // ghostCamTimingPid.maxValue
+		[]() -> float { return engineConfiguration->ghostCamTimingPid.maxValue; },
+		[](float value) { engineConfiguration->ghostCamTimingPid.maxValue = static_cast<int16_t>(value); } },
 	{ 0xFF376421, // rollingLaunchTimingRetard
 		[]() -> float { return engineConfiguration->rollingLaunchTimingRetard; },
 		[](float value) { engineConfiguration->rollingLaunchTimingRetard = static_cast<uint8_t>(value); } },
