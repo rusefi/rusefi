@@ -28,7 +28,7 @@ void WotEnrichment::onConfigurationChange(engine_configuration_s const*) {
 
 void WotEnrichment::onSlowCallback() {
 	auto& sm = engine->module<EngineStateMachine>().unmock();
-	if (!engineConfiguration->wotEnrichmentEnabled || !sm.isEnabled() || !sm.engineSmIsWot) {
+	if (!engineConfiguration->wotEnrichmentEnabled || !sm.engineSmIsWot) {
 		reset();
 		return;
 	}

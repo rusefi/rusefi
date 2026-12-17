@@ -3,7 +3,6 @@ custom sm_clutch_switch_e 1 bits, U08, @OFFSET@, [0:1], @@sm_clutch_switch_e_enu
 #define sm_shift_detection_mode_e_enum "RPM Rate", "VSS Rate", "INVALID", "INVALID"
 custom sm_shift_detection_mode_e 1 bits, U08, @OFFSET@, [0:1], @@sm_shift_detection_mode_e_enum@@
 
-bit useEngineStateMachine,"enabled","disabled";Classify engine operating state and recognize shifts. State-based STFT is separately enabled below.
 uint8_t smWotTpsThreshold;Engine SM: TPS threshold above which the engine is at Wide Open Throttle.;"%", 1, 0, 50, 100, 0
 
 bit stateBasedStft,"enabled","disabled";Engine SM: drive STFT region selection from the live SM state (Idle/Overrun/WOT/Cruise) instead of the RPM/load region thresholds. The per-region STFT settings (time constant, max add/remove) are reused unchanged.

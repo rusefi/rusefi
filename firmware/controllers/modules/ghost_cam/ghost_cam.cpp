@@ -43,7 +43,6 @@ void GhostCam::onSlowCallback() {
 
 	// Idle-only overlay on top of the engine state machine; any other state kills it immediately.
 	if (!engineConfiguration->ghostCamEnabled
-		|| !engineConfiguration->useEngineStateMachine
 		|| !engine->module<EngineStateMachine>().unmock().engineSmIsIdle) {
 		isGhostCamActive = false;
 		return;
