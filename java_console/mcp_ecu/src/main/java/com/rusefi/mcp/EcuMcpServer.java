@@ -385,7 +385,7 @@ public class EcuMcpServer {
                         {"timeoutMs", "integer", "Write, burn and reset timeout in ms. Default 120000."}
                 }, new String[]{}, false)));
         tools.add(tool("get_lua",
-                "Read the currently-flashed Lua script from the cached controller image. " +
+                "Read Lua source from ECU RAM (cached for legacy main-page scripts). " +
                         "Returns 'script' and 'length'.",
                 emptyObjectSchema()));
         tools.add(tool("lua_reset",
