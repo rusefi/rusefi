@@ -2,7 +2,6 @@
 #include "engine_state_machine.h"
 
 void EngineStateMachine::setDefaultConfiguration() {
-	engineConfiguration->useEngineStateMachine = false;
 	engineConfiguration->stateBasedStft = false;
 	engineConfiguration->smWotTpsThreshold = 90;
 	engineConfiguration->smTransientHoldTimeMs = 200;
@@ -28,7 +27,6 @@ void EngineStateMachine::setDefaultConfiguration() {
 
 void EngineStateMachine::reset() {
 	static_cast<engine_state_machine_state_s&>(*this) = {};
-	engineSmEnabled = isEnabled();
 	engineSmIsOff = true;
 	m_currentState = EngineStateMachineState::Off;
 	m_transientHoldTimer.init();
@@ -63,26 +61,16 @@ void EngineStateMachine::onConfigurationChange(engine_configuration_s const*) {
 	reset();
 }
 
-bool EngineStateMachine::isEnabled() const {
-	return engineConfiguration->useEngineStateMachine;
-}
-
 EngineStateMachineState EngineStateMachine::getCurrentState() const {
 	return m_currentState;
 }
 
 void EngineStateMachine::onSlowCallback() {
-	if (!isEnabled()) {
-		reset();
-		return;
-	}
-
 	// Do not carry timers, rate samples or shift windows through a stop/restart.
 	bool running = engine->rpmCalculator.isRunning();
 	if (!running) {
 		reset();
 	}
-	engineSmEnabled = true;
 
 	efitimems_t nowMs = getTimeNowMs();
 	float rpm = engine->rpmCalculator.getCachedRpm();

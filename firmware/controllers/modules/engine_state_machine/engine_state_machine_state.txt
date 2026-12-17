@@ -2,7 +2,6 @@ set_prefix "Engine SM"
 
 struct_no_prefix engine_state_machine_state_s
 
-	bit engineSmEnabled;enabled
 	bit engineSmIsOff;Off
 	bit engineSmIsCranking;Cranking
 	bit engineSmIsAfterStart;Afterstart

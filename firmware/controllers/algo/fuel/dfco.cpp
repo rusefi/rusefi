@@ -84,7 +84,7 @@ bool DfcoController::getState(const EngineStateMachine& sm) const {
 	// [tag:state_aware_dfco] Decel uses the SM classification, independently of the
 	// overrun TPS/RPM/VSS/gear gates. Only an absent VSS permits the RPM-rate fallback;
 	// a configured but failed sensor must not silently change detection strategy.
-	if (wantsDecel && sm.isEnabled()) {
+	if (wantsDecel) {
 		if (sm.engineSmIsDecelerating) {
 			return true;
 		}
@@ -101,7 +101,7 @@ void DfcoController::update() {
 	auto& sm = engine->module<EngineStateMachine>().unmock();
 	bool newState = getState(sm);
 	// Shift assistance needs fuel. A suppressed cut also restarts the entry delay.
-	if (sm.isEnabled() && (sm.engineSmIsUpshifting || sm.engineSmIsDownshifting)) {
+	if (sm.engineSmIsUpshifting || sm.engineSmIsDownshifting) {
 		newState = false;
 	}
 

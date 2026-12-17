@@ -40,7 +40,7 @@ ft_region_e ShortTermFuelTrim::regionForSmState(EngineStateMachineState state) {
 }
 
 ft_region_e ShortTermFuelTrim::computeStftBin(float rpm, float load, stft_s& cfg) {
-	if (engineConfiguration->useEngineStateMachine && engineConfiguration->stateBasedStft) {
+	if (engineConfiguration->stateBasedStft) {
 		return regionForSmState(engine->module<EngineStateMachine>().unmock().getCurrentState());
 	}
 

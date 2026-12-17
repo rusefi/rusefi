@@ -114,7 +114,7 @@ difference between STFT and LTFT learning gates during general cuts.
 [tag:state_aware_dfco] `DfcoController` runs in the fast fuel loop. The
 `dfcoFuelCutMode` enum selects Overrun (0), Decel (1), or Both (2). Zero is the
 old-tune default; `coastingFuelCutRequiresGear` defaults false. Existing tunes
-therefore retain overrun operation without enabling the engine state machine.
+therefore retain overrun operation without using the engine state.
 
 Common guards require `coastingFuelCutEnabled`, no VE-tuning or Lua inhibition,
 valid CLT above `coastingFuelCutClt`, and acceptable MAP. MAP is optional; a
@@ -129,7 +129,7 @@ Missing speed reads as zero; zero speed thresholds allow speed-independent
 operation. With `coastingFuelCutRequiresGear`, only valid `DetectedGear > 0`
 qualifies; neutral, unknown, invalid and nonpositive readings prevent this path.
 
-Decel requires an enabled `EngineStateMachine`. It consumes the latest
+Decel consumes the latest `EngineStateMachine`
 `engineSmIsDecelerating` flag, including the SM's valid-speed/zero-gear and
 primary-state rules. If no vehicle-speed sensor is configured, a positive
 `smDecelRateThreshold` instead enables the fallback
@@ -138,10 +138,9 @@ enable that fallback. The fallback uses the held RPM rate independently of the
 primary state; it does not reclassify the SM as Decelerating. Decel bypasses the
 Overrun TPS, RPM, speed and gear gates. Both accepts either path.
 
-Enabled SM upshift/downshift overlays suppress either path. Suppression resets
+SM upshift/downshift overlays suppress either path. Suppression resets
 the entry delay, so eligibility must again satisfy `dfcoDelay` before cutting.
-Disabling the SM immediately removes its Decel request and shift suppression,
-even before the slow callback resets its flags. The existing `dfcoActive`
+The existing `dfcoActive`
 telemetry, ignition retard and trim-recovery handling use the same controller.
 
 `unit_tests/tests/ignition_injection/test_fuelCut.cpp` covers mode selection,
