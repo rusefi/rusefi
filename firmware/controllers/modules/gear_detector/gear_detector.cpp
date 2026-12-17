@@ -22,6 +22,14 @@ GearDetector::~GearDetector() {
 	unregister();
 }
 
+void GearDetector::setPublishDetectedGear(bool publish) {
+	chibios_rt::CriticalSectionLocker lock;
+	m_publishDetectedGear = publish;
+	if (!publish) {
+		unregister();
+	}
+}
+
 void GearDetector::initGearDetector() {
 	// Compute gear thresholds between gears
 
@@ -57,7 +65,10 @@ void GearDetector::initGearDetector() {
 		m_gearThresholds[i] = geometricMean(gearI, gearIplusOne);
 	}
 
-	Register();
+	chibios_rt::CriticalSectionLocker lock;
+	if (m_publishDetectedGear) {
+		Register();
+	}
 }
 
 void GearDetector::onConfigurationChange(engine_configuration_s const * /*previousConfig*/) {

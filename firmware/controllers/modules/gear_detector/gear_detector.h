@@ -9,6 +9,9 @@ public:
 	void onSlowCallback() override;
 	void onConfigurationChange(engine_configuration_s const * /*previousConfig*/) override;
 
+	// Boards with a physical gear sensor can still use the ratio calculations.
+	void setPublishDetectedGear(bool publish);
+
 	float getGearboxRatio() const;
 
 	// Returns 0 for neutral, 1 for 1st, 5 for 5th, etc.
@@ -31,6 +34,7 @@ public:
 	void showInfo(const char* sensorName) const override;
 
 private:
+	bool m_publishDetectedGear = true;
 	float computeGearboxRatio() const;
 	void computeSlip();
 	float getDriveshaftRpm() const;
