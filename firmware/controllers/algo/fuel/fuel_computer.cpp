@@ -32,6 +32,12 @@ mass_t FuelComputerBase::getCycleFuel(mass_t airmass, float rpm, float load) {
 		lambda = afr / stoich;
 	}
 
+	// Ghost Cam: override the AFR target while active. STFT stays active and chases this target.
+	if (engine->module<GhostCam>().unmock().isActive()) {
+		afr = engineConfiguration->ghostCamTargetAfr;
+		lambda = afr / stoich;
+	}
+
 	afrTableYAxis = load;
 	targetLambda = lambda;
 	targetAFR = afr;

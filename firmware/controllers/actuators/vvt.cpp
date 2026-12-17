@@ -99,6 +99,11 @@ expected<angle_t> VvtController::getSetpoint() {
 	float load = getFuelingLoad();
 	float target = m_targetMap->getValue(rpm, load);
 
+	// Ghost Cam: cam overlap is the primary lope mechanism, so override the table target while active.
+	if (engine->module<GhostCam>().unmock().isActive()) {
+		target = (m_cam == 0) ? engineConfiguration->ghostCamIntakeCamAngle : engineConfiguration->ghostCamExhaustCamAngle;
+	}
+
 #if EFI_TUNER_STUDIO
 	engine->outputChannels.vvtTargets[index] = static_cast<int8_t>(target);
 #endif

@@ -1,0 +1,8 @@
+set_prefix "Ghost Cam"
+
+struct_no_prefix ghost_cam_state_s
+
+	bit isGhostCamActive;active
+	bit ghostCamSwitchState;switch state
+
+end_struct

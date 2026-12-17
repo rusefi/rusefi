@@ -46,6 +46,11 @@ IIdleController::TargetInfo IdleController::getTargetRpm(float clt) {
 	targetRpmAc = engine->module<AcController>().unmock().acButtonState ? engineConfiguration->acIdleRpmTarget : 0;
 
 	float target = (targetRpmByClt < targetRpmAc) ? targetRpmAc : targetRpmByClt;
+
+	// Ghost Cam replaces the closed-loop idle RPM setpoint; entry/exit thresholds follow it.
+	if (engine->module<GhostCam>().unmock().isActive()) {
+		target = engineConfiguration->ghostCamIdleRpm;
+	}
 	float rpmUpperLimit = engineConfiguration->idlePidRpmUpperLimit;
  	float entryRpm = target + rpmUpperLimit;
 
@@ -111,7 +116,10 @@ IIdleController::Phase IdleController::determinePhase(float rpm, IIdleController
  	}
 
  	looksLikeCrankToIdle = crankingTaperFraction < 1;
-	if (looksLikeCoasting && !looksLikeCrankToIdle && !clutchDisengaged) {
+	// Ghost Cam deliberately makes RPM hunt around its target; the lope's own excursions must not
+	// trip Coasting, which would drop the Idle state and kill Ghost Cam.
+	const bool ghostCamBypassesCoasting = engine->module<GhostCam>().unmock().isActive();
+	if (looksLikeCoasting && !looksLikeCrankToIdle && !clutchDisengaged && !ghostCamBypassesCoasting) {
 		return Phase::Coasting;
 	}
 
@@ -299,6 +307,12 @@ float IdleController::getIdleTimingAdjustment(float rpm, float targetRpm, Phase 
 		m_timingPid.setErrorAmplification(interpolateClamped(m_crankTaperEndTime, 0.0f, m_idleTimingSoftEntryEndTime, 1.0f, engine->fuelComputer.running.timeSinceCrankingInSecs));
 	}
 
+	if (m_lastGhostCamActive) {
+		// Ghost Cam replaces the normal idle timing scheme (PID or modeled flow) with its own
+		// PID; m_timingPid was re-initialised with the ghostCamTimingPid gains on activation.
+		return m_timingPid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f);
+	}
+
 	if (engineConfiguration->modeledFlowIdle) {
 		return m_modeledFlowIdleTiming;
 	} else {
@@ -470,10 +484,26 @@ float IdleController::getIdlePosition(float rpm) {
 
 		m_lastPhase = phase;
 
+		{
+			bool ghostCamActive = engine->module<GhostCam>().unmock().isActive();
+			if (m_lastGhostCamActive && !ghostCamActive) {
+				// Ghost Cam deactivated: reset the idle RPM PID integrator and restore the normal timing PID.
+				getIdlePid()->reset();
+				m_timingPid.initPidClass(&engineConfiguration->idleTimingPid);
+			} else if (!m_lastGhostCamActive && ghostCamActive) {
+				m_timingPid.initPidClass(&engineConfiguration->ghostCamTimingPid);
+			}
+			m_lastGhostCamActive = ghostCamActive;
+		}
+
 		finishIdleTestIfNeeded();
 
 			// Always apply open loop correction
 		percent_t iacPosition = getOpenLoop(phase, rpm, clt, tps, crankingTaper);
+
+		if (phase == Phase::Idling && m_lastGhostCamActive) {
+			iacPosition = engineConfiguration->ghostCamIdleBaseDuty;
+		}
 			baseIdlePosition = iacPosition;
 			// Force closed loop operation for modeled flow
 			auto idleMode = useModeledFlow ? IM_AUTO : engineConfiguration->idleMode;

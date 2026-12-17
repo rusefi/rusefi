@@ -74,6 +74,7 @@
 #ifndef EFI_BOOTLOADER
 #include "engine_modules_generated.h"
 #include "burst_knock.h"
+#include "ghost_cam.h"
 #include "engine_state_machine.h"
 #include "wot_enrichment.h"
 #endif
@@ -221,6 +222,7 @@ public:
 #include "modules_list_generated.h"
 		BurstKnock,
         EngineStateMachine,
+        GhostCam,
         WotEnrichment,
 
         EngineModule // dummy placeholder so the previous entries can all have commas

@@ -317,6 +317,12 @@ Usages:
     output_name: burst_knock
     engineModule: BurstKnock
 
+  - name: ghost_cam_state
+    java: GhostCam.java
+    folder: controllers/modules/ghost_cam
+    output_name: ghost_cam
+    engineModule: GhostCam
+
   - name: engine_state_machine_state
     java: EngineStateMachine.java
     folder: controllers/modules/engine_state_machine
