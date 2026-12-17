@@ -11,7 +11,8 @@ public final class FirmwareBranch {
     private FirmwareBranch() { }
 
     public static String normalize(String branch) {
-        return "master".equals(branch) || "development".equals(branch) ? "development" : branch;
+        return "main".equals(branch) || "master".equals(branch) || "development".equals(branch)
+            ? "development" : branch;
     }
 
     public static boolean isSameBranch(String first, String second) {

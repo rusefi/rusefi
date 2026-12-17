@@ -103,6 +103,24 @@ class AutoupdateFirmwareDownloadTest {
     }
 
     @Test
+    void mainSignatureDownloadsDevelopmentObfuscatedFirmware() throws Exception {
+        List<Boolean> attempts = new ArrayList<>();
+        Autoupdate.FirmwareArtifacts result = Autoupdate.downloadFirmwareForBranch(
+            new BundleInfo("main", null, "board-x"), ignored -> {}, ignored -> {}, tempDir.resolve("cache"),
+            (info, destination, obfuscated, progress, logger) -> {
+                assertEquals("development", info.getBranchName());
+                assertEquals("board-x", info.getTarget());
+                attempts.add(obfuscated);
+                return obfuscated ? obfuscatedSrecZip(destination.resolve("firmware.zip")) : null;
+            });
+
+        assertEquals(Arrays.asList(false, true), attempts);
+        assertEquals("development", result.getBundleInfo().getBranchName());
+        assertTrue(result.getSrecPath().isPresent());
+        assertTrue(result.getSrecPath().get().endsWith("_obfuscated.srec"));
+    }
+
+    @Test
     void branchDownloadUsesIsolatedNormalizedCacheAndValidatesReleaseMetadata() throws Exception {
         Path root = tempDir.resolve("cache");
         Path active = tempDir.resolve("active");

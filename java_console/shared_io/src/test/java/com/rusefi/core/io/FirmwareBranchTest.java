@@ -6,6 +6,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FirmwareBranchTest {
     @Test
+    void mainNightlyAlias() {
+        assertEquals("development", FirmwareBranch.normalize("main"));
+        assertTrue(FirmwareBranch.isSameBranch("main", "development"));
+        assertTrue(FirmwareBranch.isSameBranch("development", "main"));
+        assertTrue(FirmwareBranch.isSameBranch("main", "master"));
+        assertTrue(FirmwareBranch.isSameBranch("main", "main"));
+        assertFalse(FirmwareBranch.isSameBranch("main", "lts-26lima"));
+    }
+
+    @Test
     void normalizesAndRestrictsAutomaticBranchPolicy() {
         assertEquals("development", FirmwareBranch.normalize("master"));
         assertEquals("development", FirmwareBranch.normalize("development"));
@@ -14,7 +24,7 @@ class FirmwareBranchTest {
         assertTrue(FirmwareBranch.isSameBranch("lts-25kansas", "lts-25kansas"));
         assertFalse(FirmwareBranch.isSameBranch("lts-25kansas", "development"));
         assertFalse(FirmwareBranch.isSameBranch("unknown", "unknown"));
-        String[] branches = {"master", "development", "lts-25kansas", "lts-26lima", "lts-26lima-dev", "unknown"};
+        String[] branches = {"main", "master", "development", "lts-25kansas", "lts-26lima", "lts-26lima-dev", "unknown"};
         for (String from : branches) {
             for (String to : branches) {
                 String source = FirmwareBranch.normalize(from);
