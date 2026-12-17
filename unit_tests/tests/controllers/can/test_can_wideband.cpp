@@ -151,7 +151,7 @@ TEST(CanWideband,DecodeAemXSeriesValidLambda){
 
 	frame.DLC = 8;
 
-	frame.data8[0] = 0x2F;	// 8000, lambda 0.8
+	frame.data8[0] = 0x2F;	// 0x2F00 = 12032, lambda 1.2032
 	frame.data8[1] = 0x00;
 	frame.data8[2] = 0;
 	frame.data8[3] = 0;
@@ -166,6 +166,12 @@ TEST(CanWideband,DecodeAemXSeriesValidLambda){
 
 	EXPECT_FLOAT_EQ(1.2032f, Sensor::get(SensorType::Lambda1).value_or(-1));
 	EXPECT_FLOAT_EQ(1.2032f, Sensor::get(SensorType::SmoothedLambda1).value_or(-1));
+
+	// AEM sends the most significant byte first, including on big-endian targets.
+	frame.data8[0] = 0x27;
+	frame.data8[1] = 0x10;
+	ASSERT_TRUE(wbo.decodeAemXSeries(frame, getTimeNowNt()));
+	EXPECT_FLOAT_EQ(1.0f, Sensor::get(SensorType::Lambda1).value_or(-1));
 	Sensor::resetRegistry();
 }
 
