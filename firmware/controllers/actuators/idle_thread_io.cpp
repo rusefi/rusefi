@@ -65,6 +65,7 @@ void startSwitchPins() {
 #if EFI_LAUNCH_CONTROL
 	startInputPinIfValid("Rolling Launch Button", engineConfiguration->rollingLaunchActivatePin, engineConfiguration->rollingLaunchActivatePinMode);
 #endif
+	startInputPinIfValid("Ghost Cam Button", engineConfiguration->ghostCamActivatePin, engineConfiguration->ghostCamActivatePinMode);
 	startInputPinIfValid("Antilag Button", engineConfiguration->ALSActivatePin, engineConfiguration->ALSActivatePinMode);
 	startInputPinIfValid("Ignition Switch", engineConfiguration->ignitionKeyDigitalPin, engineConfiguration->ignitionKeyDigitalPinMode);
 	startInputPinIfValid("Torque Reduction Button", engineConfiguration->torqueReductionTriggerPin, engineConfiguration->torqueReductionTriggerPinMode);
@@ -80,6 +81,7 @@ void stopSwitchPins() {
 #if EFI_LAUNCH_CONTROL
 	brain_pin_markUnused(activeConfiguration.rollingLaunchActivatePin);
 #endif
+	brain_pin_markUnused(activeConfiguration.ghostCamActivatePin);
 	brain_pin_markUnused(activeConfiguration.ALSActivatePin);
 	brain_pin_markUnused(activeConfiguration.ignitionKeyDigitalPin);
 	brain_pin_markUnused(activeConfiguration.torqueReductionTriggerPin);

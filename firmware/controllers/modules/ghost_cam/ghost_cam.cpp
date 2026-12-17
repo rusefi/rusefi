@@ -34,11 +34,12 @@ void GhostCam::onEngineStop() {
 }
 
 void GhostCam::onSlowCallback() {
-#if !EFI_UNIT_TEST
-	// Unit tests drive ghostCamSwitchState directly.
+#if EFI_GPIO_HARDWARE
 	ghostCamSwitchState = isBrainPinValid(engineConfiguration->ghostCamActivatePin)
 		&& efiReadPin(engineConfiguration->ghostCamActivatePin, engineConfiguration->ghostCamActivatePinMode);
-#endif // !EFI_UNIT_TEST
+#else
+	ghostCamSwitchState = false;
+#endif // EFI_GPIO_HARDWARE
 
 	// Idle-only overlay on top of the engine state machine; any other state kills it immediately.
 	if (!engineConfiguration->ghostCamEnabled

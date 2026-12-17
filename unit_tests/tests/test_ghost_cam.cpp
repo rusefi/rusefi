@@ -12,6 +12,8 @@ static GhostCam& getGc() {
 static void setupGc() {
 	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->ghostCamEnabled = true;
+	engineConfiguration->ghostCamActivatePin = Gpio::A0;
+	engineConfiguration->ghostCamActivatePinMode = PI_DEFAULT;
 	engineConfiguration->ghostCamCltMin = 60;
 	engineConfiguration->ghostCamTargetAfr = 16.0f;
 	Sensor::setMockValue(SensorType::Clt, 90);
@@ -19,8 +21,10 @@ static void setupGc() {
 
 static void step(bool isIdle, bool switchOn) {
 	engine->module<EngineStateMachine>().unmock().engineSmIsIdle = isIdle;
-	getGc().ghostCamSwitchState = switchOn;
+	setMockState(engineConfiguration->ghostCamActivatePin, switchOn);
 	getGc().onSlowCallback();
+	// Mock pins are global, do not leak the state into other tests.
+	setMockState(engineConfiguration->ghostCamActivatePin, false);
 }
 
 TEST(GhostCam, requiresEnableIdleStateAndSwitch) {
@@ -39,6 +43,24 @@ TEST(GhostCam, requiresEnableIdleStateAndSwitch) {
 
 	engineConfiguration->ghostCamEnabled = false;
 	step(true, true);
+	EXPECT_FALSE(getGc().isActive());
+}
+
+TEST(GhostCam, switchPinPolarityAndAssignment) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupGc();
+
+	// With an inverted input the switch is asserted at low level.
+	engineConfiguration->ghostCamActivatePinMode = PI_INVERTED_DEFAULT;
+	step(true, true);
+	EXPECT_FALSE(getGc().isActive());
+	step(true, false);
+	EXPECT_TRUE(getGc().ghostCamSwitchState);
+	EXPECT_TRUE(getGc().isActive());
+
+	engineConfiguration->ghostCamActivatePin = Gpio::Unassigned;
+	getGc().onSlowCallback();
+	EXPECT_FALSE(getGc().ghostCamSwitchState);
 	EXPECT_FALSE(getGc().isActive());
 }
 
