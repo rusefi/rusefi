@@ -4,6 +4,8 @@
 #include "closed_loop_fuel.h"
 #include "tunerstudio.h"
 
+#include <set>
+
 using ::testing::_;
 using ::testing::Return;
 using ::testing::StrictMock;
@@ -493,6 +495,82 @@ TEST_F(ShortTermFuelTrimBehavior, IntegrationUsesTargetLambdaAndClampsTimeConsta
 	}
 	// At the 100 second maximum, another 50 ms changes trim by 0.005%.
 	expectBanks(learn(static_cast<int>(50 / FAST_CALLBACK_PERIOD_MS)), 1.05005f, 0.94995f);
+}
+
+// With state-based selection off, the thresholds and their hysteresis decide the region whatever
+// state the running state machine reports.
+TEST_F(ShortTermFuelTrimBehavior, ThresholdSelectionIgnoresRunningStateMachine) {
+	ShortTermFuelTrim reference;
+	engineConfiguration->stateBasedStft = false;
+	auto& cfg = engineConfiguration->stft;
+	auto& sm = engine->module<EngineStateMachine>().unmock();
+	std::set<int> regions;
+	for (float tps : {95.0f, 30.0f}) {
+		Sensor::setMockValue(SensorType::DriverThrottleIntent, tps);
+		// Up and back down, to cover both sides of each deadband.
+		for (int step = -20; step <= 20; step++) {
+			float position = 20 - std::abs(step);
+			for (const auto& point : {std::pair<float, float>{1000 + 50 * position, 50},
+					{3000, 5 * position}}) {
+				engineConfiguration->useEngineStateMachine = false;
+				auto expected = reference.computeStftBin(point.first, point.second, cfg);
+				engineConfiguration->useEngineStateMachine = true;
+				sm.onSlowCallback();
+				ASSERT_EQ(sm.engineSmIsWot, tps > 90);
+				EXPECT_EQ(expected, stft.computeStftBin(point.first, point.second, cfg))
+					<< point.first << " RPM, load " << point.second;
+				regions.insert(expected);
+			}
+		}
+	}
+	EXPECT_EQ(regions.size(), 4u);
+}
+
+// Trim is learned in, and applied from, the cell of the engine state. RPM and load stay at a
+// point which the thresholds would always call cruise.
+TEST_F(ShortTermFuelTrimBehavior, StateBasedSelectionLearnsInTheCellOfTheState) {
+	engineConfiguration->useEngineStateMachine = true;
+	engineConfiguration->stateBasedStft = true;
+	engineConfiguration->smTransientHoldTimeMs = 0;
+	auto& sm = engine->module<EngineStateMachine>().unmock();
+	const int ticks = static_cast<int>(50 / FAST_CALLBACK_PERIOD_MS);
+
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 95);
+	sm.onSlowCallback();
+	ASSERT_EQ(sm.getCurrentState(), EngineStateMachineState::WOT);
+	expectBanks(learn(ticks), 1.05f, 0.95f);
+	EXPECT_EQ(ftRegionPower, stft.stftCorrectionBinIdx);
+	EXPECT_EQ(ftRegionPower, stft.stftLearningBinIdx);
+
+	// The fast loop keeps the old cell until the next slow callback.
+	setLambda(1, 1);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 50);
+	expectBanks(stft.getCorrection(3000, 50), 1.05f, 0.95f);
+	sm.onSlowCallback();
+	ASSERT_NE(sm.getCurrentState(), EngineStateMachineState::WOT);
+	EXPECT_NE(ftRegionPower, stft.getCorrection(3000, 50).region);
+	expectBanks(stft.getCorrection(3000, 50), 1, 1);
+
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 95);
+	sm.onSlowCallback();
+	expectBanks(stft.getCorrection(3000, 50), 1.05f, 0.95f);
+}
+
+// Burning settings resets the state to Off, which maps to cruise, so fuel trim leaves the cell of
+// the real state until the next slow callback.
+TEST_F(ShortTermFuelTrimBehavior, StateBasedSelectionUsesCruiseBetweenBurnAndNextSlowCallback) {
+	engineConfiguration->useEngineStateMachine = true;
+	engineConfiguration->stateBasedStft = true;
+	auto& sm = engine->module<EngineStateMachine>().unmock();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 95);
+	sm.onSlowCallback();
+	ASSERT_EQ(ftRegionPower, stft.getCorrection(3000, 90).region);
+
+	sm.onConfigurationChange(nullptr);
+	ASSERT_EQ(sm.getCurrentState(), EngineStateMachineState::Off);
+	EXPECT_EQ(ftRegionCruise, stft.getCorrection(3000, 90).region);
+	sm.onSlowCallback();
+	EXPECT_EQ(ftRegionPower, stft.getCorrection(3000, 90).region);
 }
 
 } // namespace

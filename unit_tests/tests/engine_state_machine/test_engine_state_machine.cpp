@@ -1731,3 +1731,217 @@ TEST(EngineStateMachineRegression, StoppedAndCrankingClearOverlays) {
 	EXPECT_FALSE(getSm().engineSmIsUpshifting);
 	EXPECT_FALSE(getSm().engineSmIsTorqueReduction);
 }
+
+// ---- Classification which matters once every tune runs the state machine ----
+
+// The classifier must tolerate a stock tune with nothing wired: no throttle, speed, gear or
+// coolant sensor, and no state machine settings beyond the defaults.
+TEST(EngineStateMachineAlwaysOn, DefaultSettingsAndMissingSensorsAreHarmless) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->useEngineStateMachine = true;
+	for (auto sensor : {SensorType::DriverThrottleIntent, SensorType::VehicleSpeed,
+			SensorType::DetectedGear, SensorType::Clt}) {
+		Sensor::resetMockValue(sensor);
+	}
+	ASSERT_FALSE(Sensor::get(SensorType::DriverThrottleIntent).Valid);
+	ASSERT_FALSE(Sensor::get(SensorType::Clt).Valid);
+	eth.recentWarnings()->clear();
+
+	auto& sm = getSm();
+	for (float rpm : {0.0f, TEST_CRANKING_RPM - 50, 3000.0f, 6000.0f, 1000.0f, 0.0f}) {
+		SCOPED_TRACE(rpm);
+		engine->rpmCalculator.setRpmValue(rpm);
+		for (int i = 0; i < 10; i++) {
+			advanceTimeUs(static_cast<int>(SLOW_CALLBACK_PERIOD_MS * 1000));
+			sm.onSlowCallback();
+			// Zero rate thresholds and unassigned clutch switches keep these inactive.
+			EXPECT_FALSE(sm.engineSmIsAccelerating);
+			EXPECT_FALSE(sm.engineSmIsDecelerating);
+			EXPECT_FALSE(sm.engineSmIsUpshifting);
+			EXPECT_FALSE(sm.engineSmIsDownshifting);
+			EXPECT_FALSE(sm.engineSmIsWot);
+			EXPECT_FLOAT_EQ(sm.engineSmShiftAccumulator, 0);
+		}
+		EXPECT_EQ(sm.engineSmIsOff, rpm == 0);
+		EXPECT_EQ(sm.engineSmIsCranking, rpm == TEST_CRANKING_RPM - 50);
+	}
+	EXPECT_EQ(0u, eth.recentWarnings()->getCount());
+}
+
+TEST(EngineStateMachineAlwaysOn, RollingWithClosedThrottleIsCoasting) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupSmConfig();
+	engineConfiguration->maxIdleVss = 10;
+	engineConfiguration->idlePidDeactivationTpsThreshold = 5;
+	MockIdleController idle;
+	engine->module<IdleController>().set(&idle);
+	ON_CALL(idle, getCurrentPhase()).WillByDefault(Return(IIdleController::Phase::Running));
+	engine->rpmCalculator.setRpmValue(2000);
+
+	auto classify = [](float tps, float vss) {
+		Sensor::setMockValue(SensorType::DriverThrottleIntent, tps);
+		Sensor::setMockValue(SensorType::VehicleSpeed, vss);
+		getSm().onSlowCallback();
+		return getSm().getCurrentState();
+	};
+	EXPECT_EQ(classify(0, 11), EngineStateMachineState::Coasting);
+	// Both comparisons are strict.
+	EXPECT_EQ(classify(0, 10), EngineStateMachineState::Cruising);
+	EXPECT_EQ(classify(5, 11), EngineStateMachineState::Cruising);
+	// Zero disables the speed gate.
+	engineConfiguration->maxIdleVss = 0;
+	EXPECT_EQ(classify(0, 11), EngineStateMachineState::Cruising);
+}
+
+TEST(EngineStateMachineAlwaysOn, FastThrottleCloseIsTransient) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupSmConfig();
+	enterRunning();
+	auto& ae = engine->module<TpsAccelEnrichment>().unmock();
+	ae.isAboveAccelThreshold = false;
+	ae.isBelowDecelThreshold = true;
+	getSm().onSlowCallback();
+	EXPECT_TRUE(getSm().engineSmIsTransient);
+	ae.isBelowDecelThreshold = false;
+	getSm().onSlowCallback();
+	EXPECT_FALSE(getSm().engineSmIsTransient);
+}
+
+// Virtual (Lua) clutch switches have no pin: the shift selections are what declares them.
+TEST(EngineStateMachineAlwaysOn, VirtualClutchSwitchesDeclareTransmissionEngagement) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupSmConfig();
+	ASSERT_FALSE(isBrainPinValid(engineConfiguration->clutchDownPin));
+	ASSERT_FALSE(isBrainPinValid(engineConfiguration->clutchUpPin));
+	using Switch = sm_clutch_switch_e;
+	auto engaged = [](Switch up, Switch down, bool second, bool pedalDown, bool pedalAtRest) {
+		engineConfiguration->smUpshiftClutchSwitch = up;
+		engineConfiguration->smDownshiftClutchSwitch = down;
+		engineConfiguration->smSecondClutchSwitchAvailable = second;
+		engine->engineState.clutchDownState = pedalDown;
+		engine->engineState.clutchUpState = pedalAtRest;
+		return getSm().isTransmissionEngaged();
+	};
+
+	// With no switch declared the inputs are meaningless and the transmission counts as engaged,
+	// even when only the second switch option is set.
+	EXPECT_TRUE(engaged(Switch::None, Switch::None, false, true, false));
+	EXPECT_TRUE(engaged(Switch::None, Switch::None, true, true, false));
+
+	for (bool upshift : {true, false}) {
+		SCOPED_TRACE(upshift ? "upshift selection" : "downshift selection");
+		auto select = [&](Switch sw, bool second, bool pedalDown, bool pedalAtRest) {
+			return engaged(upshift ? sw : Switch::None, upshift ? Switch::None : sw,
+				second, pedalDown, pedalAtRest);
+		};
+		EXPECT_FALSE(select(Switch::ClutchDown, false, true, false));
+		EXPECT_TRUE(select(Switch::ClutchDown, false, false, false)); // Clutch Up not declared.
+		EXPECT_FALSE(select(Switch::ClutchUp, false, false, false));
+		EXPECT_TRUE(select(Switch::ClutchUp, false, true, true)); // Clutch Down not declared.
+		// The second switch option declares the complementary input as well.
+		EXPECT_FALSE(select(Switch::ClutchDown, true, false, false));
+		EXPECT_FALSE(select(Switch::ClutchUp, true, true, true));
+		EXPECT_TRUE(select(Switch::ClutchUp, true, false, true));
+	}
+}
+
+TEST(EngineStateMachineAlwaysOn, AccumulatorDecayStopsAtZeroFromBothSides) {
+	for (float direction : {1.0f, -1.0f}) {
+		SCOPED_TRACE(direction);
+		EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+		setupVssRateModeConfig();
+		enterRunning();
+		seedRampedVss(100, direction, 6, 50);
+		ASSERT_GT(getSm().engineSmShiftAccumulator * direction, 1);
+		// One large interval at constant speed decays by more than the remaining evidence.
+		advanceTimeUs(5'000'000);
+		getSm().onSlowCallback();
+		advanceTimeUs(5'000'000);
+		getSm().onSlowCallback();
+		EXPECT_FLOAT_EQ(getSm().engineSmShiftAccumulator, 0);
+	}
+}
+
+TEST(EngineStateMachineAlwaysOn, IdleDecaysShiftEvidence) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupVssRateModeConfig();
+	MockIdleController idle;
+	engine->module<IdleController>().set(&idle);
+	ON_CALL(idle, getCurrentPhase()).WillByDefault(Return(IIdleController::Phase::Running));
+	enterRunning();
+	seedRampedVss(1, 1, 20, 50);
+	float evidence = getSm().engineSmShiftAccumulator;
+	ASSERT_GT(evidence, 40);
+
+	// Speed keeps rising, but nothing accumulates while idling: 10 %/s decay for 50 ms.
+	ON_CALL(idle, getCurrentPhase()).WillByDefault(Return(IIdleController::Phase::Idling));
+	Sensor::setMockValue(SensorType::VehicleSpeed, 21);
+	getSm().onSlowCallback();
+	ASSERT_TRUE(getSm().engineSmIsIdle);
+	EXPECT_NEAR(getSm().engineSmShiftAccumulator, evidence - 0.5f, 0.01f);
+}
+
+TEST(EngineStateMachineAlwaysOn, FallingVehicleSpeedConfirmsDownshift) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupVssRateModeConfig();
+	Sensor::setMockValue(SensorType::VehicleSpeed, 100);
+	enterRunning();
+	seedRampedVss(100, -0.5f, 25, 20);
+	ASSERT_LT(getSm().engineSmShiftAccumulator, -40);
+	engine->engineState.lua.clutchDownState = true;
+	engine->periodicSlowCallback();
+	EXPECT_TRUE(getSm().engineSmIsDownshifting);
+	EXPECT_FALSE(getSm().engineSmIsUpshifting);
+}
+
+TEST(EngineStateMachineAlwaysOn, MinimumShiftSpeedAlsoGatesConfirmation) {
+	for (bool tooSlow : {false, true}) {
+		SCOPED_TRACE(tooSlow);
+		EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+		setupVssRateModeConfig();
+		engineConfiguration->smShiftMinVss = 15;
+		Sensor::setMockValue(SensorType::VehicleSpeed, 20);
+		enterRunning();
+		seedRampedVss(20, 1, 25, 80);
+		ASSERT_GT(getSm().engineSmShiftAccumulator, 80);
+		if (tooSlow) {
+			Sensor::setMockValue(SensorType::VehicleSpeed, 14);
+		}
+		engine->engineState.lua.clutchDownState = true;
+		engine->periodicSlowCallback();
+		// Evidence alone would still confirm the shift.
+		ASSERT_GT(getSm().engineSmShiftAccumulator, 40);
+		EXPECT_EQ(getSm().engineSmIsUpshifting, !tooSlow);
+	}
+}
+
+// Upshift on Clutch Up, downshift on Clutch Down. Clutch Up always leaves rest first, so a real
+// pedal press always opens the window as an upshift candidate and the later Clutch Down edge is
+// ignored. Upshifts work; downshifts are missed whatever the evidence says.
+// TODO: this documents the current behavior, the missed downshift looks like a defect.
+TEST(EngineStateMachineAlwaysOn, SeparateSwitchPerDirectionMissesDownshift) {
+	for (bool accelerating : {true, false}) {
+		SCOPED_TRACE(accelerating ? "upshift" : "downshift");
+		EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+		setupVssRateModeConfig();
+		engineConfiguration->smUpshiftClutchSwitch = sm_clutch_switch_e::ClutchUp;
+		engineConfiguration->smDownshiftClutchSwitch = sm_clutch_switch_e::ClutchDown;
+		engine->engineState.lua.clutchUpState = true;
+		engine->engineState.lua.clutchDownState = false;
+		Sensor::setMockValue(SensorType::VehicleSpeed, 100);
+		enterRunning();
+		seedRampedVss(100, accelerating ? 1 : -1, 25, 50);
+		ASSERT_GT(getSm().engineSmShiftAccumulator * (accelerating ? 1 : -1), 40);
+
+		engine->engineState.lua.clutchUpState = false; // Pedal leaves rest.
+		engine->periodicSlowCallback();
+		EXPECT_EQ(getSm().engineSmIsUpshifting, accelerating);
+		EXPECT_FALSE(getSm().engineSmIsDownshifting);
+
+		advanceTimeUs(static_cast<int>(SLOW_CALLBACK_PERIOD_MS * 1000));
+		engine->engineState.lua.clutchDownState = true; // Fully pressed.
+		engine->periodicSlowCallback();
+		EXPECT_EQ(getSm().engineSmIsUpshifting, accelerating);
+		EXPECT_FALSE(getSm().engineSmIsDownshifting);
+	}
+}

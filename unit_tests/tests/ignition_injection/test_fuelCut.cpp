@@ -13,6 +13,9 @@
 #include "engine_state_machine.h"
 #include "tunerstudio.h"
 
+#include <set>
+#include <vector>
+
 using ::testing::_;
 
 static void setupStateAwareDfco() {
@@ -239,6 +242,76 @@ TEST(StateAwareDfco, FuelCutGuardsDoNotChangePhysicalOverrunClassification) {
 	sampleDfcoRpm(3000);
 	EXPECT_TRUE(engine->module<EngineStateMachine>()->engineSmIsOverrun);
 	EXPECT_FALSE(updateDfco());
+}
+
+TEST(StateAwareDfco, MissingThrottleSensorPreventsOverrunCut) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupStateAwareDfco();
+	ASSERT_TRUE(updateDfco());
+	Sensor::setInvalidMockValue(SensorType::DriverThrottleIntent);
+	EXPECT_FALSE(updateDfco());
+}
+
+// The default Decel threshold is zero: selecting the mode without tuning it never cuts fuel,
+// with or without a vehicle speed sensor.
+TEST(StateAwareDfco, DecelModeWithDefaultThresholdNeverCuts) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupStateAwareDfco();
+	engineConfiguration->useEngineStateMachine = true;
+	engineConfiguration->smTransientHoldTimeMs = 0;
+	engineConfiguration->dfcoFuelCutMode = dfco_fuel_cut_mode_e::Decel;
+	ASSERT_EQ(engineConfiguration->smDecelRateThreshold, 0);
+	Sensor::setMockValue(SensorType::DetectedGear, 0);
+	for (bool hasVss : {true, false}) {
+		SCOPED_TRACE(hasVss);
+		if (hasVss) {
+			Sensor::setMockValue(SensorType::VehicleSpeed, 40);
+		} else {
+			Sensor::resetMockValue(SensorType::VehicleSpeed);
+		}
+		for (float rpm = 5000; rpm >= 3000; rpm -= 500) {
+			sampleDfcoRpm(rpm);
+			EXPECT_FALSE(updateDfco());
+		}
+		ASSERT_LT(engine->module<EngineStateMachine>()->getLastRpmRate(), -4000);
+	}
+}
+
+// Flat shift reports an upshift with no state machine clutch switch selected. With a zero pedal
+// arming threshold it is satisfied by any clutch press, including one with the throttle closed,
+// so enabling the state machine stops overrun fuel cut there.
+TEST(StateAwareDfco, FlatShiftSuppressesOverrunCutWithoutShiftSwitches) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupStateAwareDfco();
+	ASSERT_EQ(engineConfiguration->smUpshiftClutchSwitch, sm_clutch_switch_e::None);
+	ASSERT_EQ(engineConfiguration->smDownshiftClutchSwitch, sm_clutch_switch_e::None);
+	engineConfiguration->torqueReductionEnabled = true;
+	engineConfiguration->torqueReductionActivationMode = TORQUE_REDUCTION_CLUTCH_DOWN_SWITCH;
+	engineConfiguration->torqueReductionActivationTemperature = 0;
+	engineConfiguration->limitTorqueReductionTime = false;
+	engineConfiguration->torqueReductionArmingRpm = 2000;
+	engineConfiguration->torqueReductionArmingApp = 0;
+	auto& flatShift = engine->shiftTorqueReductionController;
+
+	auto cutWithClutch = [&](bool pressed, bool stateMachine) {
+		engineConfiguration->useEngineStateMachine = stateMachine;
+		engine->engineState.lua.clutchDownState = pressed;
+		flatShift.update();
+		EXPECT_EQ(flatShift.isFlatShiftConditionSatisfied, pressed);
+		sampleDfcoRpm(3000);
+		return updateDfco();
+	};
+	EXPECT_TRUE(cutWithClutch(false, false));
+	EXPECT_TRUE(cutWithClutch(true, false));
+	EXPECT_TRUE(cutWithClutch(false, true));
+	EXPECT_FALSE(cutWithClutch(true, true));
+
+	// A nonzero arming threshold keeps flat shift, and the suppression, off a closed throttle.
+	engineConfiguration->torqueReductionArmingApp = 50;
+	flatShift.update();
+	ASSERT_FALSE(flatShift.isFlatShiftConditionSatisfied);
+	sampleDfcoRpm(3000);
+	EXPECT_TRUE(updateDfco());
 }
 
 // Define some helpers for not-cut and cut
@@ -670,3 +743,149 @@ TEST(fuelCut, injectionAngleKeptDuringFuelCut) {
 	wrapAngle(moved, "test", ObdCode::CUSTOM_ERR_6555);
 	EXPECT_NEAR(60, moved, 0.1);
 }
+
+#if FUEL_RPM_COUNT == 16
+namespace {
+
+struct FuelSample {
+	float injectionDuration;
+	float targetAfr;
+	float stftBank1;
+	int stftRegion;
+	bool cut;
+	bool operator==(const FuelSample& o) const {
+		return injectionDuration == o.injectionDuration && targetAfr == o.targetAfr
+			&& stftBank1 == o.stftBank1 && stftRegion == o.stftRegion && cut == o.cut;
+	}
+};
+
+// A drive through every fueling region, with the state machine consumers left at their defaults.
+std::vector<FuelSample> driveWithDefaultConsumers(bool useStateMachine) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	float load = 50;
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _))
+		.WillRepeatedly([&load](float, bool) { return AirmassResult{0.1008f, load}; });
+	setupSimpleTestEngineWithMafAndTT_ONE_trigger(&eth);
+	setupStateAwareDfco();
+	engine->rpmCalculator.setRpmValue(0);
+	engineConfiguration->cranking.rpm = 500;
+	engineConfiguration->useEngineStateMachine = useStateMachine;
+	EXPECT_FALSE(engineConfiguration->stateBasedStft);
+	EXPECT_FALSE(engineConfiguration->wotEnrichmentEnabled);
+
+	// Disabled ignition counts as a cut, which would pause fuel trim learning.
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->fuelClosedLoopCorrectionEnabled = true;
+	engineConfiguration->isTuningDetectorEnabled = false;
+	engineConfiguration->noFuelTrimAfterAccelTime = 0;
+	engineConfiguration->noFuelTrimAfterDfcoTime = 0;
+	auto& stftCfg = engineConfiguration->stft;
+	stftCfg.startupDelay = 0;
+	stftCfg.minClt = 60;
+	stftCfg.minAfr = 10;
+	stftCfg.maxAfr = 18;
+	stftCfg.maxIdleRegionRpm = 1200;
+	stftCfg.maxOverrunLoad = 30;
+	stftCfg.minPowerLoad = 80;
+	for (auto& cell : stftCfg.cellCfgs) {
+		cell.maxAdd = 10;
+		cell.maxRemove = 10;
+		cell.timeConstant = 0.5f;
+	}
+	Sensor::setMockValue(SensorType::Lambda1, 1.1f);
+
+	struct Step { float rpm; float tps; float load; float vss; };
+	const Step steps[] = {
+		{200, 0, 50, 0},      // cranking
+		{900, 0, 40, 0},      // idle
+		{3000, 30, 50, 60},   // cruise
+		{5000, 95, 95, 100},  // WOT
+		{4000, 0, 20, 90},    // overrun, fuel cut
+		{1400, 0, 25, 40},    // between the RPM thresholds
+		{1200, 0, 35, 10},    // restored
+		{2500, 20, 45, 50},   // cruise again
+		{0, 0, 0, 0},
+	};
+	std::vector<FuelSample> samples;
+	bool sawWot = false, sawCranking = false;
+	auto& sm = engine->module<EngineStateMachine>().unmock();
+	for (const auto& step : steps) {
+		load = step.load;
+		Sensor::setMockValue(SensorType::DriverThrottleIntent, step.tps);
+		Sensor::setMockValue(SensorType::VehicleSpeed, step.vss);
+		engine->rpmCalculator.setRpmValue(step.rpm);
+		// 3 s per step: fuel trim learning resumes 2 s after any cut.
+		for (int i = 0; i < 600; i++) {
+			eth.moveTimeForwardMs(FAST_CALLBACK_PERIOD_MS);
+			if (i % 10 == 0) {
+				engine->periodicSlowCallback();
+			}
+			engine->periodicFastCallback();
+			samples.push_back({engine->engineState.injectionDuration, engine->fuelComputer.targetAFR,
+				engine->engineState.stftCorrection[0],
+				engine->module<ShortTermFuelTrim>()->stftCorrectionBinIdx,
+				engine->module<DfcoController>()->cutFuel()});
+		}
+		sawWot |= sm.engineSmIsWot;
+		sawCranking |= sm.engineSmIsCranking;
+	}
+	// The comparison is only meaningful if the classifier was really running.
+	EXPECT_EQ(sawWot, useStateMachine);
+	EXPECT_EQ(sawCranking, useStateMachine);
+	return samples;
+}
+
+} // namespace
+
+// Running the state machine must not change fueling by itself: a tune which left its consumers
+// at their defaults gets bit-identical injection, target AFR, fuel trim and overrun cut.
+TEST(StateAwareDfco, RunningStateMachineAloneDoesNotChangeFueling) {
+	auto off = driveWithDefaultConsumers(false);
+	auto on = driveWithDefaultConsumers(true);
+	ASSERT_EQ(off.size(), on.size());
+	std::set<int> regions;
+	size_t cuts = 0, fueled = 0, trimmed = 0;
+	for (size_t i = 0; i < off.size(); i++) {
+		EXPECT_TRUE(off[i] == on[i]) << "sample " << i;
+		regions.insert(off[i].stftRegion);
+		cuts += off[i].cut;
+		fueled += off[i].injectionDuration > 0;
+		trimmed += off[i].stftBank1 > 1;
+	}
+	// The drive exercised what it claims to compare.
+	EXPECT_EQ(regions.size(), 4u);
+	EXPECT_GT(cuts, 0u);
+	EXPECT_GT(fueled, 0u);
+	EXPECT_GT(trimmed, 0u);
+}
+
+// Decel fuel cut from RPM samples through to the injection pulse.
+TEST(StateAwareDfco, DecelClassificationCutsInjection) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _))
+		.WillRepeatedly(Return(AirmassResult{0.1008f, 50.0f}));
+	setupSimpleTestEngineWithMafAndTT_ONE_trigger(&eth);
+	setupStateAwareDfco();
+	engineConfiguration->useEngineStateMachine = true;
+	engineConfiguration->dfcoFuelCutMode = dfco_fuel_cut_mode_e::Decel;
+	engineConfiguration->smTransientHoldTimeMs = 0;
+	engineConfiguration->smDecelRateThreshold = 500;
+	MockIdleController idle;
+	engine->module<IdleController>().set(&idle);
+	ON_CALL(idle, getCurrentPhase()).WillByDefault(Return(IIdleController::Phase::Running));
+	Sensor::setMockValue(SensorType::DetectedGear, 0);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 40);
+
+	auto durationAt = [](float rpm) {
+		sampleDfcoRpm(rpm);
+		engine->periodicFastCallback();
+		return engine->engineState.injectionDuration;
+	};
+	EXPECT_GT(durationAt(4000), 0);
+	EXPECT_GT(durationAt(4000), 0);
+	EXPECT_GT(durationAt(3800), 0); // Classification uses the previous callback's rate.
+	EXPECT_FLOAT_EQ(durationAt(3600), 0);
+	EXPECT_FLOAT_EQ(durationAt(3600), 0);
+	EXPECT_GT(durationAt(3600), 0); // RPM has settled.
+}
+#endif // FUEL_RPM_COUNT == 16
