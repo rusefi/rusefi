@@ -2,12 +2,10 @@ package com.rusefi.io.serial;
 
 import com.rusefi.Timeouts;
 
-import java.util.LinkedList;
+import java.util.ArrayDeque;
 
 public class RateCounter {
-    private final static int MAGIC_DURATION = Timeouts.SECOND;
-
-    private final LinkedList<Pair> timeStamps = new LinkedList<>();
+    private final ArrayDeque<Long> timeStamps = new ArrayDeque<>();
 
     /**
      * @return number of events in the last second
@@ -17,15 +15,15 @@ public class RateCounter {
     }
 
     public synchronized int getCurrentRate(long now) {
-        long threshold = now - MAGIC_DURATION;
+        expireOldSamples(now);
+        return timeStamps.size();
+    }
 
-        while (!timeStamps.isEmpty() && timeStamps.peekFirst().timestamp < threshold)
+    private void expireOldSamples(long now) {
+        long threshold = now - Timeouts.SECOND;
+        while (!timeStamps.isEmpty() && timeStamps.peekFirst() < threshold) {
             timeStamps.removeFirst();
-
-        int result = 0;
-        for (Pair pair : timeStamps)
-            result += pair.value;
-        return result;
+        }
     }
 
     public synchronized int getSizeForUnitTest() {
@@ -37,7 +35,9 @@ public class RateCounter {
     }
 
     public synchronized void add(long timestamp) {
-        timeStamps.add(new Pair(timestamp, 1));
+        // Some callers only query the rate when logging errors.
+        expireOldSamples(timestamp);
+        timeStamps.addLast(timestamp);
     }
 
     @Override
@@ -45,23 +45,5 @@ public class RateCounter {
         return "RateCounter{" +
             getSizeForUnitTest() +
             '}';
-    }
-
-    private static class Pair {
-        private final long timestamp;
-        private final int value;
-
-        public Pair(long timestamp, int value) {
-            this.timestamp = timestamp;
-            this.value = value;
-        }
-
-        public long getTimestamp() {
-            return timestamp;
-        }
-
-        public int getValue() {
-            return value;
-        }
     }
 }
