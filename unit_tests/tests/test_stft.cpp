@@ -5,6 +5,7 @@
 #include "tunerstudio.h"
 
 #include <set>
+#include <vector>
 
 using ::testing::_;
 using ::testing::Return;
@@ -138,7 +139,6 @@ TEST(ClosedLoopFuel, StateBasedSelectionAndFallback) {
 	cfg.maxIdleRegionRpm = 1500;
 	cfg.minPowerLoad = 80;
 	cfg.maxOverrunLoad = 30;
-	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->stateBasedStft = true;
 	engine->rpmCalculator.setRpmValue(3000);
 	Sensor::setMockValue(SensorType::DriverThrottleIntent, 95);
@@ -146,9 +146,6 @@ TEST(ClosedLoopFuel, StateBasedSelectionAndFallback) {
 	ASSERT_EQ(sm.getCurrentState(), EngineStateMachineState::WOT);
 	EXPECT_EQ(stft.computeStftBin(1000, 10, cfg), ftRegionPower);
 	engineConfiguration->stateBasedStft = false;
-	EXPECT_EQ(stft.computeStftBin(1000, 10, cfg), ftRegionIdle);
-	engineConfiguration->stateBasedStft = true;
-	engineConfiguration->useEngineStateMachine = false;
 	EXPECT_EQ(stft.computeStftBin(1000, 10, cfg), ftRegionIdle);
 }
 
@@ -176,7 +173,6 @@ void checkClosedLoopStartup(float postCrankingFactor, float expectedCorrection) 
 	engineConfiguration->cranking.rpm = 500;
 	engineConfiguration->fuelClosedLoopCorrectionEnabled = true;
 	engineConfiguration->isTuningDetectorEnabled = false;
-	engineConfiguration->useEngineStateMachine = false;
 	engineConfiguration->coastingFuelCutEnabled = false;
 	engineConfiguration->noFuelTrimAfterAccelTime = 0;
 	engineConfiguration->stftIgnoreErrorMagnitude = false;
@@ -271,7 +267,6 @@ protected:
 		resetCalibrationTimerForTest();
 		engineConfiguration->fuelClosedLoopCorrectionEnabled = true;
 		engineConfiguration->isTuningDetectorEnabled = false;
-		engineConfiguration->useEngineStateMachine = false;
 		engineConfiguration->stftIgnoreErrorMagnitude = false;
 		engineConfiguration->noFuelTrimAfterDfcoTime = 0.5f;
 		engineConfiguration->noFuelTrimAfterAccelTime = 0;
@@ -498,38 +493,33 @@ TEST_F(ShortTermFuelTrimBehavior, IntegrationUsesTargetLambdaAndClampsTimeConsta
 }
 
 // With state-based selection off, the thresholds and their hysteresis decide the region whatever
-// state the running state machine reports.
-TEST_F(ShortTermFuelTrimBehavior, ThresholdSelectionIgnoresRunningStateMachine) {
-	ShortTermFuelTrim reference;
+// state the state machine reports.
+TEST_F(ShortTermFuelTrimBehavior, ThresholdSelectionIgnoresEngineState) {
 	engineConfiguration->stateBasedStft = false;
 	auto& cfg = engineConfiguration->stft;
 	auto& sm = engine->module<EngineStateMachine>().unmock();
-	std::set<int> regions;
-	for (float tps : {95.0f, 30.0f}) {
+	auto sweep = [&](float tps) {
 		Sensor::setMockValue(SensorType::DriverThrottleIntent, tps);
+		sm.onSlowCallback();
+		EXPECT_EQ(sm.engineSmIsWot, tps > 90);
+		ShortTermFuelTrim dut;
+		std::vector<ft_region_e> result;
 		// Up and back down, to cover both sides of each deadband.
 		for (int step = -20; step <= 20; step++) {
 			float position = 20 - std::abs(step);
-			for (const auto& point : {std::pair<float, float>{1000 + 50 * position, 50},
-					{3000, 5 * position}}) {
-				engineConfiguration->useEngineStateMachine = false;
-				auto expected = reference.computeStftBin(point.first, point.second, cfg);
-				engineConfiguration->useEngineStateMachine = true;
-				sm.onSlowCallback();
-				ASSERT_EQ(sm.engineSmIsWot, tps > 90);
-				EXPECT_EQ(expected, stft.computeStftBin(point.first, point.second, cfg))
-					<< point.first << " RPM, load " << point.second;
-				regions.insert(expected);
-			}
+			result.push_back(dut.computeStftBin(1000 + 50 * position, 50, cfg));
+			result.push_back(dut.computeStftBin(3000, 5 * position, cfg));
 		}
-	}
-	EXPECT_EQ(regions.size(), 4u);
+		return result;
+	};
+	auto wot = sweep(95);
+	EXPECT_EQ(wot, sweep(30));
+	EXPECT_EQ(std::set<ft_region_e>(wot.begin(), wot.end()).size(), 4u);
 }
 
 // Trim is learned in, and applied from, the cell of the engine state. RPM and load stay at a
 // point which the thresholds would always call cruise.
 TEST_F(ShortTermFuelTrimBehavior, StateBasedSelectionLearnsInTheCellOfTheState) {
-	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->stateBasedStft = true;
 	engineConfiguration->smTransientHoldTimeMs = 0;
 	auto& sm = engine->module<EngineStateMachine>().unmock();
@@ -559,7 +549,6 @@ TEST_F(ShortTermFuelTrimBehavior, StateBasedSelectionLearnsInTheCellOfTheState) 
 // Burning settings resets the state to Off, which maps to cruise, so fuel trim leaves the cell of
 // the real state until the next slow callback.
 TEST_F(ShortTermFuelTrimBehavior, StateBasedSelectionUsesCruiseBetweenBurnAndNextSlowCallback) {
-	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->stateBasedStft = true;
 	auto& sm = engine->module<EngineStateMachine>().unmock();
 	Sensor::setMockValue(SensorType::DriverThrottleIntent, 95);

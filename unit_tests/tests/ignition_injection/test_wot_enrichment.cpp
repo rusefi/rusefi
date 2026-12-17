@@ -5,7 +5,6 @@ static WotEnrichment& getWot() {
 }
 
 static void setupWot() {
-	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->wotEnrichmentEnabled = true;
 	engineConfiguration->smWotTpsThreshold = 90;
 	for (size_t i = 0; i < WOT_ENRICHMENT_SIZE; i++) {
@@ -92,7 +91,7 @@ TEST(WotEnrichment, UsesStateMachineWotThresholdAndRunningState) {
 	EXPECT_FALSE(getWot().isWotEnrichmentActive);
 }
 
-TEST(WotEnrichment, EitherEnableCanDisableCorrection) {
+TEST(WotEnrichment, EnableCanBeToggledWhileRunning) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setupWot();
 	setWotAdder(-1);
@@ -104,9 +103,6 @@ TEST(WotEnrichment, EitherEnableCanDisableCorrection) {
 	engineConfiguration->wotEnrichmentEnabled = true;
 	stepWot(95);
 	EXPECT_FLOAT_EQ(getWot().getAfrAdder(), -1);
-	engineConfiguration->useEngineStateMachine = false;
-	stepWot(95);
-	EXPECT_FLOAT_EQ(getWot().getAfrAdder(), 0);
 }
 
 TEST(WotEnrichment, FuelMassAndPublishedTargetsUseAdjustedAfr) {

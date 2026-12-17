@@ -7,7 +7,6 @@ static constexpr float TEST_CRANKING_RPM = 400.0f;
 static constexpr float TEST_RUNNING_RPM  = 800.0f;
 
 static void setupSmConfig() {
-	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->smWotTpsThreshold = 90;
 	engineConfiguration->smTransientHoldTimeMs = 0; // no hold-off by default in tests
 	// Lower AE threshold so tests can trigger Transient with small TPS steps on Tps1
@@ -35,23 +34,15 @@ static EngineStateMachineState runAndGetState() {
 	return getSm().getCurrentState();
 }
 
-// ---- Disabled by default ----
+// ---- Runs with default settings ----
 
-TEST(EngineStateMachine, disabledByDefault) {
+TEST(EngineStateMachine, runsByDefault) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-
-	// Feature is off by default
-	ASSERT_FALSE(engineConfiguration->useEngineStateMachine);
+	EXPECT_EQ(EngineStateMachineState::Off, runAndGetState());
 
 	engine->rpmCalculator.setRpmValue(TEST_RUNNING_RPM);
-	Sensor::setMockValue(SensorType::DriverThrottleIntent, 50.0f);
-
-	engine->periodicSlowCallback();
-
-	auto& sm = getSm();
-	EXPECT_FALSE(sm.isEnabled());
-	// With SM disabled, engineSmCurrentState must not have been computed
-	EXPECT_FALSE(sm.engineSmEnabled);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 95.0f);
+	EXPECT_EQ(EngineStateMachineState::WOT, runAndGetState());
 }
 
 // ---- State transitions ----
@@ -1316,7 +1307,6 @@ TEST(EngineStateMachine, liveDataFieldsPopulated) {
 	engine->periodicSlowCallback();
 
 	auto& sm = getSm();
-	EXPECT_TRUE(sm.engineSmEnabled);
 	EXPECT_EQ(0, sm.engineSmCurrentState);  // Off = 0
 	EXPECT_TRUE(sm.engineSmIsOff);
 	EXPECT_FALSE(sm.engineSmIsCranking);
@@ -1405,18 +1395,6 @@ TEST(EngineStateMachine, tempOverlay_exactlyAtColdThreshold_isNotCold) {
 }
 
 // These expectations exercise the fixes to the defects reproduced in 96175a70798.
-TEST(EngineStateMachineRegression, DisableClearsWot) {
-	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	setupSmConfig();
-	enterRunning(3000, 95);
-	ASSERT_TRUE(getSm().engineSmIsWot);
-	engineConfiguration->useEngineStateMachine = false;
-	getSm().onSlowCallback();
-	EXPECT_FALSE(getSm().engineSmEnabled);
-	EXPECT_FALSE(getSm().engineSmIsWot);
-	EXPECT_EQ(getSm().getCurrentState(), EngineStateMachineState::Off);
-}
-
 TEST(EngineStateMachineRegression, EngineStopClearsWot) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setupSmConfig();
@@ -1604,7 +1582,6 @@ static void checkShiftHistoryReset(void (*reset)()) {
 	EXPECT_EQ(getSm().getCurrentState(), EngineStateMachineState::Off);
 	EXPECT_TRUE(getSm().engineSmIsOff);
 
-	engineConfiguration->useEngineStateMachine = true;
 	engine->rpmCalculator.setRpmValue(3000);
 	engine->periodicSlowCallback();
 	advanceTimeUs(100000);
@@ -1621,13 +1598,6 @@ static void checkShiftHistoryReset(void (*reset)()) {
 	engine->engineState.lua.clutchDownState = true;
 	engine->periodicSlowCallback();
 	EXPECT_TRUE(getSm().engineSmIsUpshifting); // A real new press still works.
-}
-
-TEST(EngineStateMachineRegression, DisableClearsShiftHistory) {
-	checkShiftHistoryReset([] {
-		engineConfiguration->useEngineStateMachine = false;
-		getSm().onSlowCallback();
-	});
 }
 
 TEST(EngineStateMachineRegression, EngineStopClearsShiftHistory) {
@@ -1732,13 +1702,12 @@ TEST(EngineStateMachineRegression, StoppedAndCrankingClearOverlays) {
 	EXPECT_FALSE(getSm().engineSmIsTorqueReduction);
 }
 
-// ---- Classification which matters once every tune runs the state machine ----
+// ---- Every tune runs the state machine, whatever is wired or configured ----
 
 // The classifier must tolerate a stock tune with nothing wired: no throttle, speed, gear or
 // coolant sensor, and no state machine settings beyond the defaults.
 TEST(EngineStateMachineAlwaysOn, DefaultSettingsAndMissingSensorsAreHarmless) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	engineConfiguration->useEngineStateMachine = true;
 	for (auto sensor : {SensorType::DriverThrottleIntent, SensorType::VehicleSpeed,
 			SensorType::DetectedGear, SensorType::Clt}) {
 		Sensor::resetMockValue(sensor);

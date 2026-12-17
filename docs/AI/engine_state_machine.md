@@ -1,7 +1,8 @@
 # Engine state machine and shift recognition
 
 `EngineStateMachine` in `controllers/modules/engine_state_machine` classifies
-operating state at the slow-callback cadence. It is runtime-disabled by default.
+operating state at the slow-callback cadence. It always runs: there is no enable
+setting, and features consuming its output have their own.
 Settings live on the main configuration page. The module uses the launch and
 idle controllers, reports operating-state and shift flags, and optionally
 selects STFT regions. Actuator behavior belongs to the features consuming those
@@ -80,16 +81,14 @@ downshifts, a pedal press opens the window on the Clutch Up edge as an upshift
 candidate and the following Clutch Down edge is ignored, so downshifts are not
 recognized. Selecting the same switch for both directions avoids this.
 
-Disable, engine stop and configuration changes clear flags, windows, latches,
+Engine stop and configuration changes clear flags, windows, latches,
 accumulators, RPM samples and hold timers. The reset reports Off until the next
-enabled callback classifies current inputs; `engineSmEnabled` continues to
-reflect the enable setting. Off and Cranking callbacks clear history and do not
+callback classifies current inputs. Off and Cranking callbacks clear history and do not
 publish launch or shift overlays.
 
 ## STFT integration
 
-Both `useEngineStateMachine` and `stateBasedStft` must be enabled to replace
-RPM/load region selection. Idle, Afterstart and Coasting select the idle cell;
+Enabling `stateBasedStft` replaces RPM/load region selection. Idle, Afterstart and Coasting select the idle cell;
 Overrun selects overrun; WOT selects power; all remaining primary states select
 cruise. Existing per-region gains, limits and learning gates are unchanged.
 The fast fuel loop observes the latest completed slow-callback state.
@@ -109,7 +108,7 @@ clutch press with the throttle closed.
 ## Regression coverage
 
 `unit_tests/tests/engine_state_machine/test_engine_state_machine.cpp` covers
-history reset/rearming after disable, stop and burn; independent RPM sampling;
+history reset/rearming after stop and burn; independent RPM sampling;
 launch-time evidence suppression; initial and recovered VSS samples; VSS loss
 during a latched shift; both physical clutch inputs and Overrun classification;
 and suppression of overlays while stopped or cranking.
@@ -123,7 +122,15 @@ overlays.
 learning in the cell of the state, and the cruise cell used between a burn and
 the next slow callback.
 
-`RunningStateMachineAloneDoesNotChangeFueling` in
+`DefaultConsumersIgnoreEngineState` in
 `unit_tests/tests/ignition_injection/test_fuelCut.cpp` drives through every
-fueling region and requires identical output with `useEngineStateMachine` on and
-off while its consumers are at their defaults.
+fueling region and checks that the state does not affect fuel trim region, fuel
+cut or target lambda while its consumers are at their defaults.
+
+## Tune migration
+
+[tag:engine_state_machine_migration] Tunes can come from firmware with a
+`useEngineStateMachine` setting. When it was disabled, `EngineStateMachineMigrator`
+in the Java console turns off state-based STFT and WOT enrichment, changes fuel
+cut mode Both to Overrun, and disables fuel cut when the mode was Decel, since none
+of those had any effect. Loading such a tune directly in TunerStudio bypasses this.

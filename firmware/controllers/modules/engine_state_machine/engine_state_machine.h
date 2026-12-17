@@ -32,7 +32,6 @@ public:
 	void onEngineStop() override;
 	void onConfigurationChange(engine_configuration_s const* previousConfig) override;
 	EngineStateMachineState getCurrentState() const;
-	bool isEnabled() const;
 	bool isTransmissionEngaged() const;
 	float getLastRpmRate() const { return m_lastRpmRate; }
 
