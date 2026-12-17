@@ -2358,7 +2358,7 @@
 #define ts_show_wbo_canbus_set_index true
 #define ts_show_wbo_canbus_set_type false
 #define ts_show_wot_enrichment true
-#define TS_SIGNATURE "rusEFI master.2026.12.16.stm32f429_nucleo.2847034119"
+#define TS_SIGNATURE "rusEFI master.2026.12.17.stm32f429_nucleo.2847034119"
 #define TS_SIMULATE_CAN '>'
 #define TS_SIMULATE_CAN_char >
 #define TS_TEST_COMMAND 't'
