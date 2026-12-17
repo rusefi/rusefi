@@ -4,5 +4,6 @@ struct_no_prefix ghost_cam_state_s
 
 	bit isGhostCamActive;active
 	bit ghostCamSwitchState;switch state
+	bit luaGhostCamState;Lua trigger
 
 end_struct

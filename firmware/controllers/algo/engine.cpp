@@ -371,6 +371,7 @@ void Engine::resetLua() {
 	// or keeps it armed if the hardware switch is still pressed.
 	module<RollingLaunchControl>().unmock().luaRollingLaunchState = false;
 #endif // EFI_LAUNCH_CONTROL
+	module<GhostCam>().unmock().luaGhostCamState = false;
 	ignitionState.luaTimingAdd = 0;
 	ignitionState.luaTimingMult = 1;
 #if EFI_IDLE_CONTROL

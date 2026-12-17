@@ -1,8 +1,8 @@
 /*
  * @file ghost_cam.h
  *
- * Ghost Cam: a manually activated (switch pin) idle "lope" effect. While the engine state machine
- * reports Idle, the CLT gate is met and the switch is asserted, consumers override:
+ * Ghost Cam: a manually activated (switch pin or Lua) idle "lope" effect. While the engine state machine
+ * reports Idle, the CLT gate is met and the switch or Lua trigger is asserted, consumers override:
  *  - VVT intake/exhaust targets (cam overlap is the primary lope mechanism),
  *  - target AFR (short term trim stays active and chases it),
  *  - idle RPM target and open-loop idle valve position,

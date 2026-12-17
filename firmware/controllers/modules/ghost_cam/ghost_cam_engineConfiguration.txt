@@ -1,6 +1,6 @@
 ! Ghost Cam uses the main configuration page.
 bit ghostCamEnabled,"enabled","disabled";Ghost Cam: master enable. Requires the Engine State Machine.
-switch_input_pin_e ghostCamActivatePin;Ghost Cam: hardware activation switch. Asserting this pin while the engine is idling engages Ghost Cam.
+switch_input_pin_e ghostCamActivatePin;Ghost Cam: hardware activation switch, OR-ed with setGhostCamTrigger(1). Asserting either while the engine is idling engages Ghost Cam. Unassigned allows Lua-only activation.
 pin_input_mode_e ghostCamActivatePinMode;
 int8_t ghostCamCltMin;Ghost Cam: minimum coolant temperature required to engage. Below this the mode cannot activate.;"deg C", 1, 0, -40, 120, 0
 uint8_t autoscale ghostCamIdleBaseDuty;Ghost Cam: open-loop idle valve base duty override. Replaces the CLT-table idle position while active (closed-loop idle correction still adds on top).;"%", 1, 0, 0, 100, 1

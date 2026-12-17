@@ -55,5 +55,6 @@ void GhostCam::onSlowCallback() {
 		return;
 	}
 
-	isGhostCamActive = ghostCamSwitchState;
+	// Activation is the hardware switch OR the Lua trigger (setGhostCamTrigger).
+	isGhostCamActive = ghostCamSwitchState || luaGhostCamState;
 }
