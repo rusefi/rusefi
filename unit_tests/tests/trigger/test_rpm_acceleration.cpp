@@ -80,7 +80,6 @@ TEST(engine, instantRpmRateResetsAfterStop) {
 TEST(engine, instantRpmRateIndependentOfStateMachineWindow) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->alwaysInstantRpm = true;
-	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->smRpmRateWindowMs = 100;
 	engine->triggerCentral.directSelfStimulation = true;
 	auto& rpm = engine->rpmCalculator;

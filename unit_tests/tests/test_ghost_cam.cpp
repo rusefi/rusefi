@@ -11,7 +11,6 @@ static GhostCam& getGc() {
 }
 
 static void setupGc() {
-	engineConfiguration->useEngineStateMachine = true;
 	engineConfiguration->ghostCamEnabled = true;
 	engineConfiguration->ghostCamActivatePin = Gpio::A0;
 	engineConfiguration->ghostCamActivatePinMode = PI_DEFAULT;
