@@ -886,6 +886,10 @@ enum class TsCalMode : uint8_t {
 	PedalMax = 13,
 	EwgPosMax = 14,
 	EwgPosMin = 15,
+	// [tag:dc_pid_autotune_cal_modes] Kp, Ki, Kd stay consecutive: the TS 'Stop' button tests the range
+	EwgKp = 16,
+	EwgKi = 17,
+	EwgKd = 18,
 };
 
 enum class GearControllerMode : uint8_t {

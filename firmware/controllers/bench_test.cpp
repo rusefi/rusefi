@@ -671,10 +671,18 @@ static void handleCommandX14(uint16_t index) {
 		etbBenchTestStart(1);
 		return;
 	case TS_ETB_START_AUTOTUNE:
+			// one autotune at a time: both report through the same TS calibration channel
+			engine->ewgAutoTune = false;
 			engine->etbAutoTune = true;
 		return;
-	case TS_ETB_STOP_AUTOTUNE:
+	case TS_EWG_START_AUTOTUNE:
 			engine->etbAutoTune = false;
+			engine->ewgAutoTune = true;
+		return;
+	case TS_ETB_STOP_AUTOTUNE:
+	case TS_EWG_STOP_AUTOTUNE:
+			engine->etbAutoTune = false;
+			engine->ewgAutoTune = false;
 			#if EFI_TUNER_STUDIO
 				tsCalibrationSetIdle();
 			#endif // EFI_TUNER_STUDIO

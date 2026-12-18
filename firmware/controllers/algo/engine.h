@@ -334,6 +334,8 @@ public:
 #if EFI_ELECTRONIC_THROTTLE_BODY
     // todo: move to electronic_throttle something?
     bool etbAutoTune = false;
+    // DC wastegate position PID autotune, shares the TS calibration channel with etbAutoTune
+    bool ewgAutoTune = false;
     bool etbIgnoreJamProtection = false;
 #endif // EFI_ELECTRONIC_THROTTLE_BODY
 
