@@ -1,6 +1,6 @@
 #include "global.h"
 #include "rusefi_enums.h"
-// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Fri Nov 27 22:09:58 EST 2026
+// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Fri Dec 18 19:27:33 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -205,6 +205,12 @@ const char *getTsCalMode(TsCalMode value) {
 			return "EtbKi";
 		case TsCalMode::EtbKp:
 			return "EtbKp";
+		case TsCalMode::EwgKd:
+			return "EwgKd";
+		case TsCalMode::EwgKi:
+			return "EwgKi";
+		case TsCalMode::EwgKp:
+			return "EwgKp";
 		case TsCalMode::EwgPosMax:
 			return "EwgPosMax";
 		case TsCalMode::EwgPosMin:

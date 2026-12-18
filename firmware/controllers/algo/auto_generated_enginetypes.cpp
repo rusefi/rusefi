@@ -1,6 +1,6 @@
 #include "global.h"
 #include "engine_types.h"
-// was generated automatically by rusEFI tool  from engine_types.h // by enum_to_string.jar tool on Fri Nov 27 22:09:58 EST 2026
+// was generated automatically by rusEFI tool  from engine_types.h // by enum_to_string.jar tool on Fri Dec 18 19:27:33 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -479,6 +479,10 @@ const char *getTs_14_command(ts_14_command value) {
 			return "TS_EWG_AUTOCAL_0";
 		case TS_EWG_AUTOCAL_0_FAST:
 			return "TS_EWG_AUTOCAL_0_FAST";
+		case TS_EWG_START_AUTOTUNE:
+			return "TS_EWG_START_AUTOTUNE";
+		case TS_EWG_STOP_AUTOTUNE:
+			return "TS_EWG_STOP_AUTOTUNE";
 		case TS_EXTERNAL_TRIGGER_STIMULATOR_ENABLE:
 			return "TS_EXTERNAL_TRIGGER_STIMULATOR_ENABLE";
 		case TS_GRAB_PEDAL_UP:

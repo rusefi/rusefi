@@ -1694,7 +1694,7 @@
 #define show_default_engine_type false
 #define show_tcu_gauges false
 #define show_vvt_output_pin true
-#define SIGNATURE_HASH 2661206624
+#define SIGNATURE_HASH 2947256508
 #define SIMULATOR_TUNE_BIN_FILE_NAME "generated/simulator_tune_image.bin"
 #define SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX "generated/simulator_tune_image"
 #define SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX ".bin"
@@ -1955,6 +1955,8 @@
 #define ts_14_command_TS_ETB_STOP_AUTOTUNE 0x10
 #define ts_14_command_TS_EWG_AUTOCAL_0 0x1E
 #define ts_14_command_TS_EWG_AUTOCAL_0_FAST 0x1F
+#define ts_14_command_TS_EWG_START_AUTOTUNE 0x27
+#define ts_14_command_TS_EWG_STOP_AUTOTUNE 0x28
 #define ts_14_command_TS_EXTERNAL_TRIGGER_STIMULATOR_ENABLE 0x13
 #define ts_14_command_TS_GRAB_PEDAL_UP 6
 #define ts_14_command_TS_GRAB_PEDAL_WOT 7
@@ -2363,7 +2365,7 @@
 #define ts_show_wbo_canbus_set_index true
 #define ts_show_wbo_canbus_set_type false
 #define ts_show_wot_enrichment true
-#define TS_SIGNATURE "rusEFI master.2026.12.18.stm32f767_nucleo.2661206624"
+#define TS_SIGNATURE "rusEFI master.2026.12.18.stm32f767_nucleo.2947256508"
 #define TS_SIMULATE_CAN '>'
 #define TS_SIMULATE_CAN_char >
 #define TS_TEST_COMMAND 't'
@@ -2377,6 +2379,9 @@
 #define TsCalMode_EtbKd 5
 #define TsCalMode_EtbKi 4
 #define TsCalMode_EtbKp 3
+#define TsCalMode_EwgKd 18
+#define TsCalMode_EwgKi 17
+#define TsCalMode_EwgKp 16
 #define TsCalMode_EwgPosMax 14
 #define TsCalMode_EwgPosMin 15
 #define TsCalMode_None 0
