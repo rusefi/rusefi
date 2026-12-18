@@ -19,6 +19,22 @@ public class LiveDataProcessorTest {
     private static final Path FIRMWARE = Path.of("../../firmware");
 
     @Test
+    public void logPrefixKeepsChannelIdentifiers(@TempDir Path temp) throws IOException {
+        Files.createDirectories(temp.resolve("integration"));
+        Files.copy(FIRMWARE.resolve(LiveDataProcessor.SHARED_PREPEND), temp.resolve(LiveDataProcessor.SHARED_PREPEND));
+        Files.writeString(temp.resolve("labels.txt"), "#define LOG_PREFIX_motor_ \"SCB PID \"\n");
+        String yaml = "Usages:\n  - name: sample\n    java: Sample.java\n    folder: test\n    prepend: labels.txt\n";
+        TestFileCaptor captor = new TestFileCaptor();
+        LiveDataProcessor processor = new LiveDataProcessor("test", fileName ->
+            new StringReader("struct_no_prefix sample_s\nstruct pid_s\nfloat output;;\nend_struct\n"
+                + "pid_s motor\npid_s other\nend_struct\n"), captor, "");
+        processor.handleYaml(LiveDataProcessor.getStringObjectMap(new StringReader(yaml)), temp);
+        String log = captor.fileCapture.get(processor.getDataLogFileName()).sb.toString();
+        assertTrue(log.contains("entry = motor_output, \"SCB PID output\""), log);
+        assertTrue(log.contains("entry = other_output, \"other_output\""), log);
+    }
+
+    @Test
     public void sharedDefaultsApplyToEveryEntryAndAllowLocalOverrides(@TempDir Path temp) throws IOException {
         Files.createDirectories(temp.resolve("integration"));
         Files.copy(FIRMWARE.resolve(LiveDataProcessor.SHARED_PREPEND), temp.resolve(LiveDataProcessor.SHARED_PREPEND));

@@ -52,7 +52,7 @@ public class DataLogConsumer implements ConfigurationConsumer {
                 PerFieldWithStructuresIterator.Strategy strategy = new PerFieldWithStructuresIterator.Strategy() {
                     @Override
                     public String process(ReaderState state, ConfigField configField, String variableNamePrefixForEmptyComment, int currentPosition, PerFieldWithStructuresIterator perFieldWithStructuresIterator) {
-                        return handle(configField, variableNamePrefixForEmptyComment, temporaryLineComment, outputNamePrefix, humanNamePrefix);
+                        return handle(state.getVariableRegistry(), configField, variableNamePrefixForEmptyComment, temporaryLineComment, outputNamePrefix, humanNamePrefix);
                     }
 
                     @Override
@@ -82,7 +82,7 @@ public class DataLogConsumer implements ConfigurationConsumer {
         }
     }
 
-    private String handle(ConfigField configField, String variableNamePrefixForEmptyComment, String temporaryLineComment, String outputNamePrefix, String humanNamePrefix) {
+    private String handle(VariableRegistry registry, ConfigField configField, String variableNamePrefixForEmptyComment, String temporaryLineComment, String outputNamePrefix, String humanNamePrefix) {
         // alignment fill and unused fields are not logged, also keeps them away from the name length check
         if (configField.isUnusedField())
             return "";
@@ -102,7 +102,11 @@ public class DataLogConsumer implements ConfigurationConsumer {
             typeString = "int,    \"%d\"";
         }
 
-        String comment = getHumanGaugeName(outputNamePrefix, humanNamePrefix, variableNamePrefixForEmptyComment, configField, "");
+        // A board can label an embedded structure without renaming its output channels.
+        String label = variableNamePrefixForEmptyComment.isEmpty() ? null :
+            registry.get("LOG_PREFIX_" + variableNamePrefixForEmptyComment);
+        String comment = getHumanGaugeName(outputNamePrefix, humanNamePrefix,
+            label == null ? variableNamePrefixForEmptyComment : unquote(label), configField, "");
 
         if (comments.contains(comment))
             throw new IllegalStateException(comment + " already present in the outputs! " + configField);

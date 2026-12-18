@@ -22,6 +22,8 @@ use the module makefile for compiler include paths and source files.
 
 #### Generated configuration layout
 
+**Nested log channel labels:** For nested output channels without comments, `#define LOG_PREFIX_<prefix> "Label "` in the board `prepend.txt` replaces the structure prefix in the TunerStudio log label only: `#define LOG_PREFIX_wastegateDcStatus_ "SCB PID "` turns the label of `wastegateDcStatus_pTerm` into `SCB PID pTerm`. The trailing underscore belongs to the channel prefix and the channel identifier stays unchanged. Regenerate live data with the same board prepend as the main INI.
+
 **Custom gauge lists and shared templates:** `TUNING_SECTION_FILE` overrides the inherited `[Tuning]` layout independently of `GAUGES_DECLARATIONS_FILE`. Hiding menu entries does not remove their page definitions. Guard optional shared gauge references with the matching `ts_show_*` flag in every include (boost curves and secondary panels included); keep `IniReferenceValidator` strict. Adding a declaration cannot repair a reference when `ignore_gauges.txt` subsequently removes that declaration.
 
 For resizable TunerStudio table dialogs using `border` layout, place the main
