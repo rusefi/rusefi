@@ -56,6 +56,8 @@ dependencies {
     api project(':peak-can-basic')
 
     api group: 'com.fazecast', name: 'jSerialComm', version: '2.11.4'
+    // WinUSB is loaded only for Windows x64 candleLight discovery and connections.
+    implementation 'net.java.dev.jna:jna:5.17.0'
     implementation group: 'tel.schich', name: 'javacan-core', version: "$javaCanVersion"
     implementation group: 'tel.schich', name: 'javacan-core', version: "$javaCanVersion", classifier: 'x86_64'
     implementation global_libs.json

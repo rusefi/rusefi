@@ -61,8 +61,9 @@ public class OpenBltAutoJob extends AbstractAutoFlashJob {
             callbacks.firmwareUpdateBlocked("The ECU connection changed before the update. Start a new support session.");
             return false;
         }
-        if (LinkManager.isSlcanPort(context.getPort().port)) {
-            callbacks.logLine("Automatic OpenBLT flashing over SLCAN is not supported.");
+        String port = context.getPort().port;
+        if (LinkManager.isCanPort(port) && !isAutomaticCanPort(port)) {
+            callbacks.logLine("Automatic OpenBLT flashing over " + port + " is not supported.");
             return false;
         }
         if (selection == null) {

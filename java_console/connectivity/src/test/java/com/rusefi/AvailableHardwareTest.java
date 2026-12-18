@@ -72,6 +72,10 @@ public class AvailableHardwareTest {
             Collections.emptyList(), false, false, false, true);
         assertTrue(socketCanOnly.isSocketCanAvailable());
         assertTrue(socketCanOnly.isEmpty(), "a CAN interface without an ECU is not actionable hardware");
+        AvailableHardware candleLightOnly = new AvailableHardware(
+            Collections.emptyList(), false, false, false, false, true);
+        assertTrue(candleLightOnly.isCandleLightAvailable());
+        assertTrue(candleLightOnly.isEmpty(), "a candleLight adapter without an ECU is not actionable hardware");
     }
 
     @Test
@@ -84,5 +88,6 @@ public class AvailableHardwareTest {
         assertNotEquals(base, new AvailableHardware(Collections.singletonList(ECU), false, true, false));
         assertNotEquals(base, new AvailableHardware(Collections.singletonList(ECU), false, false, true));
         assertNotEquals(base, new AvailableHardware(Collections.singletonList(ECU), false, false, false, true));
+        assertNotEquals(base, new AvailableHardware(Collections.singletonList(ECU), false, false, false, false, true));
     }
 }

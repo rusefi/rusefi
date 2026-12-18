@@ -441,6 +441,34 @@ public class SerialPortScannerTest {
     }
 
     @Test
+    public void candleLightAvailabilityFlowsThroughFullAndAdapterSnapshotsAndInvalidation() {
+        String candleLight = LinkManager.CANDLE_LIGHT + ":device";
+        probes.extraNativePorts.put(candleLight, new PortResult(candleLight, SerialPortType.CAN));
+        List<AvailableHardware> adapterSnapshots = new ArrayList<>();
+        scanner.addCanAdapterListener(adapterSnapshots::add);
+        adapterSnapshots.clear();
+
+        scan(false);
+
+        assertTrue(scanner.getCurrentHardware().isCandleLightAvailable());
+        assertFalse(scanner.getCurrentHardware().isPCANConnected(),
+            "candleLight availability must not change the PCAN programming flag");
+        assertTrue(scanner.getCurrentCanAdapterHardware().isCandleLightAvailable());
+        assertEquals(1, adapterSnapshots.size());
+
+        scanner.invalidatePort(candleLight);
+        assertFalse(scanner.getCurrentCanAdapterHardware().isCandleLightAvailable());
+        scan(false);
+        assertTrue(scanner.getCurrentCanAdapterHardware().isCandleLightAvailable());
+
+        probes.extraNativePorts.clear();
+        probes.time += 3_001;
+        scan(false);
+        assertFalse(scanner.getCurrentHardware().isCandleLightAvailable());
+        assertFalse(scanner.getCurrentCanAdapterHardware().isCandleLightAvailable());
+    }
+
+    @Test
     public void socketCanProbeRunsAfterItIsPinnedDuringBlockedPcanProbe() throws Exception {
         probes.pcanResult = new PortResult(LinkManager.PCAN, SerialPortType.CAN);
         probes.pcanProbeEntered = new CountDownLatch(1);

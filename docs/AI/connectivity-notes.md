@@ -45,7 +45,7 @@ change and the scanner emitted no inventory change.
 
 ### CAN adapter discovery
 
-SocketCAN and PCAN availability means the corresponding `IoStream` opened
+SocketCAN, candleLight and PCAN availability means the corresponding `IoStream` opened
 successfully, not merely that the OS exposes a CAN interface. `EcuHardwareProbes`
 publishes that open before sending HELLO and waiting for an ECU signature, since
 the protocol response can time out long after the adapter is usable. A failed
@@ -56,6 +56,13 @@ The availability flags summarize each transport. Connection, pinning, invalidati
 and flashing use the individual endpoint name, including its interface or channel
 suffix. The startup chooser counts responding endpoints just as it does for serial.
 `StartupFrame` schedules those listener updates on Swing's EDT.
+
+On Windows, keep PCAN detection local to the PEAK backend. candleLight uses
+the firmware's WinUSB device interface GUID and interface 0, not a COM port.
+The device instance suffix keeps the probe, live connection and TCP proxy
+on the same endpoint. `PCanIoStream` also wraps non-PEAK `RawCanPort` devices;
+neither its class nor `isNativeCanPort` implies OpenBLT support. Check
+`isAutomaticOpenBltCanPort` for programming eligibility.
 
 The watchdog is the fallback. When the scanner sees the lost port disappear and
 then identifies an ECU on it again, `ConsoleUI.shouldReconnectReturnedPort`

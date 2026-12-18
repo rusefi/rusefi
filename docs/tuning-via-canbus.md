@@ -9,8 +9,8 @@ adapters work, and how the tuner picks the port.
 
 - An ECU running firmware with CAN support. Tuning over CAN is built into every such
   firmware; there is no separate option to turn it on.
-- A CAN adapter on the PC: PEAK PCAN-USB, a Linux SocketCAN interface, or a serial
-  SLCAN (Lawicel) adapter such as CANable or WeAct.
+- A CAN adapter on the PC: PEAK PCAN-USB, candleLight on Windows x64, a Linux
+  SocketCAN interface, or a serial SLCAN (Lawicel) adapter such as CANable or WeAct.
 - Correct bus wiring: CAN-H to CAN-H, CAN-L to CAN-L, common ground, and 120 Ohm
   termination at both ends of the bus.
 
@@ -19,16 +19,16 @@ adapters work, and how the tuner picks the port.
 A fresh rusEFI tune is ready for CAN tuning. If the tune was modified, check these
 settings (TunerStudio/tuner dialog names in quotes):
 
-| Setting | Required value | Notes |
+| Setting | Recommended value | Notes |
 |---|---|---|
-| "CAN read enabled" (`canReadEnabled`) | enable | Default. Change needs a power cycle. |
-| "CAN write enabled" (`canWriteEnabled`) | enable | Default. Change needs a power cycle. |
-| Primary CAN "Bitrate" (`canBaudRate`) | 500kbps | Default. The tuner always uses 500 kbit/s on PCAN and SLCAN. |
+| "CAN read enabled" (`canReadEnabled`) | enable | Required to receive tuning requests. Change needs a power cycle. |
+| "CAN write enabled" (`canWriteEnabled`) | enable | Disabling this setting stops periodic broadcasts and causes a startup warning, but ISO-TP replies still work. |
+| Primary CAN "Bitrate" (`canBaudRate`) | 500kbps | Default. The tuner uses 500 kbit/s on PCAN, Windows candleLight and SLCAN. |
 | CAN "RX pin" / "TX pin" | board default | Only shown on boards with configurable CAN pins. |
 | Listen mode (`can1ListenMode`) | no | A listen-only ECU cannot answer. |
 
-The initial configuration has to be done over USB: if the ECU bitrate or the CAN
-enable bits are wrong, the tuner cannot reach the ECU over CAN to fix them.
+If CAN reception is disabled, the ECU is listen-only, or the adapter cannot match
+the ECU bitrate, use USB to correct the settings first.
 
 ### Bus and CAN IDs
 
@@ -61,6 +61,7 @@ Which CAN transports are scanned:
 | Transport | Scanned when | Port name in the Device list | Bitrate |
 |---|---|---|---|
 | PCAN | Windows with the PEAK driver installed, or macOS with the PCBUSB library. Each attached USB channel. | `PCAN` for channel 1, otherwise e.g. `PCAN:PCAN_USBBUS2` | 500 kbit/s, fixed |
+| candleLight | Windows x64 with one WinUSB adapter. Supports tuning and the [TunerStudio proxy](#tunerstudio-through-the-can-proxy), not OpenBLT updates. | `candleLight:<device>` | 500 kbit/s, fixed |
 | SocketCAN | Linux. All CAN interfaces, or only the one named by `-DCAN_DEVICE_NAME=can1`. | `SocketCAN` for the default or explicitly configured interface, otherwise e.g. `SocketCAN:can1` | Whatever the interface is configured for |
 | SLCAN | Only when the bundle sets `use_canbus_connector=true` in `shared_io.properties`. | `SLCAN:<serial port>` | 500 kbit/s, fixed |
 
@@ -99,6 +100,13 @@ depends on how long a complete set of replies takes.
 
 ## Step by step
 
+### Windows with candleLight
+
+1. Plug in one candleLight adapter. Windows normally loads WinUSB automatically.
+2. Close other CAN tools and connect the adapter to the ECU's 500 kbit/s CAN bus.
+3. Power the ECU and start the tuner. If prompted, select `candleLight:<device>`
+   and click **Connect**.
+
 ### Windows with PCAN-USB
 
 1. Install the PEAK driver and plug in the adapter.
@@ -106,9 +114,24 @@ depends on how long a complete set of replies takes.
 3. Power the ECU and start the tuner. `PCAN` appears in the Device list once the ECU
    answers; with USB unplugged it connects by itself.
 
+### Switch a CANable from PCAN firmware to candleLight
+
+These steps are for CANable adapters running PCAN-compatible firmware, not
+genuine PEAK PCAN-USB devices.
+
+1. Open the [CANable Updater](https://canable.io/updater/) in Chrome. Select
+   your exact board. If it isn't listed, stop.
+2. Unplug the adapter, set its **BOOT** jumper or hold its **BOOT** button,
+   then plug it back in to enter DFU mode.
+3. Select **candlelight**, click **Connect and Update**, and choose
+   **STM32 BOOTLOADER**. Wait for the update to finish.
+4. Unplug the adapter, return **BOOT** to normal and reconnect it. Follow
+   [Windows with candleLight](#windows-with-candlelight).
+
 ### Linux with SocketCAN
 
-Bring the interface up at the ECU bitrate before starting the tuner:
+For candleLight the kernel's `gs_usb` driver provides a CAN interface directly,
+without `slcand`. Bring the interface up at the ECU bitrate before starting the tuner:
 
 ```bash
 sudo ip link set can0 down
@@ -144,6 +167,11 @@ while the ECU is connected through a CAN adapter.
 - **`Cannot find device "can0"` / `Network is down`**: the SocketCAN interface does not
   exist or is not `UP`; see the commands above.
 - **PCAN never appears**: check the PEAK driver and whether another program holds the channel.
+- **candleLight never appears on Windows**: use 64-bit Java and a single-channel
+  [candleLight](https://github.com/candle-usb/candleLight_fw) adapter with a 48 MHz CAN clock.
+  In Device Manager, check that `VID_1D50&PID_606F&MI_00` uses `WinUSB.sys`.
+- **Detected candleLight: scanning for ECU**: the adapter opened but the ECU hasn't
+  replied. Check ECU power, CAN wiring, termination and bitrate.
 - **Connects, then times out while reading or burning the tune**: frames are being lost
   on long multi-frame transfers. Bundles can pace the transfer in
   `shared_io.properties`:
@@ -155,7 +183,7 @@ while the ECU is connected through a CAN adapter.
 - **Check what the tuner opened**: every time a CAN adapter is opened, the tuner log
   has a line naming the transport and the IDs in use, for example
   `CAN tuning stream opened on PCAN PCAN_USBBUS1 at 500 kbit/s: tuner TX (to ECU) SID 0x710, tuner RX (from ECU) SID 0x720`.
-  SLCAN and SocketCAN report their serial port or interface name the same way. If the
+  candleLight, SLCAN and SocketCAN report their device or interface name the same way. If the
   adapter cannot be opened the log has `Error initializing <transport>: <reason>`.
 - **Not sure the ECU is alive on the bus, or which tuning IDs it uses**: turn on
   "Board state broadcast" (`enableExtendedCanBroadcast`) over USB and watch the bus

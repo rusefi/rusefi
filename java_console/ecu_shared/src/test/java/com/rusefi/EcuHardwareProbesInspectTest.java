@@ -131,7 +131,7 @@ public class EcuHardwareProbesInspectTest {
 
     @Test
     public void qualifiedNativeProbeUsesAndReportsTheExactEndpoint() {
-        for (String port : Arrays.asList("SocketCAN:can1", "PCAN:PCAN_USBBUS2")) {
+        for (String port : Arrays.asList("SocketCAN:can1", "PCAN:PCAN_USBBUS2", "candleLight:demo")) {
             FakeCanProbe probe = new FakeCanProbe();
             probe.signature = "rusEFI master.2026.09.02.test.123456";
             assertEquals(new PortResult(port, SerialPortType.Ecu), EcuHardwareProbes.inspectCan(port, probe, () -> {}));

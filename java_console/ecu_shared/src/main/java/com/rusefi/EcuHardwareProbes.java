@@ -2,7 +2,6 @@ package com.rusefi;
 
 import com.devexperts.logging.Logging;
 import com.rusefi.autodetect.SerialAutoChecker;
-import com.rusefi.core.OsUtil;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
@@ -124,10 +123,7 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
 
     @Override
     public Collection<String> listNativeCanPorts() {
-        if (OsUtil.isWindows() && !MaintenanceUtil.detectPcan(UpdateOperationCallbacks.DUMMY)) {
-            return java.util.Collections.emptyList();
-        }
-        return NativeCanPorts.listPorts();
+        return NativeCanPorts.listPorts(() -> MaintenanceUtil.detectPcan(UpdateOperationCallbacks.DUMMY));
     }
 
     @Override

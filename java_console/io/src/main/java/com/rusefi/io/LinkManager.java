@@ -45,6 +45,7 @@ import static com.devexperts.logging.Logging.getLogging;
 public class LinkManager implements Closeable {
     private static final Logging log = getLogging(LinkManager.class);
     public static final String PCAN = "PCAN";
+    public static final String CANDLE_LIGHT = "candleLight";
     public static final String SLCAN_PREFIX = "SLCAN:";
     public static final String SOCKET_CAN = "SocketCAN";
     // Synthetic marker for a board in the STM32 built-in bootloader (DFU). Not a real serial port —
@@ -724,20 +725,21 @@ public class LinkManager implements Closeable {
         return matchesNativePort(port, PCAN);
     }
 
+    public static boolean isCandleLightPort(String port) {
+        return matchesNativePort(port, CANDLE_LIGHT);
+    }
+
     public static boolean isNativeCanPort(String port) {
-        return isPcanPort(port) || isSocketCan(port);
+        return isPcanPort(port) || isSocketCan(port) || isCandleLightPort(port);
     }
 
     public static boolean isCanPort(String port) {
         return isNativeCanPort(port) || isSlcanPort(port);
     }
 
-    /**
-     * CAN transports over which automatic OpenBLT flashing is supported. SLCAN is deliberately
-     * excluded: automatic OpenBLT flashing over SLCAN is not supported (see OpenBltAutoJob).
-     */
+    /** Only qualified programming transports, independent of tuning support. */
     public static boolean isAutomaticOpenBltCanPort(String port) {
-        return isNativeCanPort(port);
+        return isPcanPort(port) || isSocketCan(port);
     }
 
     public static boolean isSlcanPort(String port) {
@@ -793,9 +795,8 @@ public class LinkManager implements Closeable {
         log.info("restart: closing current connection");
         close(); // Explicitly kill the connection (call connectors destructor??????)
 
-        // SocketCAN is a named transport rather than an OS serial port. Avoid serial enumeration and
-        // let its stream factory decide whether the configured CAN interface is available again.
-        final Set<String> ports = isSocketCan(lastTriedPort) ? Collections.emptySet() : getCommPorts();
+        // Native CAN endpoints are reopened by their stream factory, not found in the COM list.
+        final Set<String> ports = isNativeCanPort(lastTriedPort) ? Collections.emptySet() : getCommPorts();
         final boolean isPortAvailableAgain = isPortAvailableForReconnect(lastTriedPort, ports);
         log.info("restart isPortAvailableAgain=" + isPortAvailableAgain + " port=" + lastTriedPort);
         if (isPortAvailableAgain) {

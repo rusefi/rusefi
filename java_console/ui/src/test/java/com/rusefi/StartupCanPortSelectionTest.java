@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -17,7 +18,21 @@ class StartupCanPortSelectionTest {
         assertSelection("PCAN", "SocketCAN");
         assertSelection("SLCAN:COM1", "PCAN");
         assertSelection("SocketCAN", "SLCAN:COM2");
+        assertSelection("candleLight:device1", "candleLight:device2");
+        assertSelection("candleLight:device1", "PCAN");
         assertSelection("COM1", "SocketCAN:can1");
+    }
+
+    @Test
+    void candleLightAdapterStatusDistinguishesNoReplyFromDetectedEcu() {
+        AvailableHardware noReply = new AvailableHardware(Arrays.asList(), false, false,
+            false, false, true);
+        assertEquals("Detected candleLight: scanning for ECU", StartupFrame.canAdapterStatusText(noReply));
+
+        AvailableHardware ecuReplied = new AvailableHardware(
+            Arrays.asList(new PortResult("candleLight:device", SerialPortType.Ecu)),
+            false, false, false, false, true);
+        assertNull(StartupFrame.canAdapterStatusText(ecuReplied));
     }
 
     private void assertSelection(String first, String second) {
