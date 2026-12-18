@@ -149,7 +149,7 @@ class TuningTableTypedEntryTest {
         return result;
     }
 
-    private static IniFileModel readIni() {
+    static IniFileModel readIni() {
         String text = "[Constants]\n"
             + "signature = \"typed-entry-test\"\n"
             + "nPages = 1\npageSize = 8\npageReadCommand = \"r\"\nochBlockSize = 0\npage = 1\n"

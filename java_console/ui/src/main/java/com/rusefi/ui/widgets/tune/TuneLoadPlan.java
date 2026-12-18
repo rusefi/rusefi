@@ -92,13 +92,24 @@ final class TuneLoadPlan {
      */
     Map<Integer, ConfigurationImage> select(Set<Change> selected,
                                             Map<Integer, ConfigurationImage> destination) {
+        return select(selected, destination, false);
+    }
+
+    /** Copies edits only where the destination still holds the corresponding original value. */
+    Map<Integer, ConfigurationImage> selectMatching(Map<Integer, ConfigurationImage> destination) {
+        return select(Set.copyOf(changes), destination, true);
+    }
+
+    private Map<Integer, ConfigurationImage> select(Set<Change> selected,
+                                                     Map<Integer, ConfigurationImage> destination, boolean matchingOnly) {
         Map<Integer, ConfigurationImage> result = copyMap(destination);
         for (Change change : selected) {
             for (FieldChange detail : change.fields) {
-                ConfigurationImage from = incoming.get(detail.field.getPageIndex());
-                ConfigurationImage to = result.get(detail.field.getPageIndex());
-                ConfigurationImage original = current.get(detail.field.getPageIndex());
-                copyValue(detail.field, from, original, to);
+                int page = detail.field.getPageIndex();
+                UnburnedChanges mismatch = matchingOnly
+                    ? UnburnedChanges.onPage(destination.get(page), current.get(page), page)
+                    : UnburnedChanges.none();
+                copyValue(detail.field, incoming.get(page), current.get(page), result.get(page), mismatch);
             }
         }
         return result;
@@ -279,7 +290,7 @@ final class TuneLoadPlan {
     }
 
     private static void copyValue(IniField field, ConfigurationImage from, ConfigurationImage original,
-                                  ConfigurationImage to) {
+                                  ConfigurationImage to, UnburnedChanges mismatch) {
         if (field instanceof ArrayIniField) {
             ArrayIniField array = (ArrayIniField) field;
             UnburnedChanges raw = UnburnedChanges.onPage(from, original, field.getPageIndex());
@@ -287,14 +298,16 @@ final class TuneLoadPlan {
             for (int row = 0; row < array.getRows(); row++) {
                 for (int col = 0; col < array.getCols(); col++) {
                     int offset = array.getOffset(row, col);
-                    if (raw.isCellChanged(array, row, col)) {
+                    if (raw.isCellChanged(array, row, col) && !mismatch.isCellChanged(array, row, col)) {
                         System.arraycopy(from.getContent(), offset, to.getContent(), offset, size);
                     }
                 }
             }
             return;
         }
-        UnburnedChanges.onPage(to, from, field.getPageIndex()).copyField(field);
+        if (!mismatch.isChanged(field)) {
+            UnburnedChanges.onPage(to, from, field.getPageIndex()).copyField(field);
+        }
     }
 
     private static List<Change> group(IniFileModel ini, List<FieldChange> fields, Map<String, String> displayNames,
@@ -726,6 +739,33 @@ final class TuneLoadPlan {
             this.tables = tables;
         }
         String label() { return label; }
+        boolean includes(String name) {
+            return fields.stream().anyMatch(f -> f.field.getName().equals(name));
+        }
+
+        String originalValueHint(TuneLoadPlan edits) {
+            String fallback = "Check this group before applying.";
+            if (isLua() || fields.size() != 1 || fields.get(0).details.size() != 1) {
+                return fallback;
+            }
+            FieldChange changed = fields.get(0);
+            String name = changed.details.get(0).label();
+            return edits.changes.stream().flatMap(edit -> edit.fields.stream())
+                .filter(original -> changed.field.getName().equals(original.field.getName()))
+                .flatMap(original -> original.details.stream())
+                .filter(detail -> name.equals(detail.label()))
+                .map(detail -> "Original " + name + ": " + detail.current()).findFirst().orElse(fallback);
+        }
+
+        boolean differsBetween(Map<Integer, ConfigurationImage> first, Map<Integer, ConfigurationImage> second) {
+            for (FieldChange change : fields) {
+                int page = change.field.getPageIndex();
+                if (UnburnedChanges.onPage(first.get(page), second.get(page), page).isChanged(change.field)) {
+                    return true;
+                }
+            }
+            return false;
+        }
         String current() { return summary(true); }
         String incoming() { return summary(false); }
         private String summary(boolean before) {

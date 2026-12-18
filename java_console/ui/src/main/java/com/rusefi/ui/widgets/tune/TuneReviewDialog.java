@@ -1,5 +1,7 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.formdev.flatlaf.FlatClientProperties;
+import com.rusefi.ui.util.WrapLayout;
 import com.rusefi.ui.widgets.ConsoleFonts;
 
 import javax.swing.BorderFactory;
@@ -15,10 +17,12 @@ import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.BorderLayout;
@@ -27,13 +31,17 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.HierarchyEvent;
 import java.awt.geom.Path2D;
 import java.util.LinkedHashSet;
@@ -49,6 +57,7 @@ final class TuneReviewDialog {
     }
 
     static final class Decision {
+        static final Decision USE_ECU = new Decision(Set.of(), false);
         final Set<TuneLoadPlan.Change> selected;
         final boolean burn;
 
@@ -65,28 +74,35 @@ final class TuneReviewDialog {
 
     static void show(String fileName, TuneLoadPlan plan, boolean connected, boolean restoring, Function<JComponent, Runnable> host,
                      CompletableFuture<Decision> decision) {
-        show(fileName, plan, connected, restoring, host, decision, null);
+        show(fileName, plan, connected, restoring, null, host, decision, null);
     }
 
     static void showPendingRemoteTune(TuneLoadPlan plan, Function<JComponent, Runnable> host,
                                       CompletableFuture<Decision> decision, Consumer<Consumer<Boolean>> onApplyEnabled) {
-        show("Pending remote tune changes", plan, true, false, host, decision, onApplyEnabled);
+        show("Pending remote tune changes", plan, true, false, null, host, decision, onApplyEnabled);
     }
 
-    private static void show(String fileName, TuneLoadPlan plan, boolean connected, boolean restoring,
+    static void showReconnect(TuneReconnectPlan plan, Function<JComponent, Runnable> host,
+                              CompletableFuture<Decision> decision, Consumer<Consumer<Boolean>> onApplyEnabled) {
+        show("Review local tune edits", plan.review, true, false, plan, host, decision, onApplyEnabled);
+    }
+
+    private static void show(String fileName, TuneLoadPlan plan, boolean connected, boolean restoring, TuneReconnectPlan recovery,
                              Function<JComponent, Runnable> host, CompletableFuture<Decision> decision,
                              Consumer<Consumer<Boolean>> onApplyEnabled) {
         if (decision.isDone()) {
             return;
         }
-        Review review = new Review(plan.changes(), plan.warnings(), connected, restoring, onApplyEnabled != null);
+        boolean reconnect = recovery != null;
+        Review review = new Review(plan.changes(), reconnect ? recovery.notices : plan.warnings(), connected, restoring,
+            onApplyEnabled != null && !reconnect, recovery);
         review.onDecision = decision::complete;
         if (onApplyEnabled != null) {
             onApplyEnabled.accept(review::setApplyAllowed);
         }
         JPanel card = new JPanel(new BorderLayout(0, 4));
         TuningStyle.styleCard(card, 0, 0);
-        JLabel title = new JLabel((restoring ? "Review restore point: " : "Review tune: ") + fileName);
+        JLabel title = new JLabel(reconnect ? fileName : (restoring ? "Review restore point: " : "Review tune: ") + fileName);
         title.setFont(title.getFont().deriveFont(Font.BOLD));
         title.setBorder(BorderFactory.createEmptyBorder(10, 10, 0, 10));
         card.add(title, BorderLayout.NORTH);
@@ -95,9 +111,18 @@ final class TuneReviewDialog {
         JPanel modal = new JPanel(null) {
             @Override
             public void doLayout() {
-                int width = (int) Math.round(getWidth() * 0.8);
                 int margin = Math.min(24, getHeight() / 20);
-                card.setBounds((getWidth() - width) / 2, margin, width, getHeight() - 2 * margin);
+                int width = (int) Math.round(getWidth() * 0.8);
+                int height = getHeight() - 2 * margin;
+                if (review.single) {
+                    Dimension preferred = card.getPreferredSize();
+                    width = Math.min(Math.max(0, getWidth() - 2 * margin), Math.max(560, preferred.width));
+                    // A horizontal scrollbar on a wide grid should not hide its last row.
+                    int scrollHeight = width < preferred.width && !plan.changes().get(0).tables.isEmpty()
+                        ? UIManager.getInt("ScrollBar.width") : 0;
+                    height = Math.min(height, preferred.height + scrollHeight);
+                }
+                card.setBounds((getWidth() - width) / 2, (getHeight() - height) / 2, width, height);
             }
         };
         modal.add(card);
@@ -144,15 +169,17 @@ final class TuneReviewDialog {
         private final List<TuneLoadPlan.Change> changes;
         private final boolean[] selected;
         final JPanel content = new JPanel(new BorderLayout(8, 8));
-        private final JTable changeTable;
+        private final boolean single;
+        private JTable changeTable;
         private final JLabel previewTitle = new JLabel("Select a changed setting to review it.");
         private final JPanel preview = new JPanel(new BorderLayout(6, 6));
         private final JButton apply = new JButton();
         private final JButton applyAndBurn = new JButton("Apply and Burn");
         private JCheckBox selectAll;
         private final JButton cancel = new JButton();
-        private final JLabel partialSelection = new JLabel("<html><b>New</b> shows the full incoming tune. "
-            + "If you skip unit or axis settings, the selected values may be interpreted differently.</html>");
+        private final JLabel partialSelection;
+        private final String previousTitle;
+        private final String incomingTitle;
         private Consumer<Decision> onDecision = result -> { };
         private boolean applyAllowed = true;
 
@@ -166,20 +193,54 @@ final class TuneReviewDialog {
 
         Review(List<TuneLoadPlan.Change> changes, List<String> warnings, boolean connected, boolean restoring,
                boolean resending) {
+            this(changes, warnings, connected, restoring, resending, null);
+        }
+
+        private Review(List<TuneLoadPlan.Change> changes, List<String> warnings, boolean connected, boolean restoring,
+                       boolean resending, TuneReconnectPlan recovery) {
             this.changes = changes;
+            // A linked table or curve is one choice, regardless of its changed cells or axes.
+            single = changes.size() == 1;
+            boolean reconnect = recovery != null;
+            previousTitle = reconnect ? "ECU RAM" : "Previous";
+            incomingTitle = reconnect ? "With local edits" : "New";
+            partialSelection = new JLabel("<html><b>" + incomingTitle + "</b> shows "
+                + (reconnect ? "all proposed changes. " : "the full incoming tune. ")
+                + "If you skip unit or axis settings, the selected values may be interpreted differently.</html>");
             selected = new boolean[changes.size()];
             for (int i = 0; i < selected.length; i++) {
-                selected[i] = true;
+                selected[i] = !reconnect || !recovery.conflicts.contains(changes.get(i));
             }
 
             content.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
             JPanel heading = new JPanel(new BorderLayout(4, 4));
-            heading.add(new JLabel(changes.isEmpty()
+            if (single) {
+                TuneLoadPlan.Change change = changes.get(0);
+                JCheckBox include = new JCheckBox(change.label(), selected[0]);
+                include.setFont(include.getFont().deriveFont(Font.BOLD));
+                include.setToolTipText(change.label());
+                include.addActionListener(e -> {
+                    selected[0] = include.isSelected();
+                    updateApply();
+                });
+                JPanel summary = new JPanel(new BorderLayout(8, 0));
+                summary.add(include, BorderLayout.CENTER);
+                int count = change.details().size();
+                JLabel totals = new JLabel(count == 1 ? "1 change" : "1 change · " + count + " values");
+                totals.setForeground(TuningStyle.muted());
+                summary.add(totals, BorderLayout.EAST);
+                heading.add(summary, BorderLayout.NORTH);
+                content.add(previewFor(change), BorderLayout.CENTER);
+            } else {
+                heading.add(new JLabel(changes.isEmpty()
                     ? "<html><b>No valid tune differences to apply.</b></html>"
                     : connected
                          ? "<html><b>Review tune changes</b> — choose which settings to apply to the ECU.</html>"
                          : "<html><b>Review tune changes</b> — choose which settings to keep in the offline tune.</html>"),
                     BorderLayout.NORTH);
+                heading.add(partialSelection, BorderLayout.SOUTH);
+                content.add(changeBrowser(), BorderLayout.CENTER);
+            }
             if (!warnings.isEmpty()) {
                 JTextArea warningText = new JTextArea(String.join("\n", warnings));
                 warningText.setEditable(false);
@@ -187,12 +248,68 @@ final class TuneReviewDialog {
                 warningText.setWrapStyleWord(true);
                 warningText.setBorder(BorderFactory.createTitledBorder("Warnings"));
                 JScrollPane warningScroll = new JScrollPane(warningText);
-                warningScroll.setPreferredSize(new Dimension(600, 100));
+                warningScroll.setPreferredSize(new Dimension(600, single && warnings.size() == 1
+                    ? 2 * warningText.getFontMetrics(warningText.getFont()).getHeight() + 32 : 100));
                 heading.add(warningScroll, BorderLayout.CENTER);
             }
-            heading.add(partialSelection, BorderLayout.SOUTH);
             content.add(heading, BorderLayout.NORTH);
+            JPanel actions = new JPanel(new BorderLayout(8, 6));
+            String separator = single ? "<br>" : " ";
+            String caution;
+            if (reconnect) {
+                caution = single ? "<b>RAM only.</b> Burn separately to keep changes after power off."
+                    : "Unchecked settings keep their ECU values. Burn separately to save changes after power off.";
+                if (!recovery.review.warnings().isEmpty()) {
+                    caution += separator + "Applying keeps the original local tune as a restore point.";
+                } else if (!single) {
+                    caution += " Choose Keep Local to save a copy first.";
+                }
+            } else if (resending) {
+                caution = "Re-sending requires tuning access and writes to ECU RAM only.";
+            } else if (restoring) {
+                caution = "Restoring is one undoable edit. No changes are burned or saved to disk.";
+            } else if (connected) {
+                caution = "Apply to RAM is temporary." + separator
+                    + "Apply and Burn saves the affected pages, including other edits in ECU RAM.";
+            } else {
+                caution = "Changes are made to the offline tune only.";
+            }
+            if (connected) {
+                caution += separator + "If the engine is running, applying tune changes may affect operation.";
+            }
+            actions.add(new JLabel("<html>" + caution + "</html>"), BorderLayout.CENTER);
+            JPanel buttons = new JPanel(new WrapLayout(FlowLayout.RIGHT, 6, 4));
+            cancel.setText(reconnect ? "Keep Local" : changes.isEmpty() ? "Close" : "Cancel");
+            apply.setText(resending ? "Re-send selected to ECU RAM"
+                : restoring ? "Restore selected as changes" : connected ? "Apply selected to ECU RAM" : "Apply selected offline");
+            if (single) {
+                apply.putClientProperty(FlatClientProperties.STYLE_CLASS, "primary");
+            }
+            apply.setToolTipText(restoring ? "Restore only the selected settings without burning or saving."
+                : connected
+                    ? "Apply selected tune changes to ECU RAM. Burn/save is a separate action."
+                    : "Accept selected tune changes for offline handling; no ECU is connected.");
+            apply.addActionListener(e -> accept(false));
+            applyAndBurn.setToolTipText("Apply selected changes and save the affected ECU pages to flash.");
+            applyAndBurn.addActionListener(e -> accept(true));
+            cancel.addActionListener(e -> onDecision.accept(null));
+            buttons.add(cancel);
+            if (reconnect) {
+                JButton useEcu = new JButton("Use ECU Tune");
+                useEcu.setToolTipText("Replace the local working tune with what is in ECU RAM without writing to the ECU.");
+                useEcu.addActionListener(e -> onDecision.accept(Decision.USE_ECU));
+                buttons.add(useEcu);
+            }
+            buttons.add(apply);
+            if (connected && !restoring && !resending && !reconnect) {
+                buttons.add(applyAndBurn);
+            }
+            actions.add(buttons, single ? BorderLayout.SOUTH : BorderLayout.EAST);
+            content.add(actions, BorderLayout.SOUTH);
+            updateApply();
+        }
 
+        private JSplitPane changeBrowser() {
             changeTable = new JTable(new ChangeTableModel());
             changeTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             changeTable.setFillsViewportHeight(true);
@@ -231,44 +348,14 @@ final class TuneReviewDialog {
             preview.add(previewTitle, BorderLayout.NORTH);
             JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, listPanel, preview);
             split.setDividerLocation(300);
-            content.add(split, BorderLayout.CENTER);
-
-            JPanel actions = new JPanel(new BorderLayout(8, 0));
-            String caution = resending ? "Re-sending requires tuning access and writes to ECU RAM only."
-                    : restoring ? "Restoring is one undoable edit. No changes are burned or saved to disk."
-                    : connected
-                    ? "Apply to RAM is temporary. Apply and Burn saves the affected pages, including any edits already in ECU RAM on those pages."
-                    : "Changes are made to the offline tune only.";
-            String runningWarning = " If the engine is running, applying tune changes may affect operation.";
-            actions.add(new JLabel("<html>" + caution + (connected ? runningWarning : "") + "</html>"),
-                    BorderLayout.CENTER);
-            JPanel buttons = new JPanel();
-            cancel.setText(changes.isEmpty() ? "Close" : "Cancel");
-            apply.setText(resending ? "Re-send selected to ECU RAM"
-                : restoring ? "Restore selected as changes" : connected ? "Apply selected to ECU RAM" : "Apply selected offline");
-            apply.setToolTipText(restoring ? "Restore only the selected settings without burning or saving."
-                : connected
-                    ? "Apply selected tune changes to ECU RAM. Burn/save is a separate action."
-                    : "Accept selected tune changes for offline handling; no ECU is connected.");
-            apply.addActionListener(e -> accept(false));
-            applyAndBurn.setToolTipText("Apply selected changes and save the affected ECU pages to flash.");
-            applyAndBurn.addActionListener(e -> accept(true));
-            cancel.addActionListener(e -> onDecision.accept(null));
-            buttons.add(cancel);
-            buttons.add(apply);
-            if (connected && !restoring && !resending) {
-                buttons.add(applyAndBurn);
-            }
-            actions.add(buttons, BorderLayout.EAST);
-            content.add(actions, BorderLayout.SOUTH);
-            updateApply();
+            return split;
         }
 
         private void accept(boolean burn) {
             if (!applyAllowed) {
                 return;
             }
-            if (changeTable.isEditing() && !changeTable.getCellEditor().stopCellEditing()) {
+            if (changeTable != null && changeTable.isEditing() && !changeTable.getCellEditor().stopCellEditing()) {
                 return;
             }
             Set<TuneLoadPlan.Change> picked = new LinkedHashSet<>();
@@ -286,20 +373,49 @@ final class TuneReviewDialog {
             preview.removeAll();
             previewTitle.setText(change.label());
             preview.add(previewTitle, BorderLayout.NORTH);
-            if (change.isLua() && change.tables.isEmpty() && change.settings().isEmpty()) {
-                preview.add(luaPreview(change), BorderLayout.CENTER);
-            } else if (!change.tables.isEmpty() || change.isLua()) {
-                preview.add(tablePreview(change), BorderLayout.CENTER);
-            } else {
-                preview.add(settingPreview(change.details()), BorderLayout.CENTER);
-            }
+            preview.add(previewFor(change), BorderLayout.CENTER);
             preview.revalidate();
             preview.repaint();
         }
 
-        private static Component settingPreview(List<TuneLoadPlan.Detail> changed) {
+        private Component previewFor(TuneLoadPlan.Change change) {
+            if (change.isLua() && change.tables.isEmpty() && change.settings().isEmpty()) {
+                return luaPreview(change);
+            }
+            if (!change.tables.isEmpty() || change.isLua()) {
+                return tablePreview(change);
+            }
+            List<TuneLoadPlan.Detail> details = change.details();
+            if (single && details.size() == 1) {
+                TuneLoadPlan.Detail detail = details.get(0);
+                JPanel values = new JPanel(new GridLayout(1, 2, 10, 0));
+                values.add(valuePanel(previousTitle, detail.current()));
+                values.add(valuePanel(incomingTitle, detail.incoming()));
+                return values;
+            }
+            return settingPreview(details);
+        }
+
+        private static JPanel valuePanel(String title, String value) {
+            JPanel panel = new JPanel(new BorderLayout(0, 4));
+            TuningStyle.styleSection(panel, 10, 12);
+            JLabel caption = new JLabel(title);
+            caption.setForeground(TuningStyle.muted());
+            JTextField text = new JTextField(value.isEmpty() ? "(empty)" : value, 16);
+            text.setEditable(false);
+            text.setBorder(null);
+            text.setOpaque(false);
+            text.setFont(text.getFont().deriveFont(value.isEmpty() ? Font.ITALIC : Font.BOLD));
+            text.setCaretPosition(0);
+            caption.setLabelFor(text);
+            panel.add(caption, BorderLayout.NORTH);
+            panel.add(text, BorderLayout.CENTER);
+            return panel;
+        }
+
+        private Component settingPreview(List<TuneLoadPlan.Detail> changed) {
             JTable table = new JTable(new AbstractTableModel() {
-                private final String[] columns = {"Setting", "Previous", "New"};
+                private final String[] columns = {"Setting", previousTitle, incomingTitle};
 
                 @Override
                 public int getRowCount() {
@@ -327,10 +443,13 @@ final class TuneReviewDialog {
             });
             table.setAutoCreateRowSorter(true);
             table.setFillsViewportHeight(true);
+            if (single) {
+                table.setPreferredScrollableViewportSize(new Dimension(560, table.getRowHeight() * table.getRowCount()));
+            }
             return new JScrollPane(table);
         }
 
-        private static Component tablePreview(TuneLoadPlan.Change change) {
+        private Component tablePreview(TuneLoadPlan.Change change) {
             List<TuneLoadPlan.Detail> settings = change.settings();
             if (change.tables.size() == 1 && settings.isEmpty() && !change.isLua()) {
                 return comparisonPanel(change.tables.get(0));
@@ -346,10 +465,11 @@ final class TuneReviewDialog {
             return tables;
         }
 
-        private static Component comparisonPanel(TuneLoadPlan.TableComparison comparison) {
+        private Component comparisonPanel(TuneLoadPlan.TableComparison comparison) {
             JTable previous = valueGrid(comparison, comparison.previous);
             JTable incoming = valueGrid(comparison, comparison.incoming);
             FontMetrics metrics = previous.getFontMetrics(previous.getFont().deriveFont(Font.BOLD));
+            int gridWidth = 0;
             for (int col = 0; col < previous.getColumnCount(); col++) {
                 int width = 64;
                 for (int row = 0; row < comparison.previous.length; row++) {
@@ -359,14 +479,30 @@ final class TuneReviewDialog {
                 }
                 previous.getColumnModel().getColumn(col).setPreferredWidth(width);
                 incoming.getColumnModel().getColumn(col).setPreferredWidth(width);
+                gridWidth += width;
+            }
+            if (single) {
+                Dimension size = new Dimension(gridWidth, previous.getRowHeight() * previous.getRowCount());
+                previous.setPreferredScrollableViewportSize(size);
+                incoming.setPreferredScrollableViewportSize(size);
             }
             JScrollPane previousScroll = new JScrollPane(previous);
             JScrollPane incomingScroll = new JScrollPane(incoming);
             syncScrollbars(previousScroll.getHorizontalScrollBar(), incomingScroll.getHorizontalScrollBar());
             syncScrollbars(previousScroll.getVerticalScrollBar(), incomingScroll.getVerticalScrollBar());
+            if (single) {
+                // Wait for both synchronized viewports to be laid out, then leave scrolling to the user.
+                incomingScroll.getViewport().addComponentListener(new ComponentAdapter() {
+                    @Override
+                    public void componentResized(ComponentEvent event) {
+                        event.getComponent().removeComponentListener(this);
+                        revealFirstChange(incoming, comparison);
+                    }
+                });
+            }
             JSplitPane tables = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
-                titled(withUnits("Previous", comparison.previousUnits), previousScroll),
-                titled(withUnits("New", comparison.incomingUnits), incomingScroll));
+                titled(withUnits(previousTitle, comparison.previousUnits), previousScroll),
+                titled(withUnits(incomingTitle, comparison.incomingUnits), incomingScroll));
             tables.setResizeWeight(0.5);
             JPanel tablePanel = new JPanel(new BorderLayout(0, 4));
             if (comparison.omittedSeries) {
@@ -391,6 +527,18 @@ final class TuneReviewDialog {
             JSplitPane curve = new JSplitPane(JSplitPane.VERTICAL_SPLIT, plot, tablePanel);
             curve.setResizeWeight(0.6);
             return curve;
+        }
+
+        private static void revealFirstChange(JTable grid, TuneLoadPlan.TableComparison comparison) {
+            for (int row = 0; row < comparison.previous.length; row++) {
+                for (int col = 0; col < grid.getColumnCount(); col++) {
+                    if (comparison.isChanged(row, col)) {
+                        // Row zero is the column header (a changed axis breakpoint).
+                        grid.scrollRectToVisible(grid.getCellRect(Math.max(0, row - 1), col, true));
+                        return;
+                    }
+                }
+            }
         }
 
         private static String withUnits(String label, String units) {
@@ -448,14 +596,14 @@ final class TuneReviewDialog {
             return grid;
         }
 
-        private static Component luaPreview(TuneLoadPlan.Change change) {
+        private Component luaPreview(TuneLoadPlan.Change change) {
             JTextArea current = luaText(change.current());
             JTextArea incoming = luaText(change.incoming());
             JScrollPane currentScroll = numbered(current);
             JScrollPane incomingScroll = numbered(incoming);
             syncScrollbars(currentScroll.getVerticalScrollBar(), incomingScroll.getVerticalScrollBar());
             JSplitPane panes = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
-                    titled("Previous", currentScroll), titled("New", incomingScroll));
+                    titled(previousTitle, currentScroll), titled(incomingTitle, incomingScroll));
             panes.setResizeWeight(0.5);
             return panes;
         }
@@ -532,7 +680,7 @@ final class TuneReviewDialog {
             applyAndBurn.setEnabled(anySelected);
         }
 
-        private static final class CurveComparisonPlot extends JComponent {
+        private final class CurveComparisonPlot extends JComponent {
             private static final int TICK_COUNT = 5;
             private final TuneLoadPlan.TableComparison comparison;
             private final boolean showPrevious, showIncoming;
@@ -547,9 +695,9 @@ final class TuneReviewDialog {
                 setMinimumSize(new Dimension(180, 150));
                 boolean trimmed = showPrevious && comparison.previous.length - 1 > comparison.previousPoints.length
                     || showIncoming && comparison.incoming.length - 1 > comparison.incomingPoints.length;
-                String title = showPrevious && showIncoming ? "Curve comparison" : showPrevious ? "Previous curve" : "New curve";
+                String title = showPrevious && showIncoming ? "Curve comparison" : showPrevious ? previousTitle : incomingTitle;
                 setBorder(BorderFactory.createTitledBorder(title + (trimmed ? " (firmware padding omitted)" : "")));
-                setToolTipText(showPrevious && showIncoming ? "Previous is dashed; New is solid. Both curves use the same axes."
+                setToolTipText(showPrevious && showIncoming ? previousTitle + " is dashed; " + incomingTitle + " is solid. Both curves use the same axes."
                     : "The axis labels differ between tunes, so each curve uses its own axes.");
                 for (double[][] points : new double[][][]{showPrevious ? comparison.previousPoints : new double[0][],
                         showIncoming ? comparison.incomingPoints : new double[0][]}) {
@@ -597,7 +745,7 @@ final class TuneReviewDialog {
                         drawLegend(g, legendX, legendBaseline, true, TuningStyle.text());
                     }
                     if (showIncoming) {
-                        int newLegendX = showPrevious ? legendX + 52 + metrics.stringWidth("Previous") : legendX;
+                        int newLegendX = showPrevious ? legendX + 52 + metrics.stringWidth(previousTitle) : legendX;
                         drawLegend(g, newLegendX, legendBaseline, false, TuningStyle.dirty());
                     }
                     if (plot.width < 1 || plot.height < 1) {
@@ -644,19 +792,19 @@ final class TuneReviewDialog {
                 return ticks;
             }
 
-            private static void drawAxisTitle(Graphics2D g, String text, int center, int baseline, int rightEdge) {
+            private void drawAxisTitle(Graphics2D g, String text, int center, int baseline, int rightEdge) {
                 int width = g.getFontMetrics().stringWidth(text);
                 g.drawString(text, Math.max(4, Math.min(center - width / 2, rightEdge - width - 4)), baseline);
             }
 
-            private static void drawLegend(Graphics2D g, int x, int baseline, boolean previous, Color color) {
+            private void drawLegend(Graphics2D g, int x, int baseline, boolean previous, Color color) {
                 styleSeries(g, previous, color);
                 int y = baseline - g.getFontMetrics().getAscent() / 3;
                 g.drawLine(x, y, x + 24, y);
-                g.drawString(previous ? "Previous" : "New", x + 30, baseline);
+                g.drawString(previous ? previousTitle : incomingTitle, x + 30, baseline);
             }
 
-            private static void styleSeries(Graphics2D g, boolean previous, Color color) {
+            private void styleSeries(Graphics2D g, boolean previous, Color color) {
                 g.setColor(color);
                 g.setStroke(previous ? new BasicStroke(2, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10,
                     new float[]{6, 5}, 0) : new BasicStroke(3));

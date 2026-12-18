@@ -123,7 +123,7 @@ public class UIContext {
     public final UndoTimeline undoTimeline = new UndoTimeline();
     public GaugesPanel.DetachedRepository DetachedRepositoryINSTANCE = new GaugesPanel.DetachedRepository(this);
 
-    /** [tag:offline_tune] True when the console was opened in offline mode (no ECU connection, tune loaded from file). */
+    /** [tag:offline_tune] The editor owns a local tune, including while a connected ECU awaits reconciliation. */
     private volatile boolean offlineMode;
     private String tuneFilePath;
     private final List<Runnable> tuneFileListeners = new ArrayList<>();

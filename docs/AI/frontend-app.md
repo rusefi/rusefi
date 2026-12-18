@@ -375,6 +375,33 @@ in Restore Points · Restore Points" stays through refreshes that have nothing
 pending (`noteShowing`), such as the one after the ECU's RAM is restored. Other
 notes still give way to the next refresh.
 
+### Reviewing local edits on reconnect
+
+The editor keeps the old baseline, working pages, and source INI while the
+ECU reconnects. The tune review compares **ECU RAM** with **With local
+edits**: it overlays local changes on a snapshot of ECU RAM for the preview.
+The compact view is keyed to one selectable change, not one changed value.
+Linked table cells, curve points and their axes share one checkbox.
+Only edited cells and bits are overlaid. A conflicting value or a changed
+table axis leaves the group unchecked. A known device mismatch prevents
+applying the old tune. On different firmware the comparison uses the
+destination layout, leaves migrated groups unchecked, and reports settings
+that cannot be carried over. Applying a partial migration requires a restore
+point of the source tune when settings could not be transferred.
+
+**Apply selected to ECU RAM** writes the checked changes and leaves Burn as a
+separate action. **Use ECU Tune** replaces the local working copy without an ECU
+write. **Keep Local** and Esc leave it open for saving or for **Review local
+edits** on the Tuning toolbar. The working copy stays offline with its source
+INI until the review is resolved, so a file save cannot mix pages from two
+ECUs. Reopening reads fresh RAM after a failed or interrupted transfer.
+
+Matching RAM is not proof of persistence. The comparison uses both the last
+acknowledged RAM values and the local edits to retain the earlier burn
+baseline for matching cells, even after a lost write acknowledgement. After
+RAM verification `BinaryProtocol.adoptReviewedTune` marks a surviving main
+page edit pending on the new connection so a later Burn sends a command.
+
 ### Re-binning table axes
 
 The table editor's **Rebin…** button

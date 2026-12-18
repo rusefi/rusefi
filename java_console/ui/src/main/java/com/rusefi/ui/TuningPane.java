@@ -143,7 +143,8 @@ public class TuningPane {
     };
     /** [tag:offline_tune] The .ini the offline tune was loaded with — used to migrate edits if a different-signature ECU connects. */
     private IniFileModel offlineIni;
-    private BinaryProtocol remoteWorkingProtocol;
+    /** The connection that supplied the tune, even after the link manager has replaced it. */
+    private BinaryProtocol workingProtocol;
     private volatile boolean firmwareUpdateInProgress;
     /** Fired by the "Show on connector" button beside a pin-enum field. Wired from ConsoleUI after construction. */
     private PinoutLink navigateToPinout;
@@ -315,7 +316,9 @@ public class TuningPane {
             List<EventTriggerModel> triggers = ini.getEventTriggers();
             if (triggers.isEmpty()) return;
             BinaryProtocol bp = uiContext.getBinaryProtocol();
-            if (bp == null) return;
+            if (bp == null || uiContext.isOfflineMode() || uiContext.isTuneReviewInProgress()) {
+                return;
+            }
 
             Map<String, Double> channels = SensorCentral.getInstance().getOutputChannelMap();
 
@@ -343,9 +346,17 @@ public class TuningPane {
                                 return;
                             }
                             ConfigurationImage newImage = result.getConfigurationImage();
+                            if (bp != uiContext.getBinaryProtocol() || bp.isClosed()
+                                    || uiContext.isOfflineMode() || uiContext.isTuneReviewInProgress()) {
+                                return;
+                            }
                             bp.setConfigurationImage(newImage);
                             log.info("EventTrigger: page 1 refreshed successfully");
                             SwingUtilities.invokeLater(() -> {
+                                if (destroyed || bp != workingProtocol || bp != uiContext.getBinaryProtocol()
+                                        || bp.isClosed() || uiContext.isOfflineMode() || toolbar.isReviewInProgress()) {
+                                    return;
+                                }
                                 toolbar.onDisconnect();
                                 assert newImage != null;
                                 sessionImage.set(newImage.clone());
@@ -362,79 +373,22 @@ public class TuningPane {
         eventTriggerToken = SensorCentral.getInstance().addListener(eventTriggerListener, new SensorSubscription());
         eventTriggerToken.setActive(false);
 
-        // When the ECU disconnects (e.g. after a firmware flash or board swap), drop stale
-        // undo/redo state so the next connection starts fresh, but preserve sessionImage
-        // and baselineImage so the user can continue editing offline.
-        // Without clearing sessionImage, the old board's image would be used as the diff
-        // baseline in uploadChangesWithoutBurn — but that's fine because on reconnect
-        // we re-seed from the ECU below.
-        connectionStatusListener = isConnected -> {
-            if (!isConnected) {
-                SwingUtilities.invokeLater(() -> {
+        // The listener's boolean also means LOADING. Only a completed read can own the tune.
+        connectionStatusListener = ignored -> {
+            ConnectionStatusValue status = ConnectionStatusLogic.INSTANCE.getValue();
+            SwingUtilities.invokeLater(() -> {
+                if (destroyed) {
+                    return;
+                }
+                triggerPrevValues.clear();
+                if (status == ConnectionStatusValue.NOT_CONNECTED) {
+                    preserveLocalTune();
                     toolbar.onDisconnect();
                     right.reset();
-                    // Preserve sessionImage for offline editing — do NOT set to null
-                    triggerPrevValues.clear();
-                });
-            } else {
-                SwingUtilities.invokeLater(() -> {
-                    updateEventTriggerDemand();
-                    triggerPrevValues.clear();
-                    BinaryProtocol bp = uiContext.getBinaryProtocol();
-                    if (bp == null || bp.getControllerConfiguration() == null) {
-                        return;
-                    }
-                    boolean remoteReconnected = uiContext.isRemoteOperator() && remoteWorkingProtocol != null
-                        && remoteWorkingProtocol != bp;
-                    if (uiContext.isRemoteOperator()) {
-                        if (ConnectionStatusLogic.INSTANCE.getValue() != ConnectionStatusValue.CONNECTED
-                                || bp.isClosed() || bp == remoteWorkingProtocol) {
-                            return;
-                        }
-                        if (remoteReconnected) {
-                            toolbar.capturePendingRemoteTune(remoteWorkingProtocol.getIniFileNullable());
-                        }
-                        remoteWorkingProtocol = bp;
-                    }
-                    // [tag:offline_tune] If we were editing offline and have pending changes, ask the
-                    // user what to do before the freshly-read ECU image overwrites their edits. If the
-                    // user chose to write/migrate, the helper takes over and we keep their edits.
-                    ConfigurationImage offlineEdits = sessionImage.get();
-                    if (uiContext.isOfflineMode()) {
-                        if (toolbar.hasSecondaryEdits()) {
-                            Object[] options = {"Stay Offline", "Use ECU Tune"};
-                            int choice = JOptionPane.showOptionDialog(content,
-                                "The offline tune has changes on additional pages. Save it as an .msq, then load it "
-                                    + "while connected to review and apply those pages.\n\n"
-                                    + "Use ECU Tune replaces your current offline working copy.",
-                                "ECU Connected", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
-                                null, options, options[0]);
-                            if (choice != 1) {
-                                return;
-                            }
-                        } else if (toolbar.hasUnsavedChanges(offlineEdits) && reconcileOfflineEditsOnConnect(bp, right, offlineEdits)) {
-                            return;
-                        }
-                    }
-
-                    // Default: adopt the ECU's current tune; it no longer comes from the loaded file.
-                    boolean replacingOfflineTune = uiContext.isOfflineMode();
-                    uiContext.setOfflineMode(false);
-                    uiContext.setWorkingSecondaryTunePages(java.util.Collections.emptyMap());
-                    toolbar.onEcuConnected();
-                    sessionImage.set(bp.getControllerConfiguration().clone());
-                    toolbar.adoptConnectedBaseline(sessionImage.get(), replacingOfflineTune);
-                    left.refreshExpressions(sessionImage.get());
-                    String key = currentKey.get();
-                    right.update(key, uiContext.iniFileState.getIniFileModel(), sessionImage.get());
-                    // Refresh config-image-driven panes (e.g. PinoutPane "Tune use") to the adopted ECU tune.
-                    uiContext.fireConfigImageChanged(sessionImage.get());
-                    if (remoteReconnected && toolbar.hasPendingRemoteTune()) {
-                        uiContext.setRemoteSupportStatus(uiContext.getRemoteSupportStatus());
-                        reviewPendingRemoteTune();
-                    }
-                });
-            }
+                } else if (status == ConnectionStatusValue.CONNECTED) {
+                    tuneConnected();
+                }
+            });
         };
         ConnectionStatusLogic.INSTANCE.addListener(connectionStatusListener);
 
@@ -489,11 +443,74 @@ public class TuningPane {
         showTuningContent();
         if (baseline != null) {
             sessionImage.set(baseline.clone());
-            if (uiContext.isRemoteOperator()) {
-                remoteWorkingProtocol = uiContext.getBinaryProtocol();
+            if (!uiContext.isOfflineMode()) {
+                workingProtocol = initialBp;
             }
             right.update((String) null, uiContext.iniFileState.getIniFileModel(), sessionImage.get());
         }
+    }
+
+    private void preserveLocalTune() {
+        if (workingProtocol != null && !uiContext.isRemoteOperator() && !uiContext.isOfflineMode()) {
+            toolbar.rememberRamBeforeDisconnect(workingProtocol);
+            uiContext.setIniFileModelForOffline(workingProtocol.getIniFileNullable());
+            uiContext.setOfflineMode(true);
+        }
+    }
+
+    private void tuneConnected() {
+        BinaryProtocol bp = uiContext.getBinaryProtocol();
+        if (destroyed || firmwareUpdateInProgress || ConnectionStatusLogic.INSTANCE.getValue() != ConnectionStatusValue.CONNECTED
+                || bp == null || bp.isClosed() || bp.getControllerConfiguration() == null
+                || bp == workingProtocol && !uiContext.isOfflineMode()) {
+            return;
+        }
+        boolean remoteReconnect = uiContext.isRemoteOperator() && workingProtocol != null;
+        if (remoteReconnect) {
+            toolbar.capturePendingRemoteTune(workingProtocol.getIniFileNullable());
+        } else if (workingProtocol != null) {
+            preserveLocalTune();
+            if (toolbar.needsReconnectReview()) {
+                toolbar.reviewReconnect(bp, workingProtocol, () -> connectedTuneAdopted(bp));
+                return;
+            }
+        } else if (uiContext.isOfflineMode()) {
+            // An .msq opened without a live session has its own first-connection workflow.
+            if (toolbar.hasSecondaryEdits()) {
+                Object[] options = {"Stay Offline", "Use ECU Tune"};
+                int choice = JOptionPane.showOptionDialog(content,
+                    "The offline tune has changes on additional pages. Save it as an .msq, then load it "
+                        + "while connected to review and apply those pages.\n\n"
+                        + "Use ECU Tune replaces your current offline working copy.",
+                    "ECU Connected", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                    null, options, options[0]);
+                if (choice != 1) {
+                    return;
+                }
+            } else if (toolbar.hasUnsavedChanges(sessionImage.get())
+                    && reconcileOfflineEditsOnConnect(bp, right, sessionImage.get())) {
+                return;
+            }
+        }
+        boolean replacingOfflineFile = uiContext.isOfflineMode() && workingProtocol == null;
+        uiContext.setOfflineMode(false);
+        uiContext.setWorkingSecondaryTunePages(Map.of());
+        toolbar.onEcuConnected();
+        sessionImage.set(bp.getControllerConfiguration().clone());
+        toolbar.adoptConnectedBaseline(sessionImage.get(), replacingOfflineFile);
+        right.update(currentKey.get(), uiContext.iniFileState.getIniFileModel(), sessionImage.get());
+        uiContext.fireConfigImageChanged(sessionImage.get());
+        connectedTuneAdopted(bp);
+        if (remoteReconnect && toolbar.hasPendingRemoteTune()) {
+            uiContext.setRemoteSupportStatus(uiContext.getRemoteSupportStatus());
+            reviewPendingRemoteTune();
+        }
+    }
+
+    private void connectedTuneAdopted(BinaryProtocol bp) {
+        workingProtocol = bp;
+        left.refreshExpressions(sessionImage.get());
+        updateEventTriggerDemand();
     }
 
     public void restoreDetachedPanels(Window owner) {
@@ -1229,8 +1246,12 @@ public class TuningPane {
     }
 
     public void setFirmwareUpdateInProgress(boolean inProgress) {
+        boolean finished = firmwareUpdateInProgress && !inProgress;
         firmwareUpdateInProgress = inProgress;
         toolbar.setFirmwareUpdateInProgress(inProgress);
+        if (finished) {
+            tuneConnected();
+        }
     }
 
     /**
@@ -1322,6 +1343,7 @@ public class TuningPane {
                     uiContext.setOfflineMode(false);
                     toolbar.onEcuConnected();
                     toolbar.setBaselineImage(toWrite.clone());
+                    connectedTuneAdopted(bp);
                     uiContext.fireConfigImageChanged(toWrite);
                 });
             });
@@ -1372,6 +1394,7 @@ public class TuningPane {
                 toolbar.onEcuConnected();
                 sessionImage.set(merged.clone());
                 toolbar.setBaselineImage(merged.clone());
+                connectedTuneAdopted(bp);
                 String key = currentKey.get();
                 right.update(key, targetIni, sessionImage.get());
                 uiContext.fireConfigImageChanged(merged);

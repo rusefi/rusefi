@@ -11,16 +11,25 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
 
 final class TunePageIo {
     private TunePageIo() {
     }
 
     static Map<Integer, ConfigurationImage> readSecondary(BinaryProtocol bp, IniFileModel ini, List<String> warnings) {
+        return readSecondary(bp, ini, warnings, id -> true);
+    }
+
+    static Map<Integer, ConfigurationImage> readSecondary(BinaryProtocol bp, IniFileModel ini, List<String> warnings,
+                                                          IntPredicate include) {
         Map<Integer, ConfigurationImage> pages = new HashMap<>();
         IniFileMetaInfo meta = ini.getMetaInfo();
         for (int pageIndex = 1; pageIndex < meta.getnPages(); pageIndex++) {
             int pageId = meta.getPageIdentifier(pageIndex);
+            if (!include.test(pageId)) {
+                continue;
+            }
             int pageSize = meta.getPageSize(pageIndex);
             if (pageId <= 0 || pageSize <= 0) {
                 warnings.add(String.format("Skipping invalid secondary page 0x%04X (size %d)", pageId, pageSize));
