@@ -2224,7 +2224,7 @@ struct engine_configuration_s {
 	 */
 	uint16_t boostControlMinMap;
 	/**
-	 * Wastegate control Solenoid, set to 'NONE' if you are using DC wastegate
+	 * @#WG_NAME#@ control Solenoid, set to 'NONE' if you are using DC @#WG_IN_SENTENCE#@
 	 * offset 466
 	 */
 	output_pin_e boostControlPin;
@@ -6545,13 +6545,13 @@ struct engine_configuration_s {
 	 */
 	uint8_t alignmentFill_at_4119[1] = {};
 	/**
-	 * Voltage when the wastegate is fully open
+	 * Voltage when the @#WG_IN_SENTENCE#@ is fully open
 	 * units: v
 	 * offset 4120
 	 */
 	float wastegatePositionOpenedVoltage;
 	/**
-	 * Voltage when the wastegate is closed
+	 * Voltage when the @#WG_IN_SENTENCE#@ is closed
 	 * units: v
 	 * offset 4124
 	 */
@@ -8448,7 +8448,7 @@ struct persistent_config_s {
 	 */
 	float etbBiasValues[ETB_BIAS_CURVE_LENGTH] = {};
 	/**
-	 * target Wastegate value, 0 to 100%
+	 * target @#WG_NAME#@ value, 0 to 100%
 	 * units: target DC position
 	 * offset 4956
 	 */

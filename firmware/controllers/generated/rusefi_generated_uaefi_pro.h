@@ -656,6 +656,9 @@
 #define ETB_COUNT 2
 #define ETB_HW_MAX_FREQUENCY 3000
 #define ETHERNET_PORT 29001
+#define EWG_ABBREVIATION "EWG"
+#define EWG_IN_SENTENCE "an electronic wastegate"
+#define EWG_NAME "Electronic Wastegate"
 #define fan_ac_mode_e_auto_enum 0="Disabled",2="Pressure",1="Relay"
 #define fan_ac_mode_e_Disabled 0
 #define fan_ac_mode_e_enum "Disabled", "Relay", "Pressure"
@@ -755,6 +758,7 @@
 #define GAUGE_NAME_CLT "CLT"
 #define GAUGE_NAME_CPU_TEMP "ECU: CPU Temperature"
 #define GAUGE_NAME_CURRENT_GEAR "TCU: Current Gear"
+#define GAUGE_NAME_DC_WG_POSITION "DC: wastegatePosition"
 #define GAUGE_NAME_DEBUG_F1 "debug f1"
 #define GAUGE_NAME_DEBUG_F2 "debug f2: iTerm"
 #define GAUGE_NAME_DEBUG_F3 "debug f3: prevError"
@@ -1685,7 +1689,7 @@
 #define show_default_engine_type false
 #define show_tcu_gauges false
 #define show_vvt_output_pin true
-#define SIGNATURE_HASH 158427532
+#define SIGNATURE_HASH 3788991952
 #define SIMULATOR_TUNE_BIN_FILE_NAME "generated/simulator_tune_image.bin"
 #define SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX "generated/simulator_tune_image"
 #define SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX ".bin"
@@ -2355,7 +2359,7 @@
 #define ts_show_wbo_canbus_set_index true
 #define ts_show_wbo_canbus_set_type false
 #define ts_show_wot_enrichment true
-#define TS_SIGNATURE "rusEFI master.2026.12.17.uaefi_pro.158427532"
+#define TS_SIGNATURE "rusEFI master.2026.12.18.uaefi_pro.3788991952"
 #define TS_SIMULATE_CAN '>'
 #define TS_SIMULATE_CAN_char >
 #define TS_TEST_COMMAND 't'
@@ -2477,5 +2481,8 @@
 #define WARNING_BUFFER_SIZE 120
 #define wbo_s_size 8
 #define WE_SECTION_FILE "tunerstudio/WueAnalyze.ini"
+#define WG_ABBREVIATION "WG"
+#define WG_IN_SENTENCE "wastegate"
+#define WG_NAME "Wastegate"
 #define WOT_ENRICHMENT_SIZE 8
 #define WWAE_TABLE_SIZE 8

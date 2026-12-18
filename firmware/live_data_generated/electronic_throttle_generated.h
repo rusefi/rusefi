@@ -48,7 +48,7 @@ struct electronic_throttle_s {
 	 */
 	scaled_channel<int16_t, 100, 1> m_adjustedTarget = (int16_t)0;
 	/**
-	 * "DC: wastegatePosition"
+	 * @@GAUGE_NAME_DC_WG_POSITION@@
 	 * units: %
 	 * offset 24
 	 */

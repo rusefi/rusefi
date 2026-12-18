@@ -2033,10 +2033,10 @@ Delay before cutting fuel due to extra high oil pressure. Use this to ignore sho
 Time for the idle RPM target to ramp down from the elevated return-to-idle value (the RPM on entering idle, at most normal target + 'RPM upper limit') to the normal target. Longer duration gives a gentler, slower settle to idle. Only used when 'Ramp target on return to idle' is enabled.
 
 ### wastegatePositionOpenedVoltage
-Voltage when the wastegate is fully open
+Voltage when the @#WG_IN_SENTENCE#@ is fully open
 
 ### wastegatePositionClosedVoltage
-Voltage when the wastegate is closed
+Voltage when the @#WG_IN_SENTENCE#@ is closed
 
 ### vvlController.fuelAdderPercent
 

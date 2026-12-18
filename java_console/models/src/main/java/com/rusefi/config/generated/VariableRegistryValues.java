@@ -598,6 +598,9 @@ public class VariableRegistryValues {
 	public static final int ETB_COUNT = 2;
 	public static final int ETB_HW_MAX_FREQUENCY = 3000;
 	public static final int ETHERNET_PORT = 29001;
+	public static final String EWG_ABBREVIATION = "EWG";
+	public static final String EWG_IN_SENTENCE = "an electronic wastegate";
+	public static final String EWG_NAME = "Electronic Wastegate";
 	public static final int fan_ac_mode_e_Disabled = 0;
 	public static final int fan_ac_mode_e_Pressure = 2;
 	public static final int fan_ac_mode_e_Relay = 1;
@@ -688,6 +691,7 @@ public class VariableRegistryValues {
 	public static final String GAUGE_NAME_CLT = "CLT";
 	public static final String GAUGE_NAME_CPU_TEMP = "ECU: CPU Temperature";
 	public static final String GAUGE_NAME_CURRENT_GEAR = "TCU: Current Gear";
+	public static final String GAUGE_NAME_DC_WG_POSITION = "DC: wastegatePosition";
 	public static final String GAUGE_NAME_DEBUG_F1 = "debug f1";
 	public static final String GAUGE_NAME_DEBUG_F2 = "debug f2: iTerm";
 	public static final String GAUGE_NAME_DEBUG_F3 = "debug f3: prevError";
@@ -1556,6 +1560,7 @@ public class VariableRegistryValues {
 	public static final int SentInput_INPUT6 = 6;
 	public static final int SentInput_INPUT7 = 7;
 	public static final int SentInput_NONE = 0;
+	public static final int SIGNATURE_HASH = 2088213981;
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME = "generated/simulator_tune_image.bin";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX = "generated/simulator_tune_image";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX = ".bin";
@@ -1896,7 +1901,7 @@ public class VariableRegistryValues {
 	public static final int TS_RESPONSE_UNRECOGNIZED_COMMAND = 0x83;
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2026.12.17.subaru_eg33_f7.2496764289";
+	public static final String TS_SIGNATURE = "rusEFI master.2026.12.18.subaru_eg33_f7.2088213981";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
 	public static final int TS_TOTAL_OUTPUT_SIZE = 2256;
@@ -2006,6 +2011,9 @@ public class VariableRegistryValues {
 	public static final int WARNING_BUFFER_SIZE = 120;
 	public static final int wbo_s_size = 8;
 	public static final String WE_SECTION_FILE = "tunerstudio/WueAnalyze.ini";
+	public static final String WG_ABBREVIATION = "WG";
+	public static final String WG_IN_SENTENCE = "wastegate";
+	public static final String WG_NAME = "Wastegate";
 	public static final int WOT_ENRICHMENT_SIZE = 8;
 	public static final int WWAE_TABLE_SIZE = 8;
 }
