@@ -469,15 +469,7 @@ public class TextGauge {
         if (ini == null) {
             return;
         }
-        for (String category : ini.getGaugeCategories().keySet()) {
-            JMenu categoryMenu = new JMenu(category);
-            pm.add(categoryMenu);
-            for (GaugeModel gauge : ini.getGaugeCategories().get(category).getGauges()) {
-                JMenuItem mi = new JMenuItem(GaugeMenuLabel.getTitle(uiContext, gauge));
-                mi.addActionListener(ev -> onPick.accept(gauge));
-                categoryMenu.add(mi);
-            }
-        }
+        SensorGauge.addIniGaugeCatalog(uiContext, ini, pm, onPick);
         if (pm.getSubElements().length > 0) {
             GaugeMenuSearch.addTo(pm);
         }

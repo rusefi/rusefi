@@ -176,6 +176,20 @@ public class GaugeReaderTest {
     }
 
     @Test
+    public void readsPickerConditionAfterDecimalPlaces() {
+        String condition = "{ camInputs1 != 0 && vvtMode1 != 0 }";
+        String text = "[GaugeConfigurations]\n"
+            + "gaugeCategory = VVT\n"
+            + "camGauge = cam, \"Cam\", \"deg\", 0, 90, 0, 0, 90, 90, 2, 1, " + condition + "\n";
+        IniFileModel model = readLines(IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes())));
+        GaugeModel gauge = model.getGauge("camGauge");
+        assertEquals(2, gauge.getValueDecimalPlaces());
+        assertEquals(1, gauge.getLabelDecimalPlaces());
+        assertEquals(condition, gauge.getActiveCondition());
+        assertFalse(gauge.needsOutputChannelEvaluation(), "Picker conditions are evaluated only when opening the menu");
+    }
+
+    @Test
     public void testIncompleteGaugeConfiguration() {
         // Test gauge with only required fields: name, channel, title, units, lowValue, highValue
         String string = "[GaugeConfigurations]\n" +
@@ -191,6 +205,7 @@ public class GaugeReaderTest {
         GaugeModel gauge = model.getGauge("egt1Gauge");
         assertNotNull(gauge);
         assertEquals("egt1Gauge", gauge.getName());
+        assertNull(gauge.getActiveCondition());
         assertEquals("egt1", gauge.getChannel());
         assertEquals("EGT#1", gauge.getTitle());
         assertEquals("C", gauge.getUnits());

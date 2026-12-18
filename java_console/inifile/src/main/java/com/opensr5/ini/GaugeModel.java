@@ -17,12 +17,22 @@ public class GaugeModel {
     private final IniValue highDangerValue;
     private final IniValue valueDecimalPlaces;
     private final IniValue labelDecimalPlaces;
+    private final String activeCondition;
 
     public GaugeModel(String name, String channel, IniValue title, IniValue units,
                       IniValue lowValue, IniValue highValue,
                       IniValue lowDangerValue, IniValue lowWarningValue,
                       IniValue highWarningValue, IniValue highDangerValue,
                       IniValue valueDecimalPlaces, IniValue labelDecimalPlaces) {
+        this(name, channel, title, units, lowValue, highValue, lowDangerValue, lowWarningValue,
+            highWarningValue, highDangerValue, valueDecimalPlaces, labelDecimalPlaces, null);
+    }
+
+    public GaugeModel(String name, String channel, IniValue title, IniValue units,
+                      IniValue lowValue, IniValue highValue,
+                      IniValue lowDangerValue, IniValue lowWarningValue,
+                      IniValue highWarningValue, IniValue highDangerValue,
+                      IniValue valueDecimalPlaces, IniValue labelDecimalPlaces, String activeCondition) {
         this.name = name;
         this.channel = channel;
         this.title = title;
@@ -35,6 +45,12 @@ public class GaugeModel {
         this.highDangerValue = highDangerValue;
         this.valueDecimalPlaces = valueDecimalPlaces;
         this.labelDecimalPlaces = labelDecimalPlaces;
+        this.activeCondition = activeCondition;
+    }
+
+    /** Optional picker condition. It does not affect gauges already on a dashboard. */
+    public String getActiveCondition() {
+        return activeCondition;
     }
 
     public String getName() {

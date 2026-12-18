@@ -242,15 +242,7 @@ public class SensorGauge {
     public static void addGaugeCatalog(UIContext uiContext, JComponent menu, Consumer<String> onSelect) {
         IniFileModel iniFile = uiContext.iniFileState.getIniFileModel();
         if (iniFile != null) {
-            for (final String category : iniFile.getGaugeCategories().keySet()) {
-                JMenuItem cmi = new JMenu(category);
-                menu.add(cmi);
-                for (final GaugeModel gauge : iniFile.getGaugeCategories().get(category).getGauges()) {
-                    JMenuItem mi = new JMenuItem(GaugeMenuLabel.getTitle(uiContext, gauge));
-                    mi.addActionListener(e -> onSelect.accept(gauge.getName()));
-                    cmi.add(mi);
-                }
-            }
+            addIniGaugeCatalog(uiContext, iniFile, menu, gauge -> onSelect.accept(gauge.getName()));
             return;
         }
 
@@ -264,6 +256,27 @@ public class SensorGauge {
                 cmi.add(mi);
             }
         }
+    }
+
+    /** Filter before search indexes the menu, using the working tune each time the picker opens. */
+    public static void addIniGaugeCatalog(UIContext context, IniFileModel ini, JComponent menu, Consumer<GaugeModel> onPick) {
+        ConfigurationImage image = context.getCurrentConfigurationImage();
+        ini.getGaugeCategories().forEach((name, category) -> {
+            JMenu group = new JMenu(name);
+            for (GaugeModel gauge : category.getGauges()) {
+                String active = gauge.getActiveCondition();
+                // Keep the template selectable if its condition cannot be resolved.
+                if (active != null && Boolean.FALSE.equals(ExpressionEvaluator.evaluateBooleanExpression(active, ini, image))) {
+                    continue;
+                }
+                JMenuItem item = new JMenuItem(GaugeMenuLabel.getTitle(context, gauge));
+                item.addActionListener(e -> onPick.accept(gauge));
+                group.add(item);
+            }
+            if (group.getItemCount() > 0) {
+                menu.add(group);
+            }
+        });
     }
 
     static JComponent createDisplay(GaugeDisplayKind kind, GaugeModel model, GaugeScale scale) {

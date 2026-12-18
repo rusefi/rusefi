@@ -1035,9 +1035,10 @@ public class IniFileReader {
         IniValue valueDecimalPlaces = list.size() > 10 ? IniValue.parseNumeric(list.get(10)) : IniValue.ofNumeric(0);
         IniValue labelDecimalPlaces = list.size() > 11 ? IniValue.parseNumeric(list.get(11)) : IniValue.ofNumeric(0);
 
+        String activeCondition = list.size() > 12 ? list.get(12) : null;
         return new GaugeModel(gaugeName, channel, title, units,
                 lowValue, highValue, lowDangerValue, lowWarningValue, highWarningValue, highDangerValue,
-                valueDecimalPlaces, labelDecimalPlaces);
+                valueDecimalPlaces, labelDecimalPlaces, activeCondition);
     }
 
     void finishGaugeCategory() {

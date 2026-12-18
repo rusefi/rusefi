@@ -23,7 +23,9 @@ public final class GaugePickerFixture {
             + "isInjectionEnabled = scalar, U08, 0, \"\", 1, 0, 0, 1, 0\n"
             + "[GaugeConfigurations]\ngaugeCategory = Engine\n"
             + "rpmGauge = rpm, \"Speed\", \"rpm\", 0, 8000, 0, 0, 7000, 8000, 0, 0\n"
-            + "pwGauge = pulseWidth, \"Injection\", \"ms\", 0, 30, 0, 0, 25, 30, 1, 0, " + ACTIVE + "\n";
+            + "pwGauge = pulseWidth, \"Injection\", \"ms\", 0, 30, 0, 0, 25, 30, 1, 0, " + ACTIVE + "\n"
+            + "gaugeCategory = Disabled\n"
+            + "unusedGauge = unused, \"Unused\", \"ms\", 0, 30, 0, 0, 25, 30, 1, 0, { 0 }\n";
         IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
             new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))),
             "gauge-picker.ini", mock(IniFileMetaInfo.class));

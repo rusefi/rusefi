@@ -25,7 +25,7 @@ import static org.mockito.Mockito.when;
 
 class SensorLiveGraphTest {
     @Test
-    void liveGraphPickerCurrentlyOffersInactiveGauge() throws Throwable {
+    void liveGraphPickerHidesInactiveGauge() throws Throwable {
         UIContext context = GaugePickerFixture.createContext();
         SwingUtilities.invokeAndWait(() -> {
             GaugePickerFixture.setInjectionEnabled(context, false);
@@ -34,7 +34,7 @@ class SensorLiveGraphTest {
                 graph.setActive(false);
                 JPopupMenu menu = new JPopupMenu();
                 graph.addChangeSensorItems(menu);
-                assertEquals(List.of("Engine / Speed", "Engine / Injection"), gaugePaths(menu));
+                assertEquals(List.of("Engine / Speed"), gaugePaths(menu));
             } finally {
                 graph.destroy();
             }

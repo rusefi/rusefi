@@ -37,7 +37,18 @@ import static org.mockito.Mockito.when;
 
 class SensorGaugeTest {
     @Test
-    void roundGaugePickerCurrentlyOffersInactiveGaugeInMenuAndSearch() throws Throwable {
+    void pickerKeepsUnresolvedGaugesAndOmitsEmptyCategoriesWithoutATune() throws Throwable {
+        UIContext context = GaugePickerFixture.createContext();
+        SwingUtilities.invokeAndWait(() -> {
+            JPopupMenu menu = new JPopupMenu();
+            SensorGauge.addGaugeCatalog(context, menu, name -> { });
+            assertEquals(List.of("Engine"), visibleItems(menu));
+            assertEquals(List.of("Engine / Speed", "Engine / Injection"), catalogPaths(menu));
+        });
+    }
+
+    @Test
+    void roundGaugePickerHidesInactiveGaugeInMenuAndSearch() throws Throwable {
         UIContext context = GaugePickerFixture.createContext();
         SwingUtilities.invokeAndWait(() -> {
             JPanelWithListener wrapper = new JPanelWithListener(new BorderLayout());
@@ -49,20 +60,20 @@ class SensorGaugeTest {
             assertNotNull(context.iniFileState.getIniFileModel().getGauge("pwGauge"),
                 "Active controls picker visibility only");
             JPopupMenu menu = SensorGauge.createPopupMenu(context, wrapper, name -> { }, null);
-            assertEquals(List.of("Engine / Speed", "Engine / Injection"), catalogPaths(menu));
+            assertEquals(List.of("Engine / Speed"), catalogPaths(menu));
             searchField(menu).setText("Injection");
-            assertEquals(List.of("Engine / Injection"), visibleItems(menu));
+            assertEquals(List.of("No matching gauges"), visibleItems(menu));
         });
     }
 
     @Test
-    void textGaugePickerCurrentlyOffersInactiveGauge() throws Throwable {
+    void textGaugePickerHidesInactiveGauge() throws Throwable {
         UIContext context = GaugePickerFixture.createContext();
         SwingUtilities.invokeAndWait(() -> {
             GaugePickerFixture.setInjectionEnabled(context, false);
             JPopupMenu menu = new JPopupMenu();
             TextGauge.addCatalog(menu, context, gauge -> { });
-            assertEquals(List.of("Engine / Speed", "Engine / Injection"), catalogPaths(menu));
+            assertEquals(List.of("Engine / Speed"), catalogPaths(menu));
         });
     }
 

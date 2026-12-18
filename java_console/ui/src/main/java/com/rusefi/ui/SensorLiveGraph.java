@@ -296,20 +296,8 @@ public class SensorLiveGraph extends JPanel {
     void addChangeSensorItems(JComponent pm) {
         IniFileModel iniFile = uiContext.iniFileState.getIniFileModel();
         if (iniFile != null) {
-            for (final String category : iniFile.getGaugeCategories().keySet()) {
-                JMenuItem cmi = new JMenu(category);
-                pm.add(cmi);
-                for (final GaugeModel gauge : iniFile.getGaugeCategories().get(category).getGauges()) {
-                    JMenuItem mi = new JMenuItem(GaugeMenuLabel.getTitle(uiContext, gauge));
-                    mi.addActionListener(new ActionListener() {
-                        @Override
-                        public void actionPerformed(ActionEvent e) {
-                            edit(GaugeEditHistory.GAUGE_CHANGED, () -> setSensor(gauge.getName()));
-                        }
-                    });
-                    cmi.add(mi);
-                }
-            }
+            SensorGauge.addIniGaugeCatalog(uiContext, iniFile, pm,
+                gauge -> edit(GaugeEditHistory.GAUGE_CHANGED, () -> setSensor(gauge.getName())));
             return;
         }
 
