@@ -40,7 +40,7 @@ import static com.rusefi.core.preferences.storage.PersistentConfiguration.getCon
  * is the tune's Vehicle Name or, when that is blank, the ECU's serial number ({@code ecu-<serial>}); with neither,
  * points go in the board folder itself. A file is named {@code 2026-11-23_14-02-05_before-burn.msq}: when and why.
  * The optional note is the tune's comment. A point the same as the newest one is not saved again, and only the newest
- * {@link #DEFAULT_KEEP} of a folder are kept.
+ * {@link #DEFAULT_KEEP} of a folder are kept. A car keeps one {@link Reason#AUTOSAVE} point, replaced by each newer one.
  */
 public final class RestorePointStore {
     private static final Logging log = getLogging(RestorePointStore.class);
@@ -61,7 +61,9 @@ public final class RestorePointStore {
         BEFORE_BURN("before-burn", "Before burn"),
         BEFORE_LOAD("before-load", "Before Load tune"),
         BEFORE_FIRMWARE_UPDATE("before-update", "Before firmware update"),
-        MANUAL("manual", "Manual");
+        MANUAL("manual", "Manual"),
+        /** [tag:tune_autosave] Changes not burned or saved yet, kept by themselves; one per car. */
+        AUTOSAVE("autosave", "Autosave");
 
         final String fileTag;
         public final String label;
@@ -402,10 +404,45 @@ public final class RestorePointStore {
 
     private Optional<RestorePoint> saveInto(Path folder, Msq tune, Reason reason, String note) throws IOException {
         List<RestorePoint> existing = list(folder);
-        if (!existing.isEmpty() && TuneSnapshot.matches(existing.get(0).file, tune)) {
+        // [tag:tune_autosave] an autosave is replaced later, so it never stands in for this point
+        Optional<RestorePoint> newest = existing.stream().filter(point -> point.reason != Reason.AUTOSAVE).findFirst();
+        if (newest.isPresent() && TuneSnapshot.matches(newest.get().file, tune)) {
             return Optional.empty();
         }
         return Optional.of(write(folder, tune, reason, note, existing));
+    }
+
+    /**
+     * [tag:tune_autosave] Keeps the tune as the car's autosave: the changes not burned or saved yet, so closing the
+     * console or losing the ECU does not lose them. Replaces the car's earlier autosave; nothing is written when that
+     * one already holds this tune.
+     *
+     * @return the new autosave, or empty when the car's autosave already holds this tune
+     */
+    public synchronized Optional<RestorePoint> saveAutosave(Msq tune) throws IOException {
+        return saveAutosave(tune, vehicleNameOf(tune));
+    }
+
+    /**
+     * As {@link #saveAutosave(Msq)}, into the folder of car {@code vehicleName}: the burned tune's name, which the next
+     * session opens with, even when the changes rename the car.
+     */
+    public synchronized Optional<RestorePoint> saveAutosave(Msq tune, String vehicleName) throws IOException {
+        Path folder = folderFor(tune.versionInfo.getSignature(), vehicleName);
+        List<RestorePoint> existing = list(folder);
+        List<RestorePoint> autosaves = new ArrayList<>();
+        existing.stream().filter(point -> point.reason == Reason.AUTOSAVE).forEach(autosaves::add);
+        if (!autosaves.isEmpty() && TuneSnapshot.matches(autosaves.get(0).file, tune)) {
+            return Optional.empty();
+        }
+        RestorePoint saved = write(folder, tune, Reason.AUTOSAVE, "", existing);
+        for (RestorePoint older : autosaves) {
+            Files.deleteIfExists(older.file);
+        }
+        if (!autosaves.isEmpty()) {
+            fireChanged();
+        }
+        return Optional.of(saved);
     }
 
     /** Saves the tune as a restore point even when the newest one holds the same tune: one made by hand. */
@@ -447,6 +484,82 @@ public final class RestorePointStore {
             tune.bibliography.setTuneComment(previousComment);
             Files.deleteIfExists(temporary);
         }
+    }
+
+    /** [tag:tune_autosave] The car's autosave, to offer back: it holds settings the open tune does not. */
+    public static final class AutosaveOffer {
+        public final RestorePoint point;
+        /** How many settings differ: one per setting or table, on the pages both tunes have. */
+        public final int changedSettings;
+        /** The car it is kept for: the open tune's Vehicle Name, or empty. The autosave may rename the car. */
+        public final String vehicleName;
+
+        AutosaveOffer(RestorePoint point, int changedSettings, String vehicleName) {
+            this.point = point;
+            this.changedSettings = changedSettings;
+            this.vehicleName = vehicleName;
+        }
+    }
+
+    /** [tag:tune_autosave] The tune's car's autosave, if it has one. */
+    public Optional<RestorePoint> newestAutosave(Msq tune) throws IOException {
+        return newestAutosave(tune, vehicleNameOf(tune));
+    }
+
+    /** [tag:tune_autosave] Car {@code vehicleName}'s autosave, if it has one. */
+    public Optional<RestorePoint> newestAutosave(Msq tune, String vehicleName) throws IOException {
+        return list(folderFor(tune.versionInfo.getSignature(), vehicleName)).stream()
+            .filter(point -> point.reason == Reason.AUTOSAVE).findFirst();
+    }
+
+    /**
+     * [tag:tune_autosave] The open tune's car's autosave, when some setting in it differs from the open tune; empty
+     * when the car has none, it cannot be read, or the open tune already holds it.
+     */
+    public Optional<AutosaveOffer> autosaveToOffer(Msq open) throws IOException {
+        for (RestorePoint point : list(folderFor(open))) {
+            if (point.reason != Reason.AUTOSAVE) {
+                continue;
+            }
+            Msq saved;
+            try {
+                saved = point.readTune();
+            } catch (JAXBException | RuntimeException e) {
+                log.error("Failed to read autosave " + point.file + ": " + e, e);
+                return Optional.empty();
+            }
+            int changed = changedSettings(saved, open);
+            return changed == 0 ? Optional.empty() : Optional.of(new AutosaveOffer(point, changed, vehicleNameOf(open)));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * How many settings have another value in {@code saved} than in {@code open}. Only pages and settings both tunes
+     * have count: the open tune may lack pages not read yet, and a firmware update adds and drops settings.
+     */
+    public static int changedSettings(Msq saved, Msq open) {
+        int changed = 0;
+        for (Page openPage : open.page) {
+            Page savedPage = saved.page.stream()
+                    .filter(page -> java.util.Objects.equals(page.getNumber(), openPage.getNumber()))
+                    .findFirst().orElse(null);
+            if (savedPage == null) {
+                continue;
+            }
+            java.util.Map<String, Constant> savedConstants = savedPage.getConstantsAsMap();
+            for (Constant constant : openPage.getConstantsAsMap().values()) {
+                Constant before = savedConstants.get(constant.getName());
+                if (before != null && !java.util.Objects.equals(trimmed(before.getValue()), trimmed(constant.getValue()))) {
+                    changed++;
+                }
+            }
+        }
+        return changed;
+    }
+
+    private static String trimmed(String value) {
+        return value == null ? null : value.trim();
     }
 
     /**

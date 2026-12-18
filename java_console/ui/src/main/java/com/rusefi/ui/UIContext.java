@@ -89,6 +89,12 @@ public class UIContext {
     /** [tag:ram_write_mode] Auto or Manual ECU RAM write; ConsoleUI binds it to the saved preferences. */
     public final com.rusefi.ui.widgets.tune.TuneWriteSettings tuneWriteSettings =
         new com.rusefi.ui.widgets.tune.TuneWriteSettings(new Node());
+    /** [tag:tune_autosave] Whether an offline tune is auto-saved to its file; ConsoleUI binds it to the saved preferences. */
+    public final com.rusefi.ui.widgets.tune.TuneAutosaveSettings tuneAutosaveSettings =
+        new com.rusefi.ui.widgets.tune.TuneAutosaveSettings(new Node());
+    /** [tag:exit_confirm] Whether closing asks when nothing would be lost; ConsoleUI binds it to the saved preferences. */
+    public final com.rusefi.ui.widgets.tune.ExitConfirmSettings exitConfirmSettings =
+        new com.rusefi.ui.widgets.tune.ExitConfirmSettings(new Node());
     /**
      * [tag:ram_write_mode] Asks about tune values ECU RAM does not have before {@code proceed} leaves the
      * ECU (disconnect, reconnect, CAN proxy); set by the Tuning tab, which alone holds such values.

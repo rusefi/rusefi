@@ -16,6 +16,7 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -335,6 +336,43 @@ public class MainFrameUpdateCheckTest {
             assertTrue(saveClicked.get());
             assertTrue(discardClicked.get());
             assertTrue(cancelClicked.get());
+        });
+    }
+
+    /** [tag:tune_autosave] File › Auto-save Offline Tune to Its File follows the setting both ways. */
+    @Test
+    public void autosaveOfflineFileMenuItemFollowsTheSetting() throws Exception {
+        com.rusefi.ui.widgets.tune.TuneAutosaveSettings settings =
+            new com.rusefi.ui.widgets.tune.TuneAutosaveSettings(new com.rusefi.core.preferences.storage.Node());
+        javax.swing.JCheckBoxMenuItem[] item = new javax.swing.JCheckBoxMenuItem[1];
+        SwingUtilities.invokeAndWait(() -> {
+            item[0] = MainFrame.autosaveOfflineFileItem(settings);
+            assertEquals(MainFrame.AUTOSAVE_OFFLINE_FILE_TEXT, item[0].getText());
+            assertFalse(item[0].isSelected());
+            item[0].doClick();
+            assertTrue(settings.isOfflineFile());
+            settings.setOfflineFile(false);
+        });
+        // the menu catches up on the EDT
+        SwingUtilities.invokeAndWait(() -> assertFalse(item[0].isSelected()));
+    }
+
+    /** [tag:exit_confirm] File › Ask Before Closing follows the setting both ways, e.g. after "Don't ask again". */
+    @Test
+    public void askBeforeClosingMenuItemFollowsTheSetting() throws Exception {
+        com.rusefi.ui.widgets.tune.ExitConfirmSettings settings =
+            new com.rusefi.ui.widgets.tune.ExitConfirmSettings(new com.rusefi.core.preferences.storage.Node());
+        javax.swing.JCheckBoxMenuItem[] item = new javax.swing.JCheckBoxMenuItem[1];
+        SwingUtilities.invokeAndWait(() -> {
+            item[0] = MainFrame.askBeforeClosingItem(settings);
+            assertEquals(MainFrame.ASK_BEFORE_CLOSING_TEXT, item[0].getText());
+            assertTrue(item[0].isSelected(), "on by default");
+            settings.setAsk(false);
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(item[0].isSelected(), "the box in the confirmation unticks the menu");
+            item[0].doClick();
+            assertTrue(settings.isAsk(), "and the menu turns it back on");
         });
     }
 }

@@ -264,6 +264,117 @@ toolbar's pending-change state is about that baseline, not whether a separate
 `.msq` file has been saved. A lost connection before a burn can therefore
 leave local edits that have not been persisted on the ECU.
 
+Autosave (`[tag:tune_autosave]`) keeps those edits as a restore point with
+reason `AUTOSAVE`. It writes one `AUTOSAVE_DELAY_MS` after the last edit
+(also after undo, redo and secondary-page edits), when the ECU disconnects, and
+when the exit prompt's discard choice closes the console. That last write
+happens synchronously, before exit. It writes only for changes at risk
+(`TuningToolbarWidget.hasChangesAtRisk`): changes that differ from the burned or
+loaded baseline. A burned tune that is not in a tune file is already kept by the
+ECU, so it is not autosaved, shows no autosave label and gets no "Kept as an
+autosave" note in the exit prompt. It skips writing while
+a tune loads or firmware updates. It never burns and never writes the tune file.
+The car folder is the burned (offline: loaded) tune's Vehicle Name
+(`TuningToolbarWidget.openVehicleName`), not a name being edited: the next
+session opens the ECU's burned tune and looks in that car's folder, so an
+unburned rename is offered back with the other changes. The exit prompt's note
+and the recovery banner name that car too.
+`RestorePointStore.saveAutosave` keeps one autosave per car folder, replaces the
+older one, and skips the write when the newest autosave already holds the tune.
+Other points' "same as newest" check ignores autosaves, so a Before Burn point
+is never skipped because an autosave that will later be replaced holds the same
+tune. Background writes use a single-thread executor so an older snapshot cannot
+land after a newer one.
+
+Recovery lives in `ConsoleUI`, not `TuningPane`, because the Tuning tab is built
+lazily and the ECU can connect before it exists. On every connect, the check
+waits two EDT hops so it runs after `TuningPane` has adopted the ECU's tune.
+For an offline startup, it runs once after the tune is seeded.
+`AutosaveRecovery.find` compares the car's newest autosave with the open tune
+(`ConsoleUI.openTunePages`: the Tuning tab's pages when built, else the ECU's,
+else the offline tune) off the EDT. `RestorePointStore.changedSettings` counts
+only pages and settings both tunes have, so pages not read yet and settings a
+firmware update added or dropped do not cause an offer. MainFrame's
+`showAutosaveBanner` sits above all tabs. Restore Changes builds Tuning and
+loads the point through the normal tune review (`reviewRestorePoint`), so the
+changes are listed before anything is applied.
+
+The exit prompt writes the autosave before it is shown
+(`TuningToolbarWidget.autosaveBeforeExit` returns whether the car's autosave holds
+the changes). Its words come from `TuningPane.exitWording`, which says why the
+changes are not safe yet. Only when the autosave holds them does it show the
+"Kept as an autosave" note and label the exit button "Exit, Keep Changes for
+Next Time". A failed or empty autosave keeps "Exit Without Saving". With no
+tune file, the save button reads "Save Tune As… and Exit".
+
+The prompt and the burn wait are small windows (`TuneExitDialog`, shown by
+`MainFrame.showUnsavedTuneChangesDialog` and `showBurnWaitDialog`), laid out like
+the rusEFI Tuner window and document-modal, so the console and its detached
+windows cannot change under the question. Esc and the close box are Cancel; the
+save or burn button is the default. They are shown after the call returns, so the
+burn wait hands back its closer before it blocks. "Burn to ECU and Exit" starts
+the burn and asks again at once, which shows the burn wait. Full-window overlays
+stay for states that block the whole console: the firmware check and a failed
+connection.
+
+When nothing would be lost, exit still asks "Close rusEFI Tuner?"
+(`[tag:exit_confirm]`, `MainFrame.showCloseConfirmDialog`, words from
+`TuningPane.closeWording`) unless it was turned off. The status line says
+everything is burned with the last successful burn's time
+(`TuningToolbarWidget.getLastBurnTime`, this session only), that nothing changed
+since the tune was read from the ECU, or, offline, which file holds the tune.
+When no tune file holds the connected tune, it says the ECU keeps it and offers
+"Save Tune As… and Exit"; Exit is the default button. Its "Don't ask again when
+nothing would be lost" box, applied on Exit or save, clears
+`ExitConfirmSettings` (preference node `exit_confirm`, on by default), and File ›
+Ask Before Closing switches it either way. It shows only when the Tuning tab
+holds a tune, and not when the user already chose to close: after Burn to ECU and
+Exit, after the burn wait, and for Restart tuner (`MainFrame.requestExit`'s
+`askToClose`). The prompt for changes at risk is never turned off.
+
+Whether exit asks at all is `TuningPane.exitPrompt`. Connected to the ECU, it
+asks only to burn: changes not burned, or not written in Manual mode. A tune the
+ECU has burned exits without asking, even when no tune file holds it, because
+the ECU keeps it and Before Burn restore points keep what each burn replaced.
+Offline, or after the ECU went away, it asks to save when the tune differs from
+its file or has none. Exit during a burn waits for it
+(`TuningToolbarWidget.whenBurnDone`) behind a "Burning the tune to the ECU…"
+message with Cancel, then decides again, so a failed burn still asks. A Burn
+requested while one runs (`burnToEcuAndThen`) also waits, then burns only what is
+left.
+
+The toolbar's autosave label follows the state label, on Tuning and on its Gauges
+copy. It reads "Autosave in a moment…" while the timer runs, then "Autosaved
+HH:mm" or "Autosave failed" (the reason is in the tooltip). It is empty when
+there are no changes to keep. A click opens Restore Points. That window lists
+the autosave first, whatever its time (`RestorePointsWindow.pinAutosave`), with
+its Why in bold, so it is the row selected when the window opens.
+
+File › Auto-save Offline Tune to Its File (`TuneAutosaveSettings`, preference
+node `tune_autosave`, off by default) makes each autosave of an offline tune that
+has a tune file write that file too. `TuningToolbarWidget.writeTuneFile` is the
+same temporary-file-then-move write Save uses. The restore point autosave is
+still written. After a file write, `savedPages` holds the written pages, so the
+exit prompt has nothing to ask about the file, and the label reads "Saved to
+street.msq HH:mm". A connected tune is never auto-saved to a file. The exit
+prompt runs the autosave before it decides whether to ask, so with this setting
+on, an offline tune whose file write succeeds exits without a prompt.
+
+Dismiss records the autosave's
+path in the console setting `autosave_dismissed` (newest 20), so it is not
+offered again; the point stays in Restore Points.
+
+Discard cannot be undone (it clears the undo history), so before it resets the
+tune, `TuningToolbarWidget.keepDiscardedChanges` writes the edits being dropped
+as the car's autosave. It never writes the tune file, even with the offline
+file setting on. It then dismisses that autosave through the same
+`AutosaveRecovery.dismiss` the banner uses (wired by `ConsoleUI` via
+`TuningPane.setDismissAutosave`), so the edits are not offered back but can
+still be restored from Restore Points. The toolbar note "Changes discarded. Kept
+in Restore Points · Restore Points" stays through refreshes that have nothing
+pending (`noteShowing`), such as the one after the ECU's RAM is restored. Other
+notes still give way to the next refresh.
+
 ### Re-binning table axes
 
 The table editor's **Rebin…** button
@@ -575,8 +686,8 @@ This has several consequences when reading the source:
 
 The menu bar provides file load/save and log opening, ECU and Console
 update actions, logging controls, and shortcuts. Window overlays and
-status indicators surface connection changes, configuration errors,
-unburned tune edits, and update progress. The main window coordinates
+status indicators surface connection changes, configuration errors and update
+progress; the exit prompt about unburned tune edits is a small window. The main window coordinates
 those surfaces; transport state comes from LinkManager and
 DeviceSessionManager, while tune and log state comes from their owners.
 

@@ -213,7 +213,7 @@ public final class TunerUpdateWindow {
      * one line until it has a width, so a window packed straight away is too short the first time it opens and its
      * rows are squeezed; after one layout pass the text areas know their width and report their real height.
      */
-    static void settle(JComponent content) {
+    public static void settle(JComponent content) {
         Dimension size = content.getPreferredSize();
         for (int i = 0; i < 4; i++) {
             content.setSize(size);

@@ -255,6 +255,7 @@ public final class RestorePointsWindow {
         pointsTable.getColumnModel().getColumn(1).setPreferredWidth(250);
         pointsTable.getColumnModel().getColumn(2).setPreferredWidth(60);
         pointsTable.getColumnModel().getColumn(2).setCellRenderer(rightAligned());
+        pointsTable.getColumnModel().getColumn(1).setCellRenderer(whyRenderer());
         pointsTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 showSelected();
@@ -410,6 +411,17 @@ public final class RestorePointsWindow {
         return new String(bytes, 0, end, StandardCharsets.US_ASCII).trim();
     }
 
+    /**
+     * [tag:tune_autosave] The car's autosave first, whatever its time: it is the one the toolbar and the recovery
+     * banner point at. The others stay newest first.
+     */
+    static List<RestorePointStore.RestorePoint> pinAutosave(List<RestorePointStore.RestorePoint> newestFirst) {
+        List<RestorePointStore.RestorePoint> pinned = new ArrayList<>();
+        newestFirst.stream().filter(point -> point.reason == RestorePointStore.Reason.AUTOSAVE).forEach(pinned::add);
+        newestFirst.stream().filter(point -> point.reason != RestorePointStore.Reason.AUTOSAVE).forEach(pinned::add);
+        return pinned;
+    }
+
     /** Lists the points again and works out the details not yet known (all of them when the tune changed). */
     void reload() {
         RestorePointStore.RestorePoint selected = selected();
@@ -418,7 +430,7 @@ public final class RestorePointsWindow {
         Path shown = fillCars(folder);
         List<RestorePointStore.RestorePoint> points;
         try {
-            points = shown == null ? Collections.emptyList() : RestorePointStore.list(shown);
+            points = shown == null ? Collections.emptyList() : pinAutosave(RestorePointStore.list(shown));
         } catch (IOException e) {
             log.error("Failed to list restore points", e);
             points = Collections.emptyList();
@@ -655,6 +667,9 @@ public final class RestorePointsWindow {
                 break;
             case BEFORE_FIRMWARE_UPDATE:
                 what = "The ECU's tune before a firmware update.";
+                break;
+            case AUTOSAVE:
+                what = "Changes not burned or saved yet, kept automatically. The next autosave replaces it.";
                 break;
             default:
                 what = known != null && !known.note.isEmpty() ? "Made by hand: " + known.note + "." : "Made by hand.";
@@ -1124,6 +1139,21 @@ public final class RestorePointsWindow {
         };
     }
 
+    /** [tag:tune_autosave] The autosave's Why in bold, so the pinned row reads as different from the dated ones. */
+    private DefaultTableCellRenderer whyRenderer() {
+        return new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                                                           boolean hasFocus, int row, int column) {
+                super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                RestorePointStore.RestorePoint point = pointsModel.pointAt(table.convertRowIndexToModel(row));
+                boolean autosave = point != null && point.reason == RestorePointStore.Reason.AUTOSAVE;
+                setFont(table.getFont().deriveFont(autosave ? Font.BOLD : Font.PLAIN));
+                return this;
+            }
+        };
+    }
+
     private static DefaultTableCellRenderer rightAligned() {
         DefaultTableCellRenderer renderer = new DefaultTableCellRenderer();
         renderer.setHorizontalAlignment(SwingConstants.RIGHT);
@@ -1137,6 +1167,10 @@ public final class RestorePointsWindow {
         void setPoints(List<RestorePointStore.RestorePoint> points) {
             this.points = points;
             fireTableDataChanged();
+        }
+
+        RestorePointStore.RestorePoint pointAt(int row) {
+            return row >= 0 && row < points.size() ? points.get(row) : null;
         }
 
         int indexOf(Path file) {
