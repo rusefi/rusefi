@@ -14,6 +14,7 @@ public class AvailableHardware {
     private final boolean stLinkConnected;
     private final boolean PCANConnected;
     private final boolean socketCanAvailable;
+    private final boolean candleLightAvailable;
 
     public AvailableHardware(List<PortResult> ports, boolean dfuFound, boolean stLinkConnected,
                              boolean PCANConnected) {
@@ -22,11 +23,17 @@ public class AvailableHardware {
 
     public AvailableHardware(List<PortResult> ports, boolean dfuFound, boolean stLinkConnected,
                              boolean PCANConnected, boolean socketCanAvailable) {
+        this(ports, dfuFound, stLinkConnected, PCANConnected, socketCanAvailable, false);
+    }
+
+    public AvailableHardware(List<PortResult> ports, boolean dfuFound, boolean stLinkConnected,
+                             boolean PCANConnected, boolean socketCanAvailable, boolean candleLightAvailable) {
         this.ports = ports;
         this.dfuFound = dfuFound;
         this.stLinkConnected = stLinkConnected;
         this.PCANConnected = PCANConnected;
         this.socketCanAvailable = socketCanAvailable;
+        this.candleLightAvailable = candleLightAvailable;
     }
 
     @NotNull
@@ -49,6 +56,7 @@ public class AvailableHardware {
     public boolean isStLinkConnected() {return stLinkConnected;}
     public boolean isPCANConnected(){return PCANConnected;}
     public boolean isSocketCanAvailable() {return socketCanAvailable;}
+    public boolean isCandleLightAvailable() {return candleLightAvailable;}
 
     public boolean isPortAvailable(final PortResult port) {
         return ports.contains(port);
@@ -63,6 +71,7 @@ public class AvailableHardware {
             && stLinkConnected == that.stLinkConnected
             && PCANConnected == that.PCANConnected
             && socketCanAvailable == that.socketCanAvailable
+            && candleLightAvailable == that.candleLightAvailable
             && ports.equals(that.ports);
     }
 
@@ -78,6 +87,7 @@ public class AvailableHardware {
             ", stLinkConnected=" + stLinkConnected +
             ", PCANConnected=" + PCANConnected +
             ", socketCanAvailable=" + socketCanAvailable +
+            ", candleLightAvailable=" + candleLightAvailable +
             '}';
     }
 }

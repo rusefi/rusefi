@@ -1099,7 +1099,8 @@ public class StartupFrame {
             && hardware.getKnownPorts().isEmpty()
             && !hardware.isDfuFound()
             && !hardware.isStLinkConnected()
-            && !hardware.isPCANConnected();
+            && !hardware.isPCANConnected()
+            && !hardware.isCandleLightAvailable();
         return onlySocketCanDetected ? SOCKET_CAN_WITHOUT_ECU : NO_PORTS_FOUND;
     }
 
@@ -1107,6 +1108,8 @@ public class StartupFrame {
         String port;
         if (hardware.isSocketCanAvailable()) {
             port = LinkManager.SOCKET_CAN;
+        } else if (hardware.isCandleLightAvailable()) {
+            port = LinkManager.CANDLE_LIGHT;
         } else if (hardware.isPCANConnected()) {
             port = LinkManager.PCAN;
         } else {
@@ -1124,7 +1127,8 @@ public class StartupFrame {
         AvailableHardware hardware = connectivityContext.getCurrentHardware();
         AvailableHardware combinedHardware = new AvailableHardware(
             hardware.getKnownPorts(), hardware.isDfuFound(), hardware.isStLinkConnected(),
-            adapterHardware.isPCANConnected(), adapterHardware.isSocketCanAvailable());
+            adapterHardware.isPCANConnected(), adapterHardware.isSocketCanAvailable(),
+            adapterHardware.isCandleLightAvailable());
         String statusText = canAdapterStatusText(combinedHardware);
         setCanAdapterStatus(canAdapterStatusLabel, canAdapterStatusPanel, statusText);
         if (controlsRevealed) {

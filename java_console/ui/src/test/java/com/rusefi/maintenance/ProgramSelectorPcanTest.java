@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -57,6 +58,23 @@ class ProgramSelectorPcanTest {
         when(linkManager.getBinaryProtocol()).thenReturn(mock(BinaryProtocol.class));
         when(linkManager.getLastTriedPort()).thenReturn(port);
         return linkManager;
+    }
+
+    @Test
+    void candleLightCannotSwitchOrFlashEvenWithAnAttachedPcan() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            PortResult candle = new PortResult("candleLight:demo", SerialPortType.Ecu);
+            for (boolean pcan : new boolean[]{false, true}) {
+                AvailableHardware hardware = new AvailableHardware(Collections.singletonList(candle), false, false, pcan);
+                ProgramSelector selector = newSelector(contextFor(hardware), new JComboBox<>(new PortResult[]{candle}));
+                selector.setLinkManager(liveLink(candle.port));
+                assertNull(ProgramSelector.resolveNormalFlashPort(candle, true, candle.port, hardware.getKnownPorts(), true));
+                List<String> labels = menuLabels(selector.apply(hardware, false, false, "proteus_f7", "proteus_f7"));
+                assertFalse(labels.contains(UpdateMode.OPENBLT_CAN.displayText), labels.toString());
+                assertFalse(labels.contains(UpdateMode.OPENBLT_SWITCH.displayText), labels.toString());
+                assertFalse(labels.contains(UpdateMode.OPENBLT_MANUAL.displayText), labels.toString());
+            }
+        });
     }
 
     @Test

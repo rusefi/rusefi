@@ -85,6 +85,8 @@ class CanProxyModeTest {
         assertTrue(CanProxyMode.isAvailable(LinkManager.PCAN, true));
         assertTrue(CanProxyMode.isAvailable(LinkManager.SOCKET_CAN, true));
         assertTrue(CanProxyMode.isAvailable(LinkManager.SLCAN_PREFIX + "COM7", true));
+        assertTrue(CanProxyMode.isAvailable("candleLight:demo", true));
+        assertFalse(CanProxyMode.isAvailable("candleLight:demo", false));
         assertFalse(CanProxyMode.isAvailable(LinkManager.PCAN, false), "not connected");
         assertFalse(CanProxyMode.isAvailable("COM7", true), "serial ECU: TunerStudio connects to it directly");
         assertFalse(CanProxyMode.isAvailable(TcpConnector.LOCALHOST + ":29001", true));
@@ -93,6 +95,15 @@ class CanProxyModeTest {
 
     @Test
     void relaysTunerStudioTrafficAndReturnsToTuning() throws Exception {
+        verifyProxyRoundTrip(CAN_PORT);
+    }
+
+    @Test
+    void returnsToTheSameCandleLightDeviceAfterTuningThroughTheProxy() throws Exception {
+        verifyProxyRoundTrip("candleLight:6&test&0&0000");
+    }
+
+    private void verifyProxyRoundTrip(String port) throws Exception {
         ConfigurationImage ecuImage = TestHelper.prepareImage(239);
         ecuImage.getContent()[200] = (byte) 239;
         TestHelper.VirtualController ecu = TestHelper.createVirtualController(0, ecuImage, new BinaryProtocolServer.Context());
@@ -102,17 +113,17 @@ class CanProxyModeTest {
         LinkManager tunerStudio = new LinkManager();
         try {
             SwingUtilities.invokeAndWait(() ->
-                mode.set(CanProxyMode.start(CAN_PORT, 0, console::host, console, finished::countDown)));
+                mode.set(CanProxyMode.start(port, 0, console::host, console, finished::countDown)));
             assertNotNull(mode.get());
             assertSame(mode.get().getPanel(), console.shown, "the panel replaces the tabs");
 
             String connectTo = "Connect TunerStudio to localhost:";
             waitFor(() -> text(console.shown).stream().anyMatch(line -> line.startsWith(connectTo)));
-            assertEquals(java.util.Arrays.asList("disconnect", "suspend scanning", "open " + CAN_PORT), console.calls,
+            assertEquals(java.util.Arrays.asList("disconnect", "suspend scanning", "open " + port), console.calls,
                 "the Console lets go of the adapter before the proxy opens it");
             List<String> lines = text(console.shown);
             assertTrue(lines.contains("Running proxy"), lines.toString());
-            assertTrue(lines.contains("ECU on " + CAN_PORT), lines.toString());
+            assertTrue(lines.contains("ECU on " + port), lines.toString());
             assertTrue(lines.contains("To ECU: 0 bytes/s, 0 bytes total"), lines.toString());
             int tcpPort = Integer.parseInt(lines.stream().filter(line -> line.startsWith(connectTo)).findFirst().get()
                 .substring(connectTo.length()));
@@ -146,8 +157,8 @@ class CanProxyModeTest {
             SwingUtilities.invokeAndWait(() -> button(console.shown).doClick());
             assertLatch("Back to tuning", finished);
             assertTrue(console.panelClosed);
-            assertEquals(java.util.Arrays.asList("disconnect", "suspend scanning", "open " + CAN_PORT,
-                "resume scanning", "reconnect " + CAN_PORT), console.calls);
+            assertEquals(java.util.Arrays.asList("disconnect", "suspend scanning", "open " + port,
+                "resume scanning", "reconnect " + port), console.calls);
         } finally {
             tunerStudio.close();
             ecu.close();

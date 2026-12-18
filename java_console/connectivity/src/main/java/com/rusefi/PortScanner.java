@@ -23,7 +23,7 @@ public interface PortScanner {
     default AvailableHardware getCurrentCanAdapterHardware() {
         AvailableHardware hardware = getCurrentHardware();
         return new AvailableHardware(Collections.emptyList(), false, false,
-            hardware.isPCANConnected(), hardware.isSocketCanAvailable());
+            hardware.isPCANConnected(), hardware.isSocketCanAvailable(), hardware.isCandleLightAvailable());
     }
 
     /** Subscribes to CAN adapter availability; the default falls back to full hardware changes. */

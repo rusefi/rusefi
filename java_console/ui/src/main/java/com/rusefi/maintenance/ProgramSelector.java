@@ -1116,7 +1116,7 @@ public class ProgramSelector {
             if (!requireBlt && currentHardware.isStLinkConnected()) {
                 addMenuItem(popupMenu, ST_LINK);
             }
-            if (currentHardware.isPCANConnected()) {
+            if (canUseManualPcan(currentHardware, selectedPort)) {
                 addMenuItem(popupMenu, OPENBLT_CAN);
             }
         }
@@ -1244,7 +1244,7 @@ public class ProgramSelector {
                 final ProgrammingCapabilities capabilities = capabilityProvider.get();
                 return capabilities.windows && !capabilities.requiresBlt() && hardware.isStLinkConnected();
             case OPENBLT_CAN:
-                return capabilityProvider.get().windows && hardware.isPCANConnected();
+                return capabilityProvider.get().windows && canUseManualPcan(hardware, selected);
             case OPENBLT_SWITCH:
                 // Over CAN the reboot command can only travel on the existing live connection —
                 // there is no way to open a second session on the single-client CAN channel.
@@ -1283,6 +1283,11 @@ public class ProgramSelector {
             startCustomDfuRecovery(firmware);
         });
         menu.add(item);
+    }
+
+    private static boolean canUseManualPcan(AvailableHardware hardware, @Nullable PortResult selected) {
+        // A second adapter must not offer to program the ECU selected on candleLight.
+        return hardware.isPCANConnected() && (selected == null || !LinkManager.isCandleLightPort(selected.port));
     }
 
     private static boolean isUnflashableEcu(@Nullable PortResult port) {

@@ -343,6 +343,7 @@ public class SerialPortScanner implements PortScanner {
         boolean stLinkConnected;
         boolean PCANConnected;
         boolean socketCanAvailable;
+        boolean candleLightAvailable;
 
         // ttyS* are legacy motherboard UARTs on Linux — never a rusEFI ECU and they stall
         // the binary protocol handshake for seconds.  Drop them before the scan pipeline.
@@ -435,6 +436,7 @@ public class SerialPortScanner implements PortScanner {
         synchronized (lock) {
             PCANConnected = hasOpenCanPort(LinkManager::isPcanPort);
             socketCanAvailable = hasOpenCanPort(LinkManager::isSocketCan);
+            candleLightAvailable = hasOpenCanPort(LinkManager::isCandleLightPort);
             for (CanPortState state : nativeCanPorts.values()) {
                 if (state.ecu != null) {
                     ports.add(state.ecu);
@@ -442,7 +444,7 @@ public class SerialPortScanner implements PortScanner {
             }
             ports.sort(Comparator.comparingInt(a -> a.type.sortOrder));
             currentHardware = new AvailableHardware(
-                ports, dfuConnected, stLinkConnected, PCANConnected, socketCanAvailable);
+                ports, dfuConnected, stLinkConnected, PCANConnected, socketCanAvailable, candleLightAvailable);
             isListUpdated = !knownHardware.equals(currentHardware);
             knownHardware = currentHardware;
         }
@@ -521,7 +523,8 @@ public class SerialPortScanner implements PortScanner {
         AvailableHardware updated;
         synchronized (lock) {
             updated = new AvailableHardware(Collections.emptyList(), false, false,
-                hasOpenCanPort(LinkManager::isPcanPort), hasOpenCanPort(LinkManager::isSocketCan));
+                hasOpenCanPort(LinkManager::isPcanPort), hasOpenCanPort(LinkManager::isSocketCan),
+                hasOpenCanPort(LinkManager::isCandleLightPort));
             if (knownCanAdapters.equals(updated)) {
                 return;
             }
@@ -649,9 +652,11 @@ public class SerialPortScanner implements PortScanner {
                     ports,
                     knownHardware.isDfuFound(),
                     knownHardware.isStLinkConnected(),
-                    knownHardware.isPCANConnected(),
-                    knownHardware.isSocketCanAvailable());
+                    hasOpenCanPort(LinkManager::isPcanPort),
+                    hasOpenCanPort(LinkManager::isSocketCan),
+                    hasOpenCanPort(LinkManager::isCandleLightPort));
             }
+            updateCanAdapterHardware();
         }
     }
 }

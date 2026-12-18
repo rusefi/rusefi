@@ -15,7 +15,9 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class NativeCanPorts {
     private static final Logging log = Logging.getLogging(NativeCanPorts.class);
@@ -24,9 +26,43 @@ public final class NativeCanPorts {
     }
 
     public static List<String> listPorts() {
+        return listPorts(() -> true);
+    }
+
+    public static List<String> listPorts(BooleanSupplier pcanPresent) {
         if (OsUtil.isLinux()) {
             return socketPorts(Paths.get("/sys/class/net"), System.getProperty("CAN_DEVICE_NAME"));
         }
+        if (OsUtil.isWindows()) {
+            return windowsPorts(() -> pcanPresent.getAsBoolean() ? detectPcanPorts() : Collections.emptyList(),
+                CandleLightWinUsb::findPath);
+        }
+        return detectPcanPorts();
+    }
+
+    interface CandleLightDiscovery {
+        String findPath() throws IOException;
+    }
+
+    static List<String> windowsPorts(Supplier<List<String>> pcan, CandleLightDiscovery candleLight) {
+        List<String> ports = new ArrayList<>();
+        try {
+            ports.addAll(pcan.get());
+        } catch (RuntimeException | LinkageError e) {
+            log.debug("PCAN discovery unavailable: " + e);
+        }
+        try {
+            String path = candleLight.findPath();
+            if (path != null) {
+                ports.add(CandleLightWinUsb.portName(path));
+            }
+        } catch (IOException | RuntimeException | LinkageError e) {
+            log.info("candleLight discovery unavailable: " + e);
+        }
+        return ports;
+    }
+
+    private static List<String> detectPcanPorts() {
         try {
             PCANBasic api = new PCANBasic();
             if (!api.initializeAPI()) {
@@ -81,6 +117,9 @@ public final class NativeCanPorts {
     }
 
     public static RawCanPort rawPort(String port) {
+        if (LinkManager.isCandleLightPort(port)) {
+            return new GsUsbRawPort(port, CandleLightWinUsb::open);
+        }
         if (LinkManager.isSocketCan(port)) {
             return new SocketCanRawPort(socketDevice(port));
         }
