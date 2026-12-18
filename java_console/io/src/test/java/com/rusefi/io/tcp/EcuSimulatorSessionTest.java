@@ -1,12 +1,14 @@
 package com.rusefi.io.tcp;
 
 import com.opensr5.ConfigurationImage;
+import com.opensr5.ini.IniFileModel;
 import com.rusefi.Listener;
 import com.rusefi.TestHelper;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.BinaryProtocolLocalCache;
 import com.rusefi.binaryprotocol.FsImageReader;
 import com.rusefi.binaryprotocol.IniFileProvider;
+import com.rusefi.binaryprotocol.IniNotFoundException;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.config.generated.VariableRegistryValues;
 import com.rusefi.io.ConnectionStatusLogic;
@@ -131,6 +133,38 @@ public class EcuSimulatorSessionTest {
             throw failure.get();
         }
         return result.get();
+    }
+
+    @Test
+    public void reviewedRamSurvivesReconnectAndExplicitBurnPersistsWithoutAnotherWrite() throws Exception, IniNotFoundException {
+        EcuSimulator ecu = controller.getSimulator();
+        IniFileModel ini = BinaryProtocol.iniFileProvider.provide(VariableRegistryValues.TS_SIGNATURE);
+        ConfigurationImage edited = image.clone();
+        edited.getContent()[100] = 55;
+        try (LinkManager link = new LinkManager().setNeedPullData(false); TcpIoStream stream = connect()) {
+            BinaryProtocol first = new BinaryProtocol(link, stream);
+            first.setIniFileForUnitTest(ini);
+            first.setConfigurationImage(image);
+            onCommunicationThread(link, () -> {
+                first.uploadChangesWithoutBurn(edited);
+                return null;
+            });
+        }
+        assertArrayEquals(edited.getContent(), ecu.getPage(EcuSimulator.PAGE_SETTINGS));
+        assertNull(ecu.getBurnedPage(EcuSimulator.PAGE_SETTINGS));
+        try (LinkManager link = new LinkManager().setNeedPullData(false); TcpIoStream stream = connect()) {
+            BinaryProtocol replacement = new BinaryProtocol(link, stream);
+            replacement.setIniFileForUnitTest(ini);
+            onCommunicationThread(link, () -> {
+                assertTrue(replacement.matchesEcuRam(edited));
+                replacement.adoptReviewedTune(edited);
+                assertEquals(0, ecu.getBurnCount());
+                replacement.burn();
+                return null;
+            });
+        }
+        assertEquals(1, ecu.getBurnCount());
+        assertArrayEquals(edited.getContent(), ecu.getBurnedPage(EcuSimulator.PAGE_SETTINGS));
     }
 
     @Test

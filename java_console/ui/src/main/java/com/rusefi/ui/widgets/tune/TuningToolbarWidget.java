@@ -3,10 +3,15 @@ package com.rusefi.ui.widgets.tune;
 import com.devexperts.logging.Logging;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.opensr5.ConfigurationImage;
+import com.opensr5.ConfigurationImageMetaVersion0_0;
+import com.opensr5.ConfigurationImageWithMeta;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.field.IniField;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.io.ConnectionStatusLogic;
+import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.io.UpdateOperationCallbacks;
+import com.rusefi.io.serial.SerialIoStream;
 import com.rusefi.maintenance.OfflineTuneLoader;
 import com.rusefi.maintenance.OfflineEditMigration;
 import com.rusefi.maintenance.jobs.AsyncJob;
@@ -96,6 +101,9 @@ public class TuningToolbarWidget {
     private final JLabel stateLabel = new JLabel();
     /** [tag:tune_autosave] Whether the changes are kept as the car's autosave; empty with no changes to keep. */
     private final JLabel autosaveLabel = new JLabel();
+    private final JButton reviewReconnectButton = new JButton("Review local edits");
+    private Runnable retryReconnectReview;
+    private volatile ReconnectReview reconnectReview;
     private final UIContext uiContext;
     /** The page widget and its shown key, for {@link #confirmUnwrittenThen}'s Discard. */
     private final CalibrationDialogWidget dialog;
@@ -117,6 +125,8 @@ public class TuningToolbarWidget {
     /** [tag:offline_tune] Baseline image for discard — set when a tune is loaded (from ECU or MSQ file). */
     private ConfigurationImage baselineImage;
     private Map<Integer, ConfigurationImage> secondaryBaseline = Map.of();
+    private Map<Integer, ConfigurationImage> secondaryRam = Map.of();
+    private Map<Integer, ConfigurationImage> ramBeforeDisconnect = Map.of();
     // Saved-to-file is independent of loaded/burned. Before the first Save this tracks the opened tune
     // or the starting ECU image, so an untouched ECU tune does not prompt to be saved.
     private Map<Integer, ConfigurationImage> savedPages = Map.of();
@@ -251,6 +261,7 @@ public class TuningToolbarWidget {
     private java.util.function.Supplier<Component> focusOwner =
         () -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getPermanentFocusOwner();
     private final Timer uploadTimer;
+    private BinaryProtocol scheduledUploadProtocol;
     private volatile boolean firmwareUpdateInProgress;
     private volatile boolean loadInProgress;
     private boolean burnInProgress;
@@ -309,6 +320,7 @@ public class TuningToolbarWidget {
             secondaryBaseline.putIfAbsent(id, before.clone());
             savedPages = copyPages(savedPages);
             savedPages.putIfAbsent(id, before.clone());
+            rememberSecondaryRam(workingSecondary(), Set.of(id));
             ++editGeneration;
             refreshState();
             autosaveSoon();
@@ -357,7 +369,7 @@ public class TuningToolbarWidget {
         buildSaveTuneAction(uiContext, right, sessionImage);
 
         undoButton.addActionListener(e -> {
-            if (loadInProgress || !uiContext.getLinkManager().canEditRemoteTune()) {
+            if (loadInProgress || reconnectReview != null || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
             // an edit not yet grouped into a step becomes its own, so Undo takes back just that edit
@@ -382,7 +394,7 @@ public class TuningToolbarWidget {
         });
 
         redoButton.addActionListener(e -> {
-            if (loadInProgress || !uiContext.getLinkManager().canEditRemoteTune()) {
+            if (loadInProgress || reconnectReview != null || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
             // a new edit, even one not yet grouped into a step, ends what can be redone
@@ -411,6 +423,11 @@ public class TuningToolbarWidget {
         panel.add(new JoinedButtons(new JButton(loadTuneAction)), panel.getComponentCount() - 1);
         // [tag:tune_autosave] after the state, which says what is not burned
         panel.add(styleAutosaveLabel(autosaveLabel));
+        reviewReconnectButton.addActionListener(e -> {
+            if (retryReconnectReview != null) {
+                retryReconnectReview.run();
+            }
+        });
         installUndoKeys(panel, () -> true);
         uiContext.undoTimeline.register(tuneSource);
 
@@ -425,7 +442,7 @@ public class TuningToolbarWidget {
      * goes off at a new edit.
      */
     private void updateUndoButtons() {
-        boolean editable = uiContext.getLinkManager().canEditRemoteTune();
+        boolean editable = reconnectReview == null && uiContext.getLinkManager().canEditRemoteTune();
         boolean pending = undoBaseline.get() != null;
         undoButton.setEnabled(editable && (pending || !undoStack.isEmpty()));
         redoButton.setEnabled(editable && !pending && !redoStack.isEmpty());
@@ -436,6 +453,9 @@ public class TuningToolbarWidget {
         updateLoadControls();
         if (pendingResendEnabled != null) {
             pendingResendEnabled.accept(uiContext.getLinkManager().canEditRemoteTune());
+        }
+        if (reconnectReview != null && reconnectReview.setApplyAllowed != null) {
+            reconnectReview.setApplyAllowed.accept(uiContext.getLinkManager().canEditRemoteTune());
         }
     }
 
@@ -751,8 +771,11 @@ public class TuningToolbarWidget {
         stateLabel.setCursor(Cursor.getDefaultCursor());
         stateLabel.setToolTipText(null);
         int unwrittenValues = unwritten ? changedValueCount(ini, current, ram) : 0;
-        stateLabel.setText(stateLabelText(uiContext.isOfflineMode(), dirty, changedValues, unwritten,
-            unwrittenValues));
+        String state = stateLabelText(uiContext.isOfflineMode(), dirty, changedValues, unwritten, unwrittenValues);
+        if (uiContext.isOfflineMode() && !ramBeforeDisconnect.isEmpty() && needsReconnectReview()) {
+            state = retryReconnectReview == null ? "Disconnected — changes kept in Tuner" : "Local changes kept in Tuner";
+        }
+        stateLabel.setText(state);
         stateLabel.setForeground(dirty || unwritten ? TuningStyle.dirty() : TuningStyle.muted());
         updateWriteButton(unwritten);
         updateAutosaveLabel();
@@ -1203,9 +1226,7 @@ public class TuningToolbarWidget {
             && java.util.Arrays.equals(currentImage.getContent(), image.getContent());
         boolean noNewEdits = savedEditGeneration == editGeneration && sameTune;
         burnInProgress = false;
-        burnButton.setEnabled(!firmwareUpdateInProgress && uiContext.getBinaryProtocol() != null);
-        discardButton.setEnabled(baselineImage != null);
-        loadTuneAction.setEnabled(!firmwareUpdateInProgress && !loadInProgress);
+        updateLoadControls();
         if (!sameConnection) {
             return;
         }
@@ -1269,9 +1290,13 @@ public class TuningToolbarWidget {
     }
 
     public void adoptConnectedBaseline(ConfigurationImage image, boolean replacingOfflineTune) {
+        // Even a clean tune can have a redo step from editing while disconnected.
+        clearEditHistory();
         IniFileModel ini = uiContext.iniFileState.getIniFileModel();
         String signature = ini == null ? null : ini.getSignature();
         secondaryBaseline = Map.of();
+        secondaryRam = Map.of();
+        ramBeforeDisconnect = Map.of();
         if (replacingOfflineTune || savedPages.isEmpty() || !Objects.equals(signature, savedLayoutSignature)) {
             uiContext.setTuneFilePath(null);
             resetTuneFileBaseline(image);
@@ -1288,7 +1313,7 @@ public class TuningToolbarWidget {
 
         // the Discard of the last load or burn, as before Manual write existed
         Runnable discardSinceBurn = () -> {
-            if (burnInProgress || loadInProgress || baselineImage == null
+            if (burnInProgress || loadInProgress || reconnectReview != null || baselineImage == null
                     || !uiContext.getLinkManager().canEditRemoteTune()) {
                 return;
             }
@@ -1324,11 +1349,13 @@ public class TuningToolbarWidget {
                             || firmwareUpdateInProgress || uiContext.isOfflineMode()) {
                         return;
                     }
-                     try {
-                         bp.uploadChangesWithoutBurn(snapshot);
+                    try {
+                        bp.uploadChangesWithoutBurn(snapshot);
                         restoreSecondaryToRam(bp, secondary, changedSecondary);
-                        // [tag:ram_write_mode] in Manual the label and marks counted the restored tune as unwritten
                         SwingUtilities.invokeLater(() -> {
+                            if (sameLiveConnection(bp, savedConnectionGeneration)) {
+                                rememberSecondaryRam(secondary, changedSecondary);
+                            }
                             refreshState();
                             onRamChanged.run();
                         });
@@ -1442,9 +1469,16 @@ public class TuningToolbarWidget {
         }
     }
 
+    private void scheduleUpload() {
+        scheduledUploadProtocol = uiContext.isOfflineMode() ? null : uiContext.getBinaryProtocol();
+        if (scheduledUploadProtocol != null) {
+            uploadTimer.restart();
+        }
+    }
+
     private void uploadPendingChanges() {
         // [tag:ram_write_mode] in Manual, edits wait for Write to ECU
-        if (manualWrite) {
+        if (manualWrite || scheduledUploadProtocol != uiContext.getBinaryProtocol()) {
             return;
         }
         // nothing to refresh: Auto's label never counts unwritten values, and a refresh would end a note
@@ -1532,19 +1566,24 @@ public class TuningToolbarWidget {
 
     /** Adopts an owner-verified remote snapshot without recording an edit or scheduling an upload. */
     public void adoptRemoteTune(ConfigurationImage workingImage, ConfigurationImage burnedBaseline) {
-        uploadTimer.stop();
-        undoCommitTimer.stop();
-        undoStack.clear();
-        redoStack.clear();
-        undoBaseline.set(null);
-        undoButton.setEnabled(false);
-        redoButton.setEnabled(false);
+        clearEditHistory();
         sessionImage.set(workingImage.clone());
         if (burnedBaseline != null) {
             setBaselineImage(burnedBaseline);
         } else {
             refreshState();
         }
+    }
+
+    private void clearEditHistory() {
+        uploadTimer.stop();
+        scheduledUploadProtocol = null;
+        undoCommitTimer.stop();
+        undoStack.clear();
+        redoStack.clear();
+        undoBaseline.set(null);
+        undoButton.setEnabled(false);
+        redoButton.setEnabled(false);
     }
 
     private boolean sameLiveConnection(BinaryProtocol bp, long connection) {
@@ -1554,6 +1593,17 @@ public class TuningToolbarWidget {
 
     private Map<Integer, ConfigurationImage> workingSecondary() {
         return uiContext.getWorkingSecondaryTunePages();
+    }
+
+    private void rememberSecondaryRam(Map<Integer, ConfigurationImage> pages, Set<Integer> changed) {
+        Map<Integer, ConfigurationImage> updated = new TreeMap<>(secondaryRam);
+        for (int page : changed) {
+            ConfigurationImage image = pages.get(page);
+            if (image != null) {
+                updated.put(page, image.clone());
+            }
+        }
+        secondaryRam = updated;
     }
 
     private static Map<Integer, ConfigurationImage> copyPages(Map<Integer, ConfigurationImage> pages) {
@@ -1609,6 +1659,11 @@ public class TuningToolbarWidget {
                         bp.uploadChangesWithoutBurn(snapshot.main);
                     }
                     restoreSecondaryToRam(bp, snapshot.secondary, changed);
+                    SwingUtilities.invokeLater(() -> {
+                        if (sameLiveConnection(bp, connection)) {
+                            rememberSecondaryRam(snapshot.secondary, changed);
+                        }
+                    });
                 } catch (RuntimeException ex) {
                     SwingUtilities.invokeLater(() -> errorHandler.accept("Failed to restore ECU RAM: " + ex.getMessage()));
                 }
@@ -1715,7 +1770,7 @@ public class TuningToolbarWidget {
         };
         startTuneLoad = (path, restoring) -> {
                 if (!uiContext.getLinkManager().canEditRemoteTune()
-                        || firmwareUpdateInProgress || burnInProgress || loadInProgress || saveInProgress) {
+                        || firmwareUpdateInProgress || burnInProgress || loadInProgress || reconnectReview != null || saveInProgress) {
                     return false;
                 }
                 final String fileName = new File(path).getName();
@@ -1896,7 +1951,7 @@ public class TuningToolbarWidget {
                                          if (!applyAttempted[0] && (pendingUpload || edit != editGeneration)
                                                  && bp != null && sameLiveConnection(bp, connection)
                                                  && uiContext.iniFileState.getIniFileModel() == originalIni) {
-                                             uploadTimer.restart();
+                                             scheduleUpload();
                                         }
                                         updateLoadControls();
                                     });
@@ -2000,7 +2055,7 @@ public class TuningToolbarWidget {
     }
 
     public boolean isReviewInProgress() {
-        return loadInProgress || remoteResendInProgress;
+        return loadInProgress || reconnectReview != null || remoteResendInProgress;
     }
 
     void adoptReviewedTune(CalibrationDialogWidget right, AtomicReference<String> currentKey, IniFileModel ini,
@@ -2040,8 +2095,20 @@ public class TuningToolbarWidget {
     }
 
     private void updateLoadControls() {
-        boolean available = !burnInProgress && !loadInProgress && !firmwareUpdateInProgress
+        boolean idle = !burnInProgress && !loadInProgress && reconnectReview == null && !firmwareUpdateInProgress;
+        boolean available = idle
             && uiContext.getLinkManager().canEditRemoteTune();
+        if (retryReconnectReview == null) {
+            if (reviewReconnectButton.getParent() == panel) {
+                panel.remove(reviewReconnectButton);
+                panel.revalidate();
+                panel.repaint();
+            }
+        } else if (reviewReconnectButton.getParent() == null) {
+            panel.add(reviewReconnectButton, panel.getComponentZOrder(stateLabel));
+            panel.revalidate();
+        }
+        reviewReconnectButton.setEnabled(idle && !saveInProgress);
         loadTuneAction.setEnabled(available && !saveInProgress);
         discardButton.setEnabled(available && baselineImage != null);
         burnButton.setEnabled(available && uiContext.getBinaryProtocol() != null && !uiContext.isOfflineMode());
@@ -2082,6 +2149,9 @@ public class TuningToolbarWidget {
                                     IniFileModel ini, Map<Integer, ConfigurationImage> pages) {
         Map<Integer, ConfigurationImage> secondary = copyPages(pages);
         ConfigurationImage image = secondary.remove(0);
+        if (!uiContext.isOfflineMode() && uiContext.getBinaryProtocol() != null) {
+            rememberSecondaryRam(secondary, secondary.keySet());
+        }
         uiContext.setWorkingSecondaryTunePages(secondary);
         sessionImage.set(image);
         right.update(currentKey.get(), ini, image);
@@ -2099,6 +2169,7 @@ public class TuningToolbarWidget {
         firmwareUpdateInProgress = inProgress;
         if (inProgress) {
             uploadTimer.stop();
+            closeReconnectReview();
         }
         updateLoadControls();
     }
@@ -2185,6 +2256,7 @@ public class TuningToolbarWidget {
 
     /** Leaves the shared undo order; the tab that owned this toolbar is gone. */
     public void destroy() {
+        closeReconnectReview();
         uiContext.undoTimeline.unregister(tuneSource);
     }
 
@@ -2761,6 +2833,254 @@ public class TuningToolbarWidget {
         this.reviewHost = reviewHost;
     }
 
+    /** [tag:offline_tune] Retained RAM and the tune being edited offline can diverge. */
+    public void rememberRamBeforeDisconnect(BinaryProtocol bp) {
+        ramBeforeDisconnect = snapshotPages(bp.getControllerConfiguration(), secondaryRam);
+    }
+
+    public boolean needsReconnectReview() {
+        ConfigurationImage main = ramBeforeDisconnect.get(0);
+        return hasUnsavedChanges(sessionImage.get())
+            || main != null && !sameImage(main, baselineImage)
+            || !changedPages(secondaryBaseline, ramBeforeDisconnect).isEmpty();
+    }
+
+    /** Keep the source tune and its INI offline until the user resolves the diff. */
+    public void reviewReconnect(BinaryProtocol bp, BinaryProtocol previous, Runnable onAdopted) {
+        if (reconnectReview != null) {
+            if (reconnectReview.bp == bp) {
+                return;
+            }
+            closeReconnectReview();
+        }
+        String oldSerial = usbSerial(previous);
+        retryReconnectReview = () -> beginReconnectReview(bp, oldSerial, onAdopted, true);
+        refreshState();
+        beginReconnectReview(bp, oldSerial, onAdopted, false);
+    }
+
+    private static String usbSerial(BinaryProtocol bp) {
+        return bp.getStream() instanceof SerialIoStream ? ((SerialIoStream) bp.getStream()).getUsbSerialNumber() : null;
+    }
+
+    private void beginReconnectReview(BinaryProtocol bp, String oldSerial, Runnable onAdopted, boolean rereadMain) {
+        updateLoadControls();
+        if (!reviewReconnectButton.isEnabled() || !uiContext.isOfflineMode() || bp.isClosed()
+                || uiContext.getBinaryProtocol() != bp) {
+            return;
+        }
+        IniFileModel ecuIni = bp.getIniFileNullable();
+        if (ecuIni == null) {
+            errorHandler.accept("The ECU tune definition is not available. Your local edits are still open.");
+            return;
+        }
+        ReconnectReview review = new ReconnectReview(bp, ecuIni, oldSerial, onAdopted);
+        reconnectReview = review;
+        uploadTimer.stop();
+        uiContext.setTuneReviewInProgress(true);
+        updateUndoButtons();
+        updateLoadControls();
+        review.submit(() -> review.prepare(rereadMain), "Couldn’t compare the local edits with the ECU");
+    }
+
+    private void closeReconnectReview() {
+        ReconnectReview review = reconnectReview;
+        if (review != null) {
+            reconnectReview = null;
+            uiContext.setTuneReviewInProgress(false);
+            review.decision.complete(null);
+            updateUndoButtons();
+        }
+    }
+
+    private final class ReconnectReview {
+        private final BinaryProtocol bp;
+        private final IniFileModel ecuIni;
+        private final String oldSerial;
+        private final Runnable onAdopted;
+        private final IniFileModel sourceIni = uiContext.iniFileState.getIniFileModel();
+        private final long connection = connectionGeneration;
+        private final long edit = editGeneration;
+        private final Map<Integer, ConfigurationImage> baseline = snapshotPages(baselineImage, secondaryBaseline);
+        private final Map<Integer, ConfigurationImage> edited = snapshotPages(sessionImage.get(), workingSecondary());
+        private final Map<Integer, ConfigurationImage> previousRam = ramBeforeDisconnect;
+        private final CompletableFuture<TuneReviewDialog.Decision> decision = new CompletableFuture<>();
+        private Consumer<Boolean> setApplyAllowed;
+
+        ReconnectReview(BinaryProtocol bp, IniFileModel ecuIni, String oldSerial, Runnable onAdopted) {
+            this.bp = bp;
+            this.ecuIni = ecuIni;
+            this.oldSerial = oldSerial;
+            this.onAdopted = onAdopted;
+        }
+
+        private void requireCurrent() {
+            if (reconnectReview != this || connectionGeneration != connection || editGeneration != edit
+                    || firmwareUpdateInProgress || !uiContext.isOfflineMode() || bp.isClosed()
+                    || uiContext.getBinaryProtocol() != bp || bp.getIniFileNullable() != ecuIni
+                    || uiContext.iniFileState.getIniFileModel() != sourceIni
+                    || ConnectionStatusLogic.INSTANCE.getValue() != ConnectionStatusValue.CONNECTED) {
+                throw new IllegalStateException("The tune or ECU connection changed. Reopen the tune review.");
+            }
+        }
+
+        private void prepare(boolean rereadMain) {
+            requireCurrent();
+            ConfigurationImage main = bp.getControllerConfiguration();
+            if (rereadMain) {
+                ConfigurationImageWithMeta read = bp.readFullImageFromController(new ConfigurationImageMetaVersion0_0(
+                    ecuIni.getMetaInfo().getPageSize(0), ecuIni.getSignature()));
+                if (read.isEmpty()) {
+                    throw new IllegalStateException("The ECU tune could not be read.");
+                }
+                requireCurrent();
+                main = read.getConfigurationImage();
+                bp.setConfigurationImage(main);
+            }
+            List<String> warnings = new ArrayList<>();
+            Map<Integer, ConfigurationImage> ram = new TreeMap<>();
+            Set<Integer> pages = TuneReconnectPlan.changedSecondaryPages(sourceIni, baseline, edited, ecuIni);
+            if (sourceIni != null && Objects.equals(sourceIni.getSignature(), ecuIni.getSignature())) {
+                pages.addAll(changedPages(baseline, previousRam));
+            }
+            if (!pages.isEmpty()) {
+                ram.putAll(TunePageIo.readSecondary(bp, ecuIni, warnings,
+                    id -> pages.contains(id) && TunePageIo.isBurnable(ecuIni, id)));
+            }
+            ram.put(0, Objects.requireNonNull(main, "The ECU tune is not available.").clone());
+            String newSerial = usbSerial(bp);
+            boolean knownSerials = oldSerial != null && newSerial != null;
+            TuneReconnectPlan plan = TuneReconnectPlan.create(sourceIni, baseline, edited, ecuIni, ram, previousRam,
+                warnings, knownSerials && !oldSerial.equals(newSerial));
+            if (!knownSerials && !plan.differentDevice && (sourceIni == null
+                    || !sourceIni.getAllIniFields().containsKey("device_uid1")
+                    || !ecuIni.getAllIniFields().containsKey("device_uid1"))) {
+                plan.notices.add("ECU identity is unavailable. Check that this is the intended ECU before applying.");
+            }
+            SwingUtilities.invokeLater(() -> show(plan, ram));
+        }
+
+        private void show(TuneReconnectPlan plan, Map<Integer, ConfigurationImage> ram) {
+            try {
+                requireCurrent();
+                if (plan.review.changes().isEmpty() && plan.review.warnings().isEmpty()) {
+                    resolve(plan, ram, TuneReviewDialog.Decision.USE_ECU);
+                    return;
+                }
+                decision.thenAccept(choice -> SwingUtilities.invokeLater(() -> resolve(plan, ram, choice)));
+                TuneReviewDialog.showReconnect(plan, reviewHost, decision, enabled -> {
+                    setApplyAllowed = enabled;
+                    enabled.accept(uiContext.getLinkManager().canEditRemoteTune());
+                });
+            } catch (RuntimeException ex) {
+                fail("Couldn’t show the local tune review", ex);
+            }
+        }
+
+        private void resolve(TuneReconnectPlan plan, Map<Integer, ConfigurationImage> ram, TuneReviewDialog.Decision choice) {
+            if (reconnectReview != this) {
+                return;
+            }
+            if (choice == null) {
+                closeReconnectReview();
+                updateLoadControls();
+                dialog.update(shownKey.get(), sourceIni, sessionImage.get());
+                return;
+            }
+            submit(() -> {
+                requireCurrent();
+                if (!sameImage(ram.get(0), bp.getControllerConfiguration()) || !bp.matchesEcuRam(ram.get(0))) {
+                    throw new IllegalStateException("ECU RAM changed. Reopen the tune review.");
+                }
+                requireSecondaryRam(bp, ram, secondaryPages(ram).keySet());
+                Map<Integer, ConfigurationImage> applied = ram;
+                if (!choice.selected.isEmpty()) {
+                    requireWriteAccess();
+                    if (!plan.review.warnings().isEmpty() && !saveRestorePoint(restorePoints, edited, sourceIni,
+                            RestorePointStore.Reason.BEFORE_LOAD, null)) {
+                        throw new IllegalStateException("Could not keep a restore point for the skipped settings.");
+                    }
+                    applied = applyReviewedTuneToRam(bp, plan.review, choice.selected, ram, this::requireWriteAccess);
+                    // Preset refresh can acknowledge a write while ignoring its bytes.
+                    if (!bp.matchesEcuRam(applied.get(0))) {
+                        throw new IllegalStateException("ECU RAM did not match the selected changes. Reopen the tune review.");
+                    }
+                }
+                requireCurrent();
+                if (!sameImage(plan.burnBaseline.get(0), ram.get(0))) {
+                    // A new protocol has no pending-burn flag even if the ECU never lost its RAM.
+                    bp.adoptReviewedTune(applied.get(0));
+                }
+                Map<Integer, ConfigurationImage> result = applied;
+                SwingUtilities.invokeLater(() -> adopt(plan, ram, result, !choice.selected.isEmpty()));
+            }, "Couldn’t finish the tune review. The local edits are still open; ECU RAM may have changed");
+        }
+
+        private void requireWriteAccess() {
+            requireCurrent();
+            if (!uiContext.getLinkManager().canEditRemoteTune()) {
+                throw new IllegalStateException(tuneEditingPausedMessage());
+            }
+        }
+
+        private void adopt(TuneReconnectPlan plan, Map<Integer, ConfigurationImage> ram,
+                           Map<Integer, ConfigurationImage> result, boolean selected) {
+            try {
+                requireCurrent();
+            } catch (RuntimeException ex) {
+                fail("Couldn’t adopt the reviewed tune", ex);
+                return;
+            }
+            retryReconnectReview = null;
+            closeReconnectReview();
+            uiContext.setOfflineMode(false);
+            uiContext.setWorkingSecondaryTunePages(secondaryPages(ram));
+            sessionImage.set(ram.get(0));
+            adoptConnectedBaseline(ram.get(0), plan.differentDevice);
+            secondaryBaseline = secondaryPages(plan.burnBaseline);
+            setBaselineImage(plan.burnBaseline.get(0));
+            if (selected) {
+                adoptReviewedTune(dialog, shownKey, ecuIni, ram, result, false);
+            } else {
+                publishLoadedPages(dialog, shownKey, ecuIni, result);
+            }
+            onEcuConnected();
+            updateLoadControls();
+            onAdopted.run();
+            if (selected && !plan.review.warnings().isEmpty()) {
+                showNote("Local tune kept as a restore point", "Restore points", showRestorePoints);
+            }
+        }
+
+        private Map<Integer, ConfigurationImage> secondaryPages(Map<Integer, ConfigurationImage> pages) {
+            Map<Integer, ConfigurationImage> secondary = copyPages(pages);
+            secondary.remove(0);
+            return secondary;
+        }
+
+        private void submit(Runnable work, String failure) {
+            try {
+                TuningToolbarWidget.this.submit.accept(() -> {
+                    try {
+                        work.run();
+                    } catch (RuntimeException ex) {
+                        SwingUtilities.invokeLater(() -> fail(failure, ex));
+                    }
+                });
+            } catch (RuntimeException ex) {
+                fail(failure, ex);
+            }
+        }
+
+        private void fail(String message, RuntimeException ex) {
+            if (reconnectReview == this) {
+                closeReconnectReview();
+                updateLoadControls();
+                errorHandler.accept(message + ": " + ex.getMessage());
+            }
+        }
+    }
+
     public void capturePendingRemoteTune(IniFileModel previousIni) {
         ConfigurationImage edited = sessionImage.get();
         if (previousIni != null && baselineImage != null && edited != null && !sameImage(baselineImage, edited)) {
@@ -2913,7 +3233,7 @@ public class TuningToolbarWidget {
         updateUndoButtons();
         // [tag:ram_write_mode] in Manual, the edit waits for Write to ECU
         if (!loadInProgress && !manualWrite) {
-            uploadTimer.restart();
+            scheduleUpload();
         }
         refreshState();
         autosaveSoon();
@@ -2959,16 +3279,13 @@ public class TuningToolbarWidget {
         // [tag:tune_autosave] the changes not burned yet now live only here
         autosaveNow();
         connectionGeneration++;
+        retryReconnectReview = null;
+        closeReconnectReview();
+        updateLoadControls();
         if (pendingRemoteReview != null) {
             pendingRemoteReview.complete(null);
         }
-        undoCommitTimer.stop();
-        uploadTimer.stop();
-        undoStack.clear();
-        redoStack.clear();
-        undoBaseline.set(null);
-        undoButton.setEnabled(false);
-        redoButton.setEnabled(false);
+        clearEditHistory();
         // Disable burn button when ECU disconnects
         burnButton.setEnabled(false);
         discardButton.setEnabled(!burnInProgress && baselineImage != null);

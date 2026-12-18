@@ -20,10 +20,12 @@ import com.rusefi.ini.reader.IniParsingException;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
@@ -42,6 +44,123 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TuneLoadPlanTest {
+    @Test
+    void reconnectOverlaysOnlyChangedTableCellsAndRetainsOnlyStillMatchingRamEdits() {
+        ArrayIniField table = array("table", 0, 1, 3);
+        IniFileModel ini = ini(fields(table), Map.of(), Map.of());
+        when(ini.getSignature()).thenReturn("same");
+        ConfigurationImage base = image(new byte[6]);
+        ConfigurationImage edited = image(new byte[]{1, 0, 2, 0, 0, 0});
+        ConfigurationImage ram = image(new byte[]{1, 0, 7, 0, 9, 0});
+
+        TuneReconnectPlan plan = TuneReconnectPlan.create(ini, Map.of(0, base), Map.of(0, edited),
+            ini, Map.of(0, ram), Map.of(0, edited), List.of(), false);
+        assertEquals(Set.copyOf(plan.review.changes()), plan.conflicts);
+        assertArrayEquals(new byte[]{1, 0, 2, 0, 9, 0},
+            plan.review.select(Set.copyOf(plan.review.changes())).get(0).getContent());
+        assertArrayEquals(new byte[]{0, 0, 7, 0, 9, 0}, plan.burnBaseline.get(0).getContent());
+    }
+
+    @Test
+    void reconnectRequiresReviewWhenTheEcuMovedAnAxisOnAnotherPage() {
+        ArrayIniField values = array("values", 0, 2, 1);
+        ArrayIniField axis = array("rpm", 0, 2, 1);
+        axis.setPageIndex(0x0100);
+        TableModel table = new TableModel("table", "values", "Fuel", null, "RPM", "Load",
+            "rpm", null, false, null, null, false, "values", null, null, null, null);
+        IniFileModel ini = ini(fields(values), fields(axis), Map.of("table", table));
+        when(ini.getSignature()).thenReturn("same");
+        Map<Integer, ConfigurationImage> base = pages(0, shorts(50, 50), 0x0100, shorts(1000, 2000));
+        Map<Integer, ConfigurationImage> local = pages(0, shorts(55, 50), 0x0100, shorts(1000, 2000));
+        Map<Integer, ConfigurationImage> ram = pages(0, shorts(50, 50), 0x0100, shorts(1500, 2000));
+        assertEquals(Set.of(0x0100), TuneReconnectPlan.changedSecondaryPages(ini, base, local, ini));
+        TuneReconnectPlan plan = TuneReconnectPlan.create(ini, base, local, ini, ram, base, List.of(), false);
+        assertEquals(1, plan.conflicts.size());
+        assertTrue(plan.notices.stream().anyMatch(note -> note.contains("breakpoints")));
+        assertArrayEquals(shorts(1500, 2000).getContent(), plan.review.select(plan.conflicts).get(0x0100).getContent());
+    }
+
+    @Test
+    void sameFirmwareWithDifferentDeviceUidCannotReceiveLocalChanges() {
+        IniFileModel ini = ini(fields(array("value", 0, 1, 1), array("device_uid1", 2, 1, 1)), Map.of(), Map.of());
+        when(ini.getSignature()).thenReturn("same");
+        TuneReconnectPlan plan = TuneReconnectPlan.create(ini, Map.of(0, shorts(50, 11)), Map.of(0, shorts(55, 11)),
+            ini, Map.of(0, shorts(50, 12)), Map.of(), List.of(), false);
+        assertTrue(plan.differentDevice);
+        assertTrue(plan.review.changes().isEmpty());
+    }
+
+    @Test
+    void retryAfterPartialTransferKeepsMainBurnPendingAndOffersOnlyTheMissingPage() {
+        StringIniField script = new StringIniField("luaScript", 0, 2);
+        script.setPageIndex(0x0400);
+        IniFileModel ini = ini(fields(array("ve", 0, 1, 2)), fields(script), Map.of());
+        when(ini.getSignature()).thenReturn("same");
+        Map<Integer, ConfigurationImage> baseline = pages(0, shorts(50, 50), 0x0400, image(ascii("a\0")));
+        Map<Integer, ConfigurationImage> local = pages(0, shorts(55, 50), 0x0400, image(ascii("b\0")));
+        Map<Integer, ConfigurationImage> ram = pages(0, shorts(55, 53), 0x0400, baseline.get(0x0400));
+        TuneReconnectPlan plan = TuneReconnectPlan.create(ini, baseline, local, ini, ram, baseline, List.of(), false);
+        assertEquals(1, plan.review.changes().size());
+        assertTrue(plan.review.changes().get(0).isLua());
+        assertArrayEquals(shorts(50, 53).getContent(), plan.burnBaseline.get(0).getContent());
+    }
+
+    @Test
+    void aDifferentDeviceCannotReceiveThePreviousEcusEdits() {
+        IniFileModel ini = ini(fields(array("ve", 0, 1, 1)), Map.of(), Map.of());
+        when(ini.getSignature()).thenReturn("same");
+        TuneReconnectPlan plan = TuneReconnectPlan.create(ini, Map.of(0, shorts(50)), Map.of(0, shorts(55)),
+            ini, Map.of(0, shorts(53)), Map.of(0, shorts(55)), List.of(), true);
+        assertTrue(plan.review.changes().isEmpty());
+        assertFalse(plan.review.warnings().isEmpty());
+        assertArrayEquals(shorts(53).getContent(), plan.burnBaseline.get(0).getContent());
+    }
+
+    @Test
+    void reconnectWarnsForMissingSecondaryPageAndMigratesDifferentOffsets() {
+        ArrayIniField oldField = array("value", 0, 1, 1);
+        ArrayIniField newField = array("value", 2, 1, 1);
+        IniFileModel oldIni = ini(fields(oldField), Map.of(), Map.of());
+        IniFileModel targetIni = ini(fields(newField), Map.of(), Map.of());
+        IniFileMetaInfo oldMeta = mock(IniFileMetaInfo.class);
+        when(oldMeta.getnPages()).thenReturn(1);
+        when(oldIni.getMetaInfo()).thenReturn(oldMeta);
+        when(oldIni.getSignature()).thenReturn("old");
+        when(targetIni.getSignature()).thenReturn("new");
+        TuneReconnectPlan plan = TuneReconnectPlan.create(oldIni, Map.of(0, shorts(1)),
+            Map.of(0, shorts(5)), targetIni, Map.of(0, shorts(7, 8)), Map.of(), List.of(), false);
+        assertArrayEquals(shorts(7, 5).getContent(),
+            plan.review.select(Set.copyOf(plan.review.changes())).get(0).getContent());
+
+        StringIniField secondary = new StringIniField("secondary", 0, 1);
+        secondary.setPageIndex(0x0100);
+        IniFileModel withSecondary = ini(fields(oldField), fields(secondary), Map.of());
+        when(withSecondary.getSignature()).thenReturn("same");
+        TuneReconnectPlan missing = TuneReconnectPlan.create(withSecondary,
+            pages(0, shorts(1), 0x0100, image(ascii("a"))), pages(0, shorts(2), 0x0100, image(ascii("b"))), withSecondary,
+            Map.of(0, shorts(1)), Map.of(), List.of(), false);
+        assertTrue(missing.review.warnings().stream().anyMatch(w -> w.contains("page 256")));
+    }
+
+    @Test
+    void retainedRamUsesLastAcknowledgedValuesBeforeOfflineEditAndDiscard() {
+        StringIniField secondary = new StringIniField("luaScript", 0, 2);
+        secondary.setPageIndex(0x0400);
+        IniFileModel ini = ini(fields(array("table", 0, 1, 1)), fields(secondary), Map.of());
+        when(ini.getSignature()).thenReturn("same");
+        Map<Integer, ConfigurationImage> baseline = pages(0, shorts(1), 0x0400, image(ascii("a\0")));
+        Map<Integer, ConfigurationImage> edited = pages(0, shorts(3), 0x0400, baseline.get(0x0400));
+        Map<Integer, ConfigurationImage> ram = pages(0, shorts(2), 0x0400, image(ascii("b\0")));
+
+        TuneReconnectPlan plan = TuneReconnectPlan.create(ini, baseline, edited, ini, ram, ram, List.of(), false);
+        assertTrue(plan.conflicts.isEmpty());
+        Map<Integer, ConfigurationImage> candidate = plan.review.select(Set.copyOf(plan.review.changes()));
+        assertArrayEquals(shorts(3).getContent(), candidate.get(0).getContent());
+        assertArrayEquals(baseline.get(0x0400).getContent(), candidate.get(0x0400).getContent());
+        assertArrayEquals(baseline.get(0).getContent(), plan.burnBaseline.get(0).getContent());
+        assertArrayEquals(baseline.get(0x0400).getContent(), plan.burnBaseline.get(0x0400).getContent());
+    }
+
     @Test
     void pendingReviewShowsOnlyEditsStillMissingFromReconnectedRam() throws Exception {
         ArrayIniField table = array("table", 0, 1, 3);
@@ -427,6 +546,66 @@ class TuneLoadPlanTest {
         assertEquals("P factor", group.details().get(0).label());
         assertEquals(3, group.details().size());
         assertArrayEquals(shorts(5, 6, 7, 4).getContent(), plan.select(Set.of(group)).get(0).getContent());
+    }
+
+    @Test
+    void singleSettingReviewSizesToThePreviewEvenWithMultipleEditedCells() throws Exception {
+        ArrayIniField values = array("ve", 0, 2, 2);
+        TableModel table = new TableModel("fuel", "map", "VE table", null, "RPM", "Load",
+            "rpm", null, false, "load", null, false, "ve", null, null, null, null);
+        IniFileModel grid = ini(fields(values, array("rpm", 8, 2, 1), array("load", 12, 2, 1)), Map.of(),
+            Map.of("fuel", table));
+        TuneLoadPlan ve = TuneLoadPlan.create(grid, Map.of(0, shorts(50, 51, 52, 53, 1000, 2000, 30, 60)),
+            Map.of(0, shorts(55, 51, 52, 57, 1000, 2000, 30, 60)), List.of());
+        IniFileModel curve = ini(fields(array("temp", 0, 2, 1), array("time", 4, 2, 1)), Map.of(), Map.of());
+        when(curve.getCurves()).thenReturn(Map.of("idle", new CurveModel("idle", "Idle taper",
+            "Temperature", "Duration", null, null, "temp", "time")));
+        TuneLoadPlan taper = TuneLoadPlan.create(curve, Map.of(0, shorts(20, 40, 200, 200)),
+            Map.of(0, shorts(20, 40, 150, 100)), List.of());
+        TuneLoadPlan text = TuneLoadPlan.create(ini(fields(new StringIniField("engineCode", 0, 12)), Map.of(), Map.of()),
+            Map.of(0, image(new byte[12])), Map.of(0, image(ascii("now offline\0"))), List.of());
+        SwingUtilities.invokeAndWait(() -> {
+            for (TuneLoadPlan plan : List.of(ve, taper, text)) {
+                assertEquals(1, plan.changes().size());
+                TuneLoadPlan.Change change = plan.changes().get(0);
+                assertEquals(plan == text ? 1 : 2, change.details().size());
+                CompletableFuture<TuneReviewDialog.Decision> result = new CompletableFuture<>();
+                JPanel host = new JPanel(new BorderLayout());
+                TuneReviewDialog.show("example.msq", plan, true, modal -> {
+                    host.add(modal);
+                    return () -> host.remove(modal);
+                }, result);
+                host.setSize(2000, 1094);
+                host.doLayout();
+                JPanel modal = (JPanel) host.getComponent(0);
+                modal.doLayout();
+                Component card = modal.getComponent(0);
+                assertTrue(card.getWidth() < 1200 && card.getHeight() < 800, card.getBounds().toString());
+                assertEquals(1000, card.getX() + card.getWidth() / 2, 1);
+                assertEquals(547, card.getY() + card.getHeight() / 2, 1);
+                assertFalse(contains(card, c -> c instanceof JTable && ((JTable) c).getColumnClass(0) == Boolean.class));
+                if (plan == text) {
+                    assertTrue(contains(card, c -> c instanceof JTextField && "(empty)".equals(((JTextField) c).getText())));
+                    assertTrue(contains(card, c -> c instanceof JTextField && "now offline".equals(((JTextField) c).getText())));
+                } else {
+                    assertTrue(contains(card, c -> c instanceof javax.swing.JLabel && "1 change · 2 values".equals(((javax.swing.JLabel) c).getText())));
+                }
+                assertTrue(contains(card, c -> {
+                    if (!(c instanceof JCheckBox) || !change.label().equals(((JCheckBox) c).getText())) {
+                        return false;
+                    }
+                    JCheckBox include = (JCheckBox) c;
+                    include.doClick(0);
+                    assertFalse(findButton(host, "Apply selected to ECU RAM").isEnabled());
+                    assertFalse(findButton(host, "Apply and Burn").isEnabled());
+                    include.doClick(0);
+                    return true;
+                }));
+                findButton(host, "Apply selected to ECU RAM").doClick(0);
+                assertEquals(Set.of(change), result.join().selected);
+                assertFalse(result.join().burn);
+            }
+        });
     }
 
     @Test
