@@ -26,7 +26,7 @@ use the module makefile for compiler include paths and source files.
 
 **Custom gauge lists and shared templates:** `TUNING_SECTION_FILE` overrides the inherited `[Tuning]` layout independently of `GAUGES_DECLARATIONS_FILE`. Hiding menu entries does not remove their page definitions. Guard optional shared gauge references with the matching `ts_show_*` flag in every include (boost curves and secondary panels included); keep `IniReferenceValidator` strict. Adding a declaration cannot repair a reference when `ignore_gauges.txt` subsequently removes that declaration.
 
-**Gauge picker visibility:** In `[GaugeConfigurations]`, append an optional `Active` expression after `vd, ld` (e.g. `, 1, 0, { isInjectionEnabled }`) to control template availability in TunerStudio's right-click menu. It defaults to true. The declaration remains in the INI. See [EFI Analytics ECU Definition files §12.2](https://efianalytics.com/TunerStudio/docs/EFI%20Analytics%20ECU%20Definition%20files.pdf#page=51).
+**Gauge picker visibility:** In `[GaugeConfigurations]`, append an optional `Active` expression after `vd, ld` (e.g. `, 1, 0, { isInjectionEnabled }`) to control template availability in TunerStudio's right-click menu. It defaults to true. The declaration remains in the INI. See [EFI Analytics ECU Definition files §12.2](https://efianalytics.com/TunerStudio/docs/EFI%20Analytics%20ECU%20Definition%20files.pdf#page=51). rusEFI Tuner ignores the trailing `Active` field. `IniFileReader.getGaugeModel` reads through label decimal places, and the gauge menus list every parsed template.
 
 For resizable TunerStudio table dialogs using `border` layout, place the main
 table in `Center` and the settings/status panel in `East`. `West` keeps the

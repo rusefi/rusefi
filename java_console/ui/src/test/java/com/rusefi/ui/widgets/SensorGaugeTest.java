@@ -12,6 +12,7 @@ import com.opensr5.ini.TsStringFunction;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ini.reader.IniFileReaderUtil;
+import com.rusefi.ui.GaugePickerFixture;
 import com.rusefi.ui.UIContext;
 import com.rusefi.ui.util.UiUtils;
 import com.rusefi.ui.widgets.tune.CalibrationDialogWidget;
@@ -35,6 +36,36 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class SensorGaugeTest {
+    @Test
+    void roundGaugePickerCurrentlyOffersInactiveGaugeInMenuAndSearch() throws Throwable {
+        UIContext context = GaugePickerFixture.createContext();
+        SwingUtilities.invokeAndWait(() -> {
+            JPanelWithListener wrapper = new JPanelWithListener(new BorderLayout());
+            GaugePickerFixture.setInjectionEnabled(context, true);
+            assertEquals(List.of("Engine / Speed", "Engine / Injection"),
+                catalogPaths(SensorGauge.createPopupMenu(context, wrapper, name -> { }, null)));
+
+            GaugePickerFixture.setInjectionEnabled(context, false);
+            assertNotNull(context.iniFileState.getIniFileModel().getGauge("pwGauge"),
+                "Active controls picker visibility only");
+            JPopupMenu menu = SensorGauge.createPopupMenu(context, wrapper, name -> { }, null);
+            assertEquals(List.of("Engine / Speed", "Engine / Injection"), catalogPaths(menu));
+            searchField(menu).setText("Injection");
+            assertEquals(List.of("Engine / Injection"), visibleItems(menu));
+        });
+    }
+
+    @Test
+    void textGaugePickerCurrentlyOffersInactiveGauge() throws Throwable {
+        UIContext context = GaugePickerFixture.createContext();
+        SwingUtilities.invokeAndWait(() -> {
+            GaugePickerFixture.setInjectionEnabled(context, false);
+            JPopupMenu menu = new JPopupMenu();
+            TextGauge.addCatalog(menu, context, gauge -> { });
+            assertEquals(List.of("Engine / Speed", "Engine / Injection"), catalogPaths(menu));
+        });
+    }
+
     @Test
     void gaugeMenuResolvesGppwmNoteAndSearchesItsDisplayName() throws Throwable {
         String text = "[Constants]\npage = 1\n"

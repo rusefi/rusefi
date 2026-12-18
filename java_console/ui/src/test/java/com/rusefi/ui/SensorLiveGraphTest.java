@@ -25,6 +25,23 @@ import static org.mockito.Mockito.when;
 
 class SensorLiveGraphTest {
     @Test
+    void liveGraphPickerCurrentlyOffersInactiveGauge() throws Throwable {
+        UIContext context = GaugePickerFixture.createContext();
+        SwingUtilities.invokeAndWait(() -> {
+            GaugePickerFixture.setInjectionEnabled(context, false);
+            SensorLiveGraph graph = new SensorLiveGraph(context, new Node(), "rpmGauge", null);
+            try {
+                graph.setActive(false);
+                JPopupMenu menu = new JPopupMenu();
+                graph.addChangeSensorItems(menu);
+                assertEquals(List.of("Engine / Speed", "Engine / Injection"), gaugePaths(menu));
+            } finally {
+                graph.destroy();
+            }
+        });
+    }
+
+    @Test
     void gaugeMenuUsesLoadedIniWithoutAnEcuConnection() throws Throwable {
         IniFileModel ini;
         try (InputStream input = getClass().getResourceAsStream("/january.ini")) {
