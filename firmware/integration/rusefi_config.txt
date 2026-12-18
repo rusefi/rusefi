@@ -1590,6 +1590,7 @@ float tChargeAirDecrLimit;Maximum allowed rate of decrease allowed for the estim
 
 
 	float etbIdleThrottleRange;This sets the range of the idle control on the ETB. At 100% idle position, the value specified here sets the base ETB position. Can also be interpreted as the maximum allowed TPS% Opening for Idle Control.;"%", 1, 0, 0, 45, 0
+	float idlePositionLowerLimit;Minimum allowed final idle position while closed loop idle is active. Keeps the closed loop from closing the idle valve so far that the engine stalls. Set to 0 to disable.;"%", 1, 0, 0, 100, 1
 
 	uint8_t[MAX_CYLINDER_COUNT iterate] cylinderBankSelect;Select which fuel correction bank this cylinder belongs to. Group cylinders that share the same O2 sensor;"", 1, 1, 1, 2, 0
 

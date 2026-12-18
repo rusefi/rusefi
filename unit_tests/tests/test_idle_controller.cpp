@@ -785,6 +785,75 @@ TEST(idle_v2, IntegrationAutomatic) {
 	EXPECT_EQ(13 + 7, dut.getIdlePosition(950));
 }
 
+TEST(idle_v2, IntegrationAutomaticLowerLimit) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	StrictMock<IntegrationIdleMock> dut;
+
+	engineConfiguration->idleMode = idle_mode_e::IM_AUTO;
+	engineConfiguration->idlePositionLowerLimit = 25;
+
+	SensorResult expectedTps = 1;
+	float expectedClt = 37;
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, expectedTps.Value);
+	Sensor::setMockValue(SensorType::Clt, expectedClt);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 15.0);
+
+	TgtInfo target{1000, 1100, 1100};
+
+	EXPECT_CALL(dut, getTargetRpm(expectedClt))
+		.WillOnce(Return(target));
+
+	EXPECT_CALL(dut, getCrankingTaperFraction(expectedClt))
+		.WillOnce(Return(0.4f));
+
+	EXPECT_CALL(dut, determinePhase(950, target, expectedTps, 15, 0.4f))
+		.WillOnce(Return(ICP::Idling));
+
+	EXPECT_CALL(dut, getOpenLoop(ICP::Idling, 950, expectedClt, expectedTps, 0.4f))
+		.WillOnce(Return(13));
+
+	// closed loop pulls below the limit
+	EXPECT_CALL(dut, getClosedLoop(ICP::Idling, expectedTps.Value, 950, 1000))
+		.WillOnce(Return(-7));
+
+	// 13 - 7 = 6 is raised to the lower limit
+	EXPECT_EQ(25, dut.getIdlePosition(950));
+}
+
+TEST(idle_v2, IntegrationAutomaticLowerLimitOnlyWhileIdling) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	StrictMock<IntegrationIdleMock> dut;
+
+	engineConfiguration->idleMode = idle_mode_e::IM_AUTO;
+	engineConfiguration->idlePositionLowerLimit = 25;
+
+	SensorResult expectedTps = 1;
+	float expectedClt = 37;
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, expectedTps.Value);
+	Sensor::setMockValue(SensorType::Clt, expectedClt);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 15.0);
+
+	TgtInfo target{1000, 1100, 1100};
+
+	EXPECT_CALL(dut, getTargetRpm(expectedClt))
+		.WillOnce(Return(target));
+
+	EXPECT_CALL(dut, getCrankingTaperFraction(expectedClt))
+		.WillOnce(Return(0.4f));
+
+	EXPECT_CALL(dut, determinePhase(950, target, expectedTps, 15, 0.4f))
+		.WillOnce(Return(ICP::Coasting));
+
+	EXPECT_CALL(dut, getOpenLoop(ICP::Coasting, 950, expectedClt, expectedTps, 0.4f))
+		.WillOnce(Return(13));
+
+	EXPECT_CALL(dut, getClosedLoop(ICP::Coasting, expectedTps.Value, 950, 1000))
+		.WillOnce(Return(-7));
+
+	// not idling: the lower limit does not apply
+	EXPECT_EQ(13 - 7, dut.getIdlePosition(950));
+}
+
 TEST(idle_v2, IntegrationClamping) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	StrictMock<IntegrationIdleMock> dut;
