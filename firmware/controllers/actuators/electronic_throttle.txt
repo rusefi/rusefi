@@ -11,7 +11,7 @@ struct_no_prefix electronic_throttle_s
 	! final position after rev limiter and min max position clamping
 	int16_t autoscale m_adjustedTarget;final target;"%", {1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 2,@@GAUGE_CATEGORY_ETB@@
 
-	float m_wastegatePosition;"DC: wastegatePosition";"%", 1,0, 0,3, 2,@@GAUGE_CATEGORY_ETB@@
+	float m_wastegatePosition;@@GAUGE_NAME_DC_WG_POSITION@@;"%", 1,0, 0,3, 2,@@GAUGE_CATEGORY_ETB@@
 
 	float m_lastPidDtMs;"last PID dT";"mS", 1, 0, 0, 4, 3,@@GAUGE_CATEGORY_ETB@@
 
