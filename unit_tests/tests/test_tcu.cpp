@@ -7,6 +7,8 @@
 
 #include "gear_controller.h"
 #include "pch.h"
+#include "tc_4.h"
+#include "tc_4l6x.h"
 
 void blipGearControllerPin(EngineTestHelper* eth, brain_pin_e pin, int time) {
 	engine->gearController->update();
@@ -292,4 +294,103 @@ TEST(tcu, shiftFallsBackToConfiguredTimeWithoutInputShaftSpeed) {
 	ASSERT_FLOAT_EQ(0.5, tc.isShiftCompleted());
 
 	ASSERT_FLOAT_EQ(0, tc.isShiftCompleted());
+}
+
+static void settleTransmission(EngineTestHelper& eth, Generic4TransmissionController& controller, gear_e gear) {
+	controller.update(gear);
+	eth.moveTimeForwardAndInvokeEventsUs(1000000);
+	controller.update(gear);
+	controller.update(gear);
+}
+
+TEST(tcu, torqueConverterUnlockAndHysteresis) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	Generic4TransmissionController controller;
+	controller.init();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 11);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
+	settleTransmission(eth, controller, GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+	ASSERT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 35);
+	controller.update(GEAR_4);
+	EXPECT_EQ(100, controller.torqueConverterDuty);
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 20);
+	controller.update(GEAR_4);
+	EXPECT_EQ(0, controller.torqueConverterDuty);
+	// Current behavior: the physical output stays active below the unlock speed.
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 35);
+	controller.update(GEAR_4);
+	EXPECT_EQ(0, controller.torqueConverterDuty);
+}
+
+TEST(tcu, torqueConverterBrakeAndInvalidSensors) {
+	// Characterize the current retained lock command; the follow-up fix changes these expectations.
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	Generic4TransmissionController controller;
+	controller.init();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 11);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
+	settleTransmission(eth, controller, GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+
+	engine->engineState.lua.brakePedalState = true;
+	controller.update(GEAR_4);
+	EXPECT_EQ(100, controller.torqueConverterDuty);
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	engine->engineState.lua.brakePedalState = false;
+	controller.update(GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	controller.update(GEAR_4);
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
+	controller.update(GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	controller.update(GEAR_4);
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 11);
+	controller.update(GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+
+	controller.update(GEAR_3);
+	EXPECT_EQ(100, controller.torqueConverterDuty);
+	EXPECT_EQ(0, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+}
+
+TEST(tcu, gm32UsesSharedShiftState) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	engineConfiguration->tcu_tcc_pwm_solenoid = Gpio::D15;
+	engineConfiguration->tcu_tcc_pwm_solenoid_freq = 32;
+	engineConfiguration->tcu_32_solenoid_pin = Gpio::D11;
+	engineConfiguration->tcu_32_solenoid_freq = 50;
+	for (size_t i = 0; i < efi::size(config->tcu_32SpeedBins); i++) {
+		config->tcu_32SpeedBins[i] = i * 10;
+		config->tcu_32Vals[i] = 100;
+	}
+	Gm4l6xTransmissionController controller;
+	controller.init();
+	Sensor::setMockValue(SensorType::VehicleSpeed, 30);
+	settleTransmission(eth, controller, GEAR_3);
+	controller.update(GEAR_2);
+	ASSERT_TRUE(static_cast<const tcu_controller_s&>(controller).isShifting);
+	// Current behavior: no 3-2 command despite the base controller tracking a shift.
+	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	controller.update(GEAR_2);
+	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 30);
+	controller.update(GEAR_2);
+	ASSERT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+	settleTransmission(eth, controller, GEAR_2);
+	EXPECT_FALSE(static_cast<const tcu_controller_s&>(controller).isShifting);
+	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
 }
