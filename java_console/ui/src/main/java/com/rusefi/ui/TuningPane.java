@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -947,8 +948,19 @@ public class TuningPane {
         return current;
     }
 
-    boolean reviewRestorePoint(RestorePointStore.RestorePoint point) {
+    /** Loads the point through the tune review, which lists its changes first; false while another tune job runs. */
+    public boolean reviewRestorePoint(RestorePointStore.RestorePoint point) {
         return toolbar.reviewRestorePoint(point);
+    }
+
+    /** [tag:tune_autosave] How the console marks an autosave as not to be offered back, e.g. after Discard. */
+    public void setDismissAutosave(java.util.function.Consumer<RestorePointStore.RestorePoint> dismiss) {
+        toolbar.setDismissAutosave(dismiss);
+    }
+
+    /** [tag:tune_autosave] The tune open now as pages, unburned changes included; null with none. */
+    public java.util.Map<Integer, ConfigurationImage> openTunePages() {
+        return toolbar.openTunePages();
     }
 
     RestorePointsWindow getRestorePointsWindowForTests() {
@@ -996,6 +1008,20 @@ public class TuningPane {
         return connected && !firmwareUpdateInProgress ? ExitPrompt.BURN : ExitPrompt.SAVE;
     }
 
+    /**
+     * @param live        connected to the ECU, no firmware update running
+     * @param unburned    the tune differs from the burned (offline: loaded) tune
+     * @param unwritten   values ECU RAM does not have ([tag:ram_write_mode] Manual)
+     * @param unsavedFile the tune differs from its tune file, or has none
+     */
+    static ExitPrompt exitPrompt(boolean live, boolean unburned, boolean unwritten, boolean unsavedFile) {
+        if (live) {
+            // burned: the ECU keeps the tune, and its Before Burn restore points keep what it replaced
+            return unburned || unwritten ? ExitPrompt.BURN : ExitPrompt.NONE;
+        }
+        return unsavedFile ? ExitPrompt.SAVE : ExitPrompt.NONE;
+    }
+
     static void dispatchExitChoice(ExitPrompt prompt, int choice,
                                    Consumer<Runnable> burn, Consumer<Runnable> save, Runnable exit) {
         if (choice == 0) {
@@ -1010,43 +1036,196 @@ public class TuningPane {
     }
 
     public void requestExit(MainFrame mainFrame, Runnable exit, boolean firmwareUpdateInProgress) {
+        requestExit(mainFrame, exit, firmwareUpdateInProgress, true);
+    }
+
+    /**
+     * @param askToClose [tag:exit_confirm] asks "Close rusEFI Tuner?" when nothing would be lost, if the setting says
+     *                   so; false when the user already chose to close (Burn to ECU and Exit, the burn wait, Restart)
+     */
+    public void requestExit(MainFrame mainFrame, Runnable exit, boolean firmwareUpdateInProgress, boolean askToClose) {
         if (toolbar.isReviewInProgress()) {
+            return;
+        }
+        if (toolbar.isBurnInProgress()) {
+            // the tune is not burned until the ECU says so: wait, then ask only if something is still at risk
+            BooleanSupplier stillWaiting = mainFrame.showBurnWaitDialog();
+            toolbar.whenBurnDone(() -> {
+                if (stillWaiting.getAsBoolean()) {
+                    requestExit(mainFrame, exit, firmwareUpdateInProgress, false);
+                }
+            });
             return;
         }
         // [tag:setting_entry_accept] a value still being typed counts as a change to burn or save
         toolbar.acceptTypedSetting();
+        // [tag:tune_autosave] kept before asking, so the prompt can say nothing is lost by exiting; an offline tune
+        // auto-saved to its file has nothing left to ask about
+        boolean kept = toolbar.autosaveBeforeExit();
         boolean live = !uiContext.isOfflineMode() && ConnectionStatusLogic.INSTANCE.isConnected()
             && uiContext.getBinaryProtocol() != null && !firmwareUpdateInProgress;
         // [tag:ram_write_mode] Manual: ECU RAM can differ from a tune shown as burned, e.g. undone after a Write
         boolean unwritten = live && toolbar.hasUnwrittenChanges();
-        ExitPrompt prompt = live && (toolbar.hasUnsavedChanges(sessionImage.get()) || unwritten) ? ExitPrompt.BURN
-            : toolbar.hasUnsavedFileChanges(sessionImage.get()) ? ExitPrompt.SAVE : ExitPrompt.NONE;
+        ExitPrompt prompt = exitPrompt(live, toolbar.hasUnsavedChanges(sessionImage.get()), unwritten,
+            toolbar.hasUnsavedFileChanges(sessionImage.get()));
         if (prompt == ExitPrompt.NONE) {
-            exit.run();
+            ConfigurationImage open = sessionImage.get();
+            if (!askToClose || open == null || !uiContext.exitConfirmSettings.isAsk()) {
+                exit.run();
+                return;
+            }
+            CloseWording close = closeWording(live, toolbar.getLastBurnTime(), !toolbar.hasUnsavedFileChanges(open),
+                uiContext.getTuneFilePath(), java.time.LocalDate.now());
+            mainFrame.showCloseConfirmDialog(close.status, close.detail, close.saveText,
+                onSuccess -> toolbar.saveTuneAsAndThen(right, onSuccess), exit, dontAsk -> {
+                    if (dontAsk) {
+                        uiContext.exitConfirmSettings.setAsk(false);
+                    }
+                });
             return;
         }
 
         boolean burn = prompt == ExitPrompt.BURN;
         String offlineTunePath = uiContext.getTuneFilePath();
         boolean autoSaveOfflineTune = uiContext.isOfflineMode() && offlineTunePath != null;
-        String action = burn ? "Burn to ECU and Exit" : autoSaveOfflineTune ? "Save and Exit" : "Save Tune and Exit";
-        String message = burn
-            ? unwritten
-                ? "The tune has changes that have not been written or burned to the ECU. Burn writes them first."
-                : "The tune has changes that have not been burned to the ECU."
-            : autoSaveOfflineTune
-                ? "The loaded tune has unsaved changes. It will be saved to its original .msq file."
-                : "The tune has unsaved changes.";
-        mainFrame.showUnsavedTuneChangesOverlay(message, action,
+        // an offline tune's baseline is its file, not a burn
+        boolean burned = !uiContext.isOfflineMode() && !toolbar.hasUnsavedChanges(sessionImage.get());
+        ExitWording wording = exitWording(burn, unwritten, live, firmwareUpdateInProgress, autoSaveOfflineTune,
+            offlineTunePath, kept, toolbar.openVehicleName(), burned);
+        mainFrame.showUnsavedTuneChangesDialog(wording.message, wording.detail, wording.note, wording.saveText,
+            wording.exitText,
             onSuccess -> {
                 if (burn) {
-                    toolbar.burnToEcuAndThen(right, () -> requestExit(mainFrame, onSuccess, firmwareUpdateInProgress));
+                    // the console waits for it behind the burn wait, then exits, or asks again when it failed
+                    toolbar.burnToEcuAndThen(right, null);
+                    requestExit(mainFrame, exit, firmwareUpdateInProgress, false);
                 } else if (autoSaveOfflineTune) {
                     toolbar.saveTuneToPathAndThen(right, offlineTunePath, onSuccess);
                 } else {
                     toolbar.saveTuneAndThen(right, onSuccess);
                 }
-            }, exit);
+            }, () -> {
+                // [tag:tune_autosave] the changes left behind are kept to come back to
+                toolbar.autosaveBeforeExit();
+                exit.run();
+            });
+    }
+
+    /** [tag:exit_confirm] What "Close rusEFI Tuner?" says when nothing would be lost. */
+    static final class CloseWording {
+        /** How things stand, in the good-news colour. */
+        final String status;
+        /** Why a file copy may still be wanted; null for none. */
+        final String detail;
+        /** The save button, or null for none. */
+        final String saveText;
+
+        CloseWording(String status, String detail, String saveText) {
+            this.status = status;
+            this.detail = detail;
+            this.saveText = saveText;
+        }
+    }
+
+    static final String SAVE_AS_AND_EXIT = "Save Tune As… and Exit";
+
+    /**
+     * @param live     connected to the ECU, no firmware update running
+     * @param lastBurn when a burn last worked this session, or null
+     * @param inFile   the tune file holds the tune as it is
+     * @param tunePath the tune file, or null
+     */
+    static CloseWording closeWording(boolean live, java.time.LocalDateTime lastBurn, boolean inFile, String tunePath,
+                                     java.time.LocalDate today) {
+        if (!live) {
+            String name = tunePath == null ? null : new java.io.File(tunePath).getName();
+            return new CloseWording(inFile && name != null ? "Saved to " + name + "." : "Nothing would be lost.", null,
+                null);
+        }
+        String status = lastBurn == null ? "Nothing changed since the tune was read from the ECU."
+            : "Everything is burned to the ECU. Last burn " + burnTime(lastBurn, today) + ".";
+        if (inFile) {
+            return new CloseWording(status, null, null);
+        }
+        String detail = lastBurn == null ? "The tune is not saved to a file. The ECU keeps it."
+            : "The tune is not saved to a file. The ECU keeps it, and File › Restore Points has what each burn "
+            + "replaced.";
+        return new CloseWording(status, detail, SAVE_AS_AND_EXIT);
+    }
+
+    private static String burnTime(java.time.LocalDateTime at, java.time.LocalDate today) {
+        String time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(at);
+        return at.toLocalDate().equals(today) ? time
+            : java.time.format.DateTimeFormatter.ofPattern("d MMM").format(at) + " " + time;
+    }
+
+    /** What the exit prompt says and its buttons read. */
+    static final class ExitWording {
+        final String message;
+        final String detail;
+        /** That the changes are kept as an autosave; null when they are not. */
+        final String note;
+        final String saveText;
+        final String exitText;
+
+        ExitWording(String message, String detail, String note, String saveText, String exitText) {
+            this.message = message;
+            this.detail = detail;
+            this.note = note;
+            this.saveText = saveText;
+            this.exitText = exitText;
+        }
+    }
+
+    /**
+     * The exit prompt's words: why the changes are not safe yet, whether they are kept as an autosave
+     * ({@code kept}), and what the buttons do.
+     *
+     * @param burn      the prompt offers Burn (connected, changes not burned); else Save
+     * @param live      connected to the ECU, no firmware update running
+     * @param tunePath  the tune file the console has, or null
+     */
+    static ExitWording exitWording(boolean burn, boolean unwritten, boolean live, boolean firmwareUpdateInProgress,
+                                   boolean autoSaveOfflineTune, String tunePath, boolean kept, String vehicleName) {
+        return exitWording(burn, unwritten, live, firmwareUpdateInProgress, autoSaveOfflineTune, tunePath, kept,
+            vehicleName, live);
+    }
+
+    /** @param burned the changes are burned to the ECU, only not saved to a file; e.g. after a disconnect */
+    static ExitWording exitWording(boolean burn, boolean unwritten, boolean live, boolean firmwareUpdateInProgress,
+                                   boolean autoSaveOfflineTune, String tunePath, boolean kept, String vehicleName,
+                                   boolean burned) {
+        String message;
+        String detail;
+        String saveText;
+        if (burn) {
+            message = "The tune has changes that have not been burned to the ECU.";
+            detail = unwritten
+                ? "Some are not written to the ECU yet either. Burn writes them first."
+                : "The ECU uses them until it is switched off, then goes back to its burned tune.";
+            saveText = "Burn to ECU and Exit";
+        } else {
+            message = "The tune has unsaved changes.";
+            if (autoSaveOfflineTune) {
+                detail = "Save writes them back to " + new java.io.File(tunePath).getName() + ".";
+                saveText = "Save and Exit";
+            } else {
+                if (burned) {
+                    detail = "They are burned to the ECU but not saved to a tune file.";
+                } else if (firmwareUpdateInProgress) {
+                    detail = "A firmware update is running, so they cannot be burned now.";
+                } else if (tunePath == null) {
+                    detail = "The ECU is not connected, so they are not burned, and the tune did not come from a file.";
+                } else {
+                    detail = "The ECU is not connected, so they are not burned or saved.";
+                }
+                saveText = tunePath == null ? "Save Tune As… and Exit" : "Save Tune and Exit";
+            }
+        }
+        String car = vehicleName == null || vehicleName.trim().isEmpty() ? "" : " for " + vehicleName.trim();
+        String note = kept ? "Kept as an autosave" + car + ", so you can get them back next time." : null;
+        String exitText = kept ? "Exit, Keep Changes for Next Time" : "Exit Without Saving";
+        return new ExitWording(message, detail, note, saveText, exitText);
     }
 
     public void setFirmwareUpdateInProgress(boolean inProgress) {

@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -60,6 +61,8 @@ public class TuningToolbarWidget {
     private static final int MAX_UNDO = 15;
     private static final int IDLE_TIMEOUT_MS = 300;
     private static final int UPLOAD_DELAY_MS = 100;
+    /** [tag:tune_autosave] How long after the last edit the changes are kept as the car's autosave. */
+    static final int AUTOSAVE_DELAY_MS = 5000;
     /** Names of the icon-only tune controls: their accessible names and the bold start of their tooltips. */
     static final String BURN = "Burn to ECU";
     static final String DISCARD = "Discard changes";
@@ -91,6 +94,8 @@ public class TuningToolbarWidget {
 
     /** [tag:offline_tune] Shows offline / unburned-edit state. Empty when connected and clean. */
     private final JLabel stateLabel = new JLabel();
+    /** [tag:tune_autosave] Whether the changes are kept as the car's autosave; empty with no changes to keep. */
+    private final JLabel autosaveLabel = new JLabel();
     private final UIContext uiContext;
     /** The page widget and its shown key, for {@link #confirmUnwrittenThen}'s Discard. */
     private final CalibrationDialogWidget dialog;
@@ -194,8 +199,40 @@ public class TuningToolbarWidget {
     private AbstractAction createRestorePointAction;
     /** Writes restore points made by hand off the EDT. */
     private java.util.concurrent.Executor fileWork = work -> new Thread(work, "restore-point").start();
+    /** [tag:tune_autosave] Writes autosaves off the EDT, one at a time and in order, so an older one never wins. */
+    private java.util.concurrent.Executor autosaveWork = java.util.concurrent.Executors.newSingleThreadExecutor(work -> {
+        Thread thread = new Thread(work, "tune-autosave");
+        thread.setDaemon(true);
+        return thread;
+    });
+    /** [tag:tune_autosave] Restarted by each edit; keeps the changes when the edits pause. */
+    private final Timer autosaveTimer = new Timer(AUTOSAVE_DELAY_MS, e -> autosaveNow());
+
+    /** [tag:tune_autosave] What the autosave label says. */
+    enum AutosaveStatus { NONE, PENDING, SAVED, FAILED }
+
+    /** The last autosave's outcome, on the EDT. */
+    private AutosaveStatus autosaveStatus = AutosaveStatus.NONE;
+    /** When the last autosave was written; null when it held the tune already. */
+    private java.time.LocalDateTime autosavedAt;
+    private String autosaveFailure;
+    /** The tune file the last autosave wrote too, by name; null when it wrote only the restore point. */
+    private String autosavedFile;
     /** Ends a {@link #showNote} message: the toolbar state comes back. */
-    private final Timer noteTimer = new Timer(NOTE_MS, e -> refreshState());
+    private final Timer noteTimer = new Timer(NOTE_MS, e -> {
+        noteShowing = false;
+        refreshState();
+    });
+    /**
+     * [tag:tune_autosave] The Discard note is up: a refresh with nothing pending keeps it until {@link #NOTE_MS} ends,
+     * e.g. the one after the ECU's RAM is restored. Other notes give way to the next refresh.
+     */
+    private boolean noteShowing;
+    /**
+     * [tag:tune_autosave] Marks an autosave as not to be offered back, as the recovery banner's Dismiss does; set by
+     * the console, nothing in tests.
+     */
+    private Consumer<RestorePointStore.RestorePoint> dismissAutosave = point -> { };
     /** The link of the note shown, null for none. */
     private Runnable noteAction;
     private Runnable showRestorePoints = () -> { };
@@ -217,6 +254,10 @@ public class TuningToolbarWidget {
     private volatile boolean firmwareUpdateInProgress;
     private volatile boolean loadInProgress;
     private boolean burnInProgress;
+    /** What waits for the running burn to finish, on the EDT; see {@link #whenBurnDone}. */
+    private final List<Runnable> afterBurn = new ArrayList<>();
+    /** [tag:exit_confirm] When a burn last worked, this session; null before one. */
+    private java.time.LocalDateTime lastBurnAt;
     private boolean saveInProgress;
     private Runnable onBaselineChanged = () -> { };
     /** [tag:ram_write_mode] Re-marks unwritten values: after Write, a RAM restore or a mode switch. */
@@ -270,6 +311,7 @@ public class TuningToolbarWidget {
             savedPages.putIfAbsent(id, before.clone());
             ++editGeneration;
             refreshState();
+            autosaveSoon();
         }, id -> {
             ConfigurationImage burned = workingSecondary().get(id);
             if (burned != null) {
@@ -279,6 +321,7 @@ public class TuningToolbarWidget {
             }
         });
         noteTimer.setRepeats(false);
+        autosaveTimer.setRepeats(false);
         stateLabel.addMouseListener(noteClick);
         undoButton.setEnabled(false);
         redoButton.setEnabled(false);
@@ -335,6 +378,7 @@ public class TuningToolbarWidget {
             updateButtons.run();
             // the replaced tune can be clean again, or differ in another number of values
             refreshState();
+            autosaveSoon();
         });
 
         redoButton.addActionListener(e -> {
@@ -357,6 +401,7 @@ public class TuningToolbarWidget {
             publishReplacement();
             updateButtons.run();
             refreshState();
+            autosaveSoon();
         });
 
         // sits on the Tuning tab's toolbar strip (TuningPane), which supplies the colour
@@ -364,6 +409,8 @@ public class TuningToolbarWidget {
             TuneWriteSwitch.create(uiContext.tuneWriteSettings), discardButton, undoButton, redoButton);
         // Load Tune after the icon buttons, before the state label
         panel.add(new JoinedButtons(new JButton(loadTuneAction)), panel.getComponentCount() - 1);
+        // [tag:tune_autosave] after the state, which says what is not burned
+        panel.add(styleAutosaveLabel(autosaveLabel));
         installUndoKeys(panel, () -> true);
         uiContext.undoTimeline.register(tuneSource);
 
@@ -469,6 +516,19 @@ public class TuningToolbarWidget {
         JPanel row = layOut(0, label, mirrorOf(burnButton), mirrorOf(writeButton),
             TuneWriteSwitch.create(uiContext.tuneWriteSettings), mirrorOf(discardButton),
             mirrorOf(undoButton), mirrorOf(redoButton));
+        // [tag:tune_autosave] the autosave label, repeated
+        JLabel autosave = styleAutosaveLabel(new JLabel());
+        Runnable syncAutosave = () -> {
+            autosave.setText(autosaveLabel.getText());
+            autosave.setIcon(autosaveLabel.getIcon());
+            autosave.setForeground(autosaveLabel.getForeground());
+            autosave.setToolTipText(autosaveLabel.getToolTipText());
+        };
+        autosaveLabel.addPropertyChangeListener("text", e -> syncAutosave.run());
+        autosaveLabel.addPropertyChangeListener("icon", e -> syncAutosave.run());
+        autosaveLabel.addPropertyChangeListener("foreground", e -> syncAutosave.run());
+        syncAutosave.run();
+        row.add(autosave);
         installUndoKeys(row, keysActive);
         return row;
     }
@@ -675,19 +735,130 @@ public class TuningToolbarWidget {
         ConfigurationImage current = sessionImage.get();
         boolean dirty = hasUnsavedChanges(current);
         IniFileModel ini = uiContext.iniFileState == null ? null : uiContext.iniFileState.getIniFileModel();
+        // [tag:ram_write_mode] in Manual, what ECU RAM does not have yet comes first
+        ConfigurationImage ram = manualWrite ? connectedRamImage() : null;
+        boolean unwritten = ram != null && current != null && !sameImage(current, ram);
+        if (noteShowing && !dirty && !unwritten) {
+            // nothing pending to say: the note stays, e.g. after Discard while the ECU's RAM is restored
+            updateWriteButton(false);
+            updateAutosaveLabel();
+            return;
+        }
+        noteShowing = false;
         int changedValues = dirty ? changedValueCount(ini, current, baselineImage) : 0;
         // the state replaces any note, and its link
         noteAction = null;
         stateLabel.setCursor(Cursor.getDefaultCursor());
         stateLabel.setToolTipText(null);
-        // [tag:ram_write_mode] in Manual, what ECU RAM does not have yet comes first
-        ConfigurationImage ram = manualWrite ? connectedRamImage() : null;
-        boolean unwritten = ram != null && current != null && !sameImage(current, ram);
         int unwrittenValues = unwritten ? changedValueCount(ini, current, ram) : 0;
         stateLabel.setText(stateLabelText(uiContext.isOfflineMode(), dirty, changedValues, unwritten,
             unwrittenValues));
         stateLabel.setForeground(dirty || unwritten ? TuningStyle.dirty() : TuningStyle.muted());
         updateWriteButton(unwritten);
+        updateAutosaveLabel();
+    }
+
+    /** A click opens Restore Points, where the autosave is; here and on the Gauges copy. */
+    private JLabel styleAutosaveLabel(JLabel label) {
+        label.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
+        label.setIconTextGap(4);
+        label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        label.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && !autosaveLabel.getText().isEmpty()) {
+                    showRestorePoints.run();
+                }
+            }
+        });
+        return label;
+    }
+
+    /**
+     * [tag:tune_autosave] "Autosave in a moment…" while the edits go on, then "Autosaved 14:32", or "Autosave failed";
+     * nothing when there are no changes to keep.
+     */
+    private void updateAutosaveLabel() {
+        ConfigurationImage current = sessionImage.get();
+        boolean changes = hasChangesAtRisk(current);
+        AutosaveStatus shown = !changes ? AutosaveStatus.NONE
+            : autosaveTimer.isRunning() ? AutosaveStatus.PENDING : autosaveStatus;
+        autosaveLabel.setText(autosaveText(shown, autosavedAt, autosavedFile));
+        autosaveLabel.setIcon(shown == AutosaveStatus.SAVED ? new TickIcon(autosaveGood()) : null);
+        autosaveLabel.setForeground(shown == AutosaveStatus.SAVED ? autosaveGood()
+            : shown == AutosaveStatus.FAILED ? TuningStyle.color("Console.Overlay.bad", new Color(0xb42318))
+            : TuningStyle.muted());
+        autosaveLabel.setToolTipText(autosaveTip(shown, autosaveFailure));
+    }
+
+    private static Color autosaveGood() {
+        return TuningStyle.color("Console.Overlay.good", new Color(0x1d6b3a));
+    }
+
+    static String autosaveText(AutosaveStatus status, java.time.LocalDateTime at) {
+        return autosaveText(status, at, null);
+    }
+
+    /** @param file the tune file it wrote too, by name, or null */
+    static String autosaveText(AutosaveStatus status, java.time.LocalDateTime at, String file) {
+        switch (status) {
+            case PENDING:
+                return "Autosave in a moment…";
+            case SAVED:
+                String what = file == null ? "Autosaved" : "Saved to " + file;
+                return at == null ? what
+                    : what + " " + java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT).format(at);
+            case FAILED:
+                return "Autosave failed";
+            default:
+                return "";
+        }
+    }
+
+    static String autosaveTip(AutosaveStatus status, String failure) {
+        switch (status) {
+            case PENDING:
+            case SAVED:
+                return "Changes not burned or saved are kept as an autosave in Restore Points. Click to open them.";
+            case FAILED:
+                return "The changes could not be kept" + (failure == null ? "" : ": " + failure)
+                    + ". Click to open Restore Points.";
+            default:
+                return null;
+        }
+    }
+
+    String getAutosaveTextForTests() {
+        return autosaveLabel.getText();
+    }
+
+    /** A small tick, in the label's colour. */
+    private static final class TickIcon implements Icon {
+        private final Color color;
+
+        TickIcon(Color color) {
+            this.color = color;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(color);
+            g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.drawPolyline(new int[]{x + 2, x + 5, x + 11}, new int[]{y + 7, y + 10, y + 3}, 3);
+            g2.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 13;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 13;
+        }
     }
 
     /**
@@ -931,7 +1102,20 @@ public class TuningToolbarWidget {
             showNote(tuneEditingPausedMessage());
             return;
         }
-        if (firmwareUpdateInProgress || burnInProgress || loadInProgress || uiContext.isOfflineMode()) {
+        if (burnInProgress) {
+            // e.g. the exit prompt's Burn while one runs: once it is done, burns what is left, if anything, then goes on
+            if (onSuccess != null) {
+                whenBurnDone(() -> {
+                    if (hasUnsavedChanges(sessionImage.get()) || hasUnwrittenChanges()) {
+                        burnToEcuAndThen(right, onSuccess);
+                    } else {
+                        onSuccess.run();
+                    }
+                });
+            }
+            return;
+        }
+        if (firmwareUpdateInProgress || loadInProgress || uiContext.isOfflineMode()) {
             return;
         }
         BinaryProtocol bp = uiContext.getBinaryProtocol();
@@ -989,35 +1173,11 @@ public class TuningToolbarWidget {
                 boolean restorePointKept = previousKept;
                 RuntimeException operationFailure = failure;
                 SwingUtilities.invokeLater(() -> {
-                    boolean sameConnection = savedConnectionGeneration == connectionGeneration
-                        && uiContext.getBinaryProtocol() == bp;
-                    ConfigurationImage currentImage = sessionImage.get();
-                    boolean sameTune = currentImage != null
-                        && java.util.Arrays.equals(currentImage.getContent(), image.getContent());
-                    boolean noNewEdits = savedEditGeneration == editGeneration && sameTune;
-                    burnInProgress = false;
-                    burnButton.setEnabled(!firmwareUpdateInProgress && uiContext.getBinaryProtocol() != null);
-                    discardButton.setEnabled(baselineImage != null);
-                    loadTuneAction.setEnabled(!firmwareUpdateInProgress && !loadInProgress);
-                    if (!sameConnection) {
-                        return;
-                    }
-                    if (!acknowledged.isEmpty()) {
-                        adoptAcknowledgedBurns(acknowledged, target);
-                    }
-                    if (operationFailure != null) {
-                        refreshState();
-                        errorHandler.accept("Failed to burn tune (some pages may already be persisted): "
-                            + operationFailure.getMessage());
-                        return;
-                    }
-                    String note = burnNoteText(writtenFirst, restorePointKept);
-                    if (note != null) {
-                        showNote(note, restorePointKept ? "Restore points" : null,
-                            restorePointKept ? showRestorePoints : null);
-                    }
-                    if (noNewEdits && onSuccess != null) {
-                        onSuccess.run();
+                    try {
+                        burnDone(bp, image, savedConnectionGeneration, savedEditGeneration, acknowledged, target,
+                            operationFailure, writtenFirst, restorePointKept, onSuccess);
+                    } finally {
+                        runAfterBurn();
                     }
                 });
             });
@@ -1027,7 +1187,70 @@ public class TuningToolbarWidget {
             discardButton.setEnabled(baselineImage != null);
             loadTuneAction.setEnabled(!firmwareUpdateInProgress);
             errorHandler.accept("Failed to burn tune: " + ex.getMessage());
+            runAfterBurn();
         }
+    }
+
+    /** On the EDT, once a burn ends: what it did to the toolbar, then {@code onSuccess} when nothing changed since. */
+    private void burnDone(BinaryProtocol bp, ConfigurationImage image, long savedConnectionGeneration,
+                          long savedEditGeneration, Set<Integer> acknowledged, Map<Integer, ConfigurationImage> target,
+                          RuntimeException operationFailure, int writtenFirst, boolean restorePointKept,
+                          Runnable onSuccess) {
+        boolean sameConnection = savedConnectionGeneration == connectionGeneration
+            && uiContext.getBinaryProtocol() == bp;
+        ConfigurationImage currentImage = sessionImage.get();
+        boolean sameTune = currentImage != null
+            && java.util.Arrays.equals(currentImage.getContent(), image.getContent());
+        boolean noNewEdits = savedEditGeneration == editGeneration && sameTune;
+        burnInProgress = false;
+        burnButton.setEnabled(!firmwareUpdateInProgress && uiContext.getBinaryProtocol() != null);
+        discardButton.setEnabled(baselineImage != null);
+        loadTuneAction.setEnabled(!firmwareUpdateInProgress && !loadInProgress);
+        if (!sameConnection) {
+            return;
+        }
+        if (!acknowledged.isEmpty()) {
+            adoptAcknowledgedBurns(acknowledged, target);
+        }
+        if (operationFailure != null) {
+            refreshState();
+            errorHandler.accept("Failed to burn tune (some pages may already be persisted): "
+                + operationFailure.getMessage());
+            return;
+        }
+        lastBurnAt = java.time.LocalDateTime.now().withNano(0);
+        String note = burnNoteText(writtenFirst, restorePointKept);
+        if (note != null) {
+            showNote(note, restorePointKept ? "Restore points" : null,
+                restorePointKept ? showRestorePoints : null);
+        }
+        if (noNewEdits && onSuccess != null) {
+            onSuccess.run();
+        }
+    }
+
+    /** [tag:exit_confirm] When a burn last worked in this session, or null before one. */
+    public java.time.LocalDateTime getLastBurnTime() {
+        return lastBurnAt;
+    }
+
+    public boolean isBurnInProgress() {
+        return burnInProgress;
+    }
+
+    /** On the EDT: runs {@code then} once the running burn ends, whether it worked or not; now when none runs. */
+    public void whenBurnDone(Runnable then) {
+        if (burnInProgress) {
+            afterBurn.add(then);
+        } else {
+            then.run();
+        }
+    }
+
+    private void runAfterBurn() {
+        List<Runnable> waiting = new ArrayList<>(afterBurn);
+        afterBurn.clear();
+        waiting.forEach(Runnable::run);
     }
 
     /** Call when ECU connects to enable the burn button. */
@@ -1070,6 +1293,8 @@ public class TuningToolbarWidget {
                 return;
             }
             uploadTimer.stop();
+            // [tag:tune_autosave] Discard cannot be undone: the changes stay in Restore Points, not offered back
+            keepDiscardedChanges();
             ConfigurationImage restoration = baselineImage.clone();
             Map<Integer, ConfigurationImage> secondary = copyPages(secondaryBaseline);
             Set<Integer> changedSecondary = changedPages(secondary, workingSecondary());
@@ -1977,6 +2202,7 @@ public class TuningToolbarWidget {
      * on the label (here or on its Gauges mirror) runs {@code action} while the note shows.
      */
     public void showNote(String text, String linkText, Runnable action) {
+        noteShowing = false;
         noteAction = action;
         stateLabel.setCursor(action == null ? Cursor.getDefaultCursor() : Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         stateLabel.setToolTipText(action == null ? null : "Open " + linkText);
@@ -2012,6 +2238,230 @@ public class TuningToolbarWidget {
 
     void setFileWorkForTests(java.util.concurrent.Executor fileWork) {
         this.fileWork = fileWork;
+        this.autosaveWork = fileWork;
+    }
+
+    /** [tag:tune_autosave] An edit was made: the changes are kept a little after the edits pause. */
+    private void autosaveSoon() {
+        autosaveTimer.restart();
+        updateAutosaveLabel();
+    }
+
+    boolean isAutosavePendingForTests() {
+        return autosaveTimer.isRunning();
+    }
+
+    /**
+     * [tag:tune_autosave] Keeps the changes not burned or saved yet as the car's autosave restore point, off the EDT.
+     * Nothing is written when there are none, while a tune is loaded or the firmware updated, or when the car's
+     * autosave already holds this tune. It never burns and never writes the tune file.
+     */
+    public void autosaveNow() {
+        autosaveTimer.stop();
+        AutosaveTune tune = autosaveTune();
+        if (tune != null) {
+            RestorePointStore store = restorePoints;
+            autosaveWork.execute(() -> {
+                AutosaveResult result = writeAutosave(store, tune);
+                if (SwingUtilities.isEventDispatchThread()) {
+                    autosaveDone(result);
+                } else {
+                    SwingUtilities.invokeLater(() -> autosaveDone(result));
+                }
+            });
+        }
+        updateAutosaveLabel();
+    }
+
+    /**
+     * [tag:tune_autosave] {@link #autosaveNow()} on this thread, for the console closing with the changes not burned
+     * or saved: done before it returns.
+     *
+     * @return true when the car's autosave holds the changes, written now or before; false when there are none to
+     * keep or they could not be written
+     */
+    public boolean autosaveBeforeExit() {
+        autosaveTimer.stop();
+        AutosaveTune tune = autosaveTune();
+        if (tune == null) {
+            updateAutosaveLabel();
+            return false;
+        }
+        AutosaveResult result = writeAutosave(restorePoints, tune);
+        autosaveDone(result);
+        return result.failure == null;
+    }
+
+    static final String DISCARD_NOTE = "Changes discarded. Kept in Restore Points";
+
+    /** [tag:tune_autosave] How the console marks an autosave as not to be offered back (the banner's Dismiss). */
+    public void setDismissAutosave(Consumer<RestorePointStore.RestorePoint> dismissAutosave) {
+        this.dismissAutosave = dismissAutosave == null ? point -> { } : dismissAutosave;
+    }
+
+    /**
+     * [tag:tune_autosave] Before Discard drops the changes: they become the car's autosave, never the tune file, and
+     * are marked not to be offered back; the toolbar says where they are. Nothing when there are none.
+     */
+    private void keepDiscardedChanges() {
+        AutosaveTune open = autosaveTune();
+        if (open == null) {
+            return;
+        }
+        autosaveTimer.stop();
+        // the changes are being thrown away: never into the user's tune file
+        AutosaveTune tune = new AutosaveTune(open.pages, open.ini, open.car, null);
+        RestorePointStore store = restorePoints;
+        Consumer<RestorePointStore.RestorePoint> dismiss = dismissAutosave;
+        autosaveWork.execute(() -> {
+            AutosaveResult result = writeAutosave(store, tune);
+            Optional<RestorePointStore.RestorePoint> kept = Optional.empty();
+            if (result.failure == null) {
+                try {
+                    kept = store.newestAutosave(MsqFactory.valueOf(tune.pages, tune.ini), tune.car);
+                } catch (IOException | RuntimeException e) {
+                    log.error("Failed to find the autosave of discarded changes: " + e, e);
+                }
+            }
+            Optional<RestorePointStore.RestorePoint> point = kept;
+            Runnable done = () -> {
+                point.ifPresent(dismiss);
+                if (point.isPresent()) {
+                    showNote(DISCARD_NOTE, "Restore Points", showRestorePoints);
+                    noteShowing = true;
+                }
+            };
+            if (SwingUtilities.isEventDispatchThread()) {
+                done.run();
+            } else {
+                SwingUtilities.invokeLater(done);
+            }
+        });
+    }
+
+    /** [tag:tune_autosave] Records how an autosave went, on the EDT, for the label. */
+    private void autosaveDone(AutosaveResult result) {
+        autosavedFile = null;
+        if (result.fileWritten && Objects.equals(result.tune.file, uiContext.getTuneFilePath())
+                && uiContext.isOfflineMode() && result.tune.ini == uiContext.iniFileState.getIniFileModel()) {
+            // the file holds these pages now: the exit prompt has nothing to say about the file
+            savedPages = copyPages(result.tune.pages);
+            savedLayoutSignature = result.tune.ini.getSignature();
+            autosavedFile = new File(result.tune.file).getName();
+        }
+        if (result.failure != null) {
+            autosaveStatus = AutosaveStatus.FAILED;
+            autosaveFailure = result.failure;
+        } else {
+            autosaveStatus = AutosaveStatus.SAVED;
+            autosaveFailure = null;
+            if (result.written != null) {
+                autosavedAt = result.written;
+            }
+        }
+        updateAutosaveLabel();
+    }
+
+    /** The Vehicle Name of the tune open now, or empty. */
+    public String openVehicleName() {
+        IniFileModel ini = uiContext.iniFileState == null ? null : uiContext.iniFileState.getIniFileModel();
+        // [tag:tune_autosave] the burned (offline: loaded) tune's name, not one being typed: the next session opens
+        // that tune and looks for its car's autosave
+        return RestorePointsWindow.vehicleNameOf(baselineImage != null ? baselineImage : sessionImage.get(), ini);
+    }
+
+    /**
+     * [tag:tune_autosave] Changes that would be lost: not burned to the ECU (nor, offline, in the loaded file). A tune
+     * that is burned but was never saved to a .msq is not at risk, the ECU holds it.
+     */
+    private boolean hasChangesAtRisk(ConfigurationImage current) {
+        return current != null && hasUnsavedChanges(current);
+    }
+
+    /** The tune to keep as the autosave, taken on the EDT; null when there is nothing to keep. */
+    private AutosaveTune autosaveTune() {
+        if (firmwareUpdateInProgress || loadInProgress) {
+            return null;
+        }
+        IniFileModel ini = uiContext.iniFileState == null ? null : uiContext.iniFileState.getIniFileModel();
+        ConfigurationImage current = sessionImage.get();
+        if (ini == null || !hasChangesAtRisk(current)) {
+            return null;
+        }
+        Map<Integer, ConfigurationImage> pages = openTunePages();
+        if (pages == null) {
+            return null;
+        }
+        // [tag:tune_autosave] opt in: an offline tune goes back to the file it came from, too
+        String path = uiContext.getTuneFilePath();
+        boolean toFile = uiContext.tuneAutosaveSettings.isOfflineFile() && uiContext.isOfflineMode() && path != null
+            && !saveInProgress && hasUnsavedFileChanges(current);
+        return new AutosaveTune(pages, ini, openVehicleName(), toFile ? path : null);
+    }
+
+    /**
+     * The tune open now as pages, its changes not burned yet included: the main page and the additional pages edited;
+     * null with no tune.
+     */
+    public Map<Integer, ConfigurationImage> openTunePages() {
+        BinaryProtocol bp = uiContext.getBinaryProtocol();
+        ConfigurationImage image = imageToSave(dialog.getWorkingImage(), sessionImage.get(),
+            bp == null ? null : bp.getControllerConfiguration(), baselineImage);
+        return image == null ? null : snapshotPages(image, workingSecondary());
+    }
+
+    /** How an autosave went: written at a time, held already (both null), or failed. */
+    private static final class AutosaveResult {
+        final AutosaveTune tune;
+        final java.time.LocalDateTime written;
+        /** True when {@link AutosaveTune#file} was written too. */
+        final boolean fileWritten;
+        final String failure;
+
+        AutosaveResult(AutosaveTune tune, java.time.LocalDateTime written, boolean fileWritten, String failure) {
+            this.tune = tune;
+            this.written = written;
+            this.fileWritten = fileWritten;
+            this.failure = failure;
+        }
+    }
+
+    private static AutosaveResult writeAutosave(RestorePointStore store, AutosaveTune tune) {
+        java.time.LocalDateTime written = null;
+        try {
+            Optional<RestorePointStore.RestorePoint> point =
+                store.saveAutosave(MsqFactory.valueOf(tune.pages, tune.ini), tune.car);
+            point.ifPresent(saved -> log.info("Autosave " + saved.file));
+            written = point.map(saved -> saved.when).orElse(null);
+            if (tune.file != null) {
+                writeTuneFile(tune.pages, tune.ini, tune.file);
+                log.info("Autosaved the tune to " + tune.file);
+                return new AutosaveResult(tune, java.time.LocalDateTime.now().withNano(0), true, null);
+            }
+            return new AutosaveResult(tune, written, false, null);
+        } catch (IOException | jakarta.xml.bind.JAXBException | RuntimeException e) {
+            // an autosave that fails never gets in the way of tuning
+            log.error("Failed to autosave the tune: " + e, e);
+            String message = e.getMessage();
+            return new AutosaveResult(tune, written, false,
+                message == null || message.isEmpty() ? e.getClass().getSimpleName() : message);
+        }
+    }
+
+    private static final class AutosaveTune {
+        final Map<Integer, ConfigurationImage> pages;
+        final IniFileModel ini;
+        /** The car whose autosave it is; see {@link #openVehicleName()}. */
+        final String car;
+        /** The tune file to write as well, or null. */
+        final String file;
+
+        AutosaveTune(Map<Integer, ConfigurationImage> pages, IniFileModel ini, String car, String file) {
+            this.pages = pages;
+            this.ini = ini;
+            this.car = car;
+            this.file = file;
+        }
     }
 
     /** Saves to the current tune file without asking; asks for a file when there is none yet. */
@@ -2112,18 +2562,7 @@ public class TuningToolbarWidget {
                     // Online pages are edited on the ECU itself; use their fresh contents.
                     pages.putAll(extra);
                 }
-                Path destination = Path.of(finalPath).toAbsolutePath();
-                Path temporary = Files.createTempFile(destination.getParent(), ".tune-", ".msq");
-                try {
-                    MsqFactory.valueOf(pages, ini).writeXmlFile(temporary.toString());
-                    try {
-                        Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                    } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                        Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
-                    }
-                } finally {
-                    Files.deleteIfExists(temporary);
-                }
+                writeTuneFile(pages, ini, finalPath);
                 SwingUtilities.invokeLater(() -> {
                     saveInProgress = false;
                     updateLoadControls();
@@ -2148,6 +2587,23 @@ public class TuningToolbarWidget {
                 });
             }
         }, "save-tune").start();
+    }
+
+    /** Writes the tune to the file through a temporary one, so a failed write never leaves half a tune there. */
+    static void writeTuneFile(Map<Integer, ConfigurationImage> pages, IniFileModel ini, String path)
+        throws IOException, jakarta.xml.bind.JAXBException {
+        Path destination = Path.of(path).toAbsolutePath();
+        Path temporary = Files.createTempFile(destination.getParent(), ".tune-", ".msq");
+        try {
+            MsqFactory.valueOf(pages, ini).writeXmlFile(temporary.toString());
+            try {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     /**
@@ -2460,6 +2916,7 @@ public class TuningToolbarWidget {
             uploadTimer.restart();
         }
         refreshState();
+        autosaveSoon();
     }
 
     /**
@@ -2499,6 +2956,8 @@ public class TuningToolbarWidget {
      * [tag:offline_tune] Preserves baselineImage so discard still works in offline mode.
      */
     public void onDisconnect() {
+        // [tag:tune_autosave] the changes not burned yet now live only here
+        autosaveNow();
         connectionGeneration++;
         if (pendingRemoteReview != null) {
             pendingRemoteReview.complete(null);

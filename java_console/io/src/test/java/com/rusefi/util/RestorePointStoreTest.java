@@ -94,6 +94,98 @@ class RestorePointStoreTest {
     }
 
     @Test
+    void aCarKeepsOneAutosaveReplacedByTheNewest() throws Exception {
+        TestClock clock = new TestClock();
+        RestorePointStore store = new RestorePointStore(root, 50, clock);
+        store.save(tune("9"), RestorePointStore.Reason.BEFORE_BURN, null);
+        clock.now = clock.now.plusSeconds(10);
+        RestorePointStore.RestorePoint first = store.saveAutosave(tune("10")).orElseThrow(AssertionError::new);
+        assertEquals("2026-11-23_14-02-15_autosave.msq", first.file.getFileName().toString());
+        clock.now = clock.now.plusSeconds(10);
+        RestorePointStore.RestorePoint second = store.saveAutosave(tune("11")).orElseThrow(AssertionError::new);
+
+        List<RestorePointStore.RestorePoint> points = store.list(SIGNATURE, "");
+        assertEquals(2, points.size(), "the Before Burn point and one autosave");
+        assertEquals(second.file, points.get(0).file);
+        assertEquals(RestorePointStore.Reason.AUTOSAVE, points.get(0).reason);
+        assertEquals("11", points.get(0).readTune().getConstantsAsMap().get("fuel").getValue());
+        assertFalse(Files.exists(first.file), "the older autosave is replaced");
+        assertEquals(RestorePointStore.Reason.BEFORE_BURN, points.get(1).reason, "other points stay");
+    }
+
+    @Test
+    void anAutosaveOfTheSameTuneIsNotWrittenAgain() throws Exception {
+        TestClock clock = new TestClock();
+        RestorePointStore store = new RestorePointStore(root, 50, clock);
+        RestorePointStore.RestorePoint first = store.saveAutosave(tune("10")).orElseThrow(AssertionError::new);
+        clock.now = clock.now.plusSeconds(10);
+        assertEquals(Optional.empty(), store.saveAutosave(tune("10")));
+        List<RestorePointStore.RestorePoint> points = store.list(SIGNATURE, "");
+        assertEquals(1, points.size());
+        assertEquals(first.file, points.get(0).file, "kept as it was, with its time");
+    }
+
+    @Test
+    void anAutosaveNeverStandsInForAPointBeforeBurn() throws Exception {
+        TestClock clock = new TestClock();
+        RestorePointStore store = new RestorePointStore(root, 50, clock);
+        store.saveAutosave(tune("10"));
+        clock.now = clock.now.plusSeconds(10);
+        assertTrue(store.save(tune("10"), RestorePointStore.Reason.BEFORE_BURN, null).isPresent(),
+                "the next autosave replaces the autosave, so the Burn keeps its own point");
+        clock.now = clock.now.plusSeconds(10);
+        store.saveAutosave(tune("11"));
+        List<RestorePointStore.RestorePoint> points = store.list(SIGNATURE, "");
+        assertEquals(2, points.size());
+        assertEquals(RestorePointStore.Reason.BEFORE_BURN, points.get(1).reason);
+        assertEquals("10", points.get(1).readTune().getConstantsAsMap().get("fuel").getValue());
+    }
+
+    @Test
+    void eachCarHasItsOwnAutosave() throws Exception {
+        RestorePointStore store = new RestorePointStore(root, 50, new TestClock());
+        store.setSerialSourceForTests(OptionalLong::empty);
+        store.saveAutosave(tune("10", "Track car"));
+        store.saveAutosave(tune("20", "Street car"));
+        assertEquals(1, store.list(SIGNATURE, "Track car").size());
+        assertEquals(1, store.list(SIGNATURE, "Street car").size());
+    }
+
+    @Test
+    void anAutosaveIsOfferedOnlyWhenTheOpenTuneLacksItsChanges() throws Exception {
+        RestorePointStore store = new RestorePointStore(root, 50, new TestClock());
+        store.setSerialSourceForTests(OptionalLong::empty);
+        assertEquals(Optional.empty(), store.autosaveToOffer(tune("10", "Track car")), "no autosave yet");
+
+        RestorePointStore.RestorePoint autosave = store.saveAutosave(tune("12", "Track car"))
+                .orElseThrow(AssertionError::new);
+        RestorePointStore.AutosaveOffer offer = store.autosaveToOffer(tune("10", "Track car"))
+                .orElseThrow(AssertionError::new);
+        assertEquals(autosave.file, offer.point.file);
+        assertEquals(1, offer.changedSettings);
+        assertEquals("Track car", offer.vehicleName);
+
+        assertEquals(Optional.empty(), store.autosaveToOffer(tune("12", "Track car")),
+                "the open tune holds the changes already, e.g. after a Burn");
+        assertEquals(Optional.empty(), store.autosaveToOffer(tune("10", "Street car")), "another car's tune");
+    }
+
+    @Test
+    void onlySettingsBothTunesHaveCount() throws Exception {
+        Msq saved = tune("12");
+        Msq open = tune("12");
+        // the ECU's tune before the additional pages are read
+        open.page.remove(open.page.size() - 1);
+        // a setting a firmware update added, and one it dropped
+        open.findPage().constant.add(new Constant("newSetting", "", "1", "0"));
+        saved.findPage().constant.add(new Constant("droppedSetting", "", "5", "0"));
+        assertEquals(0, RestorePointStore.changedSettings(saved, open));
+
+        open.findPage().constant.stream().filter(c -> c.getName().equals("fuel")).findFirst().get().setValue("13");
+        assertEquals(1, RestorePointStore.changedSettings(saved, open));
+    }
+
+    @Test
     void aPointMadeByHandIsSavedEvenWhenTheSame() throws Exception {
         TestClock clock = new TestClock();
         RestorePointStore store = new RestorePointStore(root, 50, clock);

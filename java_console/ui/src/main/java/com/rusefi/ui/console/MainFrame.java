@@ -70,6 +70,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.time.LocalDateTime;
@@ -336,7 +337,8 @@ public class MainFrame {
     private Runnable updateEcuAction;
     private Consumer<Autoupdate.FirmwareArtifacts> checkedFirmwareListener = ignored -> {};
     private BiPredicate<BinaryProtocol, Consumer<FirmwareProgress>> remoteFirmwareUpdateAction;
-    private Consumer<Runnable> exitRequestHandler;
+    /** The exit action, then whether to ask "Close rusEFI Tuner?" when nothing would be lost ([tag:exit_confirm]). */
+    private BiConsumer<Runnable, Boolean> exitRequestHandler;
     private LogViewerHost logViewerHost;
     private boolean firmwareUpdateInProgress;
     private boolean updateEcuAvailable;
@@ -347,10 +349,19 @@ public class MainFrame {
     private final SoftwareUpdateCoordinator softwareUpdateCoordinator;
     private FrameOverlay firmwareUpdateCheckOverlay;
     private FrameOverlay connectionFailureOverlay;
-    private FrameOverlay unsavedTuneChangesOverlay;
+    /** [tag:tune_autosave] The exit prompt or the burn wait, while one is up. */
+    private TuneExitDialog exitDialog;
     private boolean installerAnnouncementShown;
     private final JPanel installerBannerHost = new JPanel(new BorderLayout());
     private final JPanel remoteSupportBannerHost = new JPanel(new BorderLayout()) {
+        @Override
+        protected void paintComponent(Graphics g) {
+            g.setColor(StartupCard.themed("Console.Banner.warning.background", new Color(0xfff8e6)));
+            g.fillRect(0, 0, getWidth(), getHeight());
+        }
+    };
+    /** [tag:tune_autosave] Offers back the changes the car's autosave holds; hidden when there are none. */
+    private final JPanel autosaveBannerHost = new JPanel(new BorderLayout()) {
         @Override
         protected void paintComponent(Graphics g) {
             g.setColor(StartupCard.themed("Console.Banner.warning.background", new Color(0xfff8e6)));
@@ -461,6 +472,8 @@ public class MainFrame {
         saveTuneAsItem.setMnemonic(KeyEvent.VK_A);
         saveTuneAsItem.setEnabled(false);
         fileMenu.add(saveTuneAsItem);
+        fileMenu.add(autosaveOfflineFileItem(consoleUI.uiContext.tuneAutosaveSettings));
+        fileMenu.add(askBeforeClosingItem(consoleUI.uiContext.exitConfirmSettings));
 
         fileMenu.addSeparator();
 
@@ -888,7 +901,7 @@ public class MainFrame {
         updateCanProxyItem();
     }
 
-    public void setExitRequestHandler(Consumer<Runnable> exitRequestHandler) {
+    public void setExitRequestHandler(BiConsumer<Runnable, Boolean> exitRequestHandler) {
         this.exitRequestHandler = exitRequestHandler;
     }
 
@@ -897,10 +910,11 @@ public class MainFrame {
     }
 
     private void requestExit() {
-        requestExit(() -> frame.getFrame().dispose());
+        requestExit(() -> frame.getFrame().dispose(), true);
     }
 
-    private void requestExit(Runnable exitAction) {
+    /** @param askToClose [tag:exit_confirm] false when the user already chose to close, e.g. Restart tuner */
+    private void requestExit(Runnable exitAction, boolean askToClose) {
         if (firmwareUpdateInProgress) {
             int choice = JOptionPane.showConfirmDialog(
                 frame.getFrame(),
@@ -919,7 +933,7 @@ public class MainFrame {
         if (exitRequestHandler == null) {
             exitAction.run();
         } else {
-            exitRequestHandler.accept(exitAction);
+            exitRequestHandler.accept(exitAction, askToClose);
         }
     }
 
@@ -1053,7 +1067,7 @@ public class MainFrame {
     }
 
     private void showFirmwareUpdateCheckOverlay() {
-        closeUnsavedTuneChangesOverlay();
+        closeExitDialog();
         closeConnectionFailureOverlay();
         closeFirmwareUpdateCheckOverlay();
         firmwareUpdateCheckOverlay = new FrameOverlay("Checking ECU firmware...", FrameOverlay.plain(),
@@ -1073,7 +1087,7 @@ public class MainFrame {
     }
 
     private void showConnectionFailureOverlay(String errorMessage) {
-        closeUnsavedTuneChangesOverlay();
+        closeExitDialog();
         closeFirmwareUpdateCheckOverlay();
         closeConnectionFailureOverlay();
         Runnable onDownload = errorMessage.contains(RUSEFI_WIKI_DOWNLOAD_PAGE)
@@ -1095,26 +1109,53 @@ public class MainFrame {
         connectionFailureOverlay = null;
     }
 
-    public void showUnsavedTuneChangesOverlay(String message, String saveText,
-                                               Consumer<Runnable> saveAndThen, Runnable discardAndExit) {
+    /**
+     * [tag:tune_autosave] The exit prompt for a tune with changes, in a small window over the console: {@code message},
+     * {@code detail} saying why, {@code note} in the good-news colour (null for none), then the save, exit and Cancel
+     * buttons. Save closes it, then runs {@code saveAndThen} with {@code discardAndExit} for when it worked.
+     */
+    public void showUnsavedTuneChangesDialog(String message, String detail, String note, String saveText,
+                                             String exitText, Consumer<Runnable> saveAndThen,
+                                             Runnable discardAndExit) {
         closeFirmwareUpdateCheckOverlay();
         closeConnectionFailureOverlay();
-        closeUnsavedTuneChangesOverlay();
-        unsavedTuneChangesOverlay = new FrameOverlay(message, FrameOverlay.plain(),
-            new OverlayAction(saveText, KeyEvent.VK_S, () -> saveAndThen.accept(() -> {
-                closeUnsavedTuneChangesOverlay();
-                discardAndExit.run();
-            })), new OverlayAction("Exit Without Saving", KeyEvent.VK_E, () -> {
-                closeUnsavedTuneChangesOverlay();
-                discardAndExit.run();
-            }), new OverlayAction("Cancel", KeyEvent.VK_C, this::closeUnsavedTuneChangesOverlay));
-        showOverlay(unsavedTuneChangesOverlay);
+        closeExitDialog();
+        exitDialog = new TuneExitDialog(message, detail, note, saveText, () -> saveAndThen.accept(discardAndExit),
+            exitText, discardAndExit, () -> { });
+        exitDialog.show(frame.getFrame());
+    }
+
+    /**
+     * [tag:tune_autosave] Exit waits for the running burn: a small window says so, with Cancel to stay.
+     *
+     * @return closes it; true when it was still up, false when Cancel closed it
+     */
+    public BooleanSupplier showBurnWaitDialog() {
+        closeFirmwareUpdateCheckOverlay();
+        closeConnectionFailureOverlay();
+        closeExitDialog();
+        TuneExitDialog wait = new TuneExitDialog(TuneExitDialog.BURN_WAIT_MESSAGE, TuneExitDialog.BURN_WAIT_DETAIL,
+            null, null, null, null, null, () -> { });
+        exitDialog = wait;
+        wait.show(frame.getFrame());
+        return () -> {
+            boolean open = wait.isOpen();
+            wait.close();
+            return open;
+        };
+    }
+
+    private void closeExitDialog() {
+        if (exitDialog != null) {
+            exitDialog.close();
+            exitDialog = null;
+        }
     }
 
     public void showMessageOverlay(String message) {
         closeFirmwareUpdateCheckOverlay();
         closeConnectionFailureOverlay();
-        closeUnsavedTuneChangesOverlay();
+        closeExitDialog();
         FrameOverlay overlay = new FrameOverlay(message, FrameOverlay.plain(),
             new OverlayAction("Close", KeyEvent.VK_C, () -> closeOverlay(activeOverlay)));
         showOverlay(overlay);
@@ -1158,10 +1199,6 @@ public class MainFrame {
         configErrorOverlay = null;
     }
 
-    private void closeUnsavedTuneChangesOverlay() {
-        closeOverlay(unsavedTuneChangesOverlay);
-        unsavedTuneChangesOverlay = null;
-    }
 
     private void maybeShowInstallerAnnouncement() {
         if (!SwingUtilities.isEventDispatchThread()) {
@@ -1248,6 +1285,115 @@ public class MainFrame {
         installerBannerHost.repaint();
     }
 
+    /**
+     * [tag:tune_autosave] Shows the banner offering back an autosave's changes, in place of one shown before.
+     * Restore and Restore Points leave hiding it to the caller; Dismiss hides it.
+     */
+    public void showAutosaveBanner(String title, String detail, Runnable restore, Runnable openRestorePoints,
+                                   Runnable dismiss) {
+        JLabel heading = new JLabel(title);
+        heading.setFont(heading.getFont().deriveFont(Font.BOLD));
+        JLabel explanation = new JLabel(detail);
+        JPanel text = new JPanel(new GridLayout(0, 1, 0, 2));
+        text.setOpaque(false);
+        text.add(heading);
+        text.add(explanation);
+        JButton restoreButton = new JButton("Restore Changes…");
+        restoreButton.addActionListener(e -> restore.run());
+        JButton pointsButton = new JButton("Restore Points…");
+        pointsButton.addActionListener(e -> openRestorePoints.run());
+        JButton dismissButton = new JButton("Dismiss");
+        dismissButton.setToolTipText("Not offered again; it stays in File › Restore Points");
+        dismissButton.addActionListener(e -> {
+            hideAutosaveBanner();
+            dismiss.run();
+        });
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        actions.setOpaque(false);
+        actions.add(restoreButton);
+        actions.add(pointsButton);
+        actions.add(dismissButton);
+        JPanel contents = new JPanel(new BorderLayout(12, 0));
+        contents.setOpaque(false);
+        contents.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0,
+                StartupCard.themed("Console.InstallerBanner.borderColor", new Color(180, 140, 50))),
+            BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+        contents.add(text, BorderLayout.CENTER);
+        contents.add(actions, BorderLayout.EAST);
+        autosaveBannerHost.removeAll();
+        autosaveBannerHost.add(contents, BorderLayout.CENTER);
+        autosaveBannerHost.setVisible(true);
+        autosaveBannerHost.revalidate();
+        autosaveBannerHost.repaint();
+    }
+
+    public void hideAutosaveBanner() {
+        if (!autosaveBannerHost.isVisible()) {
+            return;
+        }
+        autosaveBannerHost.setVisible(false);
+        autosaveBannerHost.removeAll();
+        autosaveBannerHost.revalidate();
+        autosaveBannerHost.repaint();
+    }
+
+    boolean isAutosaveBannerShownForTests() {
+        return autosaveBannerHost.isVisible();
+    }
+
+    static final String AUTOSAVE_OFFLINE_FILE_TEXT = "Auto-save Offline Tune to Its File";
+
+    /**
+     * [tag:tune_autosave] File › Auto-save Offline Tune to Its File: follows the setting, which is loaded after the
+     * menu is built.
+     */
+    static JCheckBoxMenuItem autosaveOfflineFileItem(com.rusefi.ui.widgets.tune.TuneAutosaveSettings settings) {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(AUTOSAVE_OFFLINE_FILE_TEXT, settings.isOfflineFile());
+        item.setToolTipText("With no ECU connected, a tune opened from a file is written back to that file a few "
+            + "seconds after each edit. Off: only Save writes the file; changes are still kept in Restore Points.");
+        item.addActionListener(e -> settings.setOfflineFile(item.isSelected()));
+        settings.addListener(() -> SwingUtilities.invokeLater(() -> item.setSelected(settings.isOfflineFile())));
+        return item;
+    }
+
+    static final String ASK_BEFORE_CLOSING_TEXT = "Ask Before Closing";
+
+    /**
+     * [tag:exit_confirm] File › Ask Before Closing: follows the setting, which is loaded after the menu is built and
+     * which the confirmation's "Don't ask again" turns off.
+     */
+    static JCheckBoxMenuItem askBeforeClosingItem(com.rusefi.ui.widgets.tune.ExitConfirmSettings settings) {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(ASK_BEFORE_CLOSING_TEXT, settings.isAsk());
+        item.setToolTipText("Asks \"Close rusEFI Tuner?\" even when everything is burned or saved. Changes that are "
+            + "not burned or saved are always asked about.");
+        item.addActionListener(e -> settings.setAsk(item.isSelected()));
+        settings.addListener(() -> SwingUtilities.invokeLater(() -> item.setSelected(settings.isAsk())));
+        return item;
+    }
+
+    /**
+     * [tag:exit_confirm] "Close rusEFI Tuner?" when nothing would be lost: {@code status} in the good-news colour,
+     * {@code detail} (null for none), Cancel, an optional save button ({@code saveText} null for none) and Exit, the
+     * default. Exit and save tell {@code dontAskAgain} whether the box was ticked; Cancel leaves the setting.
+     */
+    public void showCloseConfirmDialog(String status, String detail, String saveText, Consumer<Runnable> saveAndThen,
+                                       Runnable exit, Consumer<Boolean> dontAskAgain) {
+        closeFirmwareUpdateCheckOverlay();
+        closeConnectionFailureOverlay();
+        closeExitDialog();
+        TuneExitDialog[] dialog = new TuneExitDialog[1];
+        dialog[0] = new TuneExitDialog(TuneExitDialog.CLOSE_MESSAGE, detail, status, TuneExitDialog.EXIT, () -> {
+            dontAskAgain.accept(dialog[0].isDontAskSelected());
+            exit.run();
+        }, saveText, () -> {
+            dontAskAgain.accept(dialog[0].isDontAskSelected());
+            saveAndThen.accept(exit);
+        }, () -> { }).noteFirst().withDontAsk();
+        exitDialog = dialog[0];
+        exitDialog.show(frame.getFrame());
+    }
+
     public JComponent wrapContentWithBanners(JComponent content) {
         JPanel wrapper = new JPanel(new BorderLayout());
         JPanel banners = new JPanel();
@@ -1257,6 +1403,8 @@ public class MainFrame {
             installRemoteSupportBanner();
         }
         banners.add(remoteSupportBannerHost);
+        autosaveBannerHost.setVisible(false);
+        banners.add(autosaveBannerHost);
         banners.add(installerBannerHost);
         wrapper.add(banners, BorderLayout.NORTH);
         wrapper.add(content, BorderLayout.CENTER);
@@ -1383,13 +1531,14 @@ public class MainFrame {
     }
 
     private void restartApplication() {
+        // Restart tuner was the choice: only changes at risk are asked about
         requestExit(() -> {
             if (Autoupdate.startUpdatedConsole()) {
                 frame.getFrame().dispose();
             } else {
                 showMessageOverlay("The updated rusEFI Tuner couldn't be started. Please close it and open it again.");
             }
-        });
+        }, false);
     }
 
     private void windowOpenedHandler() {

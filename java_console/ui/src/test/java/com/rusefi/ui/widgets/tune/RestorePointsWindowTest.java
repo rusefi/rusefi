@@ -96,6 +96,26 @@ class RestorePointsWindowTest {
         assertEquals("", RestorePointsWindow.vehicleNameOf(image, ini()), "no such field in this .ini");
     }
 
+    /** [tag:tune_autosave] */
+    @Test
+    void theAutosaveIsListedFirstWhateverItsTime() throws Exception {
+        IniFileModel ini = ini();
+        RestorePointStore store = new RestorePointStore(dir, 50, Clock.systemUTC());
+        store.setSerialSourceForTests(java.util.OptionalLong::empty);
+        store.save(MsqFactory.valueOf(olderTune(), ini), RestorePointStore.Reason.BEFORE_BURN, null);
+        store.saveAutosave(MsqFactory.valueOf(openTune(), ini));
+        ConfigurationImage newer = openTune();
+        newer.getContent()[9] = 7;
+        store.save(MsqFactory.valueOf(newer, ini), RestorePointStore.Reason.BEFORE_BURN, null);
+
+        List<RestorePointStore.RestorePoint> newestFirst = store.list(SIGNATURE, "");
+        assertEquals(RestorePointStore.Reason.BEFORE_BURN, newestFirst.get(0).reason, "the newest is a Burn");
+        List<RestorePointStore.RestorePoint> shown = RestorePointsWindow.pinAutosave(newestFirst);
+        assertEquals(RestorePointStore.Reason.AUTOSAVE, shown.get(0).reason);
+        assertEquals(newestFirst.get(0).file, shown.get(1).file, "the others keep their order");
+        assertEquals(newestFirst.get(2).file, shown.get(2).file);
+    }
+
     @Test
     void diffListsEachChangedSettingOnce() {
         IniFileModel ini = ini();

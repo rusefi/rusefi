@@ -39,6 +39,8 @@ import com.rusefi.ui.util.JustOneInstance;
 import com.rusefi.ui.widgets.ConnectionStatusIcon;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.WandIcon;
+import com.rusefi.ui.widgets.tune.AutosaveRecovery;
+import com.rusefi.util.RestorePointStore;
 import com.rusefi.ui.widgets.tune.IndicatorStripSettings;
 import com.rusefi.ui.widgets.StatusPanel;
 import com.rusefi.ui.widgets.TextZoom;
@@ -71,6 +73,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
@@ -255,6 +258,22 @@ public class ConsoleUI {
      * its real action (#9715). After the build, {@code buildTuning} re-points the menu at the real
      * actions, so this wrapper only ever runs once.
      */
+    /**
+     * [tag:tune_autosave] The tune open now: the Tuning tab's, unburned changes included, once built; else the ECU's,
+     * else the offline tune; null with none.
+     */
+    static Map<Integer, ConfigurationImage> openTunePages(TuningPane tuning, BinaryProtocol bp,
+                                                         ConfigurationImage offlineImage) {
+        if (tuning != null) {
+            return tuning.openTunePages();
+        }
+        ConfigurationImage ecu = bp == null ? null : bp.getControllerConfiguration();
+        if (ecu != null) {
+            return Map.of(0, ecu.clone());
+        }
+        return offlineImage == null ? null : Map.of(0, offlineImage.clone());
+    }
+
     private static Action lazyTuneAction(String text, Runnable buildTuning, Supplier<Action> realAction) {
         return new AbstractAction(text) {
             @Override
@@ -513,6 +532,10 @@ public class ConsoleUI {
         uiContext.viewSettings.bind(getConfig().getRoot().getChild(ViewSettings.NODE));
         uiContext.tuneWriteSettings.bind(getConfig().getRoot().getChild(
             com.rusefi.ui.widgets.tune.TuneWriteSettings.NODE));
+        uiContext.tuneAutosaveSettings.bind(getConfig().getRoot().getChild(
+            com.rusefi.ui.widgets.tune.TuneAutosaveSettings.NODE));
+        uiContext.exitConfirmSettings.bind(getConfig().getRoot().getChild(
+            com.rusefi.ui.widgets.tune.ExitConfirmSettings.NODE));
         if (isOffline || !linkManager.isLogViewer()) {
             gaugesPanel = new GaugesPanel(uiContext, getConfig().getRoot().getChild("gauges"));
             gaugesTab = gaugesPanel.getContent();
@@ -647,6 +670,8 @@ console live data tab is broken #8402
             // shown, File>Load/Save Tune, or Pinout→Tune nav — unless it's the restored tab (#9715).
             // The holder wires the tune menu + navigation the first time the instance is needed.
             final TuningPane[] tuningHolder = {null};
+            // [tag:tune_autosave] one for the recovery banner and Discard, so both dismiss alike
+            AutosaveRecovery autosaveRecovery = AutosaveRecovery.shared();
             final Runnable buildTuning = () -> {
                 if (tuningHolder[0] != null) {
                     return;
@@ -659,12 +684,13 @@ console live data tab is broken #8402
                 tp.setErrorHandler(mainFrame::showMessageOverlay);
                 tp.setFirmwareUpdateInProgress(deviceSessionManager.getState() == SessionState.FLASHING);
                 tp.setShowTuningTab(() -> tabbedPane.selectTab("Tuning"));
+                tp.setDismissAutosave(autosaveRecovery::dismiss);
                 if (isOffline && offlineImage != null) {
                     tp.seedOfflineImage(offlineImage, null);
                 }
-                mainFrame.setExitRequestHandler(exit ->
+                mainFrame.setExitRequestHandler((exit, askToClose) ->
                         tp.requestExit(mainFrame, exit,
-                            deviceSessionManager.getState() == SessionState.FLASHING));
+                            deviceSessionManager.getState() == SessionState.FLASHING, askToClose));
                 mainFrame.setTuneActions(tp.getLoadTuneAction(), tp.getSaveTuneAction(), tp.getSaveTuneAsAction());
                 mainFrame.setEditActions(tp.createUndoMenuAction(), tp.createRedoMenuAction());
                 mainFrame.setRestorePointActions(tp.getCreateRestorePointAction(), tp.getRestorePointsAction());
@@ -745,6 +771,56 @@ console live data tab is broken #8402
                     CalibrationPanelWorkspace.CONFIG_KEY).getIntProperty("count", 0) > 0) {
                 buildTuning.run();
                 tuningHolder[0].restoreDetachedPanels(mainFrame.getFrame().getFrame());
+            }
+
+            // [tag:tune_autosave] offer back the changes an earlier session, or a lost connection, left in the
+            // car's autosave. Tuning is built only when the user acts on the offer.
+            Runnable checkAutosave = () -> {
+                if (deviceSessionManager.getState() == SessionState.FLASHING) {
+                    return;
+                }
+                IniFileModel ini = uiContext.iniFileState.getIniFileModel();
+                Map<Integer, ConfigurationImage> pages = openTunePages(tuningHolder[0], uiContext.getBinaryProtocol(),
+                    isOffline ? offlineImage : null);
+                if (ini == null || pages == null) {
+                    return;
+                }
+                new Thread(() -> {
+                    Optional<RestorePointStore.AutosaveOffer> offer = autosaveRecovery.find(pages, ini);
+                    SwingUtilities.invokeLater(() -> {
+                        if (!offer.isPresent()) {
+                            mainFrame.hideAutosaveBanner();
+                            return;
+                        }
+                        RestorePointStore.AutosaveOffer found = offer.get();
+                        mainFrame.showAutosaveBanner(AutosaveRecovery.title(found, LocalDate.now()),
+                            AutosaveRecovery.detail(found), () -> {
+                                if (deviceSessionManager.getState() == SessionState.FLASHING) {
+                                    return;
+                                }
+                                buildTuning.run();
+                                if (tuningHolder[0].reviewRestorePoint(found.point)) {
+                                    mainFrame.hideAutosaveBanner();
+                                } else {
+                                    mainFrame.showMessageOverlay(
+                                        "Wait for the tune operation to finish, then try again.");
+                                }
+                            }, () -> {
+                                buildTuning.run();
+                                tuningHolder[0].getRestorePointsAction().actionPerformed(new ActionEvent(
+                                    consoleFrame, ActionEvent.ACTION_PERFORMED, LoadTuneHelper.RESTORE_POINTS_TEXT));
+                            }, () -> autosaveRecovery.dismiss(found.point));
+                    });
+                }, "autosave-check").start();
+            };
+            // the second hop runs after the Tuning tab has taken the ECU's tune on the same event
+            ConnectionStatusLogic.INSTANCE.addAndFireListener(connected -> {
+                if (connected) {
+                    SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(checkAutosave));
+                }
+            });
+            if (isOffline && offlineImage != null) {
+                SwingUtilities.invokeLater(checkAutosave);
             }
 
             if (UiProperties.isKnockAnalyzerEnabled()) {

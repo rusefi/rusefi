@@ -593,6 +593,74 @@ class TuningToolbarPersistenceDefectTest {
         }
     }
 
+    /** Quitting while a burn runs: the exit prompt's Burn arrives during it, and waits for it. */
+    @Test
+    void aBurnAskedForDuringABurnRunsOnceItIsDone() throws Exception {
+        java.util.ArrayDeque<Runnable> link = new java.util.ArrayDeque<>();
+        java.util.concurrent.atomic.AtomicBoolean ran = new java.util.concurrent.atomic.AtomicBoolean();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(link::add);
+                fixture[0].editToB();
+                button(fixture[0].toolbar, "Burn to ECU").doClick();
+                assertTrue(fixture[0].toolbar.hasUnsavedChanges(fixture[0].session.get()), "not burned until done");
+                fixture[0].toolbar.burnToEcuAndThen(fixture[0].calibration, () -> ran.set(true));
+            });
+            for (int i = 0; i < 5; i++) {
+                runOnEdt(() -> {
+                    while (!link.isEmpty()) {
+                        link.poll().run();
+                    }
+                });
+            }
+            assertArrayEquals(fixture[0].b, fixture[0].protocol.flash);
+            assertTrue(ran.get(), "the exit prompt's Burn exits once the burn is done");
+            assertEquals(1, fixture[0].protocol.burnCount, "nothing left to burn after the first");
+            runOnEdt(() -> assertFalse(fixture[0].toolbar.hasUnsavedChanges(fixture[0].session.get())));
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    /** Exit waits for the running burn, then asks again whether it worked or not. */
+    @Test
+    void whatWaitsForABurnRunsWhenItEndsEvenIfItFails() throws Exception {
+        java.util.ArrayDeque<Runnable> link = new java.util.ArrayDeque<>();
+        java.util.concurrent.atomic.AtomicInteger ran = new java.util.concurrent.atomic.AtomicInteger();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(link::add);
+                fixture[0].toolbar.setErrorHandler(message -> { });
+                fixture[0].toolbar.whenBurnDone(ran::incrementAndGet);
+                assertEquals(1, ran.get(), "no burn running: at once");
+                fixture[0].editToB();
+                fixture[0].protocol.failBurn = true;
+                button(fixture[0].toolbar, "Burn to ECU").doClick();
+                assertTrue(fixture[0].toolbar.isBurnInProgress());
+                fixture[0].toolbar.whenBurnDone(ran::incrementAndGet);
+                assertEquals(1, ran.get(), "waits");
+            });
+            runOnEdt(() -> {
+                while (!link.isEmpty()) {
+                    link.poll().run();
+                }
+            });
+            runOnEdt(() -> {
+                assertFalse(fixture[0].toolbar.isBurnInProgress());
+                assertEquals(2, ran.get(), "run when the failed burn ends");
+                assertTrue(fixture[0].toolbar.hasUnsavedChanges(fixture[0].session.get()), "so exit asks again");
+            });
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
     // [tag:ram_write_mode] Auto / Manual ECU RAM write
 
     @Test
@@ -960,10 +1028,16 @@ class TuningToolbarPersistenceDefectTest {
 
     /** 8 bytes like the fixture's images; "fuel" is byte 1 (2 in a, 42 in b). */
     private static IniFileModel realIni() {
+        return realIni("");
+    }
+
+    /** {@code extra}: more [Constants] lines, e.g. a Vehicle Name in bytes 4-7 */
+    private static IniFileModel realIni(String extra) {
         String text = "[Constants]\n"
             + "signature = \"" + RESTORE_SIGNATURE + "\"\n"
             + "blockingFactor = 64\nnPages = 1\npageSize = 8\npageReadCommand = \"r\"\nochBlockSize = 0\npage = 1\n"
             + "fuel = scalar, U08, 1, \"ms\", 1, 0, 0, 255, 0\n"
+            + extra
             + "[UserDefined]\ndialog = fuelDialog, \"Fuel settings\"\nfield = \"Fuel\", fuel\n"
             + "[Menu]\nmenuDialog = main\nmenu = \"Setup\"\nsubMenu = fuelDialog, \"Fuel settings\"\n";
         try {
@@ -1056,6 +1130,301 @@ class TuningToolbarPersistenceDefectTest {
                 runOnEdt(fixture[0]::close);
             }
         }
+    }
+
+    @Test
+    void anEditIsAutosavedWhenTheEditsPause(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(dir, 50, java.time.Clock.systemUTC());
+        IniFileModel ini = realIni();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(store);
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                assertFalse(fixture[0].toolbar.isAutosavePendingForTests());
+                assertEquals("", fixture[0].toolbar.getAutosaveTextForTests(), "no changes: nothing to say");
+                fixture[0].editToB();
+                assertTrue(fixture[0].toolbar.isAutosavePendingForTests(), "kept once the edits pause");
+                assertEquals("Autosave in a moment…", fixture[0].toolbar.getAutosaveTextForTests());
+                // the timer firing
+                fixture[0].toolbar.autosaveNow();
+                assertFalse(fixture[0].toolbar.isAutosavePendingForTests());
+                assertTrue(fixture[0].toolbar.getAutosaveTextForTests().matches("Autosaved \\d\\d:\\d\\d"),
+                    fixture[0].toolbar.getAutosaveTextForTests());
+                assertTrue(fixture[0].toolbar.autosaveBeforeExit(), "held already: the exit prompt says it is kept");
+            });
+            List<com.rusefi.util.RestorePointStore.RestorePoint> points = store.list(RESTORE_SIGNATURE, "");
+            assertEquals(1, points.size());
+            assertEquals(com.rusefi.util.RestorePointStore.Reason.AUTOSAVE, points.get(0).reason);
+            assertEquals("42", points.get(0).readTune().getConstantsAsMap().get("fuel").getValue(),
+                "the unburned change");
+            assertArrayEquals(fixture[0].a, fixture[0].protocol.flash, "an autosave never burns");
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void anAutosaveThatCannotBeWrittenSaysSo(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        // a file where the folder should be: nothing can be written under it
+        java.nio.file.Path notAFolder = java.nio.file.Files.createFile(dir.resolve("restore_points"));
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(notAFolder, 50, java.time.Clock.systemUTC());
+        IniFileModel ini = realIni();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(store);
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                fixture[0].editToB();
+                assertFalse(fixture[0].toolbar.autosaveBeforeExit(), "the exit prompt must not say it is kept");
+                assertEquals("Autosave failed", fixture[0].toolbar.getAutosaveTextForTests());
+            });
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void anOfflineTuneIsAutosavedToItsFileOnlyWhenOptedIn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+        throws Exception {
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(dir.resolve("points"), 50, java.time.Clock.systemUTC());
+        java.nio.file.Path tuneFile = dir.resolve("street.msq");
+        IniFileModel ini = realIni();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(store);
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                // [tag:offline_tune] an offline session has the loaded tune's .ini
+                fixture[0].context.iniFileState.setIniFileModelForOffline(ini);
+                fixture[0].context.setOfflineMode(true);
+                fixture[0].context.setTuneFilePath(tuneFile.toString());
+                fixture[0].editToB();
+                fixture[0].toolbar.autosaveNow();
+                assertFalse(java.nio.file.Files.exists(tuneFile), "off by default: only Save writes the file");
+                assertTrue(fixture[0].toolbar.hasUnsavedFileChanges(fixture[0].session.get()));
+
+                fixture[0].context.tuneAutosaveSettings.setOfflineFile(true);
+                fixture[0].toolbar.autosaveNow();
+                assertTrue(java.nio.file.Files.exists(tuneFile), fixture[0].toolbar.getAutosaveTextForTests());
+                assertFalse(fixture[0].toolbar.hasUnsavedFileChanges(fixture[0].session.get()),
+                    "the file holds the changes: the exit prompt has nothing to ask about the file");
+                assertTrue(fixture[0].toolbar.getAutosaveTextForTests().matches("Saved to street\\.msq \\d\\d:\\d\\d"),
+                    fixture[0].toolbar.getAutosaveTextForTests());
+            });
+            assertEquals("42", com.rusefi.tune.xml.Msq.readTune(tuneFile.toString()).getConstantsAsMap().get("fuel")
+                .getValue());
+            assertEquals(1, store.list(RESTORE_SIGNATURE, "").size(), "kept in Restore Points as well");
+            assertArrayEquals(fixture[0].a, fixture[0].protocol.flash, "nothing is burned");
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void aConnectedTuneIsNeverAutosavedToAFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+        throws Exception {
+        java.nio.file.Path tuneFile = dir.resolve("street.msq");
+        IniFileModel ini = realIni();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(
+                    new com.rusefi.util.RestorePointStore(dir.resolve("points"), 50, java.time.Clock.systemUTC()));
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                fixture[0].context.setTuneFilePath(tuneFile.toString());
+                fixture[0].context.tuneAutosaveSettings.setOfflineFile(true);
+                fixture[0].editToB();
+                fixture[0].toolbar.autosaveNow();
+            });
+            assertFalse(java.nio.file.Files.exists(tuneFile), "the setting is for offline tunes only");
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void discardedChangesAreKeptInRestorePointsButNotOfferedBack(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+        throws Exception {
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(dir.resolve("points"), 50, java.time.Clock.systemUTC());
+        java.nio.file.Path tuneFile = dir.resolve("street.msq");
+        IniFileModel ini = realIni();
+        List<com.rusefi.util.RestorePointStore.RestorePoint> dismissed = new ArrayList<>();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(store);
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                fixture[0].toolbar.setDismissAutosave(dismissed::add);
+                // offline, with auto-save to the file on: discarded edits must still never reach the file
+                fixture[0].context.iniFileState.setIniFileModelForOffline(ini);
+                fixture[0].context.setOfflineMode(true);
+                fixture[0].context.setTuneFilePath(tuneFile.toString());
+                fixture[0].context.tuneAutosaveSettings.setOfflineFile(true);
+                // within the autosave delay: not autosaved yet
+                fixture[0].editToB();
+                button(fixture[0].toolbar, TuningToolbarWidget.DISCARD).doClick();
+
+                assertArrayEquals(fixture[0].a, fixture[0].session.get().getContent(), "discarded");
+                assertFalse(fixture[0].toolbar.isAutosavePendingForTests());
+                assertEquals("", fixture[0].toolbar.getAutosaveTextForTests(), "no changes left to keep");
+                assertTrue(toolbarTexts(fixture[0].toolbar).stream()
+                        .anyMatch(text -> text != null && text.contains(TuningToolbarWidget.DISCARD_NOTE)),
+                    "says where they went: " + toolbarTexts(fixture[0].toolbar));
+                // a refresh with nothing pending keeps the note
+                fixture[0].toolbar.refreshState();
+                assertNotNull(fixture[0].toolbar.getNoteActionForTests(), "the note's Restore Points link");
+            });
+            List<com.rusefi.util.RestorePointStore.RestorePoint> points = store.list(RESTORE_SIGNATURE, "");
+            assertEquals(1, points.size());
+            assertEquals(com.rusefi.util.RestorePointStore.Reason.AUTOSAVE, points.get(0).reason);
+            assertEquals("42", points.get(0).readTune().getConstantsAsMap().get("fuel").getValue(),
+                "the discarded edit, to undo a mistaken Discard");
+            assertEquals(List.of(points.get(0).file), dismissed.stream().map(point -> point.file)
+                .collect(java.util.stream.Collectors.toList()), "not offered back on the next connect");
+            assertFalse(java.nio.file.Files.exists(tuneFile), "never into the user's tune file");
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    /**
+     * [tag:tune_autosave] Renaming the car, not burned yet: the next session opens the ECU's tune, with the burned
+     * name, and looks for that car's autosave.
+     */
+    @Test
+    void aRenamedCarsAutosaveStaysWithTheBurnedName(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+        throws Exception {
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(dir, 50, java.time.Clock.systemUTC());
+        IniFileModel ini = realIni("vehicleName = string, ASCII, 4, 4\n");
+        byte[] burned = {1, 2, 3, 4, 'O', 'L', 'D', 0};
+        byte[] renamed = {1, 2, 3, 4, 'N', 'E', 'W', 0};
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(store);
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                fixture[0].session.set(ConfigurationImageTestHelper.newLittleEndian(burned));
+                fixture[0].toolbar.setBaselineImage(ConfigurationImageTestHelper.newLittleEndian(burned));
+                fixture[0].editTo(renamed);
+                assertTrue(fixture[0].toolbar.autosaveBeforeExit());
+                assertEquals("OLD", fixture[0].toolbar.openVehicleName(), "what the exit prompt names");
+            });
+            com.rusefi.tune.xml.Msq next = com.rusefi.tune.xml.MsqFactory.valueOf(
+                java.util.Map.of(0, ConfigurationImageTestHelper.newLittleEndian(burned)), ini);
+            assertEquals(1, store.autosaveToOffer(next).get().changedSettings, "offered back, the new name with it");
+            assertEquals("OLD", store.autosaveToOffer(next).get().vehicleName, "the banner names the car open");
+            assertEquals(0, store.list(RESTORE_SIGNATURE, "NEW").size());
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    /** [tag:tune_autosave] Burned but never saved to a .msq: the ECU holds it, there is nothing to autosave. */
+    @Test
+    void aBurnedTuneIsNotAutosavedThoughNotInAFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+        throws Exception {
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(dir, 50, java.time.Clock.systemUTC());
+        IniFileModel ini = realIni();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(store);
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                fixture[0].editToB();
+                fixture[0].toolbar.setBaselineImage(fixture[0].session.get().clone());
+                assertTrue(fixture[0].toolbar.hasUnsavedFileChanges(fixture[0].session.get()), "not in a file");
+                assertFalse(fixture[0].toolbar.autosaveBeforeExit());
+                assertEquals("", fixture[0].toolbar.getAutosaveTextForTests(), "no \"Autosaved\" after a Burn");
+            });
+            assertEquals(0, store.list(RESTORE_SIGNATURE, "").size());
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+    }
+
+    @Test
+    void theAutosaveLabelWords() {
+        assertEquals("", TuningToolbarWidget.autosaveText(TuningToolbarWidget.AutosaveStatus.NONE, null));
+        assertEquals("Autosaved", TuningToolbarWidget.autosaveText(TuningToolbarWidget.AutosaveStatus.SAVED, null),
+            "held already, time not known");
+        assertEquals("Autosaved 14:32", TuningToolbarWidget.autosaveText(TuningToolbarWidget.AutosaveStatus.SAVED,
+            java.time.LocalDateTime.of(2026, 12, 18, 14, 32, 5)));
+        assertEquals("The changes could not be kept: Access is denied. Click to open Restore Points.",
+            TuningToolbarWidget.autosaveTip(TuningToolbarWidget.AutosaveStatus.FAILED, "Access is denied"));
+        assertNull(TuningToolbarWidget.autosaveTip(TuningToolbarWidget.AutosaveStatus.NONE, null));
+    }
+
+    @Test
+    void aTuneWithNoChangesIsNotAutosaved(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(dir, 50, java.time.Clock.systemUTC());
+        IniFileModel ini = realIni();
+        Fixture[] fixture = new Fixture[1];
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture(ini, Runnable::run);
+                fixture[0].toolbar.setRestorePointStoreForTests(store);
+                fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+                fixture[0].toolbar.autosaveNow();
+                assertFalse(fixture[0].toolbar.autosaveBeforeExit(), "nothing to keep: the exit prompt says nothing");
+            });
+            assertEquals(0, store.list(RESTORE_SIGNATURE, "").size());
+        } finally {
+            if (fixture[0] != null) {
+                runOnEdt(fixture[0]::close);
+            }
+        }
+        assertEquals(0, store.list(RESTORE_SIGNATURE, "").size(), "nor on disconnect");
+    }
+
+    @Test
+    void unburnedChangesAreAutosavedWhenTheEcuDisconnects(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+        throws Exception {
+        com.rusefi.util.RestorePointStore store =
+            new com.rusefi.util.RestorePointStore(dir, 50, java.time.Clock.systemUTC());
+        IniFileModel ini = realIni();
+        Fixture[] fixture = new Fixture[1];
+        runOnEdt(() -> {
+            fixture[0] = new Fixture(ini, Runnable::run);
+            fixture[0].toolbar.setRestorePointStoreForTests(store);
+            fixture[0].toolbar.setFileWorkForTests(Runnable::run);
+            fixture[0].editToB();
+        });
+        assertEquals(0, store.list(RESTORE_SIGNATURE, "").size(), "not before the edits pause");
+        // close() disconnects
+        runOnEdt(fixture[0]::close);
+        List<com.rusefi.util.RestorePointStore.RestorePoint> points = store.list(RESTORE_SIGNATURE, "");
+        assertEquals(1, points.size());
+        assertEquals(com.rusefi.util.RestorePointStore.Reason.AUTOSAVE, points.get(0).reason);
+        assertEquals("42", points.get(0).readTune().getConstantsAsMap().get("fuel").getValue());
     }
 
     private static JLabel noteLabel(TuningToolbarWidget toolbar) {
@@ -1689,6 +2058,8 @@ class TuningToolbarPersistenceDefectTest {
 
         @Override
         public void close() {
+            // [tag:tune_autosave] the disconnect's autosave is written before a test's folder is deleted
+            toolbar.setFileWorkForTests(Runnable::run);
             toolbar.onDisconnect();
             context.getLinkManager().close();
             protocol.stream.close();
