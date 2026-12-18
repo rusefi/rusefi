@@ -22,12 +22,12 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 784 | NOT REVIEWED: 69 unknown, 35 indirect |
 | firmware | MAX3185x | 400 | 192 | normal sensor read | 216 | 192 | PROXY -24; partial proxy: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
-| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 51 unknown, 20 indirect, recursion |
+| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 52 unknown, 20 indirect, recursion |
 | firmware | software knock | 400 | 144 | normal RMS processing | 260 | 260 | PROXY +0; partial proxy: 16 unknown, 1 indirect |
 | firmware | stepper | 400 | 280 | dual H-bridge stepping | 228 | 228 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 17 unknown, 5 indirect |
 | firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 344 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 104 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 932 | REVIEW PROXY +24; partial proxy: 64 unknown, 43 indirect |
+| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 932 | REVIEW PROXY +24; partial proxy: 65 unknown, 43 indirect |
 | firmware | USB mass storage | 256 | 240 | SD block read | 216 | 216 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -117,7 +117,7 @@ Calls into these functions are not followed in the table above: they are entered
 | firmware | 400 | canDashboardHondaK(CanCycle) | controllers/can/can_dash_honda.cpp:46:6 |
 | firmware | 248 | CanWrite::ThreadTask() | controllers/can/can_tx.cpp:34:6 |
 | firmware | 248 | luaO_pushvfstring | ext/lua/lobject.c:480:13 |
-| firmware | 240 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:636:6 |
+| firmware | 240 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:637:6 |
 | firmware | 240 | luaO_str2num | ext/lua/lobject.c:308:8 |
 | firmware | 200 | luaD_rawrunprotected | ext/lua/ldo.c:135:5 |
 | firmware | 192 | f_parser | ext/lua/ldo.c:999:13 |
