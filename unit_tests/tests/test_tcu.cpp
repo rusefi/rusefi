@@ -7,6 +7,8 @@
 
 #include "gear_controller.h"
 #include "pch.h"
+#include "tc_4.h"
+#include "tc_4l6x.h"
 
 void blipGearControllerPin(EngineTestHelper* eth, brain_pin_e pin, int time) {
 	engine->gearController->update();
@@ -292,4 +294,129 @@ TEST(tcu, shiftFallsBackToConfiguredTimeWithoutInputShaftSpeed) {
 	ASSERT_FLOAT_EQ(0.5, tc.isShiftCompleted());
 
 	ASSERT_FLOAT_EQ(0, tc.isShiftCompleted());
+}
+
+// first update() starts the shift into the gear, the second one after the configured shift time
+// completes it, the third one runs the outputs with the shift over
+static void settleTransmission(EngineTestHelper& eth, Generic4TransmissionController& controller, gear_e gear) {
+	controller.update(gear);
+	eth.moveTimeForwardAndInvokeEventsUs(1000000);
+	controller.update(gear);
+	controller.update(gear);
+}
+
+// 4R70W defaults at 11% TPS: lock above 40, unlock below 30
+static void lockTorqueConverter(EngineTestHelper& eth, Generic4TransmissionController& controller) {
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 11);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
+	settleTransmission(eth, controller, GEAR_4);
+	ASSERT_FALSE(controller.isShifting);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+	ASSERT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+}
+
+// https://github.com/rusefi/rusefi/pull/10863
+TEST(tcu, torqueConverterUnlockAndHysteresis) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	Generic4TransmissionController controller;
+	controller.init();
+	lockTorqueConverter(eth, controller);
+
+	// between unlock and lock speed: stays locked
+	Sensor::setMockValue(SensorType::VehicleSpeed, 35);
+	controller.update(GEAR_4);
+	EXPECT_EQ(100, controller.torqueConverterDuty);
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+
+	// below unlock speed the gauge reports unlocked
+	Sensor::setMockValue(SensorType::VehicleSpeed, 20);
+	controller.update(GEAR_4);
+	EXPECT_EQ(0, controller.torqueConverterDuty);
+	// BUG: the solenoid is still commanded on, expected 0
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+
+	// between unlock and lock speed: stays unlocked
+	Sensor::setMockValue(SensorType::VehicleSpeed, 35);
+	controller.update(GEAR_4);
+	EXPECT_EQ(0, controller.torqueConverterDuty);
+	// BUG: the solenoid is still commanded on, expected 0
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+}
+
+// https://github.com/rusefi/rusefi/pull/10863
+TEST(tcu, torqueConverterBrakeAndInvalidSensors) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	Generic4TransmissionController controller;
+	controller.init();
+	lockTorqueConverter(eth, controller);
+
+	engine->engineState.lua.brakePedalState = true;
+	ASSERT_TRUE(getBrakePedalState());
+	controller.update(GEAR_4);
+	// BUG: brake pedal does not release the converter, expected 0 and 0
+	EXPECT_EQ(100, controller.torqueConverterDuty);
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	engine->engineState.lua.brakePedalState = false;
+	controller.update(GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	controller.update(GEAR_4);
+	// BUG: lockup stays latched without vehicle speed, expected 0 and 0
+	EXPECT_EQ(100, controller.torqueConverterDuty);
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
+	controller.update(GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	controller.update(GEAR_4);
+	// BUG: lockup stays latched without throttle position, expected 0 and 0
+	EXPECT_EQ(100, controller.torqueConverterDuty);
+	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 11);
+	controller.update(GEAR_4);
+	ASSERT_EQ(100, controller.torqueConverterDuty);
+
+	// leaving fourth gear does release the converter
+	controller.update(GEAR_3);
+	EXPECT_EQ(0, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+}
+
+// https://github.com/rusefi/rusefi/pull/10863
+TEST(tcu, gm32ShiftSolenoid) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	engineConfiguration->tcu_tcc_pwm_solenoid = Gpio::D15;
+	engineConfiguration->tcu_tcc_pwm_solenoid_freq = 32;
+	engineConfiguration->tcu_32_solenoid_pin = Gpio::D11;
+	engineConfiguration->tcu_32_solenoid_freq = 50;
+	for (size_t i = 0; i < efi::size(config->tcu_32SpeedBins); i++) {
+		config->tcu_32SpeedBins[i] = i * 10;
+		config->tcu_32Vals[i] = 100;
+	}
+	Gm4l6xTransmissionController controller;
+	// shift state as tracked by the base controller and reported to gauges
+	tcu_controller_s& state = controller;
+	controller.init();
+	Sensor::setMockValue(SensorType::VehicleSpeed, 30);
+	settleTransmission(eth, controller, GEAR_3);
+	ASSERT_FALSE(state.isShifting);
+
+	controller.update(GEAR_2);
+	ASSERT_TRUE(state.isShifting);
+	// BUG: the GM controller shadows isShifting so 3-2 control never sees the shift, expected 1
+	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	controller.update(GEAR_2);
+	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 30);
+	controller.update(GEAR_2);
+	// BUG: expected 1
+	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+
+	settleTransmission(eth, controller, GEAR_2);
+	EXPECT_FALSE(state.isShifting);
+	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
 }
