@@ -15,6 +15,7 @@ import com.rusefi.maintenance.CalibrationsHelper;
 import com.rusefi.maintenance.CalibrationsInfo;
 import com.rusefi.maintenance.DfuFlasher;
 import com.rusefi.maintenance.MaintenanceUtil;
+import com.rusefi.maintenance.OpenBltCanProbe;
 import com.rusefi.maintenance.StLinkFlasher;
 import com.rusefi.updater.OpenbltDetectorStrategy;
 import com.rusefi.updater.OpenbltDetectorStrategy.OpenbltInfo;
@@ -155,6 +156,11 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
         IoStream open(String port);
 
         String readSignature(IoStream stream);
+
+        /** OpenBLT discovery on the same endpoint; called only while no stream holds the adapter. */
+        default boolean hasOpenBlt(String port) {
+            return false;
+        }
     }
 
     private static final CanProbe REAL_CAN_PROBE = new CanProbe() {
@@ -167,10 +173,33 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
         public String readSignature(IoStream stream) {
             return SerialAutoChecker.checkResponse(stream, null);
         }
+
+        @Override
+        public boolean hasOpenBlt(String port) {
+            return OpenBltCanProbe.isBootloaderPresent(NativeCanPorts.rawPort(port));
+        }
     };
 
-    /** CAN discovery reports unavailable, an adapter without a reply, or a live rusEFI ECU. */
+    /**
+     * CAN discovery reports unavailable, an adapter without a reply, a live rusEFI ECU, or an ECU
+     * waiting in its OpenBLT bootloader, the CAN counterpart of an OpenBLT USB serial port.
+     * [tag:openblt_can_discovery]
+     */
     static PortResult inspectCan(String portName, CanProbe probe, Runnable onAdapterOpened) {
+        // The bootloader answers within one XCP timeout while a missing ECU costs the whole HELLO
+        // timeout, so ask it first. The adapter is single-client: this probe releases it before the
+        // tuning stream opens it.
+        boolean openBlt = false;
+        try {
+            openBlt = probe.hasOpenBlt(portName);
+        } catch (RuntimeException | LinkageError e) {
+            log.info(portName + " OpenBLT probe unavailable: " + e.getMessage());
+        }
+        if (openBlt) {
+            onAdapterOpened.run();
+            log.info(portName + " looks like an OpenBLT bootloader");
+            return new PortResult(portName, SerialPortType.OpenBlt, null, new OpenbltInfo(true, null));
+        }
         try (IoStream stream = probe.open(portName)) {
             if (stream == null) {
                 return null;

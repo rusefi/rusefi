@@ -66,6 +66,9 @@ public class OpenBltWipeArtifact {
         if (port == null || port.type != SerialPortType.OpenBlt) {
             throw new IOException("Emergency wipe requires a positively detected OpenBLT port");
         }
+        if (com.rusefi.io.LinkManager.isCanPort(port.port)) {
+            throw new IOException("Emergency wipe is available only over a serial OpenBLT port");
+        }
 
         String manifestName = FindFileHelper.findOpenBltWipeManifest();
         if (manifestName == null) {

@@ -1115,8 +1115,8 @@ public class StartupFrame {
         } else {
             return null;
         }
-        boolean ecuDetected = hardware.getKnownPorts().stream().anyMatch(knownPort -> knownPort.isEcu()
-            && LinkManager.isNativeCanPort(knownPort.port));
+        boolean ecuDetected = hardware.getKnownPorts().stream().anyMatch(knownPort ->
+            (knownPort.isEcu() || knownPort.type == OpenBlt) && LinkManager.isNativeCanPort(knownPort.port));
         return ecuDetected ? null : "Detected " + port + ": scanning for ECU";
     }
 

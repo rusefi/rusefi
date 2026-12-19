@@ -20,8 +20,8 @@ import static com.devexperts.logging.Logging.getLogging;
 
 public class OpenBltFlasher {
     // Defaults from firmware/hw_layer/openblt/efi_blt_ids.h, represented without OS-specific EFF bits.
-    private static final CanAddress RUSEFI_OPENBLT_REQUEST = new CanAddress(0x10667, true);
-    private static final CanAddress RUSEFI_OPENBLT_RESPONSE = new CanAddress(0x107E1, true);
+    static final CanAddress RUSEFI_OPENBLT_REQUEST = new CanAddress(0x10667, true);
+    static final CanAddress RUSEFI_OPENBLT_RESPONSE = new CanAddress(0x107E1, true);
 
     // 16 full PROGRAM_MAX packets with a 240-byte CTO, while still updating progress often.
     private static final int PROGRAM_CHUNK_SIZE = 16 * 239;

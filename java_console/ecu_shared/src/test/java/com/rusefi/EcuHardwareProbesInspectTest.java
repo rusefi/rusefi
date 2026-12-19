@@ -24,6 +24,7 @@ import com.rusefi.io.commands.HelloCommand;
 import com.rusefi.io.tcp.BinaryProtocolServer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -106,11 +107,24 @@ public class EcuHardwareProbesInspectTest {
         String signature;
         final IoStream stream = mock(IoStream.class);
         int openCalls;
+        boolean openBlt;
+        RuntimeException openBltFailure;
+        final java.util.List<String> calls = new java.util.ArrayList<>();
+
+        @Override
+        public boolean hasOpenBlt(String port) {
+            calls.add("openblt");
+            if (openBltFailure != null) {
+                throw openBltFailure;
+            }
+            return openBlt;
+        }
 
         @Override
         public IoStream open(String port) {
             openedPort = port;
             openCalls++;
+            calls.add("open");
             if (openFailure != null) {
                 throw openFailure;
             }
@@ -138,6 +152,34 @@ public class EcuHardwareProbesInspectTest {
             assertEquals(port, probe.openedPort);
             verify(probe.stream).close();
         }
+    }
+
+    @Test
+    public void bootloaderOnNativeCanIsReportedAsOpenBltWithoutOpeningTheTuningStream() {
+        for (String port : Arrays.asList("SocketCAN:can1", "PCAN:PCAN_USBBUS2", "candleLight:demo")) {
+            FakeCanProbe probe = new FakeCanProbe();
+            probe.openBlt = true;
+            boolean[] adapterReported = {false};
+
+            PortResult result = EcuHardwareProbes.inspectCan(port, probe, () -> adapterReported[0] = true);
+
+            assertEquals(new PortResult(port, SerialPortType.OpenBlt), result);
+            assertTrue(result.bootloaderInfo.isOpenblt);
+            assertFalse(result.isEcu(), "a bootloader must never be auto-connected as a tuning ECU");
+            assertTrue(adapterReported[0]);
+            assertEquals(0, probe.openCalls);
+        }
+    }
+
+    @Test
+    public void bootloaderProbeRunsBeforeTheTuningStreamAndItsFailureDoesNotHideALiveEcu() {
+        FakeCanProbe probe = new FakeCanProbe();
+        probe.openBltFailure = new IllegalStateException("adapter glitch");
+        probe.signature = "rusEFI master.2026.09.02.test.123456";
+
+        assertEquals(new PortResult("candleLight:demo", SerialPortType.Ecu),
+            EcuHardwareProbes.inspectCan("candleLight:demo", probe, () -> {}));
+        assertEquals(Arrays.asList("openblt", "open"), probe.calls);
     }
 
     @Test

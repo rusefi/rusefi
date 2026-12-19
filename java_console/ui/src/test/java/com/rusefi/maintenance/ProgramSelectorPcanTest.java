@@ -78,6 +78,45 @@ class ProgramSelectorPcanTest {
     }
 
     @Test
+    void bootloaderDetectedOnACanAdapterOffersInstallFirmwareLikeASerialBootloader() throws Exception {
+        // [tag:openblt_can_discovery]
+        SwingUtilities.invokeAndWait(() -> {
+            for (String port : Arrays.asList("candleLight:demo", LinkManager.PCAN, LinkManager.SOCKET_CAN)) {
+                PortResult bootloader = new PortResult(port, SerialPortType.OpenBlt);
+                AvailableHardware hardware = new AvailableHardware(
+                    Collections.singletonList(bootloader), false, false, false);
+                ProgramSelector selector = newSelector(contextFor(hardware),
+                    new JComboBox<>(new PortResult[]{bootloader}));
+
+                assertTrue(bootloader == ProgramSelector.resolveNormalFlashPort(
+                    bootloader, false, null, hardware.getKnownPorts(), false), port);
+                List<String> labels = menuLabels(selector.apply(hardware, false, true, "gpec2a", "gpec2a"));
+
+                JButton install = findButton(selector.getControl(), ProgramSelector.INSTALL_FIRMWARE);
+                assertTrue(install != null && install.isEnabled(), port + " must offer " + ProgramSelector.INSTALL_FIRMWARE);
+                assertFalse(labels.contains(UpdateMode.OPENBLT_SWITCH.displayText), "already in the bootloader");
+                assertFalse(labels.contains(UpdateMode.OPENBLT_EMERGENCY_WIPE.displayText), "wipe is serial-only");
+                assertFalse(ProgramSelector.isEmergencyWipeAvailable(bootloader));
+            }
+        });
+    }
+
+    private static JButton findButton(java.awt.Container container, String text) {
+        for (java.awt.Component component : container.getComponents()) {
+            if (component instanceof JButton && text.equals(((JButton) component).getText())) {
+                return (JButton) component;
+            }
+            if (component instanceof java.awt.Container) {
+                JButton found = findButton((java.awt.Container) component, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    @Test
     void livePcanEcuOffersSwitchToOpenBltAndManualCanUpdate() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AvailableHardware hardware = new AvailableHardware(

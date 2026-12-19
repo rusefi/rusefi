@@ -397,6 +397,10 @@ public class ProgramSelector {
             return canOpenBltEnabled && hasMatchingLiveConnection(selected, liveConnection, connectedPort)
                 ? selected : null;
         }
+        if (isCanOpenBlt(selected)) {
+            // Already in the bootloader: no live connection is needed or possible.
+            return selected;
+        }
         if (isUnflashableEcu(selected)) {
             return null;
         }
@@ -1172,7 +1176,7 @@ public class ProgramSelector {
     }
 
     static boolean hasFirmwareTarget(boolean hasSerialPorts, @Nullable PortResult flashPort) {
-        return hasSerialPorts || isCanEcu(flashPort);
+        return hasSerialPorts || isCanEcu(flashPort) || isCanOpenBlt(flashPort);
     }
 
     static boolean isEmergencyWipeAvailable(@Nullable PortResult port) {
@@ -1303,6 +1307,11 @@ public class ProgramSelector {
 
     private static boolean isCanEcu(@Nullable PortResult port) {
         return port != null && isAutomaticCanPort(port.port) && port.isEcu();
+    }
+
+    /** An ECU waiting in OpenBLT on a native CAN adapter. [tag:openblt_can_discovery] */
+    static boolean isCanOpenBlt(@Nullable PortResult port) {
+        return port != null && port.type == OpenBlt && LinkManager.isNativeCanPort(port.port);
     }
 
     /** CAN transports supported by the OpenBLT flasher. */

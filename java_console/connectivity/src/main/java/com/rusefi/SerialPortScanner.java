@@ -498,7 +498,9 @@ public class SerialPortScanner implements PortScanner {
                 synchronized (lock) {
                     if (nativeCanPorts.get(port) == state && invalidationGeneration == deviceProbeInvalidationGeneration) {
                         state.opened = result != null || opened.get();
-                        state.ecu = result != null && result.isEcu() ? result : null;
+                        // A bootloader on the bus is a firmware-update target just like a live ECU.
+                        state.ecu = result != null && (result.isEcu() || result.type == SerialPortType.OpenBlt)
+                            ? result : null;
                     }
                 }
             }

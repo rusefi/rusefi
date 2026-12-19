@@ -441,6 +441,24 @@ public class SerialPortScannerTest {
     }
 
     @Test
+    public void bootloaderOnCandleLightIsPublishedAsAFirmwareTargetUntilInvalidated() {
+        // [tag:openblt_can_discovery]
+        String candleLight = LinkManager.CANDLE_LIGHT + ":device";
+        PortResult bootloader = new PortResult(candleLight, SerialPortType.OpenBlt);
+        probes.extraNativePorts.put(candleLight, bootloader);
+
+        scan(false);
+
+        assertEquals(java.util.Collections.singletonList(bootloader),
+            scanner.getCurrentHardware().getKnownPorts(SerialPortType.OpenBlt));
+        assertTrue(scanner.getCurrentHardware().isCandleLightAvailable());
+
+        scanner.invalidatePort(candleLight);
+        assertTrue(scanner.getCurrentHardware().getKnownPorts(SerialPortType.OpenBlt).isEmpty(),
+            "after programming the stale bootloader entry must not remain selectable");
+    }
+
+    @Test
     public void candleLightAvailabilityFlowsThroughFullAndAdapterSnapshotsAndInvalidation() {
         String candleLight = LinkManager.CANDLE_LIGHT + ":device";
         probes.extraNativePorts.put(candleLight, new PortResult(candleLight, SerialPortType.CAN));
