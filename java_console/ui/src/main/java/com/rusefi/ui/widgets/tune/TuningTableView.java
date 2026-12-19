@@ -369,8 +369,9 @@ public class TuningTableView {
         editControls.add(smoothButton);
         editControls.add(rebinButton);
 
-        // Wraps onto further lines in a narrow window rather than squeezing or cutting off controls.
-        JPanel topPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 4)) {
+        // Wraps onto further lines in a narrow window rather than squeezing or cutting off controls,
+        // and lets a panel divider narrow the table until it does.
+        JPanel topPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 4).shrinksToWidestComponent()) {
             @Override
             public Dimension getMaximumSize() {
                 // [tag:page_fills_window] a tall window's spare height goes to the grid, not between the buttons

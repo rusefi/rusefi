@@ -181,6 +181,39 @@ class FirmwareBranchSwitchPanelTest {
     }
 
     @Test
+    void resizingWithWiderFontsKeepsWrappedChoicesInsideTheirContainer() throws Exception {
+        // the wrap point depends on font metrics, which differ between machines; sweep a few sizes
+        SwingUtilities.invokeAndWait(() -> {
+            Object buttonFont = UIManager.get("Button.font");
+            Object labelFont = UIManager.get("Label.font");
+            try {
+                for (int size = 12; size <= 16; size++) {
+                    UIManager.put("Button.font", new javax.swing.plaf.FontUIResource("Dialog", Font.PLAIN, size));
+                    UIManager.put("Label.font", new javax.swing.plaf.FontUIResource("Dialog", Font.PLAIN, size));
+                    FirmwareBranchSwitchPanel panel = new FirmwareBranchSwitchPanel("Lima", ignored -> {}, () -> {});
+                    for (int width = 700; width >= 450; width -= 10) {
+                        panel.setSize(width, 260);
+                        for (int pass = 0; pass < 3; pass++) {
+                            layoutRecursively(panel);
+                        }
+                        for (JButton button : buttons(panel)) {
+                            if (button.getText().startsWith("Switch to")) {
+                                Container choices = button.getParent().getParent().getParent();
+                                Rectangle local = SwingUtilities.convertRectangle(button.getParent(), button.getBounds(), choices);
+                                assertTrue(new Rectangle(0, 0, choices.getWidth(), choices.getHeight()).contains(local),
+                                    button.getText() + " must remain inside the choices at width " + width + ", font size " + size);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                UIManager.put("Button.font", buttonFont);
+                UIManager.put("Label.font", labelFont);
+            }
+        });
+    }
+
+    @Test
     void branchActionsAndEscapeKeepTheirCallbacks() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             List<String> branches = new ArrayList<>();

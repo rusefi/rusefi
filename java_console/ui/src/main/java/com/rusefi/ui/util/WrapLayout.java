@@ -20,6 +20,19 @@ public class WrapLayout extends FlowLayout {
         return this;
     }
 
+    /** Minimum width of the widest component instead of the row the components fill now. */
+    private boolean shrinksToWidestComponent;
+
+    /**
+     * Reports the widest component as the minimum width, so a panel divider can narrow the container until its
+     * rows wrap; returns this layout. Off by default: a parent that sizes children between minimum and preferred
+     * width while measuring the wrapped height at another width would cut the extra rows off.
+     */
+    public WrapLayout shrinksToWidestComponent() {
+        shrinksToWidestComponent = true;
+        return this;
+    }
+
     /** The height last reported to each container's parent, which sized the container from it. */
     private final java.util.Map<Container, Integer> reportedHeights = new java.util.WeakHashMap<>();
 
@@ -77,7 +90,23 @@ public class WrapLayout extends FlowLayout {
 
     @Override
     public Dimension minimumLayoutSize(Container target) {
-        return computeSize(target, false);
+        Dimension size = computeSize(target, false);
+        if (!shrinksToWidestComponent) {
+            return size;
+        }
+        // Rows wrap only once the container is narrower, so a minimum of the row it fills now
+        // would stop a panel divider from ever narrowing it.
+        synchronized (target.getTreeLock()) {
+            int widest = 0;
+            for (Component c : target.getComponents()) {
+                if (c.isVisible()) {
+                    widest = Math.max(widest, c.getMinimumSize().width);
+                }
+            }
+            Insets insets = target.getInsets();
+            size.width = widest + insets.left + insets.right + (gapsBetweenOnly ? 0 : getHgap() * 2);
+        }
+        return size;
     }
 
     private Dimension computeSize(Container target, boolean preferred) {
