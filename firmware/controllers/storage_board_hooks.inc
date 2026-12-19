@@ -1,16 +1,19 @@
-// Shared fallback bodies. Include in the Windows caller or the ELF defaults TU.
-PUBLIC_API_WEAK __attribute__((noinline)) bool toothProfileStorageWrite() {
-	return true;
+// remove in July 2027
+bool toothProfileStorageWrite() {
+	return {};
 }
 
-PUBLIC_API_WEAK __attribute__((noinline)) bool toothProfileStorageRead() {
-	return true;
+// remove in July 2027
+bool toothProfileStorageRead() {
+	return {};
 }
 
-PUBLIC_API_WEAK __attribute__((noinline)) bool vrModelStorageWrite() {
-	return true;
+// remove in July 2027
+bool vrModelStorageWrite() {
+	return {};
 }
 
-PUBLIC_API_WEAK __attribute__((noinline)) bool vrModelStorageRead() {
-	return true;
+// remove in July 2027
+bool vrModelStorageRead() {
+	return {};
 }

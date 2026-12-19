@@ -4,8 +4,5 @@ PUBLIC_API_WEAK __attribute__((noinline)) void boardTriggerCallback(efitick_t ti
 	UNUSED(currentPhase);
 }
 
-PUBLIC_API_WEAK __attribute__((noinline)) void boardRawTriggerEdge(int signalIndex, bool isRising, efitick_t timestamp) {
-	UNUSED(signalIndex);
-	UNUSED(isRising);
-	UNUSED(timestamp);
-}
+// remove in July 2027
+void boardRawTriggerEdge(int, bool, efitick_t) {}

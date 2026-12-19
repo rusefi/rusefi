@@ -201,8 +201,8 @@ int getRemainingStack(thread_t *otp) {
 #endif /* CH_DBG_ENABLE_STACK_CHECK */
 }
 
-__attribute__((weak)) void boardPrepareForStandby() {
-}
+// remove in July 2027
+void boardPrepareForStandby() {}
 
 static Reset_Cause_t readMCUResetCause() {
 	uint32_t flags = RCC->CSR;

@@ -146,7 +146,7 @@ static void alphax_8chan_defaultConfiguration() {
 	hellenWbo();
 }
 
-void boardPrepareForStop() {
+static void prepareForStop() {
 	// Wake on the CAN RX pin
 	palEnableLineEvent(PAL_LINE(GPIOD, 0), PAL_EVENT_MODE_RISING_EDGE);
 }
@@ -264,6 +264,7 @@ static bool applyAlphaxBasicConfiguration(BasicConfigurationAction action) {
 }
 
 void setup_custom_board_overrides() {
+	custom_board_prepareForStop = prepareForStop;
 	custom_board_getMetaOutputsCount = boardGetMetaOutputsCount;
 	custom_board_getMetaLowSideOutputsCount = boardGetMetaLowSideOutputsCount;
 	custom_board_getMetaOutputs = boardGetMetaOutputs;

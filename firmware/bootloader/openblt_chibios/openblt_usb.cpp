@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "board_overrides.h"
 #include "usbcfg.h"
 #include "usbconsole.h"
 
@@ -46,7 +47,15 @@ void Rs232TransmitPacket(blt_int8u *data, blt_int8u len)
   usb_serial_flush();
 } /*** end of Rs232TransmitPacket ***/
 
-PUBLIC_API_WEAK void openBltUnexpectedByte(blt_int8u firstByte) {
+std::optional<board_openblt_unexpected_byte_type> custom_board_openBltUnexpectedByte;
+
+// remove in July 2027
+void openBltUnexpectedByte(blt_int8u) {}
+
+static void handleOpenBltUnexpectedByte(blt_int8u firstByte) {
+  if (call_board_override(custom_board_openBltUnexpectedByte, firstByte)) {
+    return;
+  }
 #if defined(OPEN_BLT_TEST_COMMAND)
 // 'z' is right at the end of 128 ascii range
 static_assert(BOOT_COM_RS232_RX_MAX_DATA < 'z');
@@ -89,7 +98,7 @@ blt_bool Rs232ReceivePacket(blt_int8u *data, blt_int8u *len)
         /* indicate that a cto packet is being received */
         xcpCtoRxInProgress = BLT_TRUE;
       } else {
-        openBltUnexpectedByte(xcpCtoReqPacket[0]);
+        handleOpenBltUnexpectedByte(xcpCtoReqPacket[0]);
       }
     }
   }

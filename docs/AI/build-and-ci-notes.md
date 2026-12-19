@@ -32,6 +32,13 @@ Firmware and unit-test builds keep dependency files in `firmware/.dep/` and `uni
 
 After ChibiOS build-rule changes, validate generated-header dependencies with an empty `DEPDIR` (a fresh directory under `/tmp` is sufficient). Existing compiler-generated `.dep` files can hide missing explicit Makefile prerequisites: an incremental build generates the RAM disk correctly while a clean CI build compiles against its checked-in placeholder header.
 
+Firmware and host builds share `firmware/controllers/generated/page_*_generated.h`.
+After building a target with a different page layout, regenerate the default
+host configuration with
+`bash gen_config_board.sh config/boards/f407-discovery f407-discovery` from
+`firmware/` before building unit tests. A fresh per-board signature does not
+guarantee that these shared headers match the selected board.
+
 On STM32F4, a linker error at `.heap_ccm` saying `cannot move location counter
 backwards` from an address above `0x10010000` means static data exceeds the
 64 KiB CCM RAM region, not flash. Inspect both SRAM and CCM before removing
@@ -176,10 +183,18 @@ definition.
 - MinGW/COFF weak fallback definitions must be visible in the calling
   translation unit. A separate weak definition does not resolve an ordinary
   external reference; weakening only the caller can produce a successful
-  link with a call to address zero. Keep the board-hook fallback bodies in
-  shared include fragments: Windows callers include them locally, while
-  ELF/ARM keeps them in separate translation units for LTO-safe overrides.
-  Keep public declarations strong so board implementations stay strong.
-  Validate both default and override targets with
+  link with a call to address zero. On Windows, the trigger central caller
+  includes the `boardTriggerCallback` fallback locally. On ELF/ARM,
+  `trigger_board_hooks.cpp` supplies it separately so LTO can resolve a
+  strong board implementation. Keep the public declaration strong and
+  validate both default and override targets with
   `python3 simulator/tests/test_board_hook_linkage.py`; linking alone is
   insufficient evidence for the Windows fallback path.
+- Application boards register trigger, storage, low-power and starter
+  callbacks in `setup_custom_board_overrides()` before HAL initialization.
+  The OpenBLT USB callback belongs to the separate bootloader image. Its
+  board can register it from `OpenBLT__early_init()` with
+  `OPENBLT_BOARD_EARLY_INIT` enabled.
+- Retired weak hooks have temporary strong stubs in their original source
+  files. A linked strong board definition with the same signature produces a
+  duplicate-symbol error.

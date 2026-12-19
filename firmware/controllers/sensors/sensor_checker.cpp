@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "board_overrides.h"
 
 // Decode what OBD code we should use for a particular [sensor, code] problem
 static ObdCode getCode(SensorType type, UnexpectedCode code) {
@@ -164,8 +165,10 @@ static uint8_t getTSErrorCode(brain_pin_diag_e diag) {
 }
 #endif // BOARD_EXT_GPIOCHIPS > 0 && EFI_PROD_CODE
 
-PUBLIC_API_WEAK void boardSensorChecker() {
-}
+std::optional<setup_custom_board_overrides_type> custom_board_sensorChecker;
+
+// remove in July 2027
+void boardSensorChecker() {}
 
 void SensorChecker::onSlowCallback() {
 	// Don't check when the ignition is off, or when it was just turned on (let things stabilize).
@@ -266,7 +269,7 @@ void SensorChecker::onSlowCallback() {
 	}
 #endif // EFI_PROD_CODE
 
-  boardSensorChecker();
+  call_board_override(custom_board_sensorChecker);
 }
 
 void SensorChecker::onIgnitionStateChanged(bool ignitionOn) {

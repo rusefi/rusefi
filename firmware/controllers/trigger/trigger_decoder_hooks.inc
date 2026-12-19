@@ -1,11 +1,10 @@
-// Shared fallback bodies. Include in the Windows caller or the ELF defaults TU.
-PUBLIC_API_WEAK __attribute__((noinline)) float triggerGetToothProfileFactor(int) {
-	return 1.0f;
+// remove in July 2027
+float triggerGetToothProfileFactor(int) {
+	return {};
 }
 
-PUBLIC_API_WEAK __attribute__((noinline)) void boardTriggerSyncEvent(char, int, float, float) {
-}
+// remove in July 2027
+void boardTriggerSyncEvent(char, int, float, float) {}
 
-PUBLIC_API_WEAK __attribute__((noinline)) void triggerObserveGapShift(float) {
-	// weak default: no board VR amplitude model to train
-}
+// remove in July 2027
+void triggerObserveGapShift(float) {}

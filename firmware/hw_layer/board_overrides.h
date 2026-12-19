@@ -180,6 +180,58 @@ extern std::optional<setup_custom_board_overrides_type> custom_board_StartHardwa
 
 extern std::optional<setup_custom_board_overrides_type> custom_board_TriggerResetState;
 
+class TriggerCentral;
+class TriggerWaveform;
+using board_special_vvt_decoder_type = bool (*)(vvt_mode_e);
+using board_adjust_custom_vvt_type = angle_t (*)(TriggerCentral*, vvt_mode_e);
+using board_custom_vvt_trigger_type = trigger_type_e (*)(vvt_mode_e);
+using board_skip_special_tooth_type = bool (*)(size_t, vvt_mode_e, angle_t);
+using board_custom_trigger_type = void (*)(operation_mode_e, TriggerWaveform*, trigger_type_e);
+extern std::optional<board_special_vvt_decoder_type> custom_board_isSpecialVvtDecoder;
+extern std::optional<board_adjust_custom_vvt_type> custom_board_adjustCustomVvt;
+extern std::optional<board_custom_vvt_trigger_type> custom_board_getCustomVvtTriggerType;
+extern std::optional<board_skip_special_tooth_type> custom_board_skipToothSpecialShape;
+extern std::optional<board_custom_trigger_type> custom_board_customTrigger;
+
+// Hardware shaft edges before filtering. Trigger callbacks can run in interrupt context.
+using board_raw_trigger_edge_type = void (*)(int signalIndex, bool isRising, efitick_t timestamp);
+extern std::optional<board_raw_trigger_edge_type> custom_board_rawTriggerEdge;
+
+// Per-tooth time normalization factor. The gap tooth and the unconfigured profile use 1.0.
+using board_tooth_profile_factor_type = float (*)(int toothIndex);
+extern std::optional<board_tooth_profile_factor_type> custom_board_triggerGetToothProfileFactor;
+
+// Sync event kinds: 'S' clean count, 'R' first sync/re-sync, 'E' count error,
+// 'A' early-gap acceptance while cranking, 'T' tooth-loss acceptance while running.
+// countersError is observed minus expected count. Untracked gap ratios are zero.
+using board_trigger_sync_event_type = void (*)(char kind, int countersError, float gap0, float gap1);
+extern std::optional<board_trigger_sync_event_type> custom_board_triggerSyncEvent;
+
+// Train the board's VR model from validated syncs with measurements in [0, 1.5] tooth pitches.
+using board_trigger_gap_shift_type = void (*)(float measuredPitch);
+extern std::optional<board_trigger_gap_shift_type> custom_board_triggerObserveGapShift;
+
+using board_trigger_emulator_pin_state_type = void (*)(int stateIndex, int channel);
+extern std::optional<board_trigger_emulator_pin_state_type> custom_board_onTriggerEmulatorPinState;
+
+// Board-managed storage records. An absent handler is a successful no-op.
+extern std::optional<setup_custom_bool_type> custom_board_toothProfileStorageWrite;
+extern std::optional<setup_custom_bool_type> custom_board_toothProfileStorageRead;
+extern std::optional<setup_custom_bool_type> custom_board_vrModelStorageWrite;
+extern std::optional<setup_custom_bool_type> custom_board_vrModelStorageRead;
+
+extern std::optional<setup_custom_board_overrides_type> custom_board_sensorChecker;
+extern std::optional<setup_custom_bool_type> custom_board_sdCardDisable;
+extern std::optional<setup_custom_bool_type> custom_board_isCrankingSuppressed;
+
+// MCU wake-source setup immediately before entering the respective low-power mode.
+extern std::optional<setup_custom_board_overrides_type> custom_board_prepareForStop;
+extern std::optional<setup_custom_board_overrides_type> custom_board_prepareForStandby;
+
+// Bootloader-only callback. Boards can install it from OpenBLT__early_init.
+using board_openblt_unexpected_byte_type = void (*)(uint8_t firstByte);
+extern std::optional<board_openblt_unexpected_byte_type> custom_board_openBltUnexpectedByte;
+
 extern std::optional<setup_custom_board_overrides_type> custom_board_BeforeTuneDefaults;
 extern std::optional<setup_custom_board_engine_type_type> custom_board_AfterTuneDefaults;
 extern std::optional<setup_custom_board_engine_type_type> custom_board_applyUnknownType;
@@ -293,7 +345,7 @@ extern std::optional<setup_custom_bool_type> custom_board_syncGapAnchorCorrectio
 // itself, not a fallback. m74_9 returns its VR amplitude-model per-level
 // table value (Vp = k*rpm -> hysteresis level -> learned shift, see
 // m74_9_vr_model.cpp); the decoder applies it directly and TRAINS the model
-// from in-band measurements via triggerObserveGapShift. Negative = no model
+// from in-band measurements via custom_board_triggerObserveGapShift. Negative = no model
 // = the correction stays 0.
 extern std::optional<setup_custom_get_float_type> custom_board_vrGapShiftPitch;
 

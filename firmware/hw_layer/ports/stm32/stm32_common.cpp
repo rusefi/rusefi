@@ -10,6 +10,7 @@
 
 #include <rusefi/expected.h>
 #include "hardware.h"
+#include "board_overrides.h"
 #include "os_util.h"
 
 #ifdef STM32F4XX
@@ -287,10 +288,16 @@ bool isStm32F42x() {
 }
 #endif
 
-// Stubs for per-board low power helpers
-PUBLIC_API_WEAK void boardPrepareForStop() {
-	// Default implementation - wake up on PA0 - boards should override this
-	palEnableLineEvent(PAL_LINE(GPIOA, 0), PAL_EVENT_MODE_RISING_EDGE);
+std::optional<setup_custom_board_overrides_type> custom_board_prepareForStop;
+std::optional<setup_custom_board_overrides_type> custom_board_prepareForStandby;
+
+// remove in July 2027
+void boardPrepareForStop() {}
+
+void prepareBoardForStop() {
+	if (!call_board_override(custom_board_prepareForStop)) {
+		palEnableLineEvent(PAL_LINE(GPIOA, 0), PAL_EVENT_MODE_RISING_EDGE);
+	}
 }
 
 /**
@@ -321,9 +328,14 @@ void boardPreparePA0ForStandby() {
 #endif
 }
 
-PUBLIC_API_WEAK void boardPrepareForStandby() {
-	boardPreparePA0ForStandby();
+void prepareBoardForStandby() {
+	if (!call_board_override(custom_board_prepareForStandby)) {
+		boardPreparePA0ForStandby();
+	}
 }
+
+// remove in July 2027
+void boardPrepareForStandby() {}
 
 const char *getStm32McuName(int mcuRevision) {
   switch (mcuRevision) {

@@ -29,12 +29,9 @@
 #include "transition_events.h"
 #include "board_overrides.h"
 
-#if IS_WINDOWS_COMPILER
-// COFF weak externals need the fallback in the calling translation unit.
-// A separate weak body leaves the call unresolved (or zero with a weak
-// declaration). ELF/ARM keeps defaults separate so LTO honors board overrides.
-#include "trigger_decoder_hooks.inc"
-#endif
+std::optional<board_tooth_profile_factor_type> custom_board_triggerGetToothProfileFactor;
+std::optional<board_trigger_sync_event_type> custom_board_triggerSyncEvent;
+std::optional<board_trigger_gap_shift_type> custom_board_triggerObserveGapShift;
 
 std::optional<setup_custom_board_overrides_type> custom_board_TriggerResetState;
 
@@ -870,7 +867,7 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 					syncValidated = true;
 					setShaftSynchronized(true);
 					printGaps(runningToothLossAccepted ? "toothloss" : "earlygap", triggerConfiguration, triggerShape);
-					boardTriggerSyncEvent(runningToothLossAccepted ? 'T' : 'A', triggerCountersError, triggerSyncGapRatio,
+					call_board_override(custom_board_triggerSyncEvent, runningToothLossAccepted ? 'T' : 'A', triggerCountersError, triggerSyncGapRatio,
 						triggerShape.gapTrackingLength >= 2 ? 1.0f * toothDurations[1] / toothDurations[2] : 0.0f);
 				} else {
 					setTriggerErrorState();
@@ -882,14 +879,14 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 					// This is a decoding error
 					onTriggerError();
 					printGaps("newerr", triggerConfiguration, triggerShape);
-					boardTriggerSyncEvent('E', triggerCountersError, triggerSyncGapRatio,
+					call_board_override(custom_board_triggerSyncEvent, 'E', triggerCountersError, triggerSyncGapRatio,
 						triggerShape.gapTrackingLength >= 2 ? 1.0f * toothDurations[1] / toothDurations[2] : 0.0f);
 				}
 			} else {
 				// If this was the first sync point OR no decode error, we're synchronized!
 				syncValidated = true;
 				setShaftSynchronized(true);
-				boardTriggerSyncEvent(wasSynchronized ? 'S' : 'R', 0, triggerSyncGapRatio,
+				call_board_override(custom_board_triggerSyncEvent, wasSynchronized ? 'S' : 'R', 0, triggerSyncGapRatio,
 					triggerShape.gapTrackingLength >= 2 ? 1.0f * toothDurations[1] / toothDurations[2] : 0.0f);
 			}
 
@@ -905,17 +902,16 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 			// ALL scheduling by ~3.8 degrees.
 			// The per-level VR amplitude MODEL is the correction state (the
 			// default, m74_9_vr_model.cpp): rpm -> hysteresis level -> learned
-			// shift per level. The in-band measurement TRAINS the model (weak
-			// hook triggerObserveGapShift); a stretched/corrupted measurement
-			// (out of [0, 1.5] pitch) never trains it and the model value keeps
-			// applying. Only validated syncs participate.
+			// shift per level. Validated measurements in [0, 1.5] pitch train
+			// the model through custom_board_triggerObserveGapShift. The current
+			// model value still applies when a measurement is out of range.
 			if (syncValidated && get_board_override_result(custom_board_syncGapAnchorCorrection, false)) {
 				if (toothDurations[1] > 0) {
 					float measuredGapRatio = 1.0f * toothDurations[0] / toothDurations[1];
 					float measuredPitch = triggerShape.syncRatioAvg - measuredGapRatio;
 
 					if (measuredPitch >= 0 && measuredPitch <= 1.5f) {
-						triggerObserveGapShift(measuredPitch);
+						call_board_override(custom_board_triggerObserveGapShift, measuredPitch);
 					}
 
 					// apply the model's current value (negative = board has no model)
@@ -1018,8 +1014,8 @@ bool TriggerDecoderBase::isSyncPoint(const TriggerWaveform& triggerShape, trigge
 	// Normalize tooth durations by the learned per-tooth profile when a board
 	// provides one (m74_9): the systematic compression ripple is divided out,
 	// so the missing-teeth gap ratio stays ~3.0 even under combustion instead
-	// of wandering outside the window. The weak default factor is 1.0 - no
-	// behavior change for boards without a learned profile.
+	// of wandering outside the window. The default factor of 1.0 leaves raw
+	// tooth durations unchanged.
 	// The profile is applied ONLY at running rpm (>= 2 * crankingRpm): during
 	// cranking the raw ratios are stable (observed 2.0-3.2 on m74_9) and the
 	// cranking-band position-based acceptances (count-58 bypass, count-56/57
@@ -1057,8 +1053,8 @@ bool TriggerDecoderBase::isSyncPoint(const TriggerWaveform& triggerShape, trigge
 		int toothI = (currentTooth - 1 - i + teethPerRev * 2) % teethPerRev;
 		int toothI1 = (currentTooth - 2 - i + teethPerRev * 2) % teethPerRev;
 
-		float factorI = useProfile ? triggerGetToothProfileFactor(toothI) : 1.0f;
-		float factorI1 = useProfile ? triggerGetToothProfileFactor(toothI1) : 1.0f;
+		float factorI = useProfile ? get_board_override_result(custom_board_triggerGetToothProfileFactor, 1.0f, toothI) : 1.0f;
+		float factorI1 = useProfile ? get_board_override_result(custom_board_triggerGetToothProfileFactor, 1.0f, toothI1) : 1.0f;
 		if (factorI <= 0.01f || factorI1 <= 0.01f) {
 			// Not learned yet - fall back to the raw durations.
 			factorI = 1.0f;

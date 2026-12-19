@@ -7,60 +7,28 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOKS = [
-    "toothProfileStorageWrite", "toothProfileStorageRead",
-    "vrModelStorageWrite", "vrModelStorageRead", "boardTriggerCallback",
-    "boardRawTriggerEdge", "triggerGetToothProfileFactor",
-    "boardTriggerSyncEvent", "triggerObserveGapShift",
-]
+HOOK = "boardTriggerCallback"
 PREAMBLE = r"""
 #include <cstdint>
 using efitick_t = int64_t;
 #define PUBLIC_API_WEAK __attribute__((weak))
 #define UNUSED(x) (void)(x)
-bool toothProfileStorageWrite();
-bool toothProfileStorageRead();
-bool vrModelStorageWrite();
-bool vrModelStorageRead();
 void boardTriggerCallback(efitick_t, float);
-void boardRawTriggerEdge(int, bool, efitick_t);
-float triggerGetToothProfileFactor(int);
-void boardTriggerSyncEvent(char, int, float, float);
-void triggerObserveGapShift(float);
 """
 DEFAULTS = r"""
-#include "firmware/controllers/storage_board_hooks.inc"
 #include "firmware/controllers/trigger/trigger_central_hooks.inc"
-#include "firmware/controllers/trigger/trigger_decoder_hooks.inc"
 """
 CALLER = r"""
 int observed = 0;
 int main() {
-    if (toothProfileStorageWrite() != EXPECT_DEFAULT) return 1;
-    if (toothProfileStorageRead() != EXPECT_DEFAULT) return 2;
-    if (vrModelStorageWrite() != EXPECT_DEFAULT) return 3;
-    if (vrModelStorageRead() != EXPECT_DEFAULT) return 4;
     boardTriggerCallback(0, 0);
-    boardRawTriggerEdge(0, false, 0);
-    boardTriggerSyncEvent('S', 0, 0, 0);
-    triggerObserveGapShift(0);
-    if (triggerGetToothProfileFactor(0) != (EXPECT_DEFAULT ? 1.0f : 2.0f)) return 5;
-    return observed == (EXPECT_DEFAULT ? 0 : 4) ? 0 : 6;
+    return observed == (EXPECT_DEFAULT ? 0 : 1) ? 0 : 1;
 }
 """
 OVERRIDES = r"""
 extern int observed;
-bool toothProfileStorageWrite() { return false; }
-bool toothProfileStorageRead() { return false; }
-bool vrModelStorageWrite() { return false; }
-bool vrModelStorageRead() { return false; }
 void boardTriggerCallback(efitick_t, float) { observed++; }
-void boardRawTriggerEdge(int, bool, efitick_t) { observed++; }
-float triggerGetToothProfileFactor(int) { return 2.0f; }
-void boardTriggerSyncEvent(char, int, float, float) { observed++; }
-void triggerObserveGapShift(float) { observed++; }
 """
-
 
 class BoardHookLinkage(unittest.TestCase):
     def check_linkage(self, windows, override):
@@ -99,12 +67,11 @@ class BoardHookLinkage(unittest.TestCase):
                 [objdump, "-d", "-C", str(executable)], text=True)
             main = assembly.split("<main>:\n", 1)[1].split("\n\n", 1)[0]
             calls = re.findall(r"\bcall\s+([0-9a-f]+)\s+<([^>]+)>", main)
-            for hook in HOOKS:
-                targets = [(address, name) for address, name in calls if hook in name]
-                self.assertEqual(len(targets), 1, f"{hook}: {main}")
-                address, name = targets[0]
-                self.assertGreater(int(address, 16), 0)
-                self.assertEqual(".weak." in name, not override, name)
+            targets = [(address, name) for address, name in calls if HOOK in name]
+            self.assertEqual(len(targets), 1, f"{HOOK}: {main}")
+            address, name = targets[0]
+            self.assertGreater(int(address, 16), 0)
+            self.assertEqual(".weak." in name, not override, name)
 
     def test_elf_defaults(self):
         self.check_linkage(False, False)

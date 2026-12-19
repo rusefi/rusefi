@@ -48,6 +48,8 @@ WaveChart waveChart;
 
 #if EFI_SHAFT_POSITION_INPUT
 
+std::optional<board_raw_trigger_edge_type> custom_board_rawTriggerEdge;
+
 TriggerCentral::TriggerCentral() :
 		vvtPosition(),
 		triggerState("TRG")
@@ -131,10 +133,11 @@ int getCrankDivider(operation_mode_e operationMode) {
 	return 1;
 }
 
-PUBLIC_API_WEAK bool boardIsSpecialVvtDecoder(vvt_mode_e vvtMode) {
-	UNUSED(vvtMode);
+std::optional<board_special_vvt_decoder_type> custom_board_isSpecialVvtDecoder;
 
-	return false;
+// remove in July 2027
+bool boardIsSpecialVvtDecoder(vvt_mode_e) {
+	return {};
 }
 
 static bool vvtWithRealDecoder(vvt_mode_e vvtMode) {
@@ -142,7 +145,7 @@ static bool vvtWithRealDecoder(vvt_mode_e vvtMode) {
 			&& vvtMode != VVT_TOYOTA_3_TOOTH /* VVT_2JZ is an unusual 3/0 missed tooth symmetrical wheel */
 			&& vvtMode != VVT_HONDA_K_INTAKE
 			&& vvtMode != VVT_MAP_V_TWIN
-			&& !boardIsSpecialVvtDecoder(vvtMode)
+			&& !get_board_override_result(custom_board_isSpecialVvtDecoder, false, vvtMode)
 			&& vvtMode != VVT_SINGLE_TOOTH;
 }
 
@@ -176,11 +179,11 @@ angle_t TriggerCentral::syncEnginePhaseAndReport(int divider, int remainder) {
 	return totalShift;
 }
 
-PUBLIC_API_WEAK angle_t customAdjustCustom(TriggerCentral *tc, vvt_mode_e vvtMode) {
-	UNUSED(tc);
-	UNUSED(vvtMode);
+std::optional<board_adjust_custom_vvt_type> custom_board_adjustCustomVvt;
 
-  return 0;
+// remove in July 2027
+angle_t customAdjustCustom(TriggerCentral*, vvt_mode_e) {
+	return {};
 }
 
 static angle_t adjustCrankPhase(int camIndex) {
@@ -236,7 +239,7 @@ static angle_t adjustCrankPhase(int camIndex) {
 		return tc->syncEnginePhaseAndReport(crankDivider, 0);
 	case VVT_CUSTOM_25:
 	case VVT_CUSTOM_26:
-	  return customAdjustCustom(tc, vvtMode);
+	  return get_board_override_result(custom_board_adjustCustomVvt, angle_t{0}, tc, vvtMode);
 
 	case VVT_HONDA_K_INTAKE:
 	    // with 4 evenly spaced tooth we cannot use this wheel for engine sync
@@ -328,11 +331,18 @@ void hwHandleVvtCamSignal(TriggerValue front, efitick_t nowNt, int index) {
 	handleVvtCamSignal(front, nowNt, index);
 }
 
-/**
- * @returns true if tooth should be ignored
- */
-PUBLIC_API_WEAK bool skipToothSpecialShape(size_t index, vvt_mode_e vvtMode, angle_t currentPosition) {
-	UNUSED(index);
+std::optional<board_skip_special_tooth_type> custom_board_skipToothSpecialShape;
+
+// remove in July 2027
+bool skipToothSpecialShape(size_t, vvt_mode_e, angle_t) {
+	return {};
+}
+
+// Return true if the tooth should be ignored.
+static bool shouldSkipSpecialShapeTooth(size_t index, vvt_mode_e vvtMode, angle_t currentPosition) {
+	if (custom_board_skipToothSpecialShape) {
+		return (*custom_board_skipToothSpecialShape)(index, vvtMode, currentPosition);
+	}
 
 	switch(vvtMode) {
 	case VVT_TOYOTA_3_TOOTH:
@@ -445,7 +455,7 @@ void handleVvtCamSignal(TriggerValue front, efitick_t nowNt, int index) {
 	auto vvtPosition = engineConfiguration->vvtOffsets[bankIndex * CAMS_PER_BANK + camIndex] - currentPosition;
 	tc->triggerState.vvtToothPosition[index] = vvtPosition;
 
-  bool skipTooth = skipToothSpecialShape(index, engineConfiguration->vvtMode[camIndex], currentPosition);
+  bool skipTooth = shouldSkipSpecialShapeTooth(index, engineConfiguration->vvtMode[camIndex], currentPosition);
   if (skipTooth) {
 			return;
   }
@@ -512,7 +522,7 @@ uint32_t triggerMaxDuration = 0;
 __attribute__((noinline)) void hwHandleShaftSignal(int signalIndex, bool isRising, efitick_t timestamp) {
   // Raw board-level edge capture BEFORE any filtering: boards diagnose the
   // input noise with this (m74_9 'rawtrg' console command).
-  boardRawTriggerEdge(signalIndex, isRising, timestamp);
+  call_board_override(custom_board_rawTriggerEdge, signalIndex, isRising, timestamp);
 
   if (tooSoonToHandleSignal()) {
     return;

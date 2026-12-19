@@ -10,6 +10,7 @@
  */
 
 #include "pch.h"
+#include "board_overrides.h"
 
 #include "trigger_central.h"
 #include "fuel_math.h"
@@ -59,9 +60,11 @@ void Engine::resetEngineSnifferIfInTestMode() {
 #endif /* EFI_ENGINE_SNIFFER */
 }
 
-PUBLIC_API_WEAK trigger_type_e getCustomVvtTriggerType(vvt_mode_e vvtMode) {
-		criticalError("Broken VVT mode maybe corrupted calibration %d: %s", vvtMode, getVvt_mode_e(vvtMode));
-		return trigger_type_e::TT_HALF_MOON; // we have to return something for the sake of -Werror=return-type
+std::optional<board_custom_vvt_trigger_type> custom_board_getCustomVvtTriggerType;
+
+// remove in July 2027
+trigger_type_e getCustomVvtTriggerType(vvt_mode_e) {
+	return {};
 }
 
 // todo: move this method from engine.cpp already?
@@ -135,7 +138,11 @@ trigger_type_e getVvtTriggerType(vvt_mode_e vvtMode) {
 	case VVT_SUBARU_7TOOTH:
 			return trigger_type_e::TT_VVT_SUBARU_7_WITHOUT_6;
 	default:
-	  return getCustomVvtTriggerType(vvtMode);
+		if (custom_board_getCustomVvtTriggerType) {
+			return (*custom_board_getCustomVvtTriggerType)(vvtMode);
+		}
+		criticalError("Broken VVT mode maybe corrupted calibration %d: %s", vvtMode, getVvt_mode_e(vvtMode));
+		return trigger_type_e::TT_HALF_MOON;
 	}
 }
 
@@ -153,8 +160,6 @@ void Engine::updateTriggerConfiguration() {
 	}
 #endif /* EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT */
 }
-
-#include "board_overrides.h"
 
 std::optional<setup_custom_board_overrides_type> custom_board_periodicSlowCallback;
 std::optional<setup_custom_board_overrides_type> custom_board_periodicFastCallback;

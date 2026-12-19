@@ -132,8 +132,8 @@ uint32_t getMcuSerial();
 void stm32_standby();
 
 // Called just before the MCU is put in stop mode
-void boardPrepareForStop();
+void prepareBoardForStop();
 
 // Called just before the MCU is put in standby mode
-void boardPrepareForStandby();
+void prepareBoardForStandby();
 #endif

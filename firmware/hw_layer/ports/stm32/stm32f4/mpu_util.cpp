@@ -84,7 +84,7 @@ void stm32_standby() {
 	PWR->CR |= PWR_CR_CSBF;	// Clear standby flag
 
 	// Do anything the board wants to prepare for standby mode - enabling wakeup sources!
-	boardPrepareForStandby();
+	prepareBoardForStandby();
 
 	__WFI();
 }

@@ -5,7 +5,10 @@
  * @author Andrey Gusakov, (c) 2023
  */
 #include "pch.h"
+#include "board_overrides.h"
 #include "flash_int.h"
+
+std::optional<setup_custom_board_overrides_type> custom_board_prepareForStandby;
 
 bool mcuCanFlashWhileRunning() {
 	// AT32F43x bank-2 programming/erase can stall execution from bank 1.
@@ -26,7 +29,7 @@ void stm32_standby() {
 #endif
 
     // Do anything the board wants to prepare for standby mode - enabling wakeup sources!
-    boardPrepareForStandby();
+    call_board_override(custom_board_prepareForStandby);
 
     __WFI();
 }

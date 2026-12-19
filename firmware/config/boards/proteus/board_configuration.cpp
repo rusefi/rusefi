@@ -174,7 +174,7 @@ static void proteus_boardDefaultConfiguration() {
 #endif
 }
 
-void boardPrepareForStop() {
+static void prepareForStop() {
 	// Wake on the CAN RX pin
 	palEnableLineEvent(PAL_LINE(GPIOD, 0), PAL_EVENT_MODE_RISING_EDGE);
 }
@@ -367,6 +367,7 @@ static Gpio* boardGetMetaOutputs() {
 #endif // HW_PROTEUS
 
 void setup_custom_board_overrides() {
+	custom_board_prepareForStop = prepareForStop;
 #if HW_PROTEUS
 	custom_board_getMetaOutputsCount = boardGetMetaOutputsCount;
 	custom_board_getMetaLowSideOutputsCount = boardGetMetaLowSideOutputsCount;

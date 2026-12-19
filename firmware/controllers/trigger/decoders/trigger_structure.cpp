@@ -19,6 +19,7 @@
  */
 
 #include "pch.h"
+#include "board_overrides.h"
 
 #include "trigger_chrysler.h"
 #include "trigger_ford.h"
@@ -454,13 +455,18 @@ void TriggerWaveform::setThirdTriggerSynchronizationGap(float syncRatio) {
 	setTriggerSynchronizationGap4(/*gapIndex*/2, syncRatio);
 }
 
-PUBLIC_API_WEAK void customTrigger(operation_mode_e triggerOperationMode, TriggerWaveform *s, trigger_type_e type) {
-  if (type == trigger_type_e::TT_CUSTOM_1 || type == trigger_type_e::TT_CUSTOM_2) {
-    initializeSkippedToothTrigger(s, 1, 0, triggerOperationMode, SyncEdge::Rise);
-    return;
-  }
-		s->setShapeDefinitionError(true);
-		warning(ObdCode::CUSTOM_ERR_NO_SHAPE, "initializeTriggerWaveform() not implemented: %d", type);
+std::optional<board_custom_trigger_type> custom_board_customTrigger;
+
+// remove in July 2027
+void customTrigger(operation_mode_e, TriggerWaveform*, trigger_type_e) {}
+
+static void initDefaultCustomTrigger(operation_mode_e triggerOperationMode, TriggerWaveform *s, trigger_type_e type) {
+	if (type == trigger_type_e::TT_CUSTOM_1 || type == trigger_type_e::TT_CUSTOM_2) {
+		initializeSkippedToothTrigger(s, 1, 0, triggerOperationMode, SyncEdge::Rise);
+		return;
+	}
+	s->setShapeDefinitionError(true);
+	warning(ObdCode::CUSTOM_ERR_NO_SHAPE, "initializeTriggerWaveform() not implemented: %d", type);
 }
 
 /**
@@ -898,7 +904,9 @@ void TriggerWaveform::initializeTriggerWaveform(operation_mode_e triggerOperatio
 
 
 	default:
-	  customTrigger(triggerOperationMode, this, triggerType.type);
+		if (!call_board_override(custom_board_customTrigger, triggerOperationMode, this, triggerType.type)) {
+			initDefaultCustomTrigger(triggerOperationMode, this, triggerType.type);
+		}
 	}
 
 	if (isCrankWheel && !needSecondTriggerInput &&

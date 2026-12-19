@@ -184,7 +184,7 @@ static void alphax_4chan_defaultConfiguration() {
 	setAccelerometerSpi();
 }
 
-void boardPrepareForStop() {
+static void prepareForStop() {
 	// Wake on the CAN RX pin
 	palEnableLineEvent(PAL_LINE(GPIOD, 0), PAL_EVENT_MODE_RISING_EDGE);
 }
@@ -213,6 +213,7 @@ static int boardGetMetaDcOutputsCount() {
 }
 
 void setup_custom_board_overrides() {
+	custom_board_prepareForStop = prepareForStop;
 	custom_board_getMetaOutputsCount = boardGetMetaOutputsCount;
 	custom_board_getMetaOutputs = boardGetMetaOutputs;
 	custom_board_getMetaDcOutputsCount = boardGetMetaDcOutputsCount;

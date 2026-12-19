@@ -13,6 +13,7 @@
 
 #include "start_stop.h"
 #include "ignition_controller.h"
+#include "board_overrides.h"
 
 #if EFI_SHAFT_POSITION_INPUT
 void initStartStopButton() {
@@ -75,8 +76,11 @@ static void disengageStarterIfNeeded() {
     }
 }
 
-PUBLIC_API_WEAK bool isCrankingSuppressed() {
-  return false;
+std::optional<setup_custom_bool_type> custom_board_isCrankingSuppressed;
+
+// remove in July 2027
+bool isCrankingSuppressed() {
+	return {};
 }
 
 void slowStartStopButtonCallback() {
@@ -111,7 +115,7 @@ void slowStartStopButtonCallback() {
       return;
     }
 
-    if (isCrankingSuppressed()) {
+    if (get_board_override_result(custom_board_isCrankingSuppressed, false)) {
       return;
     }
   }

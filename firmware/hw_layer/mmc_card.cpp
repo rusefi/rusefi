@@ -35,6 +35,7 @@
 
 #if EFI_FILE_LOGGING
 
+#include "board_overrides.h"
 #include "file_writer.h"
 #include "status_loop.h"
 #include "binary_mlg_logging.h"
@@ -1278,8 +1279,11 @@ PUBLIC_API_WEAK bool boardSdCardEnable() {
 	return true;
 }
 
-PUBLIC_API_WEAK bool boardSdCardDisable() {
-	return true;
+std::optional<setup_custom_bool_type> custom_board_sdCardDisable;
+
+// remove in July 2027
+bool boardSdCardDisable() {
+	return {};
 }
 
 static constexpr int mmcThreadStackSize = 4 * UTILITY_THREAD_STACK_SIZE;
@@ -1355,7 +1359,7 @@ static THD_FUNCTION(MMCmonThread, arg) {
 		sdSetCurrentStatus(SD_STATUS_NOT_INSERTED);
         // Failure cleanup is still inside the initial ownership interval.
         deinitMmc();
-        boardSdCardDisable();
+        call_board_override(custom_board_sdCardDisable);
         boardSdCardReleaseAccess();
 		// give up until next boot
 		goto die;

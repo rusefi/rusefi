@@ -38,8 +38,9 @@ keeping the primary waveform capacity at `PWM_PHASE_MAX_COUNT`.
 To size an auxiliary cam, follow `getVvtTriggerType()` in
 `firmware/controllers/algo/engine.cpp` and count both edges in one waveform
 (`getSize()`). The largest built-in VVT shapes are Chrysler V8 (30), Chrysler
-V6 (24), and Nissan MR18 and VK56DE (20 each). A board's
-`getCustomVvtTriggerType()` can select a different shape. `TriggerCentral`
+V6 (24), and Nissan MR18 and VK56DE (20 each). A board can register
+`custom_board_getCustomVvtTriggerType` to select a shape for custom VVT modes.
+`TriggerCentral`
 shares each `vvtShape[camIndex]` across banks, with separate decoder state per
 bank. A cam-speed wheel used as the primary trigger uses `triggerShape` and the
 primary scheduling tables.

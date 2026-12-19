@@ -99,7 +99,7 @@ static void fire60_2RevolutionWithLostEvents(EngineTestHelper& eth, float slotMs
 static float observedShifts[16];
 static size_t observedShiftCount;
 
-void triggerObserveGapShift(float measuredPitch) {
+static void observeGapShift(float measuredPitch) {
 	if (observedShiftCount < efi::size(observedShifts)) {
 		observedShifts[observedShiftCount++] = measuredPitch;
 	}
@@ -211,10 +211,17 @@ TEST(trigger, crankingTransition60_2GapAnchorCorrectionAppliesModel) {
 TEST(trigger, crankingTransition60_2GapAnchorCorrectionTrainsFromInBandOnly) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	SyncGapAnchorCorrectionScope anchorCorr;
-	custom_board_vrGapShiftPitch = []() { return 0.64f; };
 	struct ResetVrModel {
-		~ResetVrModel() { custom_board_vrGapShiftPitch = std::nullopt; }
+		decltype(custom_board_vrGapShiftPitch) previousPitch = custom_board_vrGapShiftPitch;
+		decltype(custom_board_triggerObserveGapShift) previousObserver = custom_board_triggerObserveGapShift;
+
+		~ResetVrModel() {
+			custom_board_vrGapShiftPitch = previousPitch;
+			custom_board_triggerObserveGapShift = previousObserver;
+		}
 	} resetVrModel;
+	custom_board_vrGapShiftPitch = []() { return 0.64f; };
+	custom_board_triggerObserveGapShift = observeGapShift;
 	// the user's m74_9 runs the 60-2 wheel on the crank
 	setCrankOperationMode();
 	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_60_2);

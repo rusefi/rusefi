@@ -9,6 +9,7 @@
 #include "rusefi_lua.h"
 #include "start_stop.h"
 #include "bench_test.h"
+#include "board_overrides.h"
 
 // [tag:max_cylinder_count_engine_guard] the start button tests used to run on PROTEUS_BMW_M73 only for
 // its start/stop pins, but that preset is compiled out when a board's prepend.txt shrinks
@@ -194,6 +195,34 @@ TEST_F(StartStopTest, buttonStartCancelsStopRequest) {
 	startStopButtonToggle();
 	EXPECT_TRUE(enginePins.starterControl.getLogicValue());
 	EXPECT_FALSE(getLimpManager()->shutdownController.isEngineStop(getTimeNowNt()));
+}
+
+TEST_F(StartStopTest, boardOverrideSuppressesButtonCranking) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
+	engineConfiguration->crankingCondition = CC_BRAKE;
+	engineConfiguration->startButtonSuppressOnStartUpMs = 0;
+	Sensor::setMockValue(SensorType::BatteryVoltage, 15);
+	engine->brakePedalSwitchedState.update(true);
+	eth.moveTimeForwardSec(1);
+
+	struct RestoreOverride {
+		decltype(custom_board_isCrankingSuppressed) previous = custom_board_isCrankingSuppressed;
+		~RestoreOverride() { custom_board_isCrankingSuppressed = previous; }
+	} restoreOverride;
+	custom_board_isCrankingSuppressed = [] { return true; };
+
+	setMockState(engineConfiguration->startStopButtonPin, true);
+	slowStartStopButtonCallback();
+	setMockState(engineConfiguration->startStopButtonPin, false);
+	slowStartStopButtonCallback();
+	EXPECT_FALSE(isStarterEngaged());
+
+	custom_board_isCrankingSuppressed.reset();
+	setMockState(engineConfiguration->startStopButtonPin, true);
+	slowStartStopButtonCallback();
+	setMockState(engineConfiguration->startStopButtonPin, false);
+	slowStartStopButtonCallback();
+	EXPECT_TRUE(isStarterEngaged());
 }
 
 TEST_F(StartStopTest, BrakeInterlockRequiresPressedPedal) {

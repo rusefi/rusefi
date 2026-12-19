@@ -15,6 +15,7 @@
  */
 
 #include "pch.h"
+#include "board_overrides.h"
 
 int getPreviousIndex(const int currentIndex, const int size) {
 	return (currentIndex + size - 1) % size;
@@ -120,7 +121,10 @@ static TriggerEmulatorHelper helper;
 static bool hasStimPins = false;
 
 #if EFI_PROD_CODE
-PUBLIC_API_WEAK void onTriggerEmulatorPinState(int, int) { }
+std::optional<board_trigger_emulator_pin_state_type> custom_board_onTriggerEmulatorPinState;
+
+// remove in July 2027
+void onTriggerEmulatorPinState(int, int) {}
 #endif /* EFI_PROD_CODE */
 
 # if !EFI_UNIT_TEST
@@ -169,7 +173,7 @@ static void emulatorApplyPinState(int stateIndex, PwmConfig *state) /* pwm_gen_c
 		for (int channel = 0; channel < NUM_EMULATOR_CHANNELS; channel++) {
 			if (state != &triggerEmulatorSignals[channel])
 				continue;
-			onTriggerEmulatorPinState(stateIndex, channel);
+			call_board_override(custom_board_onTriggerEmulatorPinState, stateIndex, channel);
 		}
 	}
 #endif /* EFI_PROD_CODE */
