@@ -597,6 +597,34 @@ public class IniFileReaderTest {
         assertEquals(0, model.getTopicHelp().size());
     }
 
+    /**
+     * #10860: a dialog declared without a title is a layout container (column, gauge group);
+     * its key is an internal id that must not become its visible title.
+     */
+    @Test
+    public void testUntitledSubDialogTitle() {
+        String string = "[Constants]\n" +
+                "page = 1\n" +
+                "primingSquirtDurationMs = scalar, F32, 96, \"*C\", 1, 0, -40, 200, 1\n" +
+                "[SettingContextHelp]\n" +
+                "; SettingContextHelpEnd\n" +
+                "dialog = ewgDialogLeft\n" +
+                "    field = \"Priming\", primingSquirtDurationMs\n" +
+                "dialog = ewgDialog, \"Electronic Wastegate actuator\", border\n" +
+                "    panel = ewgDialogLeft, West\n";
+
+        RawIniFile lines = IniFileReaderUtil.read(new ByteArrayInputStream(string.getBytes()));
+        IniFileModel model = readLines(lines);
+
+        DialogModel untitled = model.getDialogs().get("ewgDialogLeft");
+        assertNotNull(untitled);
+        assertEquals("ewgDialogLeft", untitled.getKey());
+        // current (bad) behavior: the internal key leaks into the visible title
+        assertEquals("ewgDialogLeft", untitled.getUiName());
+
+        assertEquals("Electronic Wastegate actuator", model.getDialogs().get("ewgDialog").getUiName());
+    }
+
     @Test
     public void testMultipleDialogsWithTopicHelp() {
         String string = "[Constants]\n" +
