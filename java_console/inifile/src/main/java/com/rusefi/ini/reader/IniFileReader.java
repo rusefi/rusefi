@@ -187,8 +187,10 @@ public class IniFileReader {
                 && settingSelectorsOfCurrentDialog.isEmpty() && orderedEntriesOfCurrentDialog.isEmpty()) {
             return;
         }
-        if (dialogUiName == null)
-            dialogUiName = dialogId;
+        if (dialogUiName == null) {
+            // a dialog declared without a title is a layout container: its key is an internal id, not a title
+            dialogUiName = "";
+        }
         // Store dialogs by their key (dialogId), not by UI name, for easier panel resolution
         dialogs.put(dialogId, new DialogModel(dialogId, dialogUiName, fieldsOfCurrentDialog, commandsOfCurrentDialog, panelsOfCurrentDialog, indicatorsOfCurrentDialog, readoutsOfCurrentDialog, currentReadoutColumns, gaugeNamesOfCurrentDialog, dialogTopicHelp, dialogLayoutHint, orderedEntriesOfCurrentDialog, settingSelectorsOfCurrentDialog));
         dialogId = null;
