@@ -77,6 +77,13 @@ extern std::optional<custom_validate_config_type> custom_board_validateConfig;
 using custom_fix_configuration_type = bool (*)(const engine_configuration_s* /*previousConfiguration*/);
 extern std::optional<custom_fix_configuration_type> custom_board_fix_configuration;
 
+// Native (non-CAN) wideband controller: return the board's state for sensor idx so the
+// generic WBO live data, gauges and log fields report it. nullptr, or an absent hook,
+// selects the CAN wideband sensors. Install during board setup.
+struct wideband_state_s;
+using board_wideband_state_type = const wideband_state_s* (*)(size_t /*idx*/);
+extern std::optional<board_wideband_state_type> custom_board_widebandState;
+
 using setup_custom_board_ts_command_override_type = void (*)(uint16_t /*subsystem*/, uint16_t /*index*/);
 extern std::optional<setup_custom_board_ts_command_override_type> custom_board_ts_command;
 

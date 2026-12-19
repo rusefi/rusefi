@@ -4,6 +4,7 @@
 #include "adc_subscription.h"
 #include "function_pointer_sensor.h"
 #include "live_data.h"
+#include "board_overrides.h"
 
 struct GetAfrWrapper {
 	float getLambda() {
@@ -27,7 +28,15 @@ AemXSeriesWideband aem1(0, SensorType::Lambda1);
 static AemXSeriesWideband aem2(1, SensorType::Lambda2);
 #endif
 
+std::optional<board_wideband_state_type> custom_board_widebandState;
+
 template <> const wideband_state_s* getLiveData(size_t idx) {
+	if (custom_board_widebandState) {
+		if (const auto* boardState = (*custom_board_widebandState)(idx)) {
+			return boardState;
+		}
+	}
+
 #if EFI_CAN_SUPPORT
 	switch (idx) {
 		case 0:
