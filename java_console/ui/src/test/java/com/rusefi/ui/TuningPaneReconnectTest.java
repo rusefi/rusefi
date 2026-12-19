@@ -7,6 +7,7 @@ import com.opensr5.ini.IniFileMetaInfoImpl;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.RawIniFile;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.SensorCentral;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.io.OwnerMutationGate;
@@ -30,6 +31,68 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TuningPaneReconnectTest {
+    @Test
+    void pageRefreshLeavesBurnDisabledWithPendingChangesIssue10871() throws Throwable {
+        // Reproduce #10871's current bad behavior before fixing it: a page refresh is not a disconnect.
+        IniFileModel ini = ini("[OutputChannels]\nochBlockSize = 1\n"
+            + "refreshRequested10871 = scalar, U08, 0, \"\", 1, 0\n"
+            + "[EventTriggers]\ntriggeredPageRefresh = 1, {refreshRequested10871}\n");
+        ConfigurationImage initial = image(1);
+        ConfigurationImage refreshed = image(2);
+        BinaryProtocol ecu = protocol(ini, initial);
+        when(ecu.readFullImageFromController(any()))
+            .thenReturn(ConfigurationImageWithMeta.valueOf(ini, refreshed));
+        UIContext context = new UIContext();
+        context.iniFileState.setIniFileModelForTest(ini);
+        context.getLinkManager().setBinaryProtocolForTests(ecu);
+        ConnectionStatusLogic status = ConnectionStatusLogic.INSTANCE;
+        ConnectionStatusValue previousStatus = status.getValue();
+        SensorCentral sensors = SensorCentral.getInstance();
+        java.util.Map<String, Double> previousOutputs = new java.util.HashMap<>(sensors.getOutputChannelMap());
+        double previousRefresh = sensors.getValue("refreshRequested10871");
+        TuningPane[] tuning = new TuningPane[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                status.setValue(ConnectionStatusValue.CONNECTED);
+                tuning[0] = new TuningPane(context);
+                tuning[0].setActive(true);
+                assertTrue(find(JButton.class, tuning[0].getContent(),
+                    button -> "Burn to ECU".equals(button.getAccessibleContext().getAccessibleName())).isEnabled());
+            });
+            SwingUtilities.invokeAndWait(() -> { });
+
+            // Initialize the edge detector, then request a refresh without changing connection status.
+            sensors.grabSensorValues(new byte[]{0, 0}, ini, initial);
+            sensors.grabSensorValues(new byte[]{0, 1}, ini, initial);
+            context.getLinkManager().COMMUNICATION_EXECUTOR.submit(() -> { }).get(5, TimeUnit.SECONDS);
+            SwingUtilities.invokeAndWait(() -> {
+                assertArrayEquals(refreshed.getContent(), tuning[0].getTuneImage().getContent());
+                assertTrue(tuning[0].applyEdit(image -> image.getContent()[0] = 42));
+                assertEquals(ConnectionStatusValue.CONNECTED, status.getValue());
+                assertFalse(context.isOfflineMode());
+                assertSame(ecu, context.getBinaryProtocol());
+                assertNotNull(find(javax.swing.JLabel.class, tuning[0].getContent(),
+                    label -> label.getText().startsWith("Pending changes not burned")));
+                assertFalse(find(JButton.class, tuning[0].getContent(),
+                    button -> "Burn to ECU".equals(button.getAccessibleContext().getAccessibleName())).isEnabled(),
+                    "#10871: Burn incorrectly stays disabled after an in-session page refresh");
+            });
+            verify(ecu).readFullImageFromController(any());
+            verify(ecu, never()).burn();
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (tuning[0] != null) {
+                    tuning[0].destroy();
+                }
+                context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
+                status.setValue(previousStatus);
+            });
+            sensors.setValue(previousRefresh, "refreshRequested10871");
+            sensors.getOutputChannelMap().clear();
+            sensors.getOutputChannelMap().putAll(previousOutputs);
+        }
+    }
+
     @Test
     void reconnectReviewsConnectedSessionEditBeforeAdoptingReplacementEcuImage() throws Throwable {
         // #10283: intended behavior is to preserve/reconcile local edits after a live reconnect,
@@ -386,13 +449,18 @@ class TuningPaneReconnectTest {
     }
 
     private static IniFileModel ini() throws Throwable {
+        return ini("");
+    }
+
+    private static IniFileModel ini(String extra) throws Throwable {
         String text = "[Constants]\n"
             + "signature = \"tuning-reconnect-test\"\nnPages = 1\npageSize = 8\n"
             + "pageReadCommand = \"r\"\nochBlockSize = 0\npage = 1\n"
             + "fuel = scalar, U08, 0, \"\", 1, 0, 0, 100, 0\n"
             + "spark = scalar, U08, 1, \"\", 1, 0, 0, 100, 0\n"
             + "[Menu]\nmenu = \"Setup\"\nsubMenu = fuelPage, \"Fuel\"\n"
-            + "[UserDefined]\ndialog = fuelPage, \"Fuel\"\nfield = \"Fuel\", fuel\nfield = \"Spark\", spark\n";
+            + "[UserDefined]\ndialog = fuelPage, \"Fuel\"\nfield = \"Fuel\", fuel\nfield = \"Spark\", spark\n"
+            + extra;
         RawIniFile raw = IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
         return IniFileReaderUtil.readIniFile(raw, "tuning-reconnect-test.ini", new IniFileMetaInfoImpl(raw));
     }
