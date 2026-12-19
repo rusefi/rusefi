@@ -1282,6 +1282,14 @@ public class TuningToolbarWidget {
         onRamChanged.run();
     }
 
+    /** On the EDT, after replacing the working image with refreshed ECU RAM. */
+    public void onEcuPageRefresh() {
+        // #10871: drop stale edits and uploads without disconnecting or changing the burn baseline.
+        clearEditHistory();
+        refreshState();
+        onRamChanged.run();
+    }
+
     public void resetTuneFileBaseline(ConfigurationImage image) {
         secondaryBaseline = copyPages(workingSecondary());
         savedPages = snapshotPages(image, secondaryBaseline);

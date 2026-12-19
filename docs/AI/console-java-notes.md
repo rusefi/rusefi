@@ -466,6 +466,11 @@ height; re-evaluate after ancestor resize/layout as well as local resize.
 
 ## ECU RAM write mode
 
+An `EventTriggers` page-1 refresh reads ECU RAM into the working image while retaining the
+last load/burn baseline: reading RAM does not prove the ECU persisted it. Use
+`TuningToolbarWidget.onEcuPageRefresh()` to clear stale undo/upload state and refresh marks;
+`onDisconnect()` also disables Burn and belongs only to a real disconnect (#10871).
+
 `[tag:ram_write_mode]` `TuneWriteSettings` (UIContext, saved under `tune_write`) holds Auto, the default, or
 Manual. Its switch (`TuneWriteSwitch`, Auto | Manual) sits right after Write in `TuningToolbarWidget.layOut`,
 so the Tuning toolbar, its Gauges copy and their placeholder all show it; every copy follows the one setting.

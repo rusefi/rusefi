@@ -32,8 +32,8 @@ import static org.mockito.Mockito.*;
 
 class TuningPaneReconnectTest {
     @Test
-    void pageRefreshLeavesBurnDisabledWithPendingChangesIssue10871() throws Throwable {
-        // Reproduce #10871's current bad behavior before fixing it: a page refresh is not a disconnect.
+    void pageRefreshKeepsBurnEnabledWithPendingChangesIssue10871() throws Throwable {
+        // #10871: refreshing ECU RAM must preserve the live connection's Burn control.
         IniFileModel ini = ini("[OutputChannels]\nochBlockSize = 1\n"
             + "refreshRequested10871 = scalar, U08, 0, \"\", 1, 0\n"
             + "[EventTriggers]\ntriggeredPageRefresh = 1, {refreshRequested10871}\n");
@@ -73,12 +73,16 @@ class TuningPaneReconnectTest {
                 assertSame(ecu, context.getBinaryProtocol());
                 assertNotNull(find(javax.swing.JLabel.class, tuning[0].getContent(),
                     label -> label.getText().startsWith("Pending changes not burned")));
-                assertFalse(find(JButton.class, tuning[0].getContent(),
+                assertTrue(find(JButton.class, tuning[0].getContent(),
                     button -> "Burn to ECU".equals(button.getAccessibleContext().getAccessibleName())).isEnabled(),
-                    "#10871: Burn incorrectly stays disabled after an in-session page refresh");
+                    "#10871: Burn must stay enabled after an in-session page refresh");
             });
             verify(ecu).readFullImageFromController(any());
             verify(ecu, never()).burn();
+            SwingUtilities.invokeAndWait(() -> status.setValue(ConnectionStatusValue.NOT_CONNECTED));
+            SwingUtilities.invokeAndWait(() -> assertFalse(find(JButton.class, tuning[0].getContent(),
+                button -> "Burn to ECU".equals(button.getAccessibleContext().getAccessibleName())).isEnabled(),
+                "an actual disconnect must still disable Burn"));
         } finally {
             SwingUtilities.invokeAndWait(() -> {
                 if (tuning[0] != null) {

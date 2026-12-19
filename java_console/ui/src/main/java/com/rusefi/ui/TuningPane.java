@@ -357,11 +357,12 @@ public class TuningPane {
                                         || bp.isClosed() || uiContext.isOfflineMode() || toolbar.isReviewInProgress()) {
                                     return;
                                 }
-                                toolbar.onDisconnect();
                                 assert newImage != null;
                                 sessionImage.set(newImage.clone());
                                 String key = currentKey.get();
                                 right.update(key, ini, sessionImage.get());
+                                toolbar.onEcuPageRefresh();
+                                uiContext.fireConfigImageChanged(sessionImage.get());
                             });
                         });
                     } else {
