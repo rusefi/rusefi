@@ -237,10 +237,13 @@ object is absent if the connected `.ini` has no `LUASCRIPT` field (Lua-less firm
 |---|---|---|---|---|
 | `script` | string | one of `script`/`path` | — | Inline Lua source. ASCII only. Takes precedence if `path` is also given. |
 | `path` | string | one of `script`/`path` | — | Path to a `.lua` file **on the MCP-server host** (not the client). `--include <file>` directives are expanded relative to the file's directory; a missing include fails the call. |
-| `timeoutMs` | integer | no | 120000 | Write + burn timeout in milliseconds. |
+| `timeoutMs` | integer | no | 120000 | Write, burn and reset timeout in milliseconds. |
 
 Returns `success`, `bytesWritten`, `fieldSize` (same as `ecu_info`'s `maxSize`),
-`burnSucceeded`, and `error` on failure.
+`burnSucceeded`, `resetConfirmed`, and `error` on failure. A failed burn stops
+the operation before reset. Success requires an acknowledgement for both the
+burn request and `luareset`. Verify the running script with a marker message;
+the acknowledgements alone do not prove flash persistence or VM execution.
 
 ### `get_lua`
 

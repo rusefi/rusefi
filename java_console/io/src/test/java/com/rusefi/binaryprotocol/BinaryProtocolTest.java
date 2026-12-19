@@ -405,6 +405,71 @@ public class BinaryProtocolTest {
     }
 
     @Test
+    public void busyDuringLuaReadRetriesOnlyTheRejectedChunk() {
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = createProtocol(stream);
+            List<Integer> offsets = new ArrayList<>();
+            doAnswer(invocation -> {
+                byte[] request = invocation.getArgument(1);
+                int offset = unsignedShort(request, 2);
+                offsets.add(offset);
+                if (offsets.size() == 2) {
+                    return new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN};
+                }
+                byte[] reply = new byte[unsignedShort(request, 4) + 1];
+                reply[1] = (byte) offsets.size();
+                return reply;
+            }).when(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+
+            byte[] page = protocol.readFromPage(LUA_PAGE, 0, TARGET_BLOCKING_FACTOR + 1);
+            assertEquals(List.of(0, TARGET_BLOCKING_FACTOR, TARGET_BLOCKING_FACTOR), offsets);
+            assertEquals(1, page[0]);
+            assertEquals(3, page[TARGET_BLOCKING_FACTOR]);
+        }
+    }
+
+    @Test
+    public void luaResetRetriesBusyButDoesNotReplayAnUnacknowledgedCommand() {
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = createProtocol(stream);
+            byte[] reset = Integration.CMD_LUA_RESET.getBytes(StandardCharsets.US_ASCII);
+            doReturn(new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN}, new byte[]{0}, null)
+                .when(protocol).executeCommand(eq(Integration.TS_EXECUTE), eq(reset), anyString());
+
+            assertTrue(protocol.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET));
+            assertFalse(protocol.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET));
+            verify(protocol, times(3)).executeCommand(eq(Integration.TS_EXECUTE), eq(reset), anyString());
+        }
+    }
+
+    @Test
+    public void persistentBusyStopsAtIoTimeout() {
+        try (TestStream stream = new TestStream()) {
+            java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong();
+            BinaryProtocol protocol = spy(new BinaryProtocol(new LinkManager(), stream, null, clock::get));
+            doReturn(TARGET_BLOCKING_FACTOR).when(protocol).getBlockingFactor();
+            doReturn(false).when(protocol).isSinglePageController();
+            doAnswer(invocation -> {
+                clock.addAndGet(Timeouts.BINARY_IO_TIMEOUT);
+                return new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN};
+            }).when(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+            assertNull(protocol.readFromPage(LUA_PAGE, 0, 1));
+            verify(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+        }
+    }
+
+    @Test
+    public void invalidPageReadIsNotRetried() {
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = createProtocol(stream);
+            doReturn(new byte[]{(byte) Integration.TS_RESPONSE_OUT_OF_RANGE})
+                .when(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+            assertNull(protocol.readFromPage(LUA_PAGE, 0, 1));
+            verify(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+        }
+    }
+
+    @Test
     public void issue10134PageWriteHonorsTargetBlockingFactor() {
         TestStream stream = new TestStream();
         BinaryProtocol protocol = createProtocol(stream);

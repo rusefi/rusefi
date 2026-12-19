@@ -7,18 +7,26 @@ import com.opensr5.ini.IniFileModelMocks;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.StringIniField;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.config.generated.Integration;
 import com.rusefi.io.LinkManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -146,5 +154,97 @@ public class LuaServiceTest {
     public void missingFieldThrows() {
         assertThrows(IllegalStateException.class,
                 () -> LuaService.readLuaScript(linkManagerWith(mockBpWithField(null))));
+    }
+
+    @Test
+    public void applyLuaScriptRejectsBurnFailure() throws Exception {
+        StringIniField field = new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16);
+        BinaryProtocol bp = mockBpWithField(field);
+        when(bp.isSinglePageController()).thenReturn(true);
+        when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn")).thenReturn(null);
+
+        LinkManager linkManager = linkManagerWith(bp);
+
+        LuaService.LuaApplyResult result = LuaService.applyLuaScript(linkManager, "hello", 1000);
+
+        assertFalse(result.success);
+        assertEquals(5, result.bytesWritten);
+        assertEquals(16, result.fieldSize);
+        assertFalse(result.burnSucceeded);
+        assertFalse(result.resetConfirmed);
+        verify(bp).writeInBlocks(any(byte[].class), eq(0), eq(0), eq(16), eq(0));
+        verify(bp, never()).executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET);
+        verify(linkManager, never()).getCommandQueue();
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    public void applyLuaScriptUsesAcknowledgedResetOnCommunicationWorker() throws Exception {
+        ExecutorService communicationWorker = Executors.newSingleThreadExecutor();
+        try {
+            StringIniField field = new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16);
+            BinaryProtocol bp = mockBpWithField(field);
+            when(bp.isSinglePageController()).thenReturn(true);
+            when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn"))
+                    .thenReturn(new byte[] {(byte) Integration.TS_RESPONSE_BURN_OK});
+            when(bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET)).thenReturn(true);
+
+            LinkManager linkManager = mock(LinkManager.class);
+            when(linkManager.getBinaryProtocol()).thenReturn(bp);
+            when(linkManager.submit(any(Runnable.class))).thenAnswer(invocation -> {
+                communicationWorker.execute((Runnable) invocation.getArgument(0));
+                return null;
+            });
+
+            LuaService.LuaApplyResult result = LuaService.applyLuaScript(linkManager, "hello", 9000);
+
+            assertTrue(result.success);
+            assertTrue(result.burnSucceeded);
+            assertTrue(result.resetConfirmed);
+            verify(bp).executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET);
+            verify(linkManager, never()).getCommandQueue();
+        } finally {
+            communicationWorker.shutdownNow();
+        }
+    }
+
+    @Test
+    public void resetDispatchExceptionAfterBurn() throws Exception {
+        BinaryProtocol bp = mockBpWithField(new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16));
+        when(bp.isSinglePageController()).thenReturn(true);
+        when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn"))
+                .thenReturn(new byte[] {(byte) Integration.TS_RESPONSE_BURN_OK});
+        when(bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET))
+                .thenThrow(new IllegalStateException("Connection changed"));
+
+        LuaService.LuaApplyResult result = LuaService.applyLuaScript(linkManagerWith(bp), "hello", 1000);
+
+        assertFalse(result.success);
+        assertEquals(5, result.bytesWritten);
+        assertTrue(result.burnSucceeded);
+        assertFalse(result.resetConfirmed);
+        assertTrue(result.error.contains("Connection changed"));
+    }
+
+    @Test
+    public void applyLuaScriptPreservesProgressWhenResetIsUnacknowledged() throws Exception {
+        StringIniField field = new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16);
+        BinaryProtocol bp = mockBpWithField(field);
+        when(bp.isSinglePageController()).thenReturn(true);
+        when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn"))
+                .thenReturn(new byte[] {(byte) Integration.TS_RESPONSE_BURN_OK});
+        when(bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET)).thenReturn(false);
+
+        LinkManager linkManager = linkManagerWith(bp);
+
+        LuaService.LuaApplyResult result = LuaService.applyLuaScript(linkManager, "hello", 1000);
+
+        assertFalse(result.success);
+        assertEquals(5, result.bytesWritten);
+        assertEquals(16, result.fieldSize);
+        assertTrue(result.burnSucceeded);
+        assertFalse(result.resetConfirmed);
+        verify(bp).executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET);
+        verify(linkManager, never()).getCommandQueue();
     }
 }
