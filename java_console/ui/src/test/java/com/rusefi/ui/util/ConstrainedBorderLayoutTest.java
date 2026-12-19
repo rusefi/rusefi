@@ -42,8 +42,7 @@ class ConstrainedBorderLayoutTest {
         assertEquals(0, west.getX());
         assertEquals(200, west.getWidth());
         assertEquals(300, east.getWidth());
-        // current (bad) behavior: East is pinned to the right edge, leaving a 700 px gap after West
-        assertEquals(WIDTH - 300, east.getX());
+        assertEquals(200 + GAP, east.getX(), "East follows West; the spare width stays on the right");
     }
 
     @Test
