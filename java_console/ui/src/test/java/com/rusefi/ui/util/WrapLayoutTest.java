@@ -44,6 +44,46 @@ class WrapLayoutTest {
         assertEquals(panel.getPreferredSize().height - 4, bottom, "nothing is cut off at the bottom");
     }
 
+    private static JPanel button(int width, int height) {
+        JPanel button = box(width, height);
+        button.setMinimumSize(new Dimension(width, height));
+        return button;
+    }
+
+    @Test
+    void minimumWidthIsTheRowItFillsNowByDefault() {
+        JPanel panel = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4).gapsBetweenOnly());
+        panel.add(button(200, 30));
+        panel.add(button(300, 30));
+        panel.add(button(150, 30));
+        panel.setSize(1000, 30);
+        panel.doLayout();
+        assertEquals(200 + 6 + 300 + 6 + 150, panel.getMinimumSize().width);
+    }
+
+    @Test
+    void minimumWidthIsTheWidestComponent() {
+        // a table toolbar in a wide panel: all its buttons fit on one row
+        JPanel panel = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4).gapsBetweenOnly().shrinksToWidestComponent());
+        panel.add(button(200, 30));
+        panel.add(button(300, 30));
+        panel.add(button(150, 30));
+        panel.setSize(1000, 30);
+        panel.doLayout();
+        // only the widest button, so a panel divider can narrow the toolbar until its buttons wrap
+        assertEquals(300, panel.getMinimumSize().width);
+    }
+
+    @Test
+    void minimumWidthKeepsTheGapsAroundTheRows() {
+        JPanel panel = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4).shrinksToWidestComponent());
+        panel.add(button(200, 30));
+        panel.add(button(300, 30));
+        panel.setSize(1000, 40);
+        panel.doLayout();
+        assertEquals(6 + 300 + 6, panel.getMinimumSize().width);
+    }
+
     @Test
     void gapsBetweenOnlyLeavesNoneAroundTheRows() {
         JPanel panel = new JPanel(new WrapLayout(FlowLayout.LEFT, 12, 6).gapsBetweenOnly());
