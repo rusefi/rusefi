@@ -204,6 +204,42 @@ class BinaryProtocolConnectionStatusTest {
     }
 
     @Test
+    void busyDuringPcanImageReadRetriesOnlyTheRejectedChunk() {
+        PCanIoStream pcan = mock(PCanIoStream.class);
+        BinaryProtocol reader = spy(new BinaryProtocol(link, pcan, null, clock::get));
+        reader.setIniFileForUnitTest(protocol.getIniFile());
+        byte[] image = {1, 2, 3, 4};
+        doReturn(new byte[]{0, 1, 2}, new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN}, new byte[]{0, 3, 4})
+            .when(reader).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+        doReturn(crcResponse(IoHelper.getCrc32(image)))
+            .when(reader).executeCommand(eq(Integration.TS_CRC_CHECK_COMMAND), any(byte[].class), anyString());
+
+        ConfigurationImageWithMeta result = reader.readFullImageFromController(
+            new ConfigurationImageMetaVersion0_0(image.length, "test"));
+
+        assertArrayEquals(image, result.getConfigurationImage().getContent());
+        byte[] firstChunk = reader.smartPacketPrefix(0, 2);
+        byte[] secondChunk = reader.smartPacketPrefix(2, 2);
+        verify(reader).executeCommand(eq(Integration.TS_READ_COMMAND), eq(firstChunk), anyString());
+        verify(reader, times(2)).executeCommand(eq(Integration.TS_READ_COMMAND), eq(secondChunk), anyString());
+        verify(pcan, never()).close();
+    }
+
+    @Test
+    void busyDuringFinalCrcRetriesWithoutReadingTheImageAgain() {
+        byte[] image = {1, 2, 3, 4};
+        doReturn(new byte[]{0, 1, 2}, new byte[]{0, 3, 4})
+            .when(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+        doReturn(new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN}, crcResponse(IoHelper.getCrc32(image)))
+            .when(protocol).executeCommand(eq(Integration.TS_CRC_CHECK_COMMAND), any(byte[].class), anyString());
+
+        assertTrue(readImage());
+        assertArrayEquals(image, protocol.getControllerConfiguration().getContent());
+        verify(protocol, times(2)).executeCommand(eq(Integration.TS_CRC_CHECK_COMMAND), any(byte[].class), anyString());
+        verify(protocol, times(2)).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+    }
+
+    @Test
     void issue10138NullPcanImageChunkClosesTransportWithoutRetry() {
         PCanIoStream pcan = mock(PCanIoStream.class);
         AtomicBoolean closed = new AtomicBoolean();
