@@ -118,6 +118,36 @@ class TabbedPanelConnectionStatusTest {
     }
 
     @Test
+    void issue10867UpdateBadgeVisibilityTracksUpdateLifecycle() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(icon.isVisible());
+            assertEquals("Disconnected", icon.getText());
+            panel.tabbedPane.putClientProperty("isUpdating", true);
+        });
+        flushEdt();
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(overlay.isVisible());
+            assertTrue(paintsColor(overlay, Color.ORANGE), "Updating is displayed");
+            assertFalse(icon.isVisible(), "Disconnected must not contradict Updating (#10867)");
+            assertEquals("Disconnected", icon.getText());
+        });
+
+        // Connection callbacks during flashing must not bring the contradictory badge back.
+        setStatus(ConnectionStatusValue.LOADING);
+        setStatus(ConnectionStatusValue.NOT_CONNECTED);
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(icon.isVisible(), "Connection callbacks must keep the badge hidden during updating");
+            panel.tabbedPane.putClientProperty("isUpdating", false);
+        });
+        flushEdt();
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(overlay.isVisible());
+            assertTrue(icon.isVisible(), "Disconnected is useful again after the update ends");
+            assertEquals("Disconnected", icon.getText());
+        });
+    }
+
+    @Test
     void issue10282LateOutputResponseKeepsClosedStreamDisconnected() throws Exception {
         TestStream stream = new TestStream();
         BinaryProtocol protocol = spy(new BinaryProtocol(new LinkManager(), stream));

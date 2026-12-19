@@ -248,4 +248,13 @@ public class ConnectionStatusIconTest {
         // Should not throw, falls back to connected/disconnected only
         assertDoesNotThrow(() -> new ConnectionStatusIcon(linkManager, null));
     }
+
+    @Test
+    void issue10867BadgeCreatedDuringUpdateTracksCurrentState() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            tabbedPane.putClientProperty("isUpdating", true);
+            ConnectionStatusIcon icon = new ConnectionStatusIcon(linkManager, tabbedPane);
+            assertFalse(icon.isVisible(), "A badge created during Updating starts hidden");
+        });
+    }
 }

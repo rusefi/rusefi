@@ -93,6 +93,9 @@ public class ConnectionStatusIcon extends JButton {
         setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
 
         Runnable updateButton = () -> {
+            // Firmware updating intentionally drops the ECU connection. Hide the badge so
+            // "Disconnected" does not contradict the "Updating" status (#10867).
+            setVisible(tabbedPane == null || !Boolean.TRUE.equals(tabbedPane.getClientProperty("isUpdating")));
             state = currentState();
             final Object bootloaderMode = tabbedPane == null ? null : tabbedPane.getClientProperty("bootloaderMode");
             final Object offlineMode = tabbedPane == null ? null : tabbedPane.getClientProperty("offlineMode");
@@ -126,6 +129,7 @@ public class ConnectionStatusIcon extends JButton {
 
         ConnectionStatusLogic.INSTANCE.addListener(isConnected -> SwingUtilities.invokeLater(updateButton));
         if (tabbedPane != null) {
+            tabbedPane.addPropertyChangeListener("isUpdating", e -> SwingUtilities.invokeLater(updateButton));
             tabbedPane.addPropertyChangeListener("bootloaderMode", e -> SwingUtilities.invokeLater(updateButton));
             tabbedPane.addPropertyChangeListener("offlineMode", e -> SwingUtilities.invokeLater(updateButton));
         }
