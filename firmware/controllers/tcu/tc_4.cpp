@@ -16,6 +16,8 @@ static SimplePwm pcPwm("Pressure Control");
 
 void Generic4TransmissionController::init() {
 	SimpleTransmissionController::init();
+	isShifting = false;
+	torqueConverterDuty = 0;
 
 	enginePins.tcuTccOnoffSolenoid.initPin("TCC On/Off Solenoid", engineConfiguration->tcu_tcc_onoff_solenoid, engineConfiguration->tcu_tcc_onoff_solenoid_mode);
 
@@ -52,37 +54,26 @@ void Generic4TransmissionController::update(gear_e gear) {
 }
 
 void Generic4TransmissionController::setTccState(gear_e gear) {
-	// disable if shifting
-	if (isShifting) {
-		enginePins.tcuTccOnoffSolenoid.setValue(0);
-		return;
-	}
-
 	auto tps = Sensor::get(SensorType::DriverThrottleIntent);
 	auto vss = Sensor::get(SensorType::VehicleSpeed);
-	if (!tps.Valid || !vss.Valid) {
-		return;
-	}
-	// only enable TC in gear 4
-	if (gear == GEAR_4) {
+
+	if (isShifting || gear != GEAR_4 || getBrakePedalState() || !tps.Valid || !vss.Valid) {
+		torqueConverterDuty = 0;
+	} else {
 		int lockSpeed = static_cast<int>(interpolate2d(tps.Value, config->tcu_tccTpsBins, config->tcu_tccLockSpeed));
 		int unlockSpeed = static_cast<int>(interpolate2d(tps.Value, config->tcu_tccTpsBins, config->tcu_tccUnlockSpeed));
 		if (vss.Value > lockSpeed) {
-			// torqueConverterDuty is only used for a gauge
 			torqueConverterDuty = 100;
-			enginePins.tcuTccOnoffSolenoid.setValue(1);
 		} else if (vss.Value < unlockSpeed) {
 			torqueConverterDuty = 0;
-			enginePins.tcuTccOnoffSolenoid.setValue(1);
 		}
-	} else {
-		torqueConverterDuty = 0;
-		enginePins.tcuTccOnoffSolenoid.setValue(0);
 	}
+
+	enginePins.tcuTccOnoffSolenoid.setValue(torqueConverterDuty != 0);
 }
 
 void Generic4TransmissionController::setPcState(gear_e gear) {
-	uint8_t (*pcts)[TCU_TABLE_WIDTH];
+	uint8_t (*pcts)[TCU_TABLE_WIDTH] = nullptr;
 
 	switch (gear) {
 	case REVERSE:

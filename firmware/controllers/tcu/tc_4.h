@@ -10,10 +10,11 @@ public:
 	TransmissionControllerMode getMode() const {
 		return TransmissionControllerMode::Generic4;
 	}
+protected:
+	gear_e shiftingFrom = NEUTRAL;
 private:
 	void setTccState(gear_e gear);
 	void setPcState(gear_e gear);
-	gear_e shiftingFrom;
 };
 
 Generic4TransmissionController* getGeneric4TransmissionController();
