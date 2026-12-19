@@ -55,8 +55,7 @@ class ConstrainedBorderLayoutTest {
         page.doLayout();
 
         assertEquals(300, east.getWidth());
-        // current (bad) behavior: the only panel is pinned to the right edge
-        assertEquals(WIDTH - 300, east.getX());
+        assertEquals(0, east.getX(), "the only column starts at the left edge, like West");
     }
 
     @Test
