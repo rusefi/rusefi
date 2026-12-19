@@ -619,8 +619,7 @@ public class IniFileReaderTest {
         DialogModel untitled = model.getDialogs().get("ewgDialogLeft");
         assertNotNull(untitled);
         assertEquals("ewgDialogLeft", untitled.getKey());
-        // current (bad) behavior: the internal key leaks into the visible title
-        assertEquals("ewgDialogLeft", untitled.getUiName());
+        assertEquals("", untitled.getUiName());
 
         assertEquals("Electronic Wastegate actuator", model.getDialogs().get("ewgDialog").getUiName());
     }
