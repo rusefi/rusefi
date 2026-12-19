@@ -332,15 +332,13 @@ TEST(tcu, torqueConverterUnlockAndHysteresis) {
 	Sensor::setMockValue(SensorType::VehicleSpeed, 20);
 	controller.update(GEAR_4);
 	EXPECT_EQ(0, controller.torqueConverterDuty);
-	// BUG: the solenoid is still commanded on, expected 0
-	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	EXPECT_EQ(0, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
 
 	// between unlock and lock speed: stays unlocked
 	Sensor::setMockValue(SensorType::VehicleSpeed, 35);
 	controller.update(GEAR_4);
 	EXPECT_EQ(0, controller.torqueConverterDuty);
-	// BUG: the solenoid is still commanded on, expected 0
-	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	EXPECT_EQ(0, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
 }
 
 // https://github.com/rusefi/rusefi/pull/10863
@@ -353,27 +351,24 @@ TEST(tcu, torqueConverterBrakeAndInvalidSensors) {
 	engine->engineState.lua.brakePedalState = true;
 	ASSERT_TRUE(getBrakePedalState());
 	controller.update(GEAR_4);
-	// BUG: brake pedal does not release the converter, expected 0 and 0
-	EXPECT_EQ(100, controller.torqueConverterDuty);
-	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	EXPECT_EQ(0, controller.torqueConverterDuty);
+	EXPECT_EQ(0, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
 	engine->engineState.lua.brakePedalState = false;
 	controller.update(GEAR_4);
 	ASSERT_EQ(100, controller.torqueConverterDuty);
 
 	Sensor::resetMockValue(SensorType::VehicleSpeed);
 	controller.update(GEAR_4);
-	// BUG: lockup stays latched without vehicle speed, expected 0 and 0
-	EXPECT_EQ(100, controller.torqueConverterDuty);
-	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	EXPECT_EQ(0, controller.torqueConverterDuty);
+	EXPECT_EQ(0, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
 	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
 	controller.update(GEAR_4);
 	ASSERT_EQ(100, controller.torqueConverterDuty);
 
 	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
 	controller.update(GEAR_4);
-	// BUG: lockup stays latched without throttle position, expected 0 and 0
-	EXPECT_EQ(100, controller.torqueConverterDuty);
-	EXPECT_EQ(1, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
+	EXPECT_EQ(0, controller.torqueConverterDuty);
+	EXPECT_EQ(0, enginePins.tcuTccOnoffSolenoid.currentLogicValue);
 	Sensor::setMockValue(SensorType::DriverThrottleIntent, 11);
 	controller.update(GEAR_4);
 	ASSERT_EQ(100, controller.torqueConverterDuty);
@@ -404,8 +399,7 @@ TEST(tcu, gm32ShiftSolenoid) {
 
 	controller.update(GEAR_2);
 	ASSERT_TRUE(state.isShifting);
-	// BUG: the GM controller shadows isShifting so 3-2 control never sees the shift, expected 1
-	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+	EXPECT_EQ(1, enginePins.tcu32Solenoid.currentLogicValue);
 
 	Sensor::resetMockValue(SensorType::VehicleSpeed);
 	controller.update(GEAR_2);
@@ -413,8 +407,7 @@ TEST(tcu, gm32ShiftSolenoid) {
 
 	Sensor::setMockValue(SensorType::VehicleSpeed, 30);
 	controller.update(GEAR_2);
-	// BUG: expected 1
-	EXPECT_EQ(0, enginePins.tcu32Solenoid.currentLogicValue);
+	EXPECT_EQ(1, enginePins.tcu32Solenoid.currentLogicValue);
 
 	settleTransmission(eth, controller, GEAR_2);
 	EXPECT_FALSE(state.isShifting);
