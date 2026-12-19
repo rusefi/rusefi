@@ -46,6 +46,20 @@ class ConstrainedBorderLayoutTest {
     }
 
     @Test
+    void loneEastPanel() {
+        // Script Settings: "panel = scriptSetting, East" is the page's only panel
+        JPanel page = new JPanel(new ConstrainedBorderLayout(GAP, GAP / 2));
+        JPanel east = column(300);
+        page.add(east, BorderLayout.EAST);
+        page.setSize(WIDTH, 400);
+        page.doLayout();
+
+        assertEquals(300, east.getWidth());
+        // current (bad) behavior: the only panel is pinned to the right edge
+        assertEquals(WIDTH - 300, east.getX());
+    }
+
+    @Test
     void centerStillTakesTheSpaceBetween() {
         JPanel west = column(200);
         JPanel center = column(100);
