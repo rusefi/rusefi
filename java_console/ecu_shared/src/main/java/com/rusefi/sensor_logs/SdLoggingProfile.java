@@ -21,6 +21,7 @@ public final class SdLoggingProfile {
     private static final String SCHEMA = "sdLoggingSchemaId";
     private static final String ENABLED = "useCustomSdLoggingProfile";
     private static final String CHANNELS = "sdLogChannels";
+    private final List<String> names = new ArrayList<>();
     private final byte[] mask;
     private final int maskOffset;
     private final int schemaOffset;
@@ -52,7 +53,6 @@ public final class SdLoggingProfile {
         full = profile.isFull();
         // [tag:sd_logging_profile] Use the connected INI's generated order, including
         // positions reserved for modules excluded from this firmware build.
-        List<String> names = new ArrayList<>();
         for (int start = 0; ini.getDefines().containsKey(CHANNELS + start); start += 32) {
             names.addAll(ini.getDefines().get(CHANNELS + start));
         }
@@ -81,6 +81,35 @@ public final class SdLoggingProfile {
                 selectedCount++;
             }
         }
+    }
+
+    public int schemaId() {
+        return schema;
+    }
+
+    public int storedSchemaId(ConfigurationImage image) {
+        return image.getByteBuffer(schemaOffset, 4).getInt();
+    }
+
+    public boolean isEnabled(ConfigurationImage image) {
+        return image.readNumericValue(enabled) != 0;
+    }
+
+    /** Only decode IDs against their original schema. The ECU falls back to full on mismatch. */
+    public List<String> selectedChannels(ConfigurationImage image) {
+        List<String> selected = new ArrayList<>();
+        if (isEnabled(image) && storedSchemaId(image) == schema) {
+            for (int id = 0; id < names.size(); id++) {
+                if ((image.getContent()[maskOffset + id / 8] & (1 << (id % 8))) != 0) {
+                    selected.add(names.get(id));
+                }
+            }
+        }
+        return selected;
+    }
+
+    public List<String> unavailableChannels() {
+        return new ArrayList<>(unavailable);
     }
 
     public void apply(ConfigurationImage image) {

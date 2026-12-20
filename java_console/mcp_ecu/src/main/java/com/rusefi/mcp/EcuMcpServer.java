@@ -1,7 +1,13 @@
 package com.rusefi.mcp;
 
 import com.devexperts.logging.Logging;
+import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.field.EnumIniField;
+import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.sensor_logs.LoggingProfile;
+import com.rusefi.sensor_logs.LoggingProfiles;
+import com.rusefi.sensor_logs.SdLoggingProfile;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.IniNotFoundException;
 import com.rusefi.config.generated.Integration;
@@ -410,6 +416,23 @@ public class EcuMcpServer {
                             {"timeoutMs", "integer", "Command and mount confirmation timeout in ms, 1..120000. Default 20000."}
                     }, new String[]{}, false)));
         }
+        tools.add(tool("get_sd_logging_profile", "Read the current SD logging tune, selected INI keys, " +
+                "schema and full logging fallback. Applies to the next file. Independent of host logging.",
+                emptyObjectSchema()));
+        JSONObject profileSchema = schemaObject(new String[][]{
+                {"profile", "string", "full, idle, trigger or custom. Full clears the selection."},
+                {"channels", "array", "For custom only. INI output keys, e.g. MAPValue and VBatt. RPM and Time always log."},
+                {"loggerMode", "string", "Optional mlg or off. Omit to preserve the current writer. Selecting fields alone does not start logging."},
+                {"preview", "boolean", "True previews without writing. Default false applies, burns and verifies."}
+        }, new String[]{"profile"}, false);
+        JSONObject properties = (JSONObject) profileSchema.get("properties");
+        ((JSONObject) properties.get("profile")).put("enum", Arrays.asList("full", "idle", "trigger", "custom"));
+        ((JSONObject) properties.get("loggerMode")).put("enum", Arrays.asList("mlg", "off"));
+        ((JSONObject) properties.get("channels")).put("minItems", 1);
+        ((JSONObject) properties.get("channels")).put("items", Collections.singletonMap("type", "string"));
+        tools.add(tool("set_sd_logging_profile", "Apply a Tuner preset or custom INI channel list to the SD card " +
+                "logging tune. Burns to ECU unless preview=true. An open log keeps its original fields until the next file.",
+                profileSchema));
         String[] sdTimeout = {"timeoutMs", "integer", "Total timeout in ms, 1..120000. Default 20000."};
         JSONObject sdSchema = schemaObject(new String[][]{sdTimeout}, new String[]{}, false);
         tools.add(tool("sd_status", "Read all nine SD channels from one fresh poll, including mode, " +
@@ -557,6 +580,16 @@ public class EcuMcpServer {
                 case "send_command":toolResult = doSendCommand(args); break;
                 case "command":    toolResult = doSendCommand(args); break;
                 case "read_output_channel": toolResult = doReadOutputChannel(args); break;
+                case "get_sd_logging_profile": toolResult = sdProfile(null, null, false); break;
+                case "set_sd_logging_profile":
+                    if (args.containsKey("preview") && !(args.get("preview") instanceof Boolean)) {
+                        return toolError("preview must be boolean");
+                    }
+                    if (args.containsKey("loggerMode") && !Arrays.asList("mlg", "off").contains(args.get("loggerMode"))) {
+                        return toolError("loggerMode must be mlg or off");
+                    }
+                    toolResult = sdProfile(parseSdProfile(args), (String) args.get("loggerMode"), Boolean.TRUE.equals(args.get("preview")));
+                    break;
                 case "sd_status":
                 case "wait_for_sd_status":
                 case "unmount_sd":
@@ -790,6 +823,106 @@ public class EcuMcpServer {
         String signature = String.valueOf(lm.getBinaryProtocol().signature);
         JSONObject result = EngineSnifferCapture.capture(lm, timeoutMs);
         result.put("signature", signature);
+        return result;
+    }
+
+    private static LoggingProfile parseSdProfile(JSONObject args) {
+        // Do not let a misspelled preview option turn a dry run into a burn.
+        for (Object key : args.keySet()) {
+            if (!Arrays.asList("profile", "channels", "loggerMode", "preview").contains(key)) {
+                throw new IllegalArgumentException("Unknown SD logging profile argument: " + key);
+            }
+        }
+        // Do not import or change the operator's local recording preferences.
+        LoggingProfiles profiles = new LoggingProfiles(new Node(), null);
+        Object name = args.get("profile");
+        if ("custom".equals(name)) {
+            Object keys = args.get("channels");
+            if (!(keys instanceof List) || ((List<?>) keys).isEmpty()) {
+                throw new IllegalArgumentException("custom requires a non-empty channels array");
+            }
+            LoggingProfile profile = profiles.create("SD");
+            for (Object key : (List<?>) keys) {
+                if (!(key instanceof String) || ((String) key).trim().isEmpty()) {
+                    throw new IllegalArgumentException("channels must contain non-empty INI keys");
+                }
+                profile.add(((String) key).trim());
+            }
+            return profile;
+        }
+        LoggingProfile profile = name instanceof String ? profiles.get((String) name) : null;
+        if (profile == null || args.containsKey("channels")) {
+            throw new IllegalArgumentException("Choose full, idle, trigger or custom. Only custom accepts channels");
+        }
+        return profile;
+    }
+
+    @SuppressWarnings("unchecked")
+    private JSONObject sdProfile(LoggingProfile requested, String loggerMode, boolean preview) throws Exception {
+        LinkManager link = ensureConnected(null);
+        BinaryProtocol bp = link.getBinaryProtocol();
+        IniFileModel ini = bp.getIniFileNullable();
+        if (!SdLoggingProfile.supported(ini)) {
+            return errorBody("SD logging profiles require matching firmware and INI with sdLogChannels and profile fields");
+        }
+        TuneWriteCallbacks callbacks = new TuneWriteCallbacks();
+        CalibrationsInfo current = readCalibrations(link, bp, callbacks)
+                .orElseThrow(() -> new IOException("Could not read ECU tune"));
+        ConfigurationImage image = current.getImage().getConfigurationImage();
+        EnumIniField writer = ini.getAllIniFields().get("sdLoggerMode") instanceof EnumIniField
+                ? (EnumIniField) ini.getAllIniFields().get("sdLoggerMode") : null;
+        SdLoggingProfile profile = new SdLoggingProfile(ini, requested == null
+                ? new LoggingProfiles(new Node(), null).get(LoggingProfile.FULL_ID) : requested);
+        JSONObject result = new JSONObject();
+        if (requested != null) {
+            ConfigurationImage target = image.clone();
+            profile.apply(target);
+            if (loggerMode != null) {
+                String label = "mlg".equals(loggerMode) ? "Full MLG" : "Off";
+                int ordinal = writer == null ? -1 : writer.getEnums().indexOf(label);
+                if (ordinal < 0) {
+                    return errorBody("Unsupported SD logger mode: " + label);
+                }
+                target.setBitValue(writer, ordinal);
+            }
+            boolean differs = !Arrays.equals(image.getContent(), target.getContent());
+            result.put("preview", preview);
+            result.put("estimate", profile.estimate());
+            result.put("unavailable", profile.unavailableChannels());
+            result.put("wouldChange", differs);
+            if (!preview && requested.getKind() == LoggingProfile.Kind.CUSTOM && !profile.unavailableChannels().isEmpty()) {
+                return errorBody("Unavailable SD channels: " + profile.unavailableChannels());
+            }
+            if (!preview && differs) {
+                if (bp.getControllerConfiguration() == null ||
+                        !Arrays.equals(bp.getControllerConfiguration().getContent(), image.getContent())) {
+                    return errorBody("Cached ECU tune differs from readback. Reconnect before changing the profile.");
+                }
+                if (!CalibrationsUpdater.INSTANCE.updateCalibrations(bp, link, target, callbacks)) {
+                    return errorBody("SD profile write or burn failed. Check the tune before retrying.");
+                }
+                Optional<CalibrationsInfo> actual = readCalibrations(link, bp, callbacks);
+                if (!actual.isPresent() || !Arrays.equals(target.getContent(),
+                        actual.get().getImage().getConfigurationImage().getContent())) {
+                    return errorBody("SD profile burn could not be verified. Read the tune before retrying.");
+                }
+            }
+            result.put("changed", differs && !preview);
+            result.put("verified", !preview);
+            image = target;
+        }
+        if (writer != null) {
+            result.put("loggerMode", writer.getEnums().get(image.readNumericValue(writer).intValue()));
+        }
+        boolean enabled = profile.isEnabled(image);
+        boolean mismatch = enabled && profile.storedSchemaId(image) != profile.schemaId();
+        result.put("success", true);
+        result.put("enabled", enabled);
+        result.put("schemaId", profile.schemaId());
+        result.put("storedSchemaId", profile.storedSchemaId(image));
+        result.put("schemaMismatch", mismatch);
+        result.put("effectiveProfile", enabled && !mismatch ? "selected" : "full");
+        result.put("channels", profile.selectedChannels(image));
         return result;
     }
 

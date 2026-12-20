@@ -117,6 +117,7 @@ Behavior common to all tools:
 | `read_output_channel` | Latest gauge value by name. |
 | `capture_engine_sniffer` | Next Digital Sniffer chart as parsed events, channel summaries, and raw text. |
 | `mount_to_ecu`, `mount_to_pc` | Switch SD-card ownership and confirm the reported mount mode. |
+| `get_sd_logging_profile`, `set_sd_logging_profile` | Read, preview or burn the ECU's SD logging field selection and writer mode. |
 | `sd_status`, `wait_for_sd_status` | Read one fresh SD snapshot or wait for matching channel values. |
 | `unmount_sd`, `sd_auto` | Release the card or restore automatic ownership selection. |
 | `format_sd` | Erase the card with explicit confirmation and check the filesystem result. |
@@ -345,6 +346,37 @@ the host OS has mounted a drive letter.
 ```json
 {"name":"mount_to_ecu","arguments":{"timeoutMs":20000}}
 {"name":"mount_to_pc","arguments":{}}
+```
+
+### `get_sd_logging_profile` and `set_sd_logging_profile`
+
+`get_sd_logging_profile` reads the ECU tune. It reports the writer's INI label
+(`loggerMode`), `enabled` for the custom mask, the INI and stored schema IDs,
+`schemaMismatch`, `effectiveProfile` and the selected INI channel keys.
+Disabled or incompatible masks give `effectiveProfile: "full"` and an empty
+selection. The tune stores a mask, so a preset name cannot be recovered.
+An open file retains its original descriptors until the next file.
+
+`set_sd_logging_profile` requires `profile` of `full`, `idle`, `trigger` or `custom`.
+Idle and Trigger use Tuner's built-in recommendations without local edits.
+Trigger selects regular MLG channels. Tooth logging is a separate writer.
+Custom requires a nonempty `channels` array of case-insensitive INI keys.
+Time and RPM always log. Preview reports unavailable fields and an estimated
+size. Compiled board features determine the actual MLG header. An unknown
+custom key blocks a write.
+
+The default operation burns changed settings and verifies the main page by
+readback. Set `preview: true` to inspect the proposed result without writing.
+The optional `loggerMode` is `mlg` or `off`. Omit it to preserve the writer.
+The INI label `Full MLG` selects the MLG writer even with a reduced field mask.
+Check this setting after firmware migration, as `Off` produces no MLG files.
+These tools leave host logging preferences and card ownership unchanged.
+
+```json
+{"name":"get_sd_logging_profile","arguments":{}}
+{"name":"set_sd_logging_profile","arguments":{"profile":"custom","channels":["MAPValue","VBatt"],"loggerMode":"mlg","preview":true}}
+{"name":"set_sd_logging_profile","arguments":{"profile":"idle","loggerMode":"mlg"}}
+{"name":"set_sd_logging_profile","arguments":{"profile":"full"}}
 ```
 
 ### `sd_status` and `wait_for_sd_status`

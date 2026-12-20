@@ -6,6 +6,8 @@ import com.opensr5.ini.DatalogEntry;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.IniMemberNotFound;
 import com.opensr5.ini.field.IniField;
+import com.opensr5.ini.field.ArrayIniField;
+import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.ScalarIniField;
 import com.rusefi.Listener;
 import com.rusefi.binaryprotocol.BinaryProtocol;
@@ -179,6 +181,8 @@ class EcuMcpServerOutputChannelTest {
             assertEquals("42", Msq.readTune(writtenTune.toString()).getConstantsAsMap()
                     .get("mockScalarIniField").getValue());
 
+            exerciseSdProfiles(mcp, ini, ecuState);
+
             // Change the live ECU image after connection: a stale connection cache would miss this.
             ecuState.setRange(new byte[]{1}, 0, 13, 1);
             JSONObject changed = mcp.call("start_data_logging", pathArgument(tempDir.resolve("changed.mlg")), 5_000);
@@ -303,6 +307,37 @@ class EcuMcpServerOutputChannelTest {
             }
         });
         return new BinaryProtocolServer().start(ecuSide, 0, Listener.empty(), new BinaryProtocolServer.Context());
+    }
+
+    private static void exerciseSdProfiles(McpStdioHarness mcp, IniFileModel ini, BinaryProtocolState ecuState) throws Exception {
+        String get = "get_sd_logging_profile";
+        String set = "set_sd_logging_profile";
+        assertEquals(false, mcp.call(get, "{}", 5000).get("success"));
+        Map<String, IniField> fields = new LinkedHashMap<>(ini.getAllIniFields());
+        fields.put("sdLoggingFieldMask", new ArrayIniField("sdLoggingFieldMask", 20, FieldType.UINT8, 1, 2, "", 1, "0", "255", "0"));
+        fields.put("sdLoggingSchemaId", new ScalarIniField("sdLoggingSchemaId", 24, "", FieldType.INT, 1, "0", 0));
+        fields.put("useCustomSdLoggingProfile", new EnumIniField("useCustomSdLoggingProfile", 28, FieldType.UINT8,
+                new EnumIniField.EnumKeyValueMap(Map.of(0, "Full", 1, "Selected fields")), 4, 0));
+        fields.put("sdLoggerMode", new EnumIniField("sdLoggerMode", 28, FieldType.UINT8,
+                new EnumIniField.EnumKeyValueMap(Map.of(0, "Off", 1, "Full MLG")), 0, 2));
+        when(ini.getAllIniFields()).thenReturn(fields);
+        when(ini.getDefines()).thenReturn(Map.of("sdLogChannels0", List.of("RPMValue", "CLTValue")));
+        String custom = "{\"profile\":\"custom\",\"channels\":[\"cltvalue\"],\"loggerMode\":\"mlg\"}";
+        byte[] before = ecuState.getConfigurationImage().getContent().clone();
+        JSONObject preview = mcp.call(set, custom.replace("}", ",\"preview\":true}"), 5000);
+        assertEquals(List.of("RPMValue", "CLTValue"), preview.get("channels"), preview.toJSONString());
+        assertEquals(false, mcp.call(set, custom.replace("cltvalue", "missing"), 5000).get("success"));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(before, ecuState.getConfigurationImage().getContent());
+        JSONObject applied = mcp.call(set, custom, 5000);
+        assertEquals(true, applied.get("verified"), applied.toJSONString());
+        assertEquals(3, ecuState.getConfigurationImage().getContent()[20]);
+        assertEquals(17, ecuState.getConfigurationImage().getContent()[28]);
+        assertEquals(false, mcp.call(set, custom, 5000).get("changed"));
+        assertEquals(preview.get("channels"), mcp.call(get, "{}", 5000).get("channels"));
+        assertEquals("Full MLG", mcp.call(set, "{\"profile\":\"full\"}", 5000).get("loggerMode"));
+        assertEquals("full", mcp.call(get, "{}", 5000).get("effectiveProfile"));
+        mcp.call(set, "{\"profile\":\"full\",\"loggerMode\":\"off\"}", 5000);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(before, ecuState.getConfigurationImage().getContent());
     }
 
     /**

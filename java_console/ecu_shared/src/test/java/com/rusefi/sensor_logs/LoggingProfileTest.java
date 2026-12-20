@@ -99,6 +99,13 @@ class LoggingProfileTest {
         assertTrue(sd.estimate().contains("13 bytes"));
         assertTrue(sd.estimate().contains("missing"));
         assertEquals(1999661653, image.getByteBuffer(4, 4).getInt());
+        assertEquals(sd.schemaId(), sd.storedSchemaId(image));
+        assertTrue(sd.isEnabled(image));
+        assertEquals(List.of("RPMValue", "MAPValue"), sd.selectedChannels(image));
+        assertEquals(List.of("missing"), sd.unavailableChannels());
+        ConfigurationImage incompatible = image.clone();
+        incompatible.getByteBuffer(4, 4).putInt(123);
+        assertTrue(sd.selectedChannels(incompatible).isEmpty());
         ConfigurationImage restored = Msq.valueOf(image, image.getSize(), "test", ini).asImage(ini);
         assertEquals(1, restored.getContent()[1]);
         assertEquals(image.getByteBuffer(4, 4).getInt(), restored.getByteBuffer(4, 4).getInt());

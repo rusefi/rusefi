@@ -61,6 +61,8 @@ class EcuMcpServerTest {
         assertTrue(names.contains("capture_engine_sniffer"));
         assertTrue(names.contains("mount_to_ecu"));
         assertTrue(names.contains("mount_to_pc"));
+        assertTrue(names.contains("get_sd_logging_profile"));
+        assertTrue(names.contains("set_sd_logging_profile"));
         for (String name : new String[]{"sd_status", "wait_for_sd_status", "sd_auto", "unmount_sd", "format_sd"}) {
             assertTrue(names.contains(name), name);
         }
@@ -126,6 +128,11 @@ class EcuMcpServerTest {
         for (String args : new String[]{"{}", "{\"confirm\":false}", "{\"confirm\":\"true\"}"}) {
             assertSdError("format_sd", args, "confirm=true");
         }
+        assertSdError("set_sd_logging_profile", "{\"profile\":\"custom\"}", "channels");
+        assertSdError("set_sd_logging_profile", "{\"profile\":\"full\",\"previeww\":true}", "Unknown SD");
+        assertSdError("set_sd_logging_profile", "{\"profile\":\"idle\",\"channels\":[]}", "Only custom");
+        assertSdError("set_sd_logging_profile", "{\"profile\":\"full\",\"preview\":\"true\"}", "boolean");
+        assertSdError("set_sd_logging_profile", "{\"profile\":\"full\",\"loggerMode\":\"bad\"}", "loggerMode");
         assertSdError("wait_for_sd_status", "{}", "at least one");
         assertSdError("wait_for_sd_status", "{\"mode\":\"auto\"}", "mode must be");
         assertSdError("wait_for_sd_status", "{\"sd_present\":2}", "sd_present must be");

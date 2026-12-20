@@ -170,6 +170,21 @@ so later edits to a local profile require another apply and Burn.
   Direct MLG freeze frames and `forEachField` use the full catalog. The Trigger
   profile selects regular MLG channels. Tooth capture uses its separate writer.
 
+The ECU MCP tools `get_sd_logging_profile` and `set_sd_logging_profile` use
+the same schema and mask as Tuner. `sdLoggerMode` selects the writer separately.
+When migrating from an INI with `sdTriggerLog`, verify that `sdLoggerMode` is
+**Full MLG** before testing regular MLG profiles. `sd_logging_internal` can
+be set with the writer Off because the trigger gate runs before the writer
+switch. Confirm a growing file via `sdinfo`. Its field count describes the
+applied selection while the open file can still use its previous header.
+
+For a bench test, use direct self-stimulation with ignition and injection
+disabled and verify both RPM plateaus in the resulting file. Stop stimulation
+and restore volatile tune settings before burning a new selection. On uaEFI
+F4, burns can introduce roughly one-second gaps even with continuous record
+counters. To close and reopen logs without exposing the card to the PC, use
+`unmount_sd` then `mount_to_ecu`.
+
 ### Validating .mlg data
 
 Use the file's descriptors, not fixed field counts, offsets, or TunerStudio channel
