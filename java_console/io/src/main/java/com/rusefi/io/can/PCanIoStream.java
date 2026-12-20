@@ -14,6 +14,7 @@ import com.rusefi.ui.StatusConsumer;
 import com.rusefi.util.HexBinary;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Optional;
@@ -38,6 +39,8 @@ public class PCanIoStream extends AbstractIoStream {
 
     private final RateCounter totalCounter = new RateCounter();
     private final RateCounter isoTpCounter = new RateCounter();
+    // Reader-thread only. A sequence error must never leave a prefix in the binary protocol.
+    private final ByteArrayOutputStream response = new ByteArrayOutputStream();
     private final IsoTpCanDecoder canDecoder = new IsoTpCanDecoder() {
         @Override
         protected void onTpFirstFrame() {
@@ -50,8 +53,19 @@ public class PCanIoStream extends AbstractIoStream {
         }
 
         @Override
+        protected boolean discardIncompleteMessage() {
+            response.reset();
+            return true;
+        }
+
+        @Override
         protected void onTpDecodeError(String message) {
-            throw new IllegalStateException(message);
+            // Orphan tails can arrive before a valid reply. Only fail an active transfer.
+            if (response.size() != 0) {
+                response.reset();
+                dataBuffer.failPendingResponse();
+                statusListener.logLine(can.describe() + " discarded ISO-TP response: " + message);
+            }
         }
     };
 
@@ -122,6 +136,7 @@ public class PCanIoStream extends AbstractIoStream {
         this.sleeper = sleeper;
         // One reader feeds both the buffer and the optional listener.
         dataBuffer = new IncomingDataBuffer(getClass().getSimpleName(), getStreamStats());
+        addCloseListener(dataBuffer::markClosed);
         startReader();
     }
 
@@ -200,9 +215,9 @@ public class PCanIoStream extends AbstractIoStream {
             if (isoTpConnector.acceptFlowControl(payload)) {
                 return;
             }
-            final byte[] decode;
+            final byte[] chunk;
             try {
-                decode = canDecoder.decodePacket(payload);
+                chunk = canDecoder.decodePacket(payload, payload.length);
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             } catch (RuntimeException e) {
@@ -213,6 +228,15 @@ public class PCanIoStream extends AbstractIoStream {
                 close();
                 return;
             }
+            if (chunk.length == 0) {
+                return;
+            }
+            response.write(chunk, 0, chunk.length);
+            if (!canDecoder.isComplete()) {
+                return;
+            }
+            byte[] decode = response.toByteArray();
+            response.reset();
             dataBuffer.addData(decode);
             DataListener listener = inputListener;
             if (listener != null) {

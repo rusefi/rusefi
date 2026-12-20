@@ -19,7 +19,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -288,114 +287,42 @@ class PCanIoStreamTest {
     }
 
     @Test
-    void splitIsoTpResponseStreamsExpectedSixAndSevenByteChunks() {
-        ScriptedRawCanPort port = new ScriptedRawCanPort();
-        port.failOnExtraRead = true;
-        port.frames.add(Optional.of(new ClassicCanFrame(
-            new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false),
-            new byte[]{0x10, 0x0B, 1, 2, 3, 4, 5, 6})));
-        port.frames.add(Optional.of(new ClassicCanFrame(
-            new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false),
-            new byte[]{0x21, 7, 8, 9, 10, 11, 0, 0})));
-        List<Runnable> readers = new ArrayList<>();
-        PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID, () -> readers::add,
-            milliseconds -> { });
-        List<byte[]> received = new ArrayList<>();
-        stream.setInputListener(data -> {
-            received.add(data);
-            if (received.size() == 2) {
-                stream.close();
-            }
-        });
-
-        readers.get(0).run();
-
-        // ISO-TP may deliver chunks separately; together they must reassemble to the response.
-        assertEquals(2, received.size());
-        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, received.get(0));
-        assertArrayEquals(new byte[]{7, 8, 9, 10, 11}, received.get(1));
-        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
-            concatenate(received.get(0), received.get(1)));
-        assertTrue(stream.isClosed());
+    void splitIsoTpResponseDeliversOnlyTheCompleteMessage() {
+        assertRecoveredReply(new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+            new byte[]{0x10, 0x0B, 1, 2, 3, 4, 5, 6},
+            new byte[]{0x21, 7, 8, 9, 10, 11, 0, 0});
     }
 
     @Test
-    void orphanConsecutiveFramesCurrentlyCostOneConnectionEachBeforeValidReply() {
-        ScriptedRawCanPort port = new ScriptedRawCanPort();
-        port.failOnExtraRead = true;
-        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
-        // A fresh decoder has no active message. The tail should never reach the binary reader.
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x23, 11, 12})));
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x24, 13, 14})));
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{2, 42, 43})));
+    void orphanConsecutiveFramesDoNotRequireReconnect() {
+        assertRecoveredReply(new byte[]{42, 43},
+            new byte[]{0x23, 11, 12}, new byte[]{0x24, 13, 14}, new byte[]{2, 42, 43});
+    }
 
-        List<byte[]> received = new ArrayList<>();
-        List<String> status = new ArrayList<>();
-        // Keep the adapter queue across attempts, but give each connection a fresh decoder.
-        int attempts = 0;
-        while (received.isEmpty() && attempts < 3) {
-            attempts++;
-            List<Runnable> readers = new ArrayList<>();
-            try (PCanIoStream stream = new PCanIoStream(port, status::add, () -> readers::add, ms -> {})) {
-                stream.setInputListener(data -> {
-                    received.add(data);
-                    stream.close();
-                });
-                readers.get(0).run();
-                if (received.isEmpty()) {
-                    assertTrue(stream.isClosed());
-                    assertEquals(0, stream.getDataBuffer().getPendingCount());
-                }
-            }
+    @Test
+    void sequenceErrorDiscardsPrefixBeforeValidRetry() {
+        assertRecoveredReply(new byte[]{9, 10, 11, 12, 13, 14, 15, 16},
+            new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6},
+            new byte[]{0x22, 7, 8},
+            new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14},
+            new byte[]{0x21, 15, 16});
+    }
+
+    @Test
+    void sequenceErrorWakesPendingRequestWithoutClosingStream() throws Exception {
+        ScriptedRawCanPort port = new ScriptedRawCanPort();
+        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 76, 1, 2, 3, 4, 5, 6})));
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x22, 7, 8})));
+        CountDownLatch failed = new CountDownLatch(1);
+        try (PCanIoStream stream = new PCanIoStream(port, message -> failed.countDown(),
+                Executors::newSingleThreadExecutor, Thread::sleep)) {
+            FutureTask<byte[]> read = new FutureTask<>(() -> stream.getDataBuffer().getPacket(30_000, "CAN"));
+            new Thread(read).start();
+            assertTrue(failed.await(2, TimeUnit.SECONDS));
+            assertNull(read.get(2, TimeUnit.SECONDS));
+            assertFalse(stream.isClosed());
         }
-
-        assertEquals(1, received.size());
-        assertArrayEquals(new byte[]{42, 43}, received.get(0));
-        // Reproduction: after recovery is implemented the first connection should suffice.
-        assertEquals(3, attempts);
-        assertTrue(status.stream().anyMatch(line -> line.contains("Unexpected ISO-TP consecutive frame: index=3")));
-        assertTrue(status.stream().anyMatch(line -> line.contains("Unexpected ISO-TP consecutive frame: index=4")));
-    }
-
-    @Test
-    void malformedIsoTpFrameClosesReaderBeforeRetryCanMixFrames() {
-        ScriptedRawCanPort port = new ScriptedRawCanPort();
-        port.failOnExtraRead = true;
-        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu,
-            new byte[]{0x10, 0x08, 1, 2, 3, 4, 5, 6})));
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu,
-            new byte[]{0x22, 7, 8, 0, 0, 0, 0, 0})));
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu,
-            new byte[]{0x10, 0x08, 9, 10, 11, 12, 13, 14})));
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu,
-            new byte[]{0x21, 15, 16, 0, 0, 0, 0, 0})));
-        List<Runnable> readers = new ArrayList<>();
-        List<String> status = new ArrayList<>();
-        PCanIoStream stream = new PCanIoStream(port, status::add, () -> readers::add,
-            milliseconds -> { });
-        List<byte[]> received = new ArrayList<>();
-        List<Boolean> openAtCallback = new ArrayList<>();
-        stream.setInputListener(data -> {
-            received.add(data);
-            openAtCallback.add(!stream.isClosed());
-            if (received.size() == 4) {
-                stream.close();
-            }
-        });
-
-        // The reader reports the failure as status text; it must not throw into the uncaught-exception dialog.
-        readers.get(0).run();
-
-        // #10138: close on malformed ISO-TP so a retry cannot mix frames.
-        assertEquals(1, received.size());
-        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, received.get(0));
-        byte[] buffered = new byte[stream.getDataBuffer().getPendingCount()];
-        stream.getDataBuffer().getData(buffered);
-        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, buffered);
-        assertTrue(openAtCallback.get(0));
-        assertTrue(stream.isClosed());
-        assertTrue(status.stream().anyMatch(message -> message.contains("decode failed")));
     }
 
     @Test
@@ -495,39 +422,45 @@ class PCanIoStreamTest {
     }
 
     @Test
-    void singleFrameDuringSegmentedResponseClosesStream() {
-        assertInterruptedResponse(new byte[]{2, 9, 10});
+    void singleFrameReplacesIncompleteResponse() {
+        assertRecoveredReply(new byte[]{9, 10},
+            new byte[]{0x10, 13, 1, 2, 3, 4, 5, 6}, new byte[]{2, 9, 10});
     }
 
     @Test
-    void replacementFirstFrameDuringSegmentedResponseClosesStream() {
-        assertInterruptedResponse(new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14});
+    void replacementFirstFrameStartsCleanResponseAndSuppressesDuplicates() {
+        byte[] replacement = {0x10, 8, 9, 10, 11, 12, 13, 14};
+        assertRecoveredReply(new byte[]{9, 10, 11, 12, 13, 14, 15, 16},
+            new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6}, replacement, replacement, new byte[]{0x21, 15, 16});
     }
 
-    private static void assertInterruptedResponse(byte[] interruption) {
+    private static void assertRecoveredReply(byte[] expected, byte[]... frames) {
         ScriptedRawCanPort port = new ScriptedRawCanPort();
         port.failOnExtraRead = true;
         CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6})));
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu, interruption)));
-        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{2, 42, 43})));
+        for (byte[] frame : frames) {
+            port.frames.add(Optional.of(new ClassicCanFrame(ecu, frame)));
+        }
         List<Runnable> readers = new ArrayList<>();
-        PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID, () -> readers::add, ms -> {});
-        try {
+        List<byte[]> received = new ArrayList<>();
+        try (PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID, () -> readers::add, ms -> {})) {
+            stream.setInputListener(data -> {
+                assertFalse(stream.isClosed());
+                received.add(data);
+                stream.close();
+            });
             readers.get(0).run();
-            assertTrue(stream.isClosed());
-            assertEquals(2, port.reads);
-            assertEquals(1, port.closeCalls);
+            assertEquals(frames.length, port.reads);
+            assertEquals(1, received.size());
+            assertArrayEquals(expected, received.get(0));
             byte[] buffered = new byte[stream.getDataBuffer().getPendingCount()];
             stream.getDataBuffer().getData(buffered);
-            assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, buffered);
-        } finally {
-            stream.close();
+            assertArrayEquals(expected, buffered);
         }
     }
 
     @Test
-    void closedStreamCurrentlyLeavesBinaryReadWaitingForMissingByte() throws Exception {
+    void closedStreamWakesBinaryReadWaitingForMissingByte() throws Exception {
         PCanIoStream stream = newStream(new EmptyRawCanPort());
         IncomingDataBuffer buffer = stream.getDataBuffer();
         CountDownLatch started = new CountDownLatch(1);
@@ -540,8 +473,6 @@ class PCanIoStreamTest {
         try {
             assertTrue(started.await(5, TimeUnit.SECONDS));
             stream.close();
-            assertThrows(TimeoutException.class, () -> read.get(200, TimeUnit.MILLISECONDS));
-            buffer.markClosed();
             assertTrue(assertThrows(ExecutionException.class,
                 () -> read.get(5, TimeUnit.SECONDS)).getCause() instanceof EOFException);
         } finally {
@@ -578,13 +509,6 @@ class PCanIoStreamTest {
         writer.start();
         assertTrue(port.firstFrameSent.await(1, TimeUnit.SECONDS), "writer did not send First Frame");
         return new ConcurrentWrite(port, stream, result, executors);
-    }
-
-    private static byte[] concatenate(byte[] first, byte[] second) {
-        byte[] result = new byte[first.length + second.length];
-        System.arraycopy(first, 0, result, 0, first.length);
-        System.arraycopy(second, 0, result, first.length, second.length);
-        return result;
     }
 
     private static ClassicCanFrame flowControlFrame(byte status, int blockSize, int separationTime) {

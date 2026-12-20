@@ -39,6 +39,7 @@ public class IncomingDataBuffer {
     private final CircularByteBuffer cbb = new CircularByteBuffer(BUFFER_SIZE);
     private final AbstractIoStream.StreamStats streamStats;
     private boolean closed;
+    private boolean responseFailed;
 
     public IncomingDataBuffer(String loggingPrefix, AbstractIoStream.StreamStats streamStats) {
         this.loggingPrefix = loggingPrefix;
@@ -107,11 +108,22 @@ public class IncomingDataBuffer {
                 log.error("buffer overflow not expected");
                 throw new IllegalStateException("buffer overflow not expected");
             }
+            responseFailed = false;
             cbb.put(freshData);
             cbb.notifyAll();
         }
         if (log.debugEnabled() || Bug3923.obscene)
             log.info(freshData.length + " byte(s) arrived, total " + cbb.length());
+    }
+
+    /** Fail one request without closing the transport or discarding completed replies. */
+    public void failPendingResponse() {
+        synchronized (cbb) {
+            if (cbb.length() == 0) {
+                responseFailed = true;
+                cbb.notifyAll();
+            }
+        }
     }
 
     /** Wake pending reads when the transport closes. Already buffered bytes can still be read. */
@@ -138,7 +150,8 @@ public class IncomingDataBuffer {
         //log.info(loggingMessage + ": waiting for " + count + " byte(s)");
         synchronized (cbb) {
             while (cbb.length() < count) {
-                if (closed) {
+                if (closed || responseFailed) {
+                    responseFailed = false;
                     return true;
                 }
                 int timeout = (int) (startTimestamp + timeoutMs - System.currentTimeMillis());
@@ -165,6 +178,7 @@ public class IncomingDataBuffer {
     public int dropPending() {
         // todo: when exactly do we need this logic?
         synchronized (cbb) {
+            responseFailed = false;
             int pending = cbb.length();
             if (pending > 0) {
                 log.error("dropPending: Unexpected pending data: " + pending + " byte(s)");

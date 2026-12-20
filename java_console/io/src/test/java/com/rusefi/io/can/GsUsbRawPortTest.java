@@ -38,7 +38,7 @@ class GsUsbRawPortTest {
     }
 
     @Test
-    void reconnectCurrentlyDeliversQueuedUsbFramesBeforeTheFreshReply() throws IOException {
+    void reconnectDrainsQueuedUsbFramesAndKeepsTheFreshReply() throws IOException {
         port.open(REPLY);
         // The adapter's receive queue outlives the handle. Both frames match the ECU filter.
         byte[] tail = packet(-1, REPLY.getId(), 'T');
@@ -52,11 +52,17 @@ class GsUsbRawPortTest {
             reopened.open(REPLY);
             device.in.add(packet(-1, REPLY.getId(), 'F'));
 
-            // Reproduction: after the fix only the fresh reply should be received.
-            assertArrayEquals(new byte[]{0x23, 'T'}, reopened.receive(100).get().getPayload());
-            assertArrayEquals(new byte[]{1, 'S'}, reopened.receive(100).get().getPayload());
             assertArrayEquals(new byte[]{1, 'F'}, reopened.receive(100).get().getPayload());
         }
+    }
+
+    @Test
+    void failedDrainReleasesHandleWithoutStartingCan() {
+        device.repeatPacket = true;
+        IOException error = assertThrows(IOException.class, () -> port.open(REPLY));
+        assertTrue(error.getMessage().contains("did not drain"));
+        assertEquals(Arrays.asList(0, 5, 4, 2), device.requests);
+        assertEquals(1, device.closes);
     }
 
     @Test
@@ -155,6 +161,8 @@ class GsUsbRawPortTest {
         final CountDownLatch reading = new CountDownLatch(1);
         volatile boolean inRead;
         boolean closedDuringRead;
+        boolean repeatPacket;
+        boolean channelStarted;
         int clock = 48_000_000;
         byte lastChannel;
         int failRequest = -1;
@@ -168,6 +176,9 @@ class GsUsbRawPortTest {
                 throw new IOException("Device removed");
             }
             if (!input) {
+                if (request == 2) {
+                    channelStarted = le(data).getInt() == 1;
+                }
                 outputs.add(data);
             } else if (request == 5) {
                 assertEquals(12, data.length);
@@ -180,8 +191,13 @@ class GsUsbRawPortTest {
 
         @Override
         public int read(byte[] frame, int timeoutMs) throws IOException {
+            if (repeatPacket) {
+                return 20;
+            }
             inRead = true;
-            reading.countDown();
+            if (channelStarted) {
+                reading.countDown();
+            }
             try {
                 byte[] next = in.poll(timeoutMs, TimeUnit.MILLISECONDS);
                 if (next == null) {

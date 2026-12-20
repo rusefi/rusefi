@@ -20,6 +20,7 @@ final class GsUsbRawPort implements RawCanPort {
     private static final int RTR = 0x40000000;
     private static final int ERROR = 0x20000000;
     private static final int FRAME_SIZE = 20;
+    private static final int MAX_STALE_PACKETS = 512;
 
     interface Usb extends AutoCloseable {
         void control(int request, boolean input, byte[] data) throws IOException;
@@ -76,6 +77,8 @@ final class GsUsbRawPort implements RawCanPort {
                     throw new IOException("candleLight requires a single channel and a 48 MHz CAN clock");
                 }
                 device.control(MODE, false, words(0, 0));
+                // Mode reset stops new traffic, but old USB IN packets can survive a handle change.
+                drainStoppedChannel(device);
                 // 48 MHz / (BRP 6 * (1 + 6 + 7 + 2)) = 500 kbit/s, sample point 87.5%.
                 device.control(BITTIMING, false, words(6, 7, 2, 1, 6));
                 device.control(MODE, false, words(1, 0));
@@ -91,6 +94,17 @@ final class GsUsbRawPort implements RawCanPort {
         } finally {
             lifetime.writeLock().unlock();
         }
+    }
+
+    private static void drainStoppedChannel(Usb device) throws IOException {
+        byte[] packet = new byte[64];
+        for (int i = 0; i <= MAX_STALE_PACKETS; i++) {
+            // A zero timeout would wait indefinitely in WinUSB.
+            if (device.read(packet, 2) == 0) {
+                return;
+            }
+        }
+        throw new IOException("candleLight receive queue did not drain while stopped");
     }
 
     private static ByteBuffer littleEndian(byte[] data) {

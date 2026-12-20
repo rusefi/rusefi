@@ -64,6 +64,13 @@ on the same endpoint. `PCanIoStream` also wraps non-PEAK `RawCanPort` devices;
 neither its class nor `isNativeCanPort` implies OpenBLT support. Check
 `isAutomaticOpenBltCanPort` for programming eligibility.
 
+On candleLight, closing and reopening a WinUSB handle can leave old CAN frames
+queued. Drain USB IN with a bounded timeout while channel zero is stopped, before
+starting CAN. A live bus may never go quiet. The tuning reader in `PCanIoStream`
+withholds each ISO-TP message until complete so a lost segment cannot splice a
+partial response into the next binary packet. Orphan tails are ignored. A gap
+during reassembly wakes the pending request and leaves the adapter open.
+
 The watchdog is the fallback. When the scanner sees the lost port disappear and
 then identifies an ECU on it again, `ConsoleUI.shouldReconnectReturnedPort`
 reconnects at once. While `LinkManager.isAutoReconnectPending()` (the user did
