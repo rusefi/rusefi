@@ -597,6 +597,12 @@ name and refuses a log lacking any of `time`, `rpm`, `clt`, `tps`,
 timestamps do not count as time there. The Full profile records all of
 them; a reduced logging profile is accepted only if it keeps those channels.
 
+When the INI supports [SD profiles](sd_card_logging.md#sd-profile-encoding-in-java),
+the logging profile editor can apply the highlighted profile to the working
+tune through `UIContext.applyTuneEdit`. The tune stores a snapshot, so later
+profile edits require applying it again. The laptop recording selection stays
+independent. Use **Burn** to save the selection on compatible firmware.
+
 The [`LogViewerHost`](../../java_console/ui/src/main/java/com/rusefi/ui/logview/LogViewerHost.java)
 opens `.mlg` and `.msl` files through its button, Ctrl+O, file drop, or
 View Last Log. Loading runs in the background. If opening a replacement

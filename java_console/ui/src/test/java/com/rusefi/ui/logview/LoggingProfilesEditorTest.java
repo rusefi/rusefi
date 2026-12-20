@@ -1,6 +1,8 @@
 package com.rusefi.ui.logview;
 
+import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
+import com.rusefi.ui.UIContext;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.sensor_logs.LoggingProfile;
@@ -59,6 +61,36 @@ class LoggingProfilesEditorTest {
             throw new AssertionError(message);
         };
         return editor;
+    }
+
+    @Test
+    void appliesTheHighlightedProfileIndependentlyOfLaptopRecording() throws Exception {
+        Path path = tempDir.resolve("sd.ini");
+        Files.writeString(path, LogViewerProfilesTest.INI.replace("pageSize = 0", "pageSize = 264")
+                .replace("[OutputChannels]", "page = 1\n"
+                        + "sdLoggingFieldMask = array, U08, 0, [256], \"\", 1, 0, 0, 255, 0\n"
+                        + "sdLoggingSchemaId = scalar, U32, 256, \"\", 1, 0, 0, 2147483647, 0\n"
+                        + "useCustomSdLoggingProfile = bits, U08, 260, [0:0], \"Full\", \"Selected fields\"\n"
+                        + "[OutputChannels]\n#define sdLogChannels0=\"RPMValue\", \"MAPValue\", \"coolant\""));
+        IniFileModel ini = IniFileReaderUtil.readIniFile(path.toString());
+        UIContext context = new UIContext();
+        context.setOfflineMode(true);
+        context.setIniFileModelForOffline(ini);
+        ConfigurationImage image = new ConfigurationImage(264, ini.getByteOrder());
+        context.setTuneEditor(edit -> {
+            edit.accept(image);
+            return true;
+        });
+        LoggingProfiles profiles = new LoggingProfiles(new Node(), null);
+        LoggingProfilesEditor editor = editor(profiles, ini);
+        editor.select(LoggingProfile.TRIGGER_ID);
+        editor.applyToSd(context);
+        assertEquals(3, image.getContent()[0]);
+        assertEquals(1, image.getContent()[260]);
+        assertTrue(profiles.selected().isFull());
+        editor.select(LoggingProfile.FULL_ID);
+        editor.applyToSd(context);
+        assertEquals(0, image.getContent()[260]);
     }
 
     @Test

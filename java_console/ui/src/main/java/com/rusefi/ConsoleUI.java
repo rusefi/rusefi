@@ -33,6 +33,7 @@ import com.rusefi.ui.console.TabbedPanel;
 import com.rusefi.ui.console.ToolTabs;
 import com.rusefi.ui.engine.EngineSnifferPanel;
 import com.rusefi.ui.logview.LogViewerHost;
+import com.rusefi.ui.logview.LoggingProfilesEditor;
 import com.rusefi.ui.lua.LuaScriptPanel;
 import com.rusefi.ui.plugins.ConsoleTabProvider;
 import com.rusefi.ui.util.JustOneInstance;
@@ -549,6 +550,8 @@ public class ConsoleUI {
             // the histogram can bin by a tune table's axes: the working tune, offline edits included
             logViewer.setTuneSupplier(uiContext::getCurrentConfigurationImage);
             // the sidebar lists the logging profiles and can save a list as one
+            logViewer.setProfileEditor(id -> LoggingProfilesEditor.showDialog(logViewer, mainFrame.loggingProfiles(),
+                    uiContext.iniFileState.getIniFileModel(), id, uiContext));
             logViewer.setLoggingProfiles(mainFrame.loggingProfiles());
             tabbedPane.addTab(LogViewerHost.TITLE, logViewer);
             Consumer<File> openLog = file -> {

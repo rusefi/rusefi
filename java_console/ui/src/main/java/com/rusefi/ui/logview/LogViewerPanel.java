@@ -171,6 +171,7 @@ public final class LogViewerPanel extends JPanel {
             JOptionPane.INFORMATION_MESSAGE);
     /** The logging profiles listed below the lists, or null when the viewer runs without data logging. */
     private LoggingProfiles profiles;
+    Consumer<String> profileEditor;
     /** What data logging records with the .ini, in recording order; built when first needed. */
     private List<CustomBinaryLogEntry> recordable;
     private final SidebarState state;
@@ -663,7 +664,11 @@ public final class LogViewerPanel extends JPanel {
                 id = profile.getId();
             }
         }
-        LoggingProfilesEditor.showDialog(this, profiles, ini, id);
+        if (profileEditor != null) {
+            profileEditor.accept(id);
+        } else {
+            LoggingProfilesEditor.showDialog(this, profiles, ini, id, null);
+        }
     }
 
     /** The right-click menu of a plot heading. */

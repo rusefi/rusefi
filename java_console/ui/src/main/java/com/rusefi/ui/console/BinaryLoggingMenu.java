@@ -380,7 +380,7 @@ final class BinaryLoggingMenu {
 
     void editProfiles() {
         IniFileModel ini = uiContext.iniFileState == null ? null : uiContext.iniFileState.getIniFileModel();
-        LoggingProfilesEditor.showDialog(parent, profiles, ini, null);
+        LoggingProfilesEditor.showDialog(parent, profiles, ini, null, uiContext);
     }
 
     JMenu profileMenu() {

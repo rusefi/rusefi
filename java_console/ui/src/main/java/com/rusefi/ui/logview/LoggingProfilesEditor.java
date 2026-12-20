@@ -7,6 +7,8 @@ import com.rusefi.sensor_logs.CustomBinaryLogEntry;
 import com.rusefi.sensor_logs.LoggingProfile;
 import com.rusefi.sensor_logs.LoggingProfiles;
 import com.rusefi.sensor_logs.SensorLogger;
+import com.rusefi.sensor_logs.SdLoggingProfile;
+import com.rusefi.ui.UIContext;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -149,6 +151,7 @@ public final class LoggingProfilesEditor extends JPanel {
     final JButton duplicateButton = new JButton("Duplicate");
     final JButton renameButton = new JButton("Rename");
     final JButton deleteButton = new JButton("Delete");
+    final JButton applySd = new JButton("Apply to SD logging…");
     final JButton resetButton = new JButton("Reset to recommended");
     final JLabel title = new JLabel();
     final Badge badge = new Badge();
@@ -216,11 +219,16 @@ public final class LoggingProfilesEditor extends JPanel {
      *
      * @param profileId the profile to show first, or null for the one recordings use
      */
-    public static void showDialog(Component parent, LoggingProfiles profiles, IniFileModel ini, String profileId) {
+    public static void showDialog(Component parent, LoggingProfiles profiles, IniFileModel ini, String profileId,
+                                  UIContext context) {
         if (open != null && open.isShowing()) {
-            open.select(profileId != null ? profileId : profiles.selected().getId());
-            SwingUtilities.getWindowAncestor(open).toFront();
-            return;
+            if (open.ini != ini || open.profiles != profiles) {
+                SwingUtilities.getWindowAncestor(open).dispose();
+            } else {
+                open.select(profileId != null ? profileId : profiles.selected().getId());
+                SwingUtilities.getWindowAncestor(open).toFront();
+                return;
+            }
         }
         Window owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
         JDialog dialog = new JDialog(owner, "Logging profiles");
@@ -248,6 +256,10 @@ public final class LoggingProfilesEditor extends JPanel {
             });
             buttons.add(openFolder);
         }
+        if (context != null && SdLoggingProfile.supported(ini)) {
+            editor.applySd.addActionListener(e -> editor.applyToSd(context));
+            buttons.add(editor.applySd);
+        }
         buttons.add(close);
         editor.remove(editor.footer);
         JPanel bottom = new JPanel(new BorderLayout());
@@ -263,6 +275,26 @@ public final class LoggingProfilesEditor extends JPanel {
         dialog.setLocationRelativeTo(owner);
         open = editor;
         dialog.setVisible(true);
+    }
+
+    void applyToSd(UIContext context) {
+        LoggingProfile profile = selected();
+        if (profile == null) {
+            return;
+        }
+        SdLoggingProfile snapshot = new SdLoggingProfile(ini, profile);
+        String message = "Use " + profile.getName() + " for onboard SD logging?\n"
+                + snapshot.estimate() + "\n\nBurn the tune to save the selection for the next MLG file.";
+        if (!confirm.test(message)) {
+            return;
+        }
+        if (context.iniFileState.getIniFileModel() != ini) {
+            messages.accept("The tune definition changed. Reopen logging profiles.");
+        } else if (context.applyTuneEdit(snapshot::apply)) {
+            footer.setText("SD selection updated in the tune. Use Burn in Tuning to save it.");
+        } else {
+            messages.accept("Open an editable tune or connect to the ECU and try again.");
+        }
     }
 
     /** Follows changes made elsewhere while shown, e.g. a profile saved from the Log Viewer. */
@@ -664,6 +696,7 @@ public final class LoggingProfilesEditor extends JPanel {
             return;
         }
         boolean custom = profile.getKind() == LoggingProfile.Kind.CUSTOM;
+        applySd.setText(profile.isFull() ? "Restore full SD logging…" : "Apply to SD logging…");
         title.setText(profile.getName());
         badge.show(profile);
         resetButton.setVisible(profile.isEdited());

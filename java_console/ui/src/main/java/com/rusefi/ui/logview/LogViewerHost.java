@@ -85,6 +85,14 @@ public final class LogViewerHost extends JPanel {
     private final HistogramSettings scatterSettings;
     private Supplier<IniFileModel> iniSupplier = () -> null;
     private LoggingProfiles loggingProfiles;
+    private Consumer<String> profileEditor;
+
+    public void setProfileEditor(Consumer<String> profileEditor) {
+        this.profileEditor = profileEditor;
+        if (current != null) {
+            current.profileEditor = profileEditor;
+        }
+    }
     private Supplier<ConfigurationImage> tuneSupplier = () -> null;
     private final TransferHandler fileDrop = new FileDropHandler();
     private Consumer<String> titleListener = name -> {
@@ -264,6 +272,7 @@ public final class LogViewerHost extends JPanel {
         current.setHistogramSettings(histogramSettings);
         current.setScatterSettings(scatterSettings);
         current.setTuneSupplier(tuneSupplier);
+        current.profileEditor = profileEditor;
         current.setLoggingProfiles(loggingProfiles);
         // the next log opens in the view the last one was left in
         String view = histogramSettings.view();
