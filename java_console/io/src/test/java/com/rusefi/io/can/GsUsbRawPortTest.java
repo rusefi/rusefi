@@ -38,6 +38,28 @@ class GsUsbRawPortTest {
     }
 
     @Test
+    void reconnectCurrentlyDeliversQueuedUsbFramesBeforeTheFreshReply() throws IOException {
+        port.open(REPLY);
+        // The adapter's receive queue outlives the handle. Both frames match the ECU filter.
+        byte[] tail = packet(-1, REPLY.getId(), 'T');
+        tail[12] = 0x23; // ISO-TP consecutive frame from the previous response
+        device.in.add(tail);
+        device.in.add(packet(-1, REPLY.getId(), 'S'));
+        port.close();
+
+        // Reconnection creates a new port, so draining only on a second open of the same object misses this.
+        try (RawCanPort reopened = new GsUsbRawPort("candleLight:test", name -> device)) {
+            reopened.open(REPLY);
+            device.in.add(packet(-1, REPLY.getId(), 'F'));
+
+            // Reproduction: after the fix only the fresh reply should be received.
+            assertArrayEquals(new byte[]{0x23, 'T'}, reopened.receive(100).get().getPayload());
+            assertArrayEquals(new byte[]{1, 'S'}, reopened.receive(100).get().getPayload());
+            assertArrayEquals(new byte[]{1, 'F'}, reopened.receive(100).get().getPayload());
+        }
+    }
+
+    @Test
     void unsupportedDevicesNeverStartAndFailedInitializationReleasesTheHandle() throws IOException {
         device.clock = 80_000_000;
         assertThrows(IOException.class, () -> port.open(REPLY));

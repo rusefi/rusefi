@@ -320,6 +320,44 @@ class PCanIoStreamTest {
     }
 
     @Test
+    void orphanConsecutiveFramesCurrentlyCostOneConnectionEachBeforeValidReply() {
+        ScriptedRawCanPort port = new ScriptedRawCanPort();
+        port.failOnExtraRead = true;
+        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+        // A fresh decoder has no active message. The tail should never reach the binary reader.
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x23, 11, 12})));
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x24, 13, 14})));
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{2, 42, 43})));
+
+        List<byte[]> received = new ArrayList<>();
+        List<String> status = new ArrayList<>();
+        // Keep the adapter queue across attempts, but give each connection a fresh decoder.
+        int attempts = 0;
+        while (received.isEmpty() && attempts < 3) {
+            attempts++;
+            List<Runnable> readers = new ArrayList<>();
+            try (PCanIoStream stream = new PCanIoStream(port, status::add, () -> readers::add, ms -> {})) {
+                stream.setInputListener(data -> {
+                    received.add(data);
+                    stream.close();
+                });
+                readers.get(0).run();
+                if (received.isEmpty()) {
+                    assertTrue(stream.isClosed());
+                    assertEquals(0, stream.getDataBuffer().getPendingCount());
+                }
+            }
+        }
+
+        assertEquals(1, received.size());
+        assertArrayEquals(new byte[]{42, 43}, received.get(0));
+        // Reproduction: after recovery is implemented the first connection should suffice.
+        assertEquals(3, attempts);
+        assertTrue(status.stream().anyMatch(line -> line.contains("Unexpected ISO-TP consecutive frame: index=3")));
+        assertTrue(status.stream().anyMatch(line -> line.contains("Unexpected ISO-TP consecutive frame: index=4")));
+    }
+
+    @Test
     void malformedIsoTpFrameClosesReaderBeforeRetryCanMixFrames() {
         ScriptedRawCanPort port = new ScriptedRawCanPort();
         port.failOnExtraRead = true;
