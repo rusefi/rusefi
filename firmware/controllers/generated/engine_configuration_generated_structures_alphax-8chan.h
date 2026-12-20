@@ -6260,7 +6260,7 @@ struct engine_configuration_s {
 	bool canSnifferIncludeBus : 1 {};
 	/**
 	offset 3632 bit 4 */
-	bool unusedBit_Fancy5 : 1 {};
+	bool useCustomSdLoggingProfile : 1 {};
 	/**
 	offset 3632 bit 5 */
 	bool unusedBit_Fancy6 : 1 {};
@@ -10106,8 +10106,16 @@ struct persistent_config_s {
 	 * offset 17736
 	 */
 	float vvtAdvDutyExhaust[VVT_ADV_OILP_SIZE] = {};
+	/**
+	 * offset 17760
+	 */
+	uint8_t sdLoggingFieldMask[SD_LOGGING_FIELD_MASK_SIZE] = {};
+	/**
+	 * offset 18016
+	 */
+	uint32_t sdLoggingSchemaId;
 };
-static_assert(sizeof(persistent_config_s) == 17760);
+static_assert(sizeof(persistent_config_s) == 18020);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition-all.jar based on (unknown script) integration/rusefi_config.txt

@@ -1384,6 +1384,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x9581875B, // nitrousDeactivationRpmWindow
 		[]() -> float { return engineConfiguration->nitrousDeactivationRpmWindow; },
 		[](float value) { engineConfiguration->nitrousDeactivationRpmWindow = static_cast<uint16_t>(value); } },
+	{ 0x95F54841, // sdLoggingSchemaId
+		[]() -> float { return config->sdLoggingSchemaId; },
+		[](float value) { config->sdLoggingSchemaId = static_cast<uint32_t>(value); } },
 	{ 0x9669D4E9, // isAlternatorControlEnabled
 		[]() -> float { return engineConfiguration->isAlternatorControlEnabled; },
 		[](float value) { engineConfiguration->isAlternatorControlEnabled = value != 0; } },
@@ -2221,6 +2224,9 @@ const ConfigParameter allParameters[] = {
 	{ 0xE4552AA0, // idleRpmPid.dFactor
 		[]() -> float { return engineConfiguration->idleRpmPid.dFactor; },
 		[](float value) { engineConfiguration->idleRpmPid.dFactor = value; } },
+	{ 0xE5124CFC, // useCustomSdLoggingProfile
+		[]() -> float { return engineConfiguration->useCustomSdLoggingProfile; },
+		[](float value) { engineConfiguration->useCustomSdLoggingProfile = value != 0; } },
 	{ 0xE5F1E90D, // secondaryFpTpsHysteresis
 		[]() -> float { return engineConfiguration->secondaryFpTpsHysteresis; },
 		[](float value) { engineConfiguration->secondaryFpTpsHysteresis = static_cast<uint8_t>(value); } },

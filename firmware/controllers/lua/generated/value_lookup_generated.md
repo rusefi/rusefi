@@ -1957,6 +1957,9 @@ By default the idle solenoid is switched off whenever the engine is not turning,
 ### canSnifferIncludeBus
 Include CAN bus in trace using Elmue SLCAN prefixes (CAN1: none, CAN2: &, CAN3: $). Disable for standard SLCAN clients such as SavvyCAN or slcand. Reconnect the sniffer after changing this setting.
 
+### useCustomSdLoggingProfile
+
+
 ### gearDetectionUseOutputShaftSpeed
 Driveshaft reference for gear detection. Main Vehicle Speed uses wheel revolutions/km and final drive ratio. Output Shaft Speed reads shaft RPM directly and requires an OSS provider.
 
@@ -2465,5 +2468,8 @@ Release relief at or below target plus this value. Set below the engagement thre
 
 
 ### wizardVeTable
+
+
+### sdLoggingSchemaId
 
 
