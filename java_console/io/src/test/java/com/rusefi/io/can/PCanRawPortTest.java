@@ -174,6 +174,8 @@ class PCanRawPortTest {
             () -> port.open(new CanAddress(0x107e1, true)));
 
         assertTrue(failure.getMessage().contains("initialize channel"));
+        assertTrue(failure.getMessage().contains("PCAN_ERROR_INITIALIZE"));
+        assertTrue(failure.getMessage().contains("PEAK driver"));
         assertEquals(0, api.setValueCalls);
         assertEquals(0, api.uninitializeCalls);
     }

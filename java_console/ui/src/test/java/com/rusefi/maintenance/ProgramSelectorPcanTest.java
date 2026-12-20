@@ -61,17 +61,22 @@ class ProgramSelectorPcanTest {
     }
 
     @Test
-    void candleLightCannotSwitchOrFlashEvenWithAnAttachedPcan() throws Exception {
+    void candleLightUpdatesOnlyTheConnectedDeviceEvenWithAnAttachedPcan() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             PortResult candle = new PortResult("candleLight:demo", SerialPortType.Ecu);
             for (boolean pcan : new boolean[]{false, true}) {
                 AvailableHardware hardware = new AvailableHardware(Collections.singletonList(candle), false, false, pcan);
                 ProgramSelector selector = newSelector(contextFor(hardware), new JComboBox<>(new PortResult[]{candle}));
                 selector.setLinkManager(liveLink(candle.port));
-                assertNull(ProgramSelector.resolveNormalFlashPort(candle, true, candle.port, hardware.getKnownPorts(), true));
-                List<String> labels = menuLabels(selector.apply(hardware, false, false, "proteus_f7", "proteus_f7"));
+                assertTrue(candle == ProgramSelector.resolveNormalFlashPort(
+                    candle, true, candle.port, hardware.getKnownPorts(), true));
+                assertTrue(UpdateMode.OPENBLT_AUTO == ProgramSelector.mainButtonModeFor(candle, true, false));
+                assertNull(ProgramSelector.resolveNormalFlashPort(candle, true, LinkManager.PCAN, hardware.getKnownPorts(), true));
+                assertNull(ProgramSelector.resolveNormalFlashPort(candle, true, "candleLight:other", hardware.getKnownPorts(), true));
+                assertNull(ProgramSelector.resolveNormalFlashPort(candle, true, candle.port, hardware.getKnownPorts(), false));
+                List<String> labels = menuLabels(selector.apply(hardware, false, true, "gpec2a", "gpec2a"));
                 assertFalse(labels.contains(UpdateMode.OPENBLT_CAN.displayText), labels.toString());
-                assertFalse(labels.contains(UpdateMode.OPENBLT_SWITCH.displayText), labels.toString());
+                assertTrue(labels.contains(UpdateMode.OPENBLT_SWITCH.displayText), labels.toString());
                 assertFalse(labels.contains(UpdateMode.OPENBLT_MANUAL.displayText), labels.toString());
             }
         });

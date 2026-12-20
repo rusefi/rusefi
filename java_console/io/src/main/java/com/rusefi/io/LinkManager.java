@@ -737,9 +737,10 @@ public class LinkManager implements Closeable {
         return isNativeCanPort(port) || isSlcanPort(port);
     }
 
-    /** Only qualified programming transports, independent of tuning support. */
+    /** WinUSB must reopen the exact device that answered the tuning connection. */
     public static boolean isAutomaticOpenBltCanPort(String port) {
-        return isPcanPort(port) || isSocketCan(port);
+        return isPcanPort(port) || isSocketCan(port)
+            || (isCandleLightPort(port) && !CANDLE_LIGHT.equals(port));
     }
 
     public static boolean isSlcanPort(String port) {

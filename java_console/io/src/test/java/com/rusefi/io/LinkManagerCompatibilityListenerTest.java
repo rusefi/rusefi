@@ -19,12 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class LinkManagerCompatibilityListenerTest {
     @Test
-    void candleLightReconnectsAsNativeCanButIsNotAProgrammingPort() {
+    void candleLightFirmwareHandoffRequiresADeviceInstance() {
         String port = "candleLight:demo";
         assertTrue(LinkManager.isNativeCanPort(port));
         assertTrue(LinkManager.isSpecialNotSerial(port));
         assertTrue(LinkManager.isPortAvailableForReconnect(port, Collections.emptySet()));
-        assertFalse(LinkManager.isAutomaticOpenBltCanPort(port));
+        assertTrue(LinkManager.isAutomaticOpenBltCanPort(port));
+        assertFalse(LinkManager.isAutomaticOpenBltCanPort(LinkManager.CANDLE_LIGHT));
+        assertFalse(LinkManager.isAutomaticOpenBltCanPort("candleLight:"));
         assertFalse(LinkManager.isAutomaticOpenBltCanPort("SLCAN:COM7"));
         assertTrue(LinkManager.isAutomaticOpenBltCanPort("PCAN:PCAN_USBBUS2"));
         assertTrue(LinkManager.isAutomaticOpenBltCanPort("SocketCAN:can1"));

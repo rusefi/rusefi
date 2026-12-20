@@ -218,7 +218,7 @@ public class FirmwareFlashEligibilityTest {
     @Test
     public void directAutomaticApisRejectBeforeHardwareAccess() throws IOException {
         withProviders(RejectingPolicy.class.getName(), () -> {
-            for (String port : new String[]{"TEST_SERIAL_PORT", LinkManager.SOCKET_CAN, LinkManager.PCAN}) {
+            for (String port : new String[]{"TEST_SERIAL_PORT", LinkManager.SOCKET_CAN, LinkManager.PCAN, "candleLight:demo"}) {
                 LinkManager lm = mock(LinkManager.class);
                 BinaryProtocol bp = mock(BinaryProtocol.class);
                 bp.signature = "running signature";

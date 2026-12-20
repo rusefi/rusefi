@@ -42,14 +42,23 @@ public class PCanIoStream extends AbstractIoStream {
     // Reader-thread only. A sequence error must never leave a prefix in the binary protocol.
     private final ByteArrayOutputStream response = new ByteArrayOutputStream();
     private final IsoTpCanDecoder canDecoder = new IsoTpCanDecoder() {
+        private byte[] flowControl;
+
         @Override
         protected void onTpFirstFrame() {
-            sendCanPacket(DefaultFlowControl.configuredFlowControl());
+            // Keep the decoder's block counter and every CTS in this reply in sync.
+            flowControl = DefaultFlowControl.configuredFlowControl(can instanceof GsUsbRawPort);
+            sendCanPacket(flowControl);
+        }
+
+        @Override
+        protected void onTpBlockBoundary() {
+            sendCanPacket(flowControl);
         }
 
         @Override
         protected int flowControlBlockSize() {
-            return DefaultFlowControl.configuredBlockSize();
+            return Byte.toUnsignedInt(flowControl[1]);
         }
 
         @Override

@@ -103,6 +103,73 @@ class GsUsbRawPortTest {
     }
 
     @Test
+    void openBltUsesExtendedFramesAndIgnoresEchoesAndOtherDevices() throws IOException {
+        CanAddress response = new CanAddress(0x107E1, true);
+        try (RawCanPort opened = port) {
+            opened.open(response);
+            opened.send(new ClassicCanFrame(new CanAddress(0x10667, true), new byte[]{(byte) 0xff, 0}));
+            assertEquals(0x80010667, le(device.sent).getInt(4));
+            assertEquals(2, device.sent[8]);
+            assertEquals((byte) 0xff, device.sent[12]);
+            device.in.add(packet(0, 0x800107E1, 'E'));
+            device.in.add(packet(-1, 0x800107E2, 'H'));
+            byte[] reply = packet(-1, 0x800107E1, ' ');
+            reply[12] = (byte) 0xff;
+            reply[13] = 0;
+            device.in.add(reply);
+            assertEquals(new ClassicCanFrame(response, new byte[]{(byte) 0xff, 0}), opened.receive(100).get());
+        }
+    }
+
+    @Test
+    void largeTuningReplyRequestsEightFrameBlocksAcrossSequenceWrap() throws IOException {
+        // 1024 output bytes plus the binary protocol envelope. Exercise sequence wrap.
+        int id = VariableRegistryValues.CAN_ECU_SERIAL_TX_ID;
+        byte[] expected = new byte[1030];
+        for (int i = 0; i < expected.length; i++) {
+            expected[i] = (byte) i;
+        }
+        port.open(new CanAddress(id, false));
+        List<Runnable> readers = new ArrayList<>();
+        List<byte[]> received = new ArrayList<>();
+        try (PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID, () -> readers::add, ms -> {
+            fail("Ran out of frames before completing the reply");
+        })) {
+            stream.setInputListener(reply -> {
+                received.add(reply);
+                stream.close();
+            });
+            int sequence = 0;
+            for (int offset = 0; offset < expected.length; sequence++) {
+                byte[] frame = packet(-1, id, ' ');
+                int header = offset == 0 ? 2 : 1;
+                int count = Math.min(8 - header, expected.length - offset);
+                frame[8] = (byte) (header + count);
+                if (offset == 0) {
+                    frame[12] = (byte) (0x10 | (expected.length >> 8));
+                    frame[13] = (byte) expected.length;
+                } else {
+                    frame[12] = (byte) (0x20 | (sequence & 15));
+                }
+                System.arraycopy(expected, offset, frame, 12 + header, count);
+                offset += count;
+                device.in.add(frame);
+            }
+            readers.get(0).run();
+            assertEquals(1, received.size());
+            assertArrayEquals(expected, received.get(0));
+            // 1024 remaining bytes require 147 consecutive frames in 19 blocks.
+            assertEquals(19, device.writes.size());
+            for (int i = 0; i < device.writes.size(); i++) {
+                byte[] cts = device.writes.get(i);
+                assertEquals(147 - i * 8, device.queuedAtWrite.get(i).intValue());
+                assertEquals(VariableRegistryValues.CAN_ECU_SERIAL_RX_ID, le(cts).getInt(4));
+                assertArrayEquals(new byte[]{0x30, 8, 0, 0, 0, 0, 0, 0}, Arrays.copyOfRange(cts, 12, 20));
+            }
+        }
+    }
+
+    @Test
     void acceptsExtendedAnnouncementsAndFailsOnCorruptOrLostFrames() throws IOException {
         port.acceptAlso(CanTuningAnnouncement.ADDRESS);
         try (RawCanPort opened = port) {
@@ -168,6 +235,8 @@ class GsUsbRawPortTest {
         int failRequest = -1;
         int closes;
         byte[] sent;
+        final List<byte[]> writes = new ArrayList<>();
+        final List<Integer> queuedAtWrite = new ArrayList<>();
 
         @Override
         public void control(int request, boolean input, byte[] data) throws IOException {
@@ -217,6 +286,8 @@ class GsUsbRawPortTest {
         @Override
         public void write(byte[] frame) {
             sent = frame;
+            writes.add(frame);
+            queuedAtWrite.add(in.size());
         }
 
         @Override

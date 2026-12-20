@@ -1151,8 +1151,8 @@ public class ProgramSelector {
             }
         }
 
-        // A live CAN ECU (PCAN/SocketCAN) can be commanded into OpenBLT just like a serial one;
-        // the flash itself then goes through the CAN flasher (OPENBLT_CAN), not the serial manual job.
+        // Automatic CAN updates switch and flash on the same live adapter.
+        // The separate manual OPENBLT_CAN action always targets PCAN.
         if (hasSerialPorts || isCanEcu(selectedPort)) {
             addMenuItem(popupMenu, OPENBLT_SWITCH);
         }

@@ -60,9 +60,10 @@ suffix. The startup chooser counts responding endpoints just as it does for seri
 On Windows, keep PCAN detection local to the PEAK backend. candleLight uses
 the firmware's WinUSB device interface GUID and interface 0, not a COM port.
 The device instance suffix keeps the probe, live connection and TCP proxy
-on the same endpoint. `PCanIoStream` also wraps non-PEAK `RawCanPort` devices;
-neither its class nor `isNativeCanPort` implies OpenBLT support. Check
-`isAutomaticOpenBltCanPort` for programming eligibility.
+on the same endpoint. Automatic OpenBLT handoff requires the full
+`candleLight:<device>` name and an exact match with the live connection.
+The manual PCAN action targets PEAK hardware and stays hidden when candleLight
+is selected. Check `isAutomaticOpenBltCanPort` for programming eligibility.
 
 On candleLight, closing and reopening a WinUSB handle can leave old CAN frames
 queued. Drain USB IN with a bounded timeout while channel zero is stopped, before
@@ -328,8 +329,9 @@ The reverse direction is negotiated independently. Console advertises
 `isotp_flow_control_block_size` (BS) when an ECU-to-Console response starts. A
 nonzero BS makes Console send another clear-to-send after each complete block;
 firmware honors both that limit and standard millisecond or 100-microsecond STmin
-encodings. The defaults remain BS 0 and STmin 0, allowing an unpaced response to
-finish without another flow-control frame. `isotp_flow_control_timeout_ms` controls
+encodings. Windows candleLight uses BS 8 when the bundled BS is zero to limit
+the number of frames queued during WinUSB reads. Explicit JVM overrides take
+precedence, including zero. Other transports default to BS 0 and STmin 0. `isotp_flow_control_timeout_ms` controls
 how long Console waits for the first ECU clear-to-send on segmented requests and is
 independent of the overall binary-protocol timeout.
 

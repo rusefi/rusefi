@@ -8,7 +8,16 @@ public class DefaultFlowControl {
     public static final byte[] FLOW_CONTROL = {0x30, 0, 0, 0, 0, 0, 0, 0};
 
     public static byte[] configuredFlowControl() {
-        int blockSize = configuredByte(BLOCK_SIZE_PROPERTY, 0xff);
+        return configuredFlowControl(false);
+    }
+
+    public static byte[] configuredFlowControl(boolean candleLight) {
+        int blockSize = configuredBlockSize();
+        // WinUSB reads one Classic CAN packet per transfer. Bound bursts on long replies
+        // while preserving a board-specific block size or explicit JVM override.
+        if (candleLight && blockSize == 0 && System.getProperty(BLOCK_SIZE_PROPERTY) == null) {
+            blockSize = 8;
+        }
         int milliseconds = configuredByte(SEPARATION_TIME_PROPERTY, 0x7f);
         return new byte[]{0x30, (byte) blockSize, (byte) milliseconds, 0, 0, 0, 0, 0};
     }

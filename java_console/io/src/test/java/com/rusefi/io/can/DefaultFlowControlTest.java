@@ -45,6 +45,23 @@ class DefaultFlowControlTest {
     }
 
     @Test
+    void candleLightHonorsBoardPacingAndExplicitUnlimitedOverride() {
+        withFlowControl("4", "2", () -> assertArrayEquals(
+            new byte[]{0x30, 4, 2, 0, 0, 0, 0, 0}, DefaultFlowControl.configuredFlowControl(true)));
+        String old = System.setProperty(BLOCK_SIZE, "0");
+        try {
+            withFlowControl("4", "0", () -> assertArrayEquals(
+                DefaultFlowControl.FLOW_CONTROL, DefaultFlowControl.configuredFlowControl(true)));
+        } finally {
+            if (old == null) {
+                System.clearProperty(BLOCK_SIZE);
+            } else {
+                System.setProperty(BLOCK_SIZE, old);
+            }
+        }
+    }
+
+    @Test
     void defaultRemainsUnpaced() {
         withFlowControl(null, null, () -> assertArrayEquals(
                 DefaultFlowControl.FLOW_CONTROL,

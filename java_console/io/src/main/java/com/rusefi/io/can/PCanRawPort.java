@@ -98,7 +98,12 @@ public class PCanRawPort implements RawCanPort {
                     if (!newApi.initializeApi()) {
                         throw new IOException("Unable to initialize PCAN API");
                     }
-                    requireOk("initialize channel", newApi.initialize(channel, PCanHelper.get500kBaudrate()));
+                    TPCANStatus initialized = newApi.initialize(channel, PCanHelper.get500kBaudrate());
+                    if (initialized == TPCANStatus.PCAN_ERROR_INITIALIZE) {
+                        throw new IOException("PCAN initialize channel failed: " + initialized
+                            + ". Check the PEAK driver and close other CAN tools using " + channel + ".");
+                    }
+                    requireOk("initialize channel", initialized);
                     channelInitialized = true;
                     // Native ID filtering dropped ECU replies on Windows; filter in receive() instead.
                     requireOk("configure receive filter", newApi.setValue(
