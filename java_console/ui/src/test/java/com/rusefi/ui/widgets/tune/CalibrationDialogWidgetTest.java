@@ -293,12 +293,10 @@ public class CalibrationDialogWidgetTest {
      * <code>field = "Label", constant, { enabledExpression }, { visibleExpression }</code>: the
      * conditions are positional, and a field whose visible condition is false is "not just
      * disabled, but no longer visible". The trigger dialog uses <code>1, {condition}</code> so
-     * only one of the cam and crank rows of the same pin is shown.
-     * todo: this asserts the current behavior, where the only braced condition becomes the enable
-     * condition, so both rows stay on screen and the unwanted one is merely greyed out.
+     * only one of the cam and crank rows of the same pin is shown, and that one stays editable.
      */
     @Test
-    public void camAndCrankRowsAreBothShownAndOneIsDisabled() throws Throwable {
+    public void onlyOneOfCamAndCrankRowsIsShown() throws Throwable {
         String text = "[Constants]\npage = 1\n"
             + "twoStroke = bits, U08, 0, [0:0], \"Four Stroke\", \"Two Stroke\"\n"
             + "triggerInputPins1 = bits, U08, 1, [0:1], \"NONE\", \"PA1\", \"PA2\", \"PA3\"\n"
@@ -310,8 +308,8 @@ public class CalibrationDialogWidgetTest {
             "camCrank.ini", mock(IniFileMetaInfo.class));
         DialogModel dialog = ini.getDialogs().get("triggerInputs");
         DialogModel.Field camField = dialog.getFields().get(0);
-        assertEquals("{twoStroke == 1}", camField.getEnableExpression());
-        assertNull(camField.getVisibleExpression());
+        assertNull(camField.getEnableExpression());
+        assertEquals("{twoStroke == 1}", camField.getVisibleExpression());
 
         SwingUtilities.invokeAndWait(() -> {
             for (int twoStroke = 0; twoStroke <= 1; twoStroke++) {
@@ -323,10 +321,10 @@ public class CalibrationDialogWidgetTest {
                     assertEquals(2, content.getComponentCount());
                     JPanel camRow = (JPanel) content.getComponent(0);
                     JPanel crankRow = (JPanel) content.getComponent(1);
-                    assertTrue(camRow.isVisible(), "todo: hidden on a four stroke");
-                    assertTrue(crankRow.isVisible(), "todo: hidden on a two stroke");
-                    assertEquals(twoStroke == 1, getComboBoxFromRow(camRow).isEnabled());
-                    assertEquals(twoStroke == 0, getComboBoxFromRow(crankRow).isEnabled());
+                    assertEquals(twoStroke == 1, camRow.isVisible());
+                    assertEquals(twoStroke == 0, crankRow.isVisible());
+                    assertTrue(getComboBoxFromRow(camRow).isEnabled());
+                    assertTrue(getComboBoxFromRow(crankRow).isEnabled());
                 } finally {
                     widget.destroy();
                 }

@@ -102,7 +102,11 @@ class TriggerPageWidthTest {
 
         void assertNoFlatEditor(Container c) {
             for (Component child : c.getComponents()) {
-                if ((child instanceof JComboBox || child instanceof JTextField) && child.isVisible()) {
+                if (!child.isVisible()) {
+                    // a hidden row, such as the cam twin of the crank sensor row, gets no room at all
+                    continue;
+                }
+                if (child instanceof JComboBox || child instanceof JTextField) {
                     assertTrue(child.getHeight() >= 20, "a wrapped row keeps its editor's height: " + child);
                 }
                 if (child instanceof Container) {

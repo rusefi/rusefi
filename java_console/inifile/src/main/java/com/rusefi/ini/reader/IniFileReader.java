@@ -704,19 +704,10 @@ public class IniFileReader {
             key = uiFieldName;
         }
 
-        // Scan remaining tokens for {…} expressions
-        String enableExpression = null;
-        String visibleExpression = null;
-        for (String token : list) {
-            if (PanelModel.isExpression(token)) {
-                if (enableExpression == null) {
-                    enableExpression = token;
-                } else {
-                    visibleExpression = token;
-                    break;
-                }
-            }
-        }
+        // The conditions are positional: enable, then visible. A placeholder such as a bare "1"
+        // holds the enable position open and means "always enabled".
+        String enableExpression = expressionAt(list, 0);
+        String visibleExpression = expressionAt(list, 1);
 
         if (runtimeValue) {
             // Runtime channels are read-only and must not enter the editable constants list.
@@ -727,6 +718,14 @@ public class IniFileReader {
             registerUiField(key, uiFieldName, enableExpression, visibleExpression);
         }
         log.debug("IniFileModel: Field label=[" + uiFieldName + "] : key=[" + key + "]");
+    }
+
+    private static String expressionAt(List<String> tokens, int index) {
+        if (index >= tokens.size()) {
+            return null;
+        }
+        String token = tokens.get(index);
+        return PanelModel.isExpression(token) ? token : null;
     }
 
     private void registerUiField(String key, String uiFieldName, String enableExpression, String visibleExpression) {
