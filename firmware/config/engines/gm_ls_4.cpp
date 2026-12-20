@@ -138,7 +138,7 @@ void setGmLs4() {
   engineConfiguration->wwaeBeta = 0;
 
 	engineConfiguration->cylindersCount = 8;
-	setLeftRightBanksNeedBetterName();
+	setOddEvenCylinderBanks();
 	engineConfiguration->firingOrder = FO_1_8_7_2_6_5_4_3;
 	engineConfiguration->displacement = 6.2f;
 	engineConfiguration->map.sensor.type = MT_GM_1_BAR;

@@ -54,7 +54,7 @@ void setSubaruEG33Defaults() {
 	engineConfiguration->trigger.type = trigger_type_e::TT_SUBARU_SVX;
 
 	engineConfiguration->cylindersCount = 6;
-	setLeftRightBanksNeedBetterName();
+	setOddEvenCylinderBanks();
 	engineConfiguration->firingOrder = FO_1_6_3_2_5_4;
 
 	engineConfiguration->ignitionMode = IM_INDIVIDUAL_COILS;

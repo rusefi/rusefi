@@ -4,7 +4,7 @@
 
 #pragma once
 
-void setLeftRightBanksNeedBetterName();
+void setOddEvenCylinderBanks();
 void setDefaultBaseEngine();
 void setDefaultFuel();
 void setDefaultIgnition();

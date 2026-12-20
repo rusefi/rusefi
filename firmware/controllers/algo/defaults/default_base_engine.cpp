@@ -95,7 +95,7 @@ void setGDIFueling() {
 }
 
 /* Cylinder to bank mapping */
-void setLeftRightBanksNeedBetterName() {
+void setOddEvenCylinderBanks() {
     for (size_t i = 0; i < engineConfiguration->cylindersCount; i++) {
       // zero-based index
 	    engineConfiguration->cylinderBankSelect[i] = i % 2;
@@ -348,7 +348,7 @@ void setDefaultBaseEngine() {
   engineConfiguration->isTuningDetectorEnabled = true;
 
   for (size_t i = 0; i < engineConfiguration->cylindersCount; i++) {
-    // one knock sensor by default. See also 'setLeftRightBanksNeedBetterName()'
+    // one knock sensor by default. See also 'setOddEvenCylinderBanks()'
     // zero-based index
     engineConfiguration->cylinderBankSelect[i] = 0;
   }
