@@ -1081,3 +1081,84 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<live_data_rotational_idle_s&>(engine->rotationalIdleController)), 0, 5, "Rot Idle: tps too high", ""},
 #endif
 };
+static_assert(1032 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
+static constexpr uint32_t sdLoggingSchemaId = 285095999;
+static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
+{0, 32},
+{UINT16_MAX, 1},
+{33, 438},
+{487, 58},
+{643, 128},
+{934, 3},
+{1001, 31},
+#if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
+{591, 14},
+#endif
+#if EFI_ENGINE_CONTROL
+{471, 16},
+{545, 3},
+{850, 2},
+{971, 7},
+{990, 1},
+#endif
+#if EFI_ENGINE_CONTROL && EFI_BOOST_CONTROL
+{605, 19},
+#endif
+#if EFI_ENGINE_CONTROL && EFI_LAUNCH_CONTROL
+{635, 8},
+#endif
+#if EFI_ENGINE_CONTROL && EFI_MISFIRE_DETECTION
+{854, 8},
+#endif
+#if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
+{943, 3},
+#endif
+#if EFI_HPFP && EFI_ENGINE_CONTROL
+{548, 14},
+#endif
+#if EFI_IDLE_CONTROL
+{852, 2},
+{862, 30},
+#endif
+#if EFI_LAUNCH_CONTROL
+{566, 25},
+{991, 10},
+#endif
+#if EFI_LTFT_CONTROL
+{958, 13},
+#endif
+#if EFI_PROD_CODE && (BOARD_ADS7128_COUNT > 0)
+{950, 8},
+#endif
+#if EFI_PROD_CODE && (BOARD_MC33810_COUNT > 0)
+{946, 4},
+#endif
+#if EFI_PROD_CODE && EFI_ELECTRONIC_THROTTLE_BODY && FULL_SD_LOGS
+{892, 42},
+#endif
+#if EFI_PROD_CODE && EFI_IDLE_CONTROL
+{562, 4},
+#endif
+#if EFI_SENT_SUPPORT
+{937, 3},
+#endif
+#if EFI_SHAFT_POSITION_INPUT
+{771, 25},
+{846, 4},
+#endif
+#if EFI_SHAFT_POSITION_INPUT && FULL_SD_LOGS
+{796, 50},
+#endif
+#if EFI_VVT_PID
+{940, 3},
+#endif
+#if FULL_SD_LOGS
+{624, 11},
+#endif
+#if MODULE_VVL_CONTROLLER
+{978, 6},
+#endif
+#if ROTATIONAL_IDLE_CONTROLLER
+{984, 6},
+#endif
+};
