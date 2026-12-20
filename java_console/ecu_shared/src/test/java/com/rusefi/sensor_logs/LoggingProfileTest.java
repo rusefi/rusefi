@@ -1,8 +1,10 @@
 package com.rusefi.sensor_logs;
 
+import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.ini.reader.IniFileReaderUtil;
+import com.rusefi.tune.xml.Msq;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,6 +69,44 @@ class LoggingProfileTest {
 
     private List<String> recorded(LoggingProfile profile) {
         return labels(profile.select(SensorLogger.getOutputChannels(ini), ini));
+    }
+
+    @Test
+    void sdProfileUsesGeneratedBitsAndPreservesOtherTuneSettings() throws Exception {
+        assertFalse(SdLoggingProfile.supported(ini));
+        Path file = tempDir.resolve("sd.ini");
+        Files.writeString(file, INI.replace("pageSize = 0", "pageSize = 12")
+                .replace("[OutputChannels]", "page = 1\n"
+                        + "sdLoggingFieldMask = array, U08, 0, [2], \"\", 1, 0, 0, 255, 0\n"
+                        + "sdLoggingSchemaId = scalar, U32, 4, \"\", 1, 0, 0, 2147483647, 0\n"
+                        + "useCustomSdLoggingProfile = bits, U08, 8, [4:4], \"Full\", \"Selected fields\"\n"
+                        + "[OutputChannels]\n#define sdLogChannels0=\"RPMValue\", \"idleTarget\", \"coolant\", "
+                        + "\"VBatt\", \"currentIdlePosition\", \"totalTriggerErrorCounter\", \"boostDuty\", "
+                        + "\"reserved\", \"MAPValue\""));
+        ini = IniFileReaderUtil.readIniFile(file.toString());
+        assertTrue(SdLoggingProfile.supported(ini));
+        ConfigurationImage image = new ConfigurationImage(12, ini.getByteOrder());
+        image.getContent()[8] = 4;
+        LoggingProfiles profiles = new LoggingProfiles(new Node(), null);
+        LoggingProfile profile = profiles.create("Short");
+        profile.add("mapvalue");
+        profile.add("missing");
+        SdLoggingProfile sd = new SdLoggingProfile(ini, profile);
+        sd.apply(image);
+        assertEquals(1, image.getContent()[0]);
+        assertEquals(1, image.getContent()[1]);
+        assertEquals(20, image.getContent()[8]);
+        assertTrue(sd.estimate().contains("13 bytes"));
+        assertTrue(sd.estimate().contains("missing"));
+        assertEquals(1999661653, image.getByteBuffer(4, 4).getInt());
+        ConfigurationImage restored = Msq.valueOf(image, image.getSize(), "test", ini).asImage(ini);
+        assertEquals(1, restored.getContent()[1]);
+        assertEquals(image.getByteBuffer(4, 4).getInt(), restored.getByteBuffer(4, 4).getInt());
+        assertEquals(16, restored.getContent()[8] & 16);
+        new SdLoggingProfile(ini, profiles.get(LoggingProfile.FULL_ID)).apply(image);
+        assertEquals(4, image.getContent()[8]);
+        assertEquals(0, image.getContent()[0]);
+        assertEquals(0, image.getByteBuffer(4, 4).getInt());
     }
 
     @Test

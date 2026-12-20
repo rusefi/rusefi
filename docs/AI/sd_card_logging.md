@@ -130,6 +130,15 @@ loggers runs, chosen by `engineConfiguration->sdTriggerLog`:
 - `MLG::resetFileLogging()` must be called per new file so the header is written
   again and the rolling counter restarts.
 
+### SD profile encoding in Java
+
+[tag:sd_logging_profile] For INIs with the profile fields and channel lists,
+`SdLoggingProfile` reads `sdLogChannels0`, `sdLogChannels32`, etc. in order.
+Unavailable channels retain their positions so the remaining mask bits stay
+aligned. The schema ID uses the low 31 bits of CRC32 over all ordered names
+joined by LF in UTF-8 without a trailing LF. This keeps the ID in the signed
+integer range used by tune tools.
+
 ### Validating .mlg data
 
 Use the file's descriptors, not fixed field counts, offsets, or TunerStudio channel
