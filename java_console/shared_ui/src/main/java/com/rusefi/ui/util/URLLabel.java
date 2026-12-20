@@ -79,10 +79,14 @@ public class URLLabel extends JLabel {
     }
 
     public void setText(String text, boolean ul) {
-        String link = ul ? "<u>" + text + "</u>" : text;
-        super.setText("<html><span style=\"color: " + linkColor() + ";\">" +
-                link + "</span></html>");
+        super.setText(linkHtml(text, ul));
         this.text = text;
+    }
+
+    /** Label HTML that draws {@code text} as a link in the theme's link colour. */
+    static String linkHtml(String text, boolean underlined) {
+        String link = underlined ? "<u>" + text + "</u>" : text;
+        return "<html><span style=\"color: " + linkColor() + ";\">" + link + "</span></html>";
     }
 
     /** The console theme's link colour [tag:console_theme], or the classic dark blue without that theme. */

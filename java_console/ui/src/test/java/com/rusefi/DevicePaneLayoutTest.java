@@ -4,6 +4,7 @@ import com.rusefi.ui.UIContext;
 import com.rusefi.ui.basic.SingleAsyncJobExecutor;
 import com.rusefi.ui.basic.StatusPanelWithProgressBar;
 import com.rusefi.ui.basic.FirmwareStatusSummaryPanel;
+import com.rusefi.ui.util.ActionLinkLabel;
 import com.rusefi.ui.basic.FirmwareUpdateCard;
 import com.rusefi.ui.basic.SoftwareUpdateCoordinator;
 import com.rusefi.ui.basic.StartupUpdateActions;
@@ -1296,6 +1297,63 @@ class DevicePaneLayoutTest {
         protocol.signature = null;
         SwingUtilities.invokeAndWait(() -> pane[0].render(SessionState.DISCONNECTED, null));
         assertSummaryAndAction("Not connected", "—", "Update ECU firmware", pane[0]);
+    }
+
+    @Test
+    void copyStatusLinkCopiesConnectionVersionsAndActionState() throws Throwable {
+        UIContext uiContext = new UIContext();
+        BinaryProtocol protocol = mock(BinaryProtocol.class);
+        protocol.signature = "rusEFI master.2026.11.13.test_board.123456";
+        uiContext.getLinkManager().setBinaryProtocolForTests(protocol);
+        DevicePane[] pane = new DevicePane[1];
+        String[] copied = new String[1];
+        SwingUtilities.invokeAndWait(() -> {
+            pane[0] = createPane(uiContext);
+            pane[0].render(SessionState.CONNECTED, null);
+            copied[0] = clickCopyStatus(pane[0]);
+        });
+        String connected = copied[0];
+        assertTrue(connected.contains("Connection: connected"), connected);
+        assertTrue(connected.contains("ECU: test_board"), connected);
+        assertTrue(connected.contains("Branch: Dev"), connected);
+        assertTrue(connected.contains("Installed firmware: 2026.11.13"), connected);
+        assertTrue(connected.contains("Signature: rusEFI master.2026.11.13.test_board.123456"), connected);
+        assertTrue(connected.contains("Main action: Update ECU · Dev — "), connected);
+        assertTrue(connected.contains("Keep my current tune: on, "), connected);
+        assertTrue(connected.contains("COM4"), connected);
+        assertTrue(connected.contains("Tuner version: " + UiVersion.CONSOLE_VERSION), connected);
+
+        protocol.signature = null;
+        SwingUtilities.invokeAndWait(() -> {
+            pane[0].render(SessionState.DISCONNECTED, null);
+            copied[0] = clickCopyStatus(pane[0]);
+        });
+        String disconnected = copied[0];
+        assertTrue(disconnected.contains("Connection: not connected"), disconnected);
+        assertTrue(disconnected.contains("ECU: Not connected"), disconnected);
+        assertTrue(disconnected.contains("Signature: —"), disconnected);
+        assertTrue(disconnected.contains("Main action: Update ECU firmware — "), disconnected);
+    }
+
+    /** Clicks the link under the main firmware button and returns what it put on the clipboard. */
+    private static String clickCopyStatus(DevicePane pane) {
+        List<Component> all = UiUtils.getAllComponents((JComponent) pane.getContent());
+        FirmwareStatusSummaryPanel summary = (FirmwareStatusSummaryPanel) all.stream()
+            .filter(c -> c instanceof FirmwareStatusSummaryPanel).findFirst().orElseThrow(AssertionError::new);
+        ActionLinkLabel link = (ActionLinkLabel) all.stream().filter(c -> c instanceof ActionLinkLabel
+            && FirmwareStatusSummaryPanel.COPY_STATUS.equals(((ActionLinkLabel) c).getLinkText()))
+            .findFirst().orElseThrow(AssertionError::new);
+        JSplitButton update = (JSplitButton) all.stream().filter(c -> c instanceof JSplitButton)
+            .findFirst().orElseThrow(AssertionError::new);
+        List<Component> rows = List.of(summary.getComponents());
+        Component actions = rows.stream().filter(row -> SwingUtilities.isDescendingFrom(update, row))
+            .findFirst().orElseThrow(AssertionError::new);
+        assertEquals(rows.indexOf(actions) + 1, rows.indexOf(link),
+            "the link sits right under the firmware action controls");
+        String[] copied = new String[1];
+        summary.setClipboardForTests(text -> copied[0] = text);
+        link.click();
+        return copied[0];
     }
 
     @Test

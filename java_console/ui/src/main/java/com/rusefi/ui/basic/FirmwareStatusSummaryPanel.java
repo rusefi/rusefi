@@ -8,10 +8,14 @@ import com.rusefi.PortResult;
 import com.rusefi.SerialPortType;
 import com.rusefi.io.LinkManager;
 import com.rusefi.maintenance.ProgramSelector;
+import com.rusefi.UiVersion;
+import com.rusefi.ui.util.ActionLinkLabel;
+import com.devexperts.logging.Logging;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.HierarchyEvent;
 import java.awt.geom.Rectangle2D;
 import java.time.LocalDate;
@@ -19,11 +23,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.text.BadLocationException;
 
 /** Shared live ECU identity and release status used by startup and Device firmware controls. */
 public final class FirmwareStatusSummaryPanel extends JPanel {
+    private static final Logging log = Logging.getLogging(FirmwareStatusSummaryPanel.class);
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy.MM.dd");
     public static final String PRIMARY_ACTION_HINT = "The main action targets the ECU's current firmware branch. "
         + "The arrow opens programming and recovery options.";
@@ -51,6 +57,9 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
     private final Component rowsGap = Box.createVerticalStrut(12);
     private final Component detailsGap = Box.createVerticalStrut(10);
     private boolean wasDisplayable;
+    public static final String COPY_STATUS = "Copy status to clipboard";
+    private final ActionLinkLabel copyStatus = new ActionLinkLabel(COPY_STATUS, this::copyStatusToClipboard);
+    private Consumer<String> clipboard = FirmwareStatusSummaryPanel::setSystemClipboard;
 
     public FirmwareStatusSummaryPanel(FirmwareRollbackController rollbackController, ProgramSelector selector,
                                       JButton branchSwitch, JCheckBox keepTune,
@@ -109,6 +118,11 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
         add(backupNote);
         add(Box.createVerticalStrut(8));
         add(selector.getControl());
+        copyStatus.setToolTipText("Copy everything this tab knows about the ECU and its firmware, "
+            + "e.g. to paste into a support request");
+        copyStatus.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+        copyStatus.setAlignmentX(LEFT_ALIGNMENT);
+        add(copyStatus);
         add(detailsGap);
         add(details);
 
@@ -247,6 +261,72 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
         details.setText(detailsText);
         details.setVisible(!detailsText.isEmpty());
         detailsGap.setVisible(!detailsText.isEmpty());
+    }
+
+    private void copyStatusToClipboard() {
+        clipboard.accept(buildStatusReport());
+        copyStatus.showConfirmation("Status copied");
+    }
+
+    private static void setSystemClipboard(String text) {
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+        } catch (Throwable e) {
+            log.error("getSystemClipboard error " + e, e);
+        }
+    }
+
+    public void setClipboardForTests(Consumer<String> clipboard) {
+        this.clipboard = clipboard;
+    }
+
+    /**
+     * Everything this tab shows about the ECU and its firmware, plus what a support request needs and
+     * the tab leaves out: the raw signature, the detected hardware and the versions of this tuner.
+     */
+    String buildStatusReport() {
+        StringBuilder report = new StringBuilder();
+        line(report, EcuFirmwareTab.CARD_TITLE + " status");
+        line(report, "Connection: " + connectionState());
+        line(report, "ECU: " + ecuValue.getText());
+        line(report, "Branch: " + branchValue.getText());
+        line(report, "Installed firmware: " + installedValue.getText());
+        line(report, "Latest firmware: " + latestValue.getText());
+        String signature = rollbackController.getReleaseStatusSignature();
+        line(report, "Signature: " + (signature == null ? "—" : signature));
+        String statusText = (headline.getText() + " " + status.getText()).trim();
+        line(report, "Status: " + (statusText.isEmpty() ? "—" : statusText));
+        if (!details.getText().isEmpty()) {
+            line(report, details.getText());
+        }
+        for (String control : selector.describeControls()) {
+            line(report, control);
+        }
+        line(report, keepTune.getText() + ": " + (keepTune.isSelected() ? "on" : "off") + ", "
+            + (!keepTune.isVisible() ? "hidden" : keepTune.isEnabled() ? "enabled" : "disabled"));
+        line(report, "Operation in progress: " + (tunePreservationBusy.getAsBoolean() ? "yes" : "no"));
+        PortResult selected = selectedPort.get();
+        line(report, "Selected port: " + (selected == null ? "—" : selected));
+        com.rusefi.AvailableHardware hardware = connectivityContext.getCurrentHardware();
+        line(report, "Detected hardware: " + (hardware == null ? "—" : hardware));
+        line(report, "Tuner version: " + UiVersion.CONSOLE_VERSION);
+        line(report, "Java: " + System.getProperty("java.version")
+            + ", OS: " + System.getProperty("os.name") + " " + System.getProperty("os.version"));
+        return report.toString();
+    }
+
+    private String connectionState() {
+        if (selectedBootloader() != null) {
+            return "ECU is in its bootloader";
+        }
+        if (rollbackController.getConnectedFirmware() != null) {
+            return "connected";
+        }
+        return missingIniIdentity() != null ? "ECU detected, no matching INI file" : "not connected";
+    }
+
+    private static void line(StringBuilder report, String text) {
+        report.append(text).append(System.lineSeparator());
     }
 
     public static final String BOOTLOADER_HEADLINE = "Your ECU is waiting for new firmware.";

@@ -186,6 +186,11 @@ public final class FirmwareRollbackController {
         return connectedFirmware();
     }
 
+    /** The raw signature the release status is about: the live ECU's, else the one read without a matching INI. */
+    public @Nullable String getReleaseStatusSignature() {
+        return releaseStatusSignature();
+    }
+
     public void addStateChangedListener(Runnable listener) {
         stateChangedListeners.add(listener);
     }

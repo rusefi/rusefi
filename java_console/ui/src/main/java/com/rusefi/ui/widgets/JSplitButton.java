@@ -96,6 +96,18 @@ public class JSplitButton extends JPanel {
         arrowButton.setToolTipText(text);
     }
 
+    public String getText() {
+        return mainButton.getText();
+    }
+
+    public boolean isMainButtonEnabled() {
+        return mainButton.isEnabled();
+    }
+
+    public boolean isArrowButtonEnabled() {
+        return arrowButton.isEnabled();
+    }
+
     public void setMainButtonEnabled(boolean enabled) {
         mainButton.setEnabled(enabled);
     }

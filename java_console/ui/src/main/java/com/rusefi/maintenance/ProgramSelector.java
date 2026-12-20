@@ -31,6 +31,7 @@ import java.awt.event.ItemEvent;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -902,6 +903,31 @@ public class ProgramSelector {
 
     public JPanel getControl() {
         return content;
+    }
+
+    /**
+     * One line per firmware action control, each with its label and whether it is shown and enabled:
+     * the main button, its menu of programming options, then the buttons beside and below it.
+     */
+    public List<String> describeControls() {
+        List<String> lines = new ArrayList<>();
+        boolean shown = updateModeAndButton.isVisible();
+        lines.add("Main action: " + splitButton.getText() + " — "
+            + availability(shown, splitButton.isMainButtonEnabled()));
+        lines.add("Programming options menu: " + availability(shown, splitButton.isArrowButtonEnabled()));
+        List<Component> others = new ArrayList<>(Arrays.asList(primaryActionRow.getComponents()));
+        others.addAll(additionalFirmwareControls);
+        for (Component control : others) {
+            if (control instanceof AbstractButton) {
+                lines.add(((AbstractButton) control).getText() + ": "
+                    + availability(shown && control.isVisible(), control.isEnabled()));
+            }
+        }
+        return lines;
+    }
+
+    private static String availability(boolean shown, boolean enabled) {
+        return !shown ? "hidden" : enabled ? "enabled" : "disabled";
     }
 
     /**
