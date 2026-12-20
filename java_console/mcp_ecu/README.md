@@ -117,6 +117,9 @@ Behavior common to all tools:
 | `read_output_channel` | Latest gauge value by name. |
 | `capture_engine_sniffer` | Next Digital Sniffer chart as parsed events, channel summaries, and raw text. |
 | `mount_to_ecu`, `mount_to_pc` | Switch SD-card ownership and confirm the reported mount mode. |
+| `sd_status`, `wait_for_sd_status` | Read one fresh SD snapshot or wait for matching channel values. |
+| `unmount_sd`, `sd_auto` | Release the card or restore automatic ownership selection. |
+| `format_sd` | Erase the card with explicit confirmation and check the filesystem result. |
 | `start_data_logging` | Record ECU operating data to a new `.mlg` file. |
 | `stop_data_logging` | Stop recording and close the file. |
 | `data_logging_status` | Recording state, file path, sample count, and errors. |
@@ -343,6 +346,51 @@ the host OS has mounted a drive letter.
 {"name":"mount_to_ecu","arguments":{"timeoutMs":20000}}
 {"name":"mount_to_pc","arguments":{}}
 ```
+
+### `sd_status` and `wait_for_sd_status`
+
+These tools and the three SD controls below require a matching firmware and
+`.ini` with all nine SD channels. Optional `timeoutMs` defaults to 20000
+(range 1..120000) for the entire operation after connection.
+
+`sd_status` returns one fresh ECU sample. `wait_for_sd_status` requires at least
+one filter and waits for all supplied values to match in the same sample.
+Use any raw channel below as an integer filter, or substitute `mode` for
+`sdCardMode`. A timeout returns `success: false` and the last complete sample
+if one arrived. A successful read can still report a card error.
+
+| Raw channel | Meaning |
+|---|---|
+| `sdCardMode` | `mode` is 0 `idle`, 1 `ecu`, 2 `pc`, 3 `unmounted`, or 4 `formatting` |
+| `sd_present` | Firmware has an initialized card (0/1) |
+| `sd_msd` | Attached to USB mass storage (0/1) |
+| `sd_error` | Last FatFS result, decoded as `errorName` (0 is `FR_OK`) |
+| `sd_formating` | Format currently running (0/1, firmware spelling) |
+| `sdLoggingState` | Logger state code, decoded as `loggingState` |
+| `sd_logging_internal` | ECU logger active (0/1) |
+| `sd_active_wr`, `sd_active_rd` | Writing or reading at sample time (0/1) |
+
+```json
+{"name":"sd_status","arguments":{}}
+{"name":"wait_for_sd_status","arguments":{"mode":"ecu","sd_logging_internal":1,"timeoutMs":10000}}
+```
+
+### `unmount_sd`, `sd_auto` and `format_sd`
+
+Safely eject the host drive before switching away from PC ownership. After
+a timeout or USB disconnect, reconnect and check `sd_status` before taking
+further action. A command may have completed even if confirmation was lost.
+
+- `unmount_sd` waits for mode 3 with the card present and checks `sd_error`.
+  A previous filesystem error can persist when detaching from USB.
+- `sd_auto` clears the manual override, checks for a fresh `sdinfo` message
+  reporting automatic selection and returns `automatic: true` with a fresh
+  snapshot. Ownership can stay the same or change later.
+- **`format_sd` erases all card data.** It requires boolean `confirm: true`.
+  It refuses an absent card, active format or existing mode 4. It waits for
+  mode 4, inactive `sd_formating` and a zero filesystem result. Mode 4
+  persists after completion. Select a mount mode or `sd_auto` to resume use.
+  Never automatically retry a format.
 
 ### `start_data_logging`
 

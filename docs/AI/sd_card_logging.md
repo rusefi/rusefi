@@ -256,6 +256,17 @@ Check `sd_present` too. The ECU MCP tools `mount_to_ecu` and `mount_to_pc`
 send the TS SD mount command and wait for a fresh mode/presence report;
 see `java_console/mcp_ecu/README.md` for timeout and USB-disconnect behavior.
 
+MCP `sd_status` and `wait_for_sd_status` read the nine SD channels from one
+fresh poll, including `sd_msd` (USB mass-storage attachment). `data_logging_status`
+describes the host recorder. `sd_auto` checks the override via `sdinfo` because
+automatic selection can leave the current mode unchanged.
+
+`unmount_sd` checks mode 3 and `sd_error` since `unmountMmc()` reports a
+FatFS failure without blocking the mode change. Presence can stay set.
+`format_sd` rejects an existing mode 4 because repeated requests in that mode
+are ignored. `sdModeSwitcher()` returns FORMAT even on failure, so check
+`sd_formating` for activity and `sd_error` for the result.
+
 Console: `sdinfo` (status, pinout, SPI clocks, current file), `sdmode
 <pc|ecu|off|unmount|auto|format>`, `sdsuppresslogging`, `sd_test_write1mb`
 (throughput test), `del <file>`, `delreports`.

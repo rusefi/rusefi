@@ -61,6 +61,9 @@ class EcuMcpServerTest {
         assertTrue(names.contains("capture_engine_sniffer"));
         assertTrue(names.contains("mount_to_ecu"));
         assertTrue(names.contains("mount_to_pc"));
+        for (String name : new String[]{"sd_status", "wait_for_sd_status", "sd_auto", "unmount_sd", "format_sd"}) {
+            assertTrue(names.contains(name), name);
+        }
         assertTrue(names.contains("start_data_logging"));
         assertTrue(names.contains("stop_data_logging"));
         assertTrue(names.contains("data_logging_status"));
@@ -105,7 +108,8 @@ class EcuMcpServerTest {
 
     @Test
     void captureAndMountToolsValidateTimeoutBeforeConnecting() throws Exception {
-        for (String name : new String[]{"mount_to_ecu", "mount_to_pc", "capture_engine_sniffer"}) {
+        for (String name : new String[]{"mount_to_ecu", "mount_to_pc", "capture_engine_sniffer",
+                "sd_status", "wait_for_sd_status", "sd_auto", "unmount_sd", "format_sd"}) {
             for (long timeout : new long[]{0, -1, 120001}) {
                 String[] responses = drive(jsonRpc(1, "tools/call",
                         "{\"name\":\"" + name + "\",\"arguments\":{\"timeoutMs\":" + timeout + "}}") + "\n");
@@ -115,6 +119,26 @@ class EcuMcpServerTest {
                 assertTrue(body.get("error").toString().contains("timeoutMs"));
             }
         }
+    }
+
+    @Test
+    void invalidSdRequestsFailBeforeConnection() throws Exception {
+        for (String args : new String[]{"{}", "{\"confirm\":false}", "{\"confirm\":\"true\"}"}) {
+            assertSdError("format_sd", args, "confirm=true");
+        }
+        assertSdError("wait_for_sd_status", "{}", "at least one");
+        assertSdError("wait_for_sd_status", "{\"mode\":\"auto\"}", "mode must be");
+        assertSdError("wait_for_sd_status", "{\"sd_present\":2}", "sd_present must be");
+        assertSdError("wait_for_sd_status", "{\"sd_typo\":0}", "Unknown SD filter");
+    }
+
+    private void assertSdError(String name, String args, String expected) throws Exception {
+        String params = "{\"name\":\"" + name + "\",\"arguments\":" + args + "}";
+        String[] responses = drive(jsonRpc(1, "tools/call", params) + "\n");
+        JSONObject result = (JSONObject) parse(responses[0]).get("result");
+        JSONObject body = (JSONObject) result.get("structuredContent");
+        assertEquals(false, body.get("success"));
+        assertTrue(body.get("error").toString().contains(expected), body.toString());
     }
 
     @Test

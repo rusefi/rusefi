@@ -6,6 +6,7 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.IniNotFoundException;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.core.SensorCentral;
+import com.rusefi.enums.SD_MODE;
 import com.rusefi.core.MessagesCentral;
 import com.rusefi.tune.xml.Msq;
 import com.rusefi.sensor_logs.MlgTune;
@@ -57,6 +58,7 @@ import static com.devexperts.logging.Logging.getLogging;
  *     <li><code>tools/list</code></li>
  *     <li><code>tools/call</code> for: connect, ecu_info, set_lua, get_lua, lua_reset,
  *         send_command (alias: command), read_output_channel, read_messages,
+ *         mount_to_ecu, mount_to_pc, sd_status, wait_for_sd_status, unmount_sd, sd_auto, format_sd,
  *         wait_for_message, read_tune, write_tune, start_data_logging, stop_data_logging, data_logging_status, import_ini_to_cache, download_bundle, update_firmware, reboot, reboot_to_blt — see
  *         java_console/mcp_ecu/README.md for the tool reference</li>
  *     <li><code>notifications/initialized</code></li>
@@ -408,6 +410,28 @@ public class EcuMcpServer {
                             {"timeoutMs", "integer", "Command and mount confirmation timeout in ms, 1..120000. Default 20000."}
                     }, new String[]{}, false)));
         }
+        String[] sdTimeout = {"timeoutMs", "integer", "Total timeout in ms, 1..120000. Default 20000."};
+        JSONObject sdSchema = schemaObject(new String[][]{sdTimeout}, new String[]{}, false);
+        tools.add(tool("sd_status", "Read all nine SD channels from one fresh poll, including mode, " +
+                "FatFS error and logger state names. Mode 4 persists after formatting.", sdSchema));
+        String[][] filters = new String[SdCardMount.CHANNELS.size() + 2][];
+        filters[0] = sdTimeout;
+        filters[1] = new String[]{"mode", "string", "idle, ecu, pc, unmounted or formatting (mode 4)."};
+        int index = 2;
+        for (String channel : SdCardMount.CHANNELS) {
+            filters[index++] = new String[]{channel, "integer", "Required raw value of " + channel + " (flags use 0 or 1)."};
+        }
+        tools.add(tool("wait_for_sd_status", "Wait until all supplied filters match one fresh SD report. " +
+                "Supply at least one filter. Use sd_formating for active formatting.",
+                schemaObject(filters, new String[]{}, false)));
+        tools.add(tool("unmount_sd", "Unmount the SD card and check mode and filesystem result. " +
+                "Safely eject the PC drive first. Reconnect and check sd_status on USB disconnect.", sdSchema));
+        tools.add(tool("sd_auto", "Clear the SD ownership override and confirm automatic selection via sdinfo. " +
+                "Safely eject the PC drive first if ownership may change.", sdSchema));
+        tools.add(tool("format_sd", "Erase all data on the SD card. Safely eject the PC drive first. " +
+                "Wait for format completion and check FatFS result. Never retry automatically.",
+                schemaObject(new String[][]{sdTimeout, {"confirm", "boolean", "Must be true to erase the card."}},
+                        new String[]{"confirm"}, false)));
         tools.add(tool("stop_data_logging",
                 "Stop recording and close the MLG file. Safe to repeat; returns final recording status. " +
                         "Does not require an ECU connection.", emptyObjectSchema()));
@@ -533,6 +557,11 @@ public class EcuMcpServer {
                 case "send_command":toolResult = doSendCommand(args); break;
                 case "command":    toolResult = doSendCommand(args); break;
                 case "read_output_channel": toolResult = doReadOutputChannel(args); break;
+                case "sd_status":
+                case "wait_for_sd_status":
+                case "unmount_sd":
+                case "sd_auto":
+                case "format_sd": toolResult = doSd(name, args); break;
                 case "mount_to_ecu": toolResult = doMount(args, true); break;
                 case "mount_to_pc": toolResult = doMount(args, false); break;
                 case "convert_log_to_csv": toolResult = doConvertLogToCsv(args); break;
@@ -761,6 +790,60 @@ public class EcuMcpServer {
         String signature = String.valueOf(lm.getBinaryProtocol().signature);
         JSONObject result = EngineSnifferCapture.capture(lm, timeoutMs);
         result.put("signature", signature);
+        return result;
+    }
+
+    private JSONObject doSd(String name, JSONObject args) throws Exception {
+        Object timeout = args.containsKey("timeoutMs") ? args.get("timeoutMs") : 20_000L;
+        if (!(timeout instanceof Number) || ((Number) timeout).doubleValue() != ((Number) timeout).longValue()
+                || ((Number) timeout).longValue() < 1 || ((Number) timeout).longValue() > 120_000) {
+            return errorBody("'timeoutMs' must be between 1 and 120000");
+        }
+        if ("format_sd".equals(name) && !Boolean.TRUE.equals(args.get("confirm"))) {
+            return errorBody("format_sd erases the card and requires confirm=true");
+        }
+        if ("wait_for_sd_status".equals(name)) {
+            String error = SdCardMount.validateWait(args);
+            if (error != null) {
+                return errorBody(error);
+            }
+        }
+        LinkManager link = ensureConnected(null);
+        SensorCentral sensors = SensorCentral.getInstance();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(((Number) timeout).longValue());
+        switch (name) {
+            case "sd_status": return SdCardMount.status(link, sensors, Collections.emptyMap(), deadline);
+            case "wait_for_sd_status": return SdCardMount.status(link, sensors, args, deadline);
+            case "unmount_sd": return SdCardMount.change(link, sensors, SD_MODE.SD_MODE_UNMOUNT, deadline);
+            case "format_sd": return SdCardMount.change(link, sensors, SD_MODE.SD_MODE_FORMAT, deadline);
+            case "sd_auto": return sdAuto(link, sensors, deadline);
+            default: throw new IllegalArgumentException(name);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    JSONObject sdAuto(LinkManager link, SensorCentral sensors, long deadline) throws Exception {
+        JSONObject before = SdCardMount.status(link, sensors, Collections.emptyMap(), deadline);
+        if (!Boolean.TRUE.equals(before.get("success"))) {
+            return before;
+        }
+        if (!Double.valueOf(1).equals(before.get("sd_present"))) {
+            return errorBody("No SD card present");
+        }
+        // Auto is an override policy. The current mode can remain unchanged.
+        SdCardMount.send(link, Integration.TS_EXECUTE, BinaryProtocol.getTextCommandBytesOnlyText("sdmode auto"), deadline);
+        JSONObject query = new JSONObject();
+        synchronized (messageLock) {
+            query.put("sinceSeq", messageSeq);
+        }
+        SdCardMount.send(link, Integration.TS_EXECUTE, BinaryProtocol.getTextCommandBytesOnlyText("sdinfo"), deadline);
+        query.put("regex", "SD enabled=.* status=.* target mode=.* auto");
+        query.put("timeoutMs", Math.max(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
+        if (!Boolean.TRUE.equals(doWaitForMessage(query).get("success"))) {
+            return errorBody("Automatic SD selection unconfirmed. Check the connection and sdinfo.");
+        }
+        JSONObject result = SdCardMount.status(link, sensors, Collections.emptyMap(), deadline);
+        result.put("automatic", true);
         return result;
     }
 

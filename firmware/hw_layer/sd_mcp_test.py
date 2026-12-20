@@ -31,6 +31,8 @@ DEFAULT_JAR_CANDIDATES = [
     r"java_console\mcp_ecu\build\libs\mcp_ecu-all.jar",
 ]
 DEFAULT_CHANNELS = [
+    "sdCardMode",
+    "sd_msd",
     "sd_present",
     "sd_error",
     "sd_formating",
