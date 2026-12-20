@@ -2,6 +2,13 @@ All .ini generation starts with tunerstudio.template.ini
 
 Most controllers then include top_level_menu.ini and secondary_panels.ini per rusefi_config.txt defines
 
+## Board-specific setting help
+
+Add optional tooltips to `board_setting_context_help.ini` in the board directory.
+Use one `settingName = "Help text"` line per setting that lacks shared help.
+The template inserts these lines into `[SettingContextHelp]` before `[Tuning]`.
+Omit section headers.
+
 ## Custom board gauges
 
 Boards overriding `GAUGES_DECLARATIONS_FILE` must also account for references

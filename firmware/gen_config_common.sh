@@ -29,6 +29,7 @@ set_board_file BOARD_CAN_BUS_FILE "${BOARD_DIR}/board_panel_can_main.ini"
 set_board_file BOARD_PC_VARIABLES_FROM_FILE "${BOARD_DIR}/board_pc_variables.ini"
 set_board_file BOARD_INDICATORS_FILE "${BOARD_DIR}/board_indicators.ini"
 set_board_file BOARD_GAUGES_FILE "${BOARD_DIR}/board_gauges.ini"
+set_board_file BOARD_SETTING_CONTEXT_HELP_FILE "${BOARD_DIR}/board_setting_context_help.ini"
 set_board_file BOARD_CONSTANTS_EXTENSIONS_FILE "${BOARD_DIR}/board_constants_extensions.ini"
 set_board_file BOARD_COMMANDS_FILE "${BOARD_DIR}/board_commands.ini"
 set_board_file BOARD_POPULAR_VEHICLES_FILE "${BOARD_DIR}/board_popular_vehicles.ini"
@@ -70,6 +71,7 @@ COMMON_GEN_CONFIG="
  -readfile BOARD_INJECTOR_SETTINGS_FROM_FILE ${BOARD_INJECTOR_SETTINGS_FILE} \
  -readfile BOARD_PRIMING_PULSE_PANEL_FROM_FILE ${BOARD_PRIMING_PULSE_PANEL_FILE} \
  -readfile BOARD_CURVES_FROM_FILE ${BOARD_CURVES_FILE} \
+ -readfile BOARD_SETTING_CONTEXT_HELP_FROM_FILE ${BOARD_SETTING_CONTEXT_HELP_FILE} \
  -readfile BOARD_CONSTANTS_EXTENSIONS_FROM_FILE ${BOARD_CONSTANTS_EXTENSIONS_FILE} \
  -readfile BOARD_DIAG_PANEL1_FROM_FILE ${BOARD_DIAG_PANEL1_FILE} \
  -readfile BOARD_DIAG_PANEL2_FROM_FILE ${BOARD_DIAG_PANEL2_FILE} \

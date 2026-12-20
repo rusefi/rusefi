@@ -28,6 +28,8 @@ ifneq ("$(wildcard $(BOARD_DIR)/prepend_$(SHORT_BOARD_NAME).txt)","")
   CONFIG_INPUTS += $(BOARD_DIR)/prepend_$(SHORT_BOARD_NAME).txt
 endif
 
+CONFIG_INPUTS += $(wildcard $(BOARD_DIR)/board_setting_context_help.ini)
+
 ifneq ("$(wildcard $(BOARD_DIR)/board_options.ini)","")
   CONFIG_INPUTS += $(BOARD_DIR)/board_options.ini
 endif
