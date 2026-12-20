@@ -6,6 +6,7 @@ import com.rusefi.util.LazyFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.function.BiConsumer;
 import java.util.zip.CRC32;
 import java.util.*;
 
@@ -149,13 +150,11 @@ public class SdCardFieldsContent {
         }
     }
 
-    private String render(List<String> entries) {
+    private String render(BiConsumer<StringBuilder, List<Integer>> renderBlock) {
         StringBuilder body = new StringBuilder();
         blocks.forEach((condition, ids) -> {
             condition.ifPresent(key -> body.append("#if ").append(key).append("\n"));
-            for (int id : ids) {
-                body.append(entries.get(id));
-            }
+            renderBlock.accept(body, ids);
             if (condition.isPresent()) {
                 body.append("#endif\n");
             }
@@ -164,7 +163,26 @@ public class SdCardFieldsContent {
     }
 
     public String getBody() {
-        return render(lines);
+        return render((body, ids) -> ids.forEach(id -> body.append(lines.get(id))));
+    }
+
+    // A guard can group several non-adjacent runs. RPM retains its slot in the
+    // schema but gets a singleton range so it always logs, just like Time.
+    private void appendRanges(StringBuilder body, List<Integer> ids) {
+        for (int i = 0; i < ids.size();) {
+            int first = ids.get(i++);
+            if (channels.get(first).equalsIgnoreCase("RPMValue")) {
+                body.append("{UINT16_MAX, 1},\n");
+                continue;
+            }
+            int count = 1;
+            while (i < ids.size() && ids.get(i) == first + count
+                    && !channels.get(ids.get(i)).equalsIgnoreCase("RPMValue")) {
+                count++;
+                i++;
+            }
+            body.append("{").append(first).append(", ").append(count).append("},\n");
+        }
     }
 
     // [tag:sd_logging_profile] Assign IDs before grouping by feature guard. A compiled-out
@@ -177,11 +195,8 @@ public class SdCardFieldsContent {
         CRC32 crc = new CRC32();
         crc.update(String.join("\n", channels).getBytes(StandardCharsets.UTF_8));
         output.write("static constexpr uint32_t sdLoggingSchemaId = " + (crc.getValue() & 0x7fffffffL) + ";\n");
-        List<String> ids = new ArrayList<>();
-        for (int id = 0; id < channels.size(); id++) {
-            ids.add(channels.get(id).equalsIgnoreCase("RPMValue") ? "UINT16_MAX,\n" : id + ",\n");
-        }
-        output.write("static constexpr uint16_t sdLoggingIds[] = { UINT16_MAX,\n" + render(ids) + "};\n");
+        output.write("static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},\n"
+                + render(this::appendRanges) + "};\n");
     }
 
     public String profileDefines() {

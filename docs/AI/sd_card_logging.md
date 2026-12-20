@@ -140,9 +140,11 @@ joined by LF in UTF-8 without a trailing LF. This keeps the ID in the signed
 integer range used by tune tools.
 
 `SdCardFieldsContent` assigns IDs in INI traversal order before grouping
-descriptors by C++ feature guard. It emits `sdLoggingIds[]` under the same
-guards and in the same order as the descriptors. Time and RPM use
-`UINT16_MAX`. The generated capacity check includes IDs for disabled fields.
+descriptors by C++ feature guard. It emits `sdLoggingRanges[]` in descriptor
+order. Each range stores a first ID and count. Ranges split at ID gaps and
+guard boundaries so disabling a feature preserves the other IDs. Time and RPM
+each use a singleton `UINT16_MAX` range. The generated capacity check includes
+IDs for disabled fields.
 
 ### Validating .mlg data
 

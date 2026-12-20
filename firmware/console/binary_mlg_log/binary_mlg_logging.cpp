@@ -38,6 +38,11 @@ extern bool main_loop_started;
 // floating number of seconds with millisecond precision
 static scaled_channel<uint32_t, TIME_PRECISION> packedTime;
 
+struct SdLoggingRange {
+	uint16_t firstId;
+	uint16_t count;
+};
+
 // The list of logged fields lives in a separate file so it can eventually be tool-generated
 // We use angle brackets instead of quotes because for some boards we want to use header different from the one in this
 // directory
