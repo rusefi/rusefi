@@ -21,6 +21,7 @@
  */
 
 #include "pch.h"
+#include "binary_mlg_logging.h"
 #include "transition_events.h"
 #include "speed_density.h"
 #include "flash_main.h"
@@ -92,6 +93,9 @@ engine_configuration_s & activeConfiguration = activeConfigurationLocalStorage;
 #endif /* EFI_ACTIVE_CONFIGURATION_IN_FLASH */
 
 void rememberCurrentConfiguration() {
+#if EFI_FILE_LOGGING
+	MLG::applySdLoggingProfile();
+#endif
 #if ! EFI_ACTIVE_CONFIGURATION_IN_FLASH
 	memcpy(&activeConfiguration, engineConfiguration, sizeof(engine_configuration_s));
 #else

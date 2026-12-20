@@ -67,6 +67,61 @@ std::string readFirstLine(const std::string& path) {
 
 extern bool useNdJSONFiles;
 
+TEST(unitTestLog, sdProfileIsFixedForEachFile) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	CaptureWriter full;
+	MLG::writeFileHeader(full);
+	engineConfiguration->useCustomSdLoggingProfile = true;
+	config->sdLoggingSchemaId = MLG::getSdLoggingSchemaId();
+	memset(config->sdLoggingFieldMask, 0, sizeof(config->sdLoggingFieldMask));
+	MLG::applySdLoggingProfile();
+	MLG::resetFileLogging();
+
+	CaptureWriter reduced;
+	MLG::writeSdLogLine(reduced);
+	EXPECT_EQ(MLG::getSdCardFieldsCount(), 2);
+	EXPECT_EQ(reduced.bytes.size(), 24 + 2 * 89u);
+	EXPECT_NE(reduced.bytes.find("Time"), std::string::npos);
+	EXPECT_NE(reduced.bytes.find("RPM"), std::string::npos);
+	EXPECT_EQ(reduced.bytes.find("MAP"), std::string::npos);
+
+	const auto mapId = MLG::getSdLoggingIdForTest("MAP");
+	ASSERT_LT(mapId, sizeof(config->sdLoggingFieldMask) * 8);
+	config->sdLoggingFieldMask[mapId / 8] = 1u << (mapId % 8);
+	MLG::applySdLoggingProfile();
+	CaptureWriter record;
+	MLG::writeSdLogLine(record);
+	EXPECT_EQ(record.bytes.size(), 4 + 6 + 1u);
+	MLG::resetFileLogging();
+	CaptureWriter mapHeader;
+	MLG::writeSdLogLine(mapHeader);
+	EXPECT_NE(mapHeader.bytes.find("MAP"), std::string::npos);
+	EXPECT_EQ(mapHeader.bytes.size(), 24 + 3 * 89u);
+	EXPECT_EQ(static_cast<unsigned char>(mapHeader.bytes.at(23)), 3);
+	CaptureWriter mapRecord;
+	MLG::writeSdLogLine(mapRecord);
+	EXPECT_EQ(mapRecord.bytes.size(), 5u + static_cast<unsigned char>(mapHeader.bytes.at(21)));
+	uint8_t sum = 0;
+	for (size_t i = 4; i + 1 < mapRecord.bytes.size(); i++) {
+		sum += mapRecord.bytes[i];
+	}
+	EXPECT_EQ(sum, static_cast<uint8_t>(mapRecord.bytes.back()));
+
+	CaptureWriter freeze;
+	MLG::writeFileHeader(freeze);
+	EXPECT_EQ(freeze.bytes, full.bytes);
+	config->sdLoggingSchemaId ^= 1;
+	MLG::applySdLoggingProfile();
+	EXPECT_TRUE(MLG::sdLoggingSchemaMismatch());
+	MLG::resetFileLogging();
+	CaptureWriter fallback;
+	MLG::writeSdLogLine(fallback);
+	EXPECT_EQ(fallback.bytes, full.bytes);
+	engineConfiguration->useCustomSdLoggingProfile = false;
+	MLG::applySdLoggingProfile();
+	MLG::resetFileLogging();
+}
+
 TEST(unitTestLog, binaryHeaderMatchesEmittedRecord) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	CaptureWriter header;

@@ -11,6 +11,12 @@
 namespace MLG::Entries { class Field; }
 
 namespace MLG{
+    void applySdLoggingProfile();
+#if EFI_UNIT_TEST
+    uint16_t getSdLoggingIdForTest(const char* label);
+    uint32_t getSdLoggingSchemaId();
+#endif
+    bool sdLoggingSchemaMismatch();
     int getSdCardFieldsCount();
     size_t writeFileHeader(Writer& outBuffer);
     size_t writeSdBlock(Writer& outBuffer);

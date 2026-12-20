@@ -399,6 +399,9 @@ static void sdStatistics() {
 	}
 #if EFI_FILE_LOGGING
 	efiPrintf("%d SD card fields", MLG::getSdCardFieldsCount());
+	if (MLG::sdLoggingSchemaMismatch()) {
+		efiPrintf("SD profile schema mismatch. Using full logging. Reapply profile in Tuner.");
+	}
 #endif
 #if HAL_USE_USB_MSD
 	printMsdDiagnostics();

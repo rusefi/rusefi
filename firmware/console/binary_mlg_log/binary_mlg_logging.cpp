@@ -51,26 +51,103 @@ struct SdLoggingRange {
 namespace MLG
 {
 
-int getSdCardFieldsCount() {
-	return efi::size(fields);
-}
+// [tag:sd_logging_profile] Publish on startup/Burn so a sequence of tune writes
+// cannot change the schema partway through an upload or an open MLG file.
+static_assert(efi::size(fields) == [] {
+	size_t count = 0;
+	for (const auto& range : sdLoggingRanges) {
+		count += range.count;
+	}
+	return count;
+}());
 
-static constexpr uint16_t computeFieldsRecordLength() {
-	uint16_t recLength = 0;
-	for (size_t i = 0; i < efi::size(fields); i++) {
-		recLength += fields[i].getSize();
+// Each pass over fields starts at Time. IDs can jump backwards between guards.
+class SdLoggingIds {
+public:
+	uint16_t next() {
+		const uint16_t id = range->firstId + offset;
+		if (++offset == range->count) {
+			++range;
+			offset = 0;
+		}
+		return id;
 	}
 
-	return recLength;
+private:
+	const SdLoggingRange* range = sdLoggingRanges;
+	uint16_t offset = 0;
+};
+
+struct Profile {
+	uint8_t mask[sizeof(config->sdLoggingFieldMask)] = {};
+	bool custom = false;
+	bool schemaMismatch = false;
+
+	bool includesNext(SdLoggingIds& ids) const {
+		if (!custom) {
+			return true;
+		}
+		const uint16_t id = ids.next();
+		return id == UINT16_MAX || (mask[id / 8] & (1u << (id % 8)));
+	}
+};
+
+static Profile appliedProfile;
+static Profile fileProfile;
+#if !EFI_UNIT_TEST
+static chibios_rt::Mutex profileMutex;
+#endif
+
+#if EFI_UNIT_TEST
+uint16_t getSdLoggingIdForTest(const char* label) {
+	SdLoggingIds ids;
+	for (const auto& field : fields) {
+		const auto id = ids.next();
+		if (strcmp(label, field.getName()) == 0) {
+			return id;
+		}
+	}
+	return UINT16_MAX;
+}
+
+uint32_t getSdLoggingSchemaId() {
+	return sdLoggingSchemaId;
+}
+#endif
+
+bool sdLoggingSchemaMismatch() {
+#if !EFI_UNIT_TEST
+	chibios_rt::MutexLocker lock(profileMutex);
+#endif
+	return appliedProfile.schemaMismatch;
+}
+
+void applySdLoggingProfile() {
+#if !EFI_UNIT_TEST
+	chibios_rt::MutexLocker lock(profileMutex);
+#endif
+	appliedProfile.schemaMismatch = engineConfiguration->useCustomSdLoggingProfile && config->sdLoggingSchemaId != sdLoggingSchemaId;
+	appliedProfile.custom = engineConfiguration->useCustomSdLoggingProfile && !appliedProfile.schemaMismatch;
+	memcpy(appliedProfile.mask, config->sdLoggingFieldMask, sizeof(appliedProfile.mask));
+}
+
+int getSdCardFieldsCount() {
+#if !EFI_UNIT_TEST
+	chibios_rt::MutexLocker lock(profileMutex);
+#endif
+	int count = 0;
+	SdLoggingIds ids;
+	for (size_t i = 0; i < efi::size(fields); i++) {
+		count += appliedProfile.includesNext(ids);
+	}
+	return count;
 }
 
 static uint64_t binaryLogCount = 0;
 
-static const uint16_t recordLength = computeFieldsRecordLength();
-
 // MLG file header + one descriptor per field. Must land at file offset zero,
 // which is why mmc_card.cpp opens log files with FA_CREATE_ALWAYS (truncate).
-size_t writeFileHeader(Writer& outBuffer) {
+static size_t writeFileHeader(Writer& outBuffer, const Profile& profile) {
 	size_t writen = 0;
 	// Binary header bytes must represent the full 0..255 range, independent of char signedness.
 	uint8_t buffer[Types::Header::Size];
@@ -93,7 +170,16 @@ size_t writeFileHeader(Writer& outBuffer) {
 	buffer[14] = 0;
 	buffer[15] = 0;
 
-	size_t headerSize = Types::Header::Size + efi::size(fields) * Types::Field::DescriptorSize;
+	uint16_t recordLength = 0;
+	uint16_t fieldsCount = 0;
+	SdLoggingIds lengthIds;
+	for (const auto& field : fields) {
+		if (profile.includesNext(lengthIds)) {
+			fieldsCount++;
+			recordLength += field.getSize();
+		}
+	}
+	size_t headerSize = Types::Header::Size + fieldsCount * Types::Field::DescriptorSize;
 
 	// Data begin index: begins immediately after the header
 	buffer[16] = (headerSize >> 24) & 0xFF;
@@ -106,7 +192,6 @@ size_t writeFileHeader(Writer& outBuffer) {
 	buffer[21] = recordLength & 0xFF;
 
 	// Number of logger fields
-	int fieldsCount = efi::size(fields);
 	buffer[22] = fieldsCount >> 8;
 	buffer[23] = fieldsCount;
 
@@ -114,8 +199,11 @@ size_t writeFileHeader(Writer& outBuffer) {
 	writen += Types::Header::Size;
 
 	// Write the actual logger fields, offset by header size (24)
-	for (size_t i = 0; i < efi::size(fields); i++) {
-		writen += fields[i].writeHeader(outBuffer);
+	SdLoggingIds headerIds;
+	for (const auto& field : fields) {
+		if (profile.includesNext(headerIds)) {
+			writen += field.writeHeader(outBuffer);
+		}
 	}
 
 	return writen;
@@ -126,7 +214,7 @@ static uint8_t blockRollCounter = 0;
 // One fixed-size MLG data record: 4-byte prefix (block type 0, rolling counter,
 // 16-bit timestamp at 10us resolution), then every field's current value,
 // then a 1-byte checksum (plain sum of all payload bytes).
-size_t writeSdBlock(Writer& outBuffer) {
+static size_t writeSdBlock(Writer& outBuffer, const Profile& profile, uint8_t& counter) {
 #if EFI_UNIT_TEST
 	if (engine == nullptr) {
 		throw std::runtime_error{"Engine pointer is nullptr in writeSdBlock"};
@@ -139,7 +227,7 @@ size_t writeSdBlock(Writer& outBuffer) {
 	buffer[0] = 0;
 
 	// Offset 1 = rolling counter sequence number
-	buffer[1] = blockRollCounter++;
+	buffer[1] = counter++;
 
 	// Offset 2, size 2 = Timestamp at 10us resolution
 	efitimeus_t nowUs = getTimeNowUs();
@@ -157,8 +245,12 @@ size_t writeSdBlock(Writer& outBuffer) {
 	packedTime = getTimeNowMs() * 1.0f / TIME_PRECISION;
 
 	uint8_t sum = 0;
-	for (size_t fieldIndex = 0; fieldIndex < efi::size(fields); fieldIndex++) {
-		size_t entrySize = fields[fieldIndex].writeData(buffer);
+	SdLoggingIds ids;
+	for (const auto& field : fields) {
+		if (!profile.includesNext(ids)) {
+			continue;
+		}
+		size_t entrySize = field.writeData(buffer);
 
 		for (size_t byteIndex = 0; byteIndex < entrySize; byteIndex++) {
 			// "CRC" at the end is just the sum of all bytes
@@ -177,6 +269,19 @@ size_t writeSdBlock(Writer& outBuffer) {
 	return writen;
 }
 
+// Standalone diagnostic freeze frames always include every channel.
+static constexpr Profile fullProfile{};
+static uint8_t standaloneCounter = 0;
+
+size_t writeFileHeader(Writer& outBuffer) {
+	standaloneCounter = 0;
+	return writeFileHeader(outBuffer, fullProfile);
+}
+
+size_t writeSdBlock(Writer& outBuffer) {
+	return writeSdBlock(outBuffer, fullProfile, standaloneCounter);
+}
+
 // Append one "line" to the log: the header on the first call after
 // resetFileLogging(), one data record on every later call. Called by the SD
 // thread at sdCardLogFrequency Hz (see mlgLogger() in mmc_card.cpp).
@@ -189,12 +294,18 @@ size_t writeSdLogLine(Writer& bufferedWriter) {
 	if (binaryLogCount == 0) {
 		binaryLogCount++;
 
-		return writeFileHeader(bufferedWriter);
+		{
+#if !EFI_UNIT_TEST
+			chibios_rt::MutexLocker lock(profileMutex);
+#endif
+			fileProfile = appliedProfile;
+		}
+		return writeFileHeader(bufferedWriter, fileProfile);
 	} else {
 		binaryLogCount++;
 
 		updateTunerStudioState();
-		return writeSdBlock(bufferedWriter);
+		return writeSdBlock(bufferedWriter, fileProfile, blockRollCounter);
 	}
 }
 
