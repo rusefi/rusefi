@@ -56,9 +56,13 @@ public class OutputsSectionConsumer implements ConfigurationConsumer {
      */
     @Override
     public void endFile() throws IOException {
+        endFile("");
+    }
+
+    public void endFile(String metadata) throws IOException {
         if (tsOutputsSectionFileName != null) {
             LazyFile fos = fileFactory.create(tsOutputsSectionFileName);
-            fos.write(tsOutput.getContent());
+            fos.write(tsOutput.getContent() + metadata);
             fos.close();
         }
     }

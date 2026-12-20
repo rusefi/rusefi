@@ -139,6 +139,11 @@ aligned. The schema ID uses the low 31 bits of CRC32 over all ordered names
 joined by LF in UTF-8 without a trailing LF. This keeps the ID in the signed
 integer range used by tune tools.
 
+`SdCardFieldsContent` assigns IDs in INI traversal order before grouping
+descriptors by C++ feature guard. It emits `sdLoggingIds[]` under the same
+guards and in the same order as the descriptors. Time and RPM use
+`UINT16_MAX`. The generated capacity check includes IDs for disabled fields.
+
 ### Validating .mlg data
 
 Use the file's descriptors, not fixed field counts, offsets, or TunerStudio channel

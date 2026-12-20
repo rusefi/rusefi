@@ -14,6 +14,8 @@ class PerFieldWithStructuresIterator extends FieldIterator {
     private final String variableNamePrefix;
     private final Strategy strategy;
     private final String prefixSeparator;
+    // TS names can differ from the C++ path for nested and iterated structures.
+    String tsPrefix = "";
     private final StringBuilder sb = new StringBuilder();
 
     public PerFieldWithStructuresIterator(ReaderState state, List<ConfigField> fields, String variableNamePrefix, Strategy strategy, String prefixSeparator) {
@@ -40,6 +42,7 @@ class PerFieldWithStructuresIterator extends FieldIterator {
                 // java side of things does not care for 'cs.withPrefix'
                 String extraPrefix = variableNamePrefix + strategy.getArrayElementName(cf) + prefixSeparator;
                 PerFieldWithStructuresIterator fieldIterator = new PerFieldWithStructuresIterator(state, cs.getTsFields(), extraPrefix, strategy, prefixSeparator);
+                fieldIterator.tsPrefix = tsPrefix + (cs.isWithPrefix() || cf.isFromIterate() ? cf.getName() + "_" : "");
                 fieldIterator.loop(currentPosition);
                 content = fieldIterator.sb.toString();
             }

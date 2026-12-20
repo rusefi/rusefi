@@ -5,6 +5,8 @@ import com.rusefi.ReaderState;
 import com.rusefi.util.LazyFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.CRC32;
 import java.util.*;
 
 import static com.rusefi.output.JavaSensorsConsumer.quote;
@@ -17,7 +19,10 @@ import static com.rusefi.output.JavaSensorsConsumer.quote;
 public class SdCardFieldsContent {
     public static final String SD_CARD_OUTPUT_FILE_NAME = "console/binary/generated/log_fields_generated.h";
     public static final String BOARD_LOOKUP_H = "#include \"board_lookup.h\"\n";
-    private final Map<java.util.Optional<String>, List<String>> collectedFieldsMap = new HashMap<>();
+    private final Map<Optional<String>, List<Integer>> blocks = new TreeMap<>(
+            Comparator.comparing(key -> key.orElse("")));
+    private final List<String> lines = new ArrayList<>();
+    private final List<String> channels = new ArrayList<>();
 
     public String[] expressions = {"test->reference"}; // technical debt: default value is only used by unit tests
     public String conditional;
@@ -64,8 +69,11 @@ public class SdCardFieldsContent {
             @Override
             public String process(ReaderState state, ConfigField configField, String prefix, int currentPosition, PerFieldWithStructuresIterator perFieldWithStructuresIterator) {
                 String line = processOutput(configField, prefix, currentPosition, perFieldWithStructuresIterator, namePrefix, humanNamePrefix, expression);
-                java.util.Optional<String> key = java.util.Optional.ofNullable(conditional);
-                collectedFieldsMap.computeIfAbsent(key, k -> new ArrayList<>()).add(line);
+                if (!line.isEmpty()) {
+                    blocks.computeIfAbsent(Optional.ofNullable(conditional), k -> new ArrayList<>()).add(lines.size());
+                    lines.add(line);
+                    channels.add(perFieldWithStructuresIterator.tsPrefix + namePrefix + configField.getName());
+                }
                 return line;
             }
 
@@ -141,32 +149,51 @@ public class SdCardFieldsContent {
         }
     }
 
-    public void processCollectedFieldsBlocks(StringBuilder body) {
-        Comparator<java.util.Optional<String>> optCmp = Comparator.comparing(
-            (java.util.Optional<String> o) -> o.orElse(null),
-            Comparator.nullsFirst(String::compareTo)
-        );
-
-        collectedFieldsMap.entrySet().stream().sorted(Map.Entry.comparingByKey(optCmp))
-        .forEach(
-            e -> {
-                String conditionalKey = e.getKey().orElse(null);
-                List<String> block = e.getValue();
-                // process the block here, e.g., write to output file
-                if (conditionalKey != null) {
-                    body.append("#if ").append(conditionalKey).append("\n");
-                }
-                block.forEach(body::append);
-                if (conditionalKey != null) {
-                    body.append("#endif\n");
-                }
+    private String render(List<String> entries) {
+        StringBuilder body = new StringBuilder();
+        blocks.forEach((condition, ids) -> {
+            condition.ifPresent(key -> body.append("#if ").append(key).append("\n"));
+            for (int id : ids) {
+                body.append(entries.get(id));
             }
-        );
+            if (condition.isPresent()) {
+                body.append("#endif\n");
+            }
+        });
+        return body.toString();
     }
 
     public String getBody() {
-        StringBuilder body = new StringBuilder();
-        processCollectedFieldsBlocks(body);
-        return body.toString();
+        return render(lines);
+    }
+
+    // [tag:sd_logging_profile] Assign IDs before grouping by feature guard. A compiled-out
+    // field leaves a hole in the mask. Time is synthetic and always written.
+    public void writeProfileIds(LazyFile output) {
+        // Live data is generated before rusefi_config.txt is processed. Check the
+        // complete ID range against the board's generated mask at compile time.
+        output.write("static_assert(" + channels.size() + " <= SD_LOGGING_FIELD_MASK_SIZE * 8, "
+                + "\"SD logging mask capacity exceeded\");\n");
+        CRC32 crc = new CRC32();
+        crc.update(String.join("\n", channels).getBytes(StandardCharsets.UTF_8));
+        output.write("static constexpr uint32_t sdLoggingSchemaId = " + (crc.getValue() & 0x7fffffffL) + ";\n");
+        List<String> ids = new ArrayList<>();
+        for (int id = 0; id < channels.size(); id++) {
+            ids.add(channels.get(id).equalsIgnoreCase("RPMValue") ? "UINT16_MAX,\n" : id + ",\n");
+        }
+        output.write("static constexpr uint16_t sdLoggingIds[] = { UINT16_MAX,\n" + render(ids) + "};\n");
+    }
+
+    public String profileDefines() {
+        StringBuilder result = new StringBuilder();
+        for (int start = 0; start < channels.size(); start += 32) {
+            result.append("#define sdLogChannels").append(start).append("=");
+            StringJoiner names = new StringJoiner(", ");
+            for (String channel : channels.subList(start, Math.min(start + 32, channels.size()))) {
+                names.add(quote(channel));
+            }
+            result.append(names).append("\n");
+        }
+        return result.toString();
     }
 }

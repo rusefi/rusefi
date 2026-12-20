@@ -362,10 +362,11 @@ public class LiveDataProcessor {
 
         LazyFile lazyFile = fileFactory.create(destinationFolder + SdCardFieldsContent.SD_CARD_OUTPUT_FILE_NAME);
         SdCardFieldsContent.wrapContent(lazyFile, sdCardFieldsConsumer.getBody(), additionalHeadersStr.toString());
+        sdCardFieldsConsumer.writeProfileIds(lazyFile);
         lazyFile.close();
 
         // [tag:live_data_single_write]
-        outputsSections.endFile();
+        outputsSections.endFile(sdCardFieldsConsumer.profileDefines());
         dataLogConsumer.endFile();
         outputValueConsumer.endFile();
         try (LazyFile fw = fileFactory.create("console/binary/generated/sensors.java")) {
