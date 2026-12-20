@@ -209,6 +209,7 @@ H7 ADC mux, null-pointer faults, log buffers and F4 stack overflow: [Firmware De
 - Wiki: https://wiki.rusefi.com/
 - Adding a new trigger: `docs/adding-new-trigger.md`
 - TunerStudio General Notes: `.junie/ts-readme.md`
+- TunerStudio INI format specification: `docs/EFI Analytics ECU Definition files.pdf`
 
 See also .junie/guidelines.md file
 

@@ -2,6 +2,7 @@
 
 For TS Protocol details see https://www.tunerstudio.com/index.php/support/manuals/tsdevmanuals/137-ecu-definition-specification-aka-the-ini-document
 https://www.efianalytics.com/TunerStudio/docs/EFI%20Analytics%20ECU%20Definition%20files.pdf
+(repository copy: [docs/EFI Analytics ECU Definition files.pdf](../../docs/EFI%20Analytics%20ECU%20Definition%20files.pdf))
 
 This directory contains the initialization and configuration files for the
 rusEFI interface to TunerStudio.

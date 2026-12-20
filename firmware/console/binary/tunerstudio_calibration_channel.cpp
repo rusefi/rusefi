@@ -3,7 +3,7 @@
  * @brief	maintainConstantValue implementation
  */
 
-// See TS ini file specification
+// See TS ini file specification: "docs/EFI Analytics ECU Definition files.pdf"
 // See output_channels.txt for calibrationValue and calibrationMode
 // See rusefi_enum.h for TsCalMode
 

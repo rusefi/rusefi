@@ -6,7 +6,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Symbol references in the generated ECU definition (not an expression evaluator).
- * See EFI Analytics ECU Definition Files, sections 5, 12-15 and 22-23.
+ * See EFI Analytics ECU Definition Files, sections 5, 12-15 and 22-23
+ * (repository copy: {@code docs/EFI Analytics ECU Definition files.pdf}).
  */
 final class IniReferenceValidator {
     private static final Pattern WORD = Pattern.compile("[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)?");

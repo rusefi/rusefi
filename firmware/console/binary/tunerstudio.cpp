@@ -27,6 +27,7 @@
  * tuner studio, three more commands should be implemented:
  *
  * See also https://www.efianalytics.com/TunerStudio/docs/EFI%20Analytics%20ECU%20Definition%20files.pdf
+ * (repository copy: "docs/EFI Analytics ECU Definition files.pdf", section 3 "Command Set")
  *
  *
  * Slightly longer explanation:
