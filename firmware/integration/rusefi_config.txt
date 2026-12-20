@@ -1868,7 +1868,7 @@ uint8_t autoscale knockFuelTrim;Maximum Amount of Fuel trim when knock;"%", 1, 0
 	bit vvlControlEnabled,"enabled","disabled"
 	bit keepIdleSolenoidWhenStopped,"enabled","disabled";By default the idle solenoid is switched off whenever the engine is not turning, to be quieter and save power. Enable this to keep driving it to the position the idle controller asks for, which at zero RPM is the cranking curve for the current coolant temperature - for valves which need to rest somewhere other than de-energized. The valve is only driven for a minute after the engine stops turning, then switched off anyway to protect the coil and the battery.
 	bit canSnifferIncludeBus,"Yes","No";Include CAN bus in trace using Elmue SLCAN prefixes (CAN1: none, CAN2: &, CAN3: $). Disable for standard SLCAN clients such as SavvyCAN or slcand. Reconnect the sniffer after changing this setting.
-	bit unusedBit_Fancy5
+	bit useCustomSdLoggingProfile,"Selected fields","Full"
 	bit unusedBit_Fancy6
 	bit unusedBit_Fancy7
 	bit unusedBit_Fancy8
@@ -2609,6 +2609,11 @@ include_file controllers/modules/fuel_pump/fuel_pump_tables.txt
 	gppwm_note_t[SCRIPT_SETTING_COUNT iterate] scriptSettingName;
 include_file controllers/modules/burst_knock/burst_knock_tables.txt
 include_file controllers/actuators/vvt_advanced_tables.txt
+
+! [tag:sd_logging_profile] Selected by rusEFI Tuner. Zero defaults to full logging.
+#define SD_LOGGING_FIELD_MASK_SIZE 256
+    uint8_t[SD_LOGGING_FIELD_MASK_SIZE] sdLoggingFieldMask;;"", 1, 0, 0, 255, 0
+    uint32_t sdLoggingSchemaId;;"", 1, 0, 0, 2147483647, 0
 end_struct
 
 #define PPS_OK_INDICATOR "Pedal OK"
