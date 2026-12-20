@@ -42,10 +42,12 @@ const char *SettingStorageSD::getIdFileName(size_t id) {
 	switch (id) {
 	case EFI_LTFT_RECORD_ID:
 		return "ltft.bin";
+#if 0
 	case EFI_SECOND_TABLES_RECORD_ID:
 		return "second_tables.bin";
 	case EFI_LUA_PAGE_RECORD_ID:
 		return "lua_script.bin";
+#endif
 	default:
 		return nullptr;
 	}
