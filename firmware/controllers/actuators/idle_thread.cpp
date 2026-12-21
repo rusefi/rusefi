@@ -507,9 +507,10 @@ float IdleController::getIdlePosition(float rpm) {
 			baseIdlePosition = iacPosition;
 			// Force closed loop operation for modeled flow
 			auto idleMode = useModeledFlow ? IM_AUTO : engineConfiguration->idleMode;
+			const bool canRunClosedLoop = tps.Valid && idleMode == IM_AUTO;
 
 			// If TPS is working and automatic mode enabled, add any closed loop correction
-			if (tps.Valid && idleMode == IM_AUTO) {
+			if (canRunClosedLoop) {
 				if (useModeledFlow && phase != Phase::Idling) {
 					auto idlePid = getIdlePid();
 					idlePid->reset();
@@ -559,6 +560,12 @@ float IdleController::getIdlePosition(float rpm) {
 			);
 
 			iacPosition = idlePos;
+		}
+
+		// Don't let closed loop idle pull the valve below a configured minimum
+		if (canRunClosedLoop && phase == Phase::Idling) {
+			const auto lowerLimit = clampPercentValue(engineConfiguration->idlePositionLowerLimit);
+			iacPosition = clampF(lowerLimit, iacPosition, 100);
 		}
 
 		currentIdlePosition = iacPosition;
