@@ -478,3 +478,74 @@ TEST(ignition, triggerErrorInvalidatesSequentialEvents) {
 	EXPECT_TRUE(engine->ignitionEvents.isReady);
 	EXPECT_NE(nullptr, event.outputs[1]);
 }
+
+// At 250 RPM, the 11° tooth predicts charge at 14° (+2 ms) and spark at
+// 20° (+6 ms). Vary the arrival of the 20° tooth after charging has begun.
+static void checkCrankingDwell(int nextToothUs, float nextRpm, int expectedDwellUs) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cylindersCount = 1;
+	engineConfiguration->firingOrder = FO_1;
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->isInjectionEnabled = false;
+	engineConfiguration->cranking.rpm = 400;
+	engine->rpmCalculator.setRpmValue(250);
+	ASSERT_TRUE(getEngineRotationState()->isCranking());
+	engine->ignitionState.sparkDwell = 4;
+	engine->ignitionState.dwellDurationAngle = 6;
+	engine->engineState.timingAdvance[0] = -20;
+	initializeIgnitionActions();
+
+	int charges = 0;
+	int fires = 0;
+	efitick_t charged = 0;
+	efitick_t fired = 0;
+	engine->onIgnitionEvent = [&](IgnitionEvent*, bool charging) {
+		if (charging) {
+			charges++;
+			charged = getTimeNowNt();
+		} else {
+			fires++;
+			fired = getTimeNowNt();
+		}
+	};
+
+	const auto start = getTimeNowNt();
+	const auto counter = engine->engineState.globalSparkCounter;
+	onTriggerEventSparkLogic(250, start, 11, 20);
+	eth.setTimeAndInvokeEventsNt(start + US2NT(2100));
+	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
+
+	if (nextToothUs) {
+		eth.setTimeAndInvokeEventsNt(start + US2NT(nextToothUs));
+		engine->rpmCalculator.setRpmValue(nextRpm);
+		engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(nextRpm, getTimeNowNt(), 20, 29);
+		onTriggerEventSparkLogic(nextRpm, getTimeNowNt(), 20, 29);
+	}
+
+	eth.setTimeAndInvokeEventsNt(start + US2NT(10000));
+	engine->onIgnitionEvent = nullptr;
+	EXPECT_EQ(1, charges);
+	EXPECT_EQ(1, fires);
+	EXPECT_EQ(counter + 1, engine->engineState.globalSparkCounter);
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_NEAR(2000, NT2USF(charged - start), 0.1f);
+	EXPECT_NEAR(expectedDwellUs, NT2USF(fired - charged), 0.1f);
+	EXPECT_EQ(nextToothUs ? 0 : 1, engine->engineState.overDwellCanceledCounter);
+}
+
+TEST(ignition, CrankingDwellEarlyTooth) {
+	checkCrankingDwell(4000, 375, 2000);
+}
+
+TEST(ignition, CrankingDwellLateTooth) {
+	checkCrankingDwell(7500, 200, 5500);
+}
+
+TEST(ignition, CrankingDwellMissingTooth) {
+	checkCrankingDwell(0, 0, 6000);
+}
+
+TEST(ignition, CrankingDwellTransitionToRunning) {
+	checkCrankingDwell(3750, 400, 1750);
+}
