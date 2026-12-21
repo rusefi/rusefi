@@ -125,6 +125,8 @@ TEST(Optispark, EqualWidthPulsesCannotEstablishPhase) {
 TEST(Optispark, MissingPulseIsDetectedAndCleanSignalResynchronizes) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	eth.setTriggerType(trigger_type_e::TT_GM_LT1_OPTISPARK_8);
+	// Above CUSTOM_PRIMARY_NOT_ENOUGH_TEETH detection threshold
+	Sensor::setMockValue(SensorType::Rpm, 450);
 	TriggerDecoderBase decoder("Optispark missing pulse");
 	efitick_t now = 0;
 	bool lostSync = false;

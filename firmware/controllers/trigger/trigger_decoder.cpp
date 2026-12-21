@@ -870,8 +870,11 @@ expected<TriggerDecodeResult> TriggerDecoderBase::decodeTriggerEvent(
 					call_board_override(custom_board_triggerSyncEvent, runningToothLossAccepted ? 'T' : 'A', triggerCountersError, triggerSyncGapRatio,
 						triggerShape.gapTrackingLength >= 2 ? 1.0f * toothDurations[1] / toothDurations[2] : 0.0f);
 				} else {
-					setTriggerErrorState();
-					onNotEnoughTeeth(currentCycle.current_index, triggerShape.getSize());
+					// if we are on the way to stall, ignore lost tooth
+					if (Sensor::getOrZero(SensorType::Rpm) >= 150) {
+						setTriggerErrorState();
+						onNotEnoughTeeth(currentCycle.current_index, triggerShape.getSize());
+					}
 
 					// Something wrong, no longer synchronized
 					setShaftSynchronized(false);
