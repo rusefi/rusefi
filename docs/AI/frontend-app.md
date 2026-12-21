@@ -544,6 +544,12 @@ Lua Scripting has a separate write path from ordinary tune edits. Its
 finds the `luaScript` string field in the active INI. On older layouts it
 can read the script from the page-0 image already loaded for Tuning; when
 the field is on a secondary page it reads that page directly from the ECU.
+Returning to an open Lua tab requests a fresh read on the communication worker.
+Clean text updates from the ECU; unsaved edits are preserved. Responses are
+accepted only for the active live connection and an unchanged document revision,
+so an older read cannot replace text after an edit, acknowledged write or session
+change. Offline and tune-review sessions do not trigger ECU reads. Read/write
+failures appear in the Lua messages panel.
 **Write to ECU** writes the padded script bytes to the field's page in
 ECU RAM and sends a Lua reset command so the running VM reloads the script.
 That action does not issue a settings burn. This matters when diagnosing

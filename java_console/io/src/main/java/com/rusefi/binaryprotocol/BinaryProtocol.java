@@ -853,10 +853,11 @@ public class BinaryProtocol {
             }
             int thisRead = Math.min(size - idx, blockingFactor);
             byte[] packet = smartPacketPrefix(page, offset + idx, thisRead);
-            byte[] response = executeCommand(Integration.TS_READ_COMMAND, packet,
+            byte[] response = executeWhenReady(Integration.TS_READ_COMMAND, packet,
                 "readFromPage page=" + page + " offset=" + (offset + idx) + " size=" + thisRead);
             if (!checkResponseCode(response) || response.length != thisRead + 1) {
-                log.error("readFromPage failed at page=" + page + " offset=" + (offset + idx));
+                log.error("readFromPage failed at page=" + page + " offset=" + (offset + idx)
+                    + " response=" + getCode(response));
                 return null;
             }
             System.arraycopy(response, 1, result, idx, thisRead);
@@ -960,6 +961,8 @@ public class BinaryProtocol {
     private static String getCode(byte[] response) {
         int b = extractCode(response);
         switch (b) {
+            case Integration.TS_RESPONSE_OVERRUN:
+                return "OVERRUN";
             case TS_RESPONSE_CRC_FAILURE:
                 return "CRC_FAILURE";
             case TS_RESPONSE_UNRECOGNIZED_COMMAND:

@@ -578,15 +578,22 @@ public class ConsoleUI {
                 tabbedPaneAdd("Lua Scripting", luaTab, luaScriptPanel.getTabSelectedListener());
             } else {
                 // Build the (heavy) Lua editor only when its tab is first shown (#9715).
+                AtomicReference<LuaScriptPanel> luaScriptPanel = new AtomicReference<>();
                 luaTab = new InitOnFirstPaintPanel() {
                     @Override
                     protected JPanel createContent() {
                         LuaScriptPanel lua = new LuaScriptPanel(uiContext, getConfig().getRoot().getChild("lua"));
+                        luaScriptPanel.set(lua);
                         installTextZoom(lua.getPanel(), "lua", lua.getZoomableText());
                         return lua.getPanel();
                     }
                 }.getContent();
-                tabbedPane.addTab("Lua Scripting", luaTab);
+                tabbedPaneAdd("Lua Scripting", luaTab, event -> {
+                    LuaScriptPanel lua = luaScriptPanel.get();
+                    if (lua != null) {
+                        lua.getTabSelectedListener().actionPerformed(event);
+                    }
+                });
             }
         }
 

@@ -160,7 +160,7 @@ public class LuaScriptPanel {
                     ? context.getCurrentConfigurationImage()
                     : context.getWorkingSecondaryTunePages().get(field.getPageIndex());
                 if (page != null) {
-                    setTextIfUnmodified(scriptFrom(page, field));
+                    setTextIfUnmodified(scriptFrom(page, field), scriptText.getTextRevision());
                 }
             }
         }
@@ -173,24 +173,12 @@ public class LuaScriptPanel {
         mp.getMessagesScroll().setBorder(BorderFactory.createEmptyBorder());
         messagesPanel.add(BorderLayout.CENTER, mp.getMessagesScroll());
 
-        // addAndFireListener (not addListener): the Lua tab is usually opened AFTER the ECU is
-        // already connected, so a plain listener would miss the connect event and never read the
-        // script, leaving the editor blank. Firing immediately reads the current script on open.
+        // addAndFireListener: the first construction may happen after the ECU is already connected.
         connectionListenerRegistrar.accept(isConnected -> {
             if (!isConnected) {
                 return;
             }
-
-            // readFromECU() does live ECU I/O (the Lua script lives on its own TS page now), which
-            // must run on the communication thread — not the EDT — or executeCommand() throws
-            // "Communication on wrong thread"
-            submitCommunicationTask.accept(() -> {
-                try {
-                    readFromECU();
-                } catch (Throwable e) {
-                    log.error("Unexpected" + e, e);
-                }
-            });
+            requestReadFromECU();
         });
 
         JSplitPane centerPanel = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, scriptPanel, messagesPanel);
@@ -325,8 +313,8 @@ public class LuaScriptPanel {
         }
     }
 
-    private void setTextIfUnmodified(String luaScript) {
-        Runnable update = () -> scriptText.setTextIfUnmodified(luaScript);
+    private void setTextIfUnmodified(String luaScript, long expectedRevision) {
+        Runnable update = () -> scriptText.setTextIfUnmodified(luaScript, expectedRevision);
         if (SwingUtilities.isEventDispatchThread()) {
             update.run();
         } else {
@@ -351,31 +339,51 @@ public class LuaScriptPanel {
         return e -> {
             if (command != null)
                 command.requestFocus();
+            requestReadFromECU();
         };
     }
 
-    void readFromECU() {
+    private void requestReadFromECU() {
         BinaryProtocol bp = context.getBinaryProtocol();
+        if (!isLiveSession(bp)) {
+            return;
+        }
+        long expectedRevision = scriptText.getTextRevision();
+        submitCommunicationTask.accept(() -> readFromECU(bp, expectedRevision));
+    }
 
-        if (bp == null) {
-            return;
-        }
+    void readFromECU() {
+        readFromECU(context.getBinaryProtocol(), scriptText.getTextRevision());
+    }
 
-        StringIniField luaScript = getLuaScriptField(bp);
-        if (luaScript == null) {
+    private void readFromECU(BinaryProtocol bp, long expectedRevision) {
+        if (!isLiveSession(bp)) {
             return;
         }
+        try {
+            StringIniField field = getLuaScriptField(bp);
+            if (field == null) {
+                throw new IllegalStateException("The ECU's INI does not define a Lua page.");
+            }
+            String script = readScript(bp, field);
+            if (script == null) {
+                throw new IllegalStateException("Unable to read the Lua script from the ECU.");
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (isLiveSession(bp)) {
+                    scriptText.setTextIfUnmodified(script, expectedRevision);
+                }
+            });
+        } catch (RuntimeException e) {
+            if (context.getBinaryProtocol() == bp) {
+                postLuaError("Failed to read Lua: ", e);
+            }
+        }
+    }
 
-        if (luaScript.getPageIndex() == 0 && bp.getControllerConfiguration() == null) {
-            log.info("readFromECU: page 0 branch but no configuration image");
-            return;
-        }
-        String script = readScript(bp, luaScript);
-        if (script == null) {
-            log.info("readFromECU: readFromPage returned null for page=" + luaScript.getDisplayPage());
-            return;
-        }
-        setTextIfUnmodified(script);
+    private boolean isLiveSession(BinaryProtocol bp) {
+        return bp != null && context.getBinaryProtocol() == bp && !bp.isClosed()
+            && !context.isOfflineMode() && !context.isTuneReviewInProgress();
     }
 
     /**
@@ -435,20 +443,20 @@ public class LuaScriptPanel {
         }
         StringIniField field = getLuaScriptField(bp);
         if (field == null) {
-            log.error("luaScript field not found in .ini — cannot write");
+            postLuaError("Failed to write Lua: ",
+                new IllegalStateException("The ECU's INI does not define a Lua page."));
             return;
         }
         byte[] paddedScript = getScriptBytes(field, script);
         // Legacy firmware keeps Lua in the main tune: later tune uploads must retain this edit.
         if (field.getPageIndex() == 0 && !context.applyTuneEdit(image ->
                 System.arraycopy(paddedScript, 0, image.getContent(), field.getOffset(), paddedScript.length))) {
-            log.error("Cannot edit the active tune — Lua script was not sent");
+            postLuaError("Failed to write Lua: ", new IllegalStateException("Cannot edit the active tune."));
             return;
         }
 
         submitCommunicationTask.accept(() -> {
-            if (context.getBinaryProtocol() != bp || bp.isClosed()
-                    || context.isOfflineMode() || context.isTuneReviewInProgress()) {
+            if (!isLiveSession(bp)) {
                 return;
             }
             try {
@@ -487,7 +495,10 @@ public class LuaScriptPanel {
                     }
                 });
             } catch (RuntimeException e) {
-                log.error("Failed to write Lua script", e);
+                // A failed write may itself close the stream.
+                if (context.getBinaryProtocol() == bp) {
+                    postLuaError("Failed to write Lua: ", e);
+                }
             }
         });
         // resume messages on 'write new script to ECU'
@@ -512,6 +523,12 @@ public class LuaScriptPanel {
             }
         }
         return null;
+    }
+
+    private static void postLuaError(String prefix, RuntimeException e) {
+        String detail = e.getMessage();
+        MessagesCentral.getInstance().postMessage(LuaScriptPanel.class,
+            prefix + (detail == null ? e.getClass().getSimpleName() : detail));
     }
 
     private static byte @NotNull [] getScriptBytes(StringIniField luaScript, String script) {

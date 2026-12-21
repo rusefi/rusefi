@@ -519,6 +519,14 @@ The status strip (`WarningPanel`) does not. `TuningToolbarWidget` follows it:
 - Wizards, Knock capture and Load Tune send their whole image right away, unwritten edits included.
   Lua Write sends its own page immediately, independently of main-page Manual mode.
 
+Lua tab selection refreshes through the communication executor, including the
+lazily built tab. Capture the protocol and document revision when requesting a
+read, then check both before publishing on the EDT. Text equality alone cannot
+detect edit/revert or an acknowledged write while the response is pending.
+The active protocol must be open, online and outside tune review. Read/write
+errors go to `MessagesCentral` even if the failed write closes its own stream;
+an old connection's result must not alter the current editor.
+
 Lua Write reads a dedicated Lua page freshly before editing it. It compares the
 complete zero-padded field and writes only the span from the first changed byte
 through the last, with the proper source offset and ECU page offset. Shortening
@@ -536,6 +544,12 @@ budget after dispatch. Expired queued requests are canceled so they cannot run
 later. Cancellation does not interrupt an in-flight transaction, whose outcome
 can be ambiguous after a timeout. Only an acknowledged binary execute response
 produces a synthetic command confirmation. See `QueuedTextCommandTest`.
+
+Page reads retry only the current chunk after an explicit busy/overrun rejection,
+bounded by the I/O timeout. Already accepted chunks are retained. Missing,
+malformed or other rejected replies still fail the read without replay. Lua
+refresh tests cover tab selection, unsaved edits and obsolete read results;
+`BinaryProtocolTest` covers chunk retries and persistent busy replies.
 
 `LuaService.applyLuaScript` already runs on the communication executor. After a
 successful burn it calls `BinaryProtocol.executeTextCommandOnLinkThread` inline

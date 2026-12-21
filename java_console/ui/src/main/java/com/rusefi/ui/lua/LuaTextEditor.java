@@ -33,6 +33,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * open question how much of text editor we want
@@ -49,6 +50,7 @@ public class LuaTextEditor {
     private final UIContext context;
     private final DefaultCompletionProvider completionProvider = new DefaultCompletionProvider();
     private String cleanText = "";
+    private final AtomicLong textRevision = new AtomicLong();
 
     public LuaTextEditor(UIContext context) {
         this.context = context;
@@ -69,16 +71,19 @@ public class LuaTextEditor {
         pDoc.addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
+                textRevision.incrementAndGet();
                 updateSize();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
+                textRevision.incrementAndGet();
                 updateSize();
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
+                textRevision.incrementAndGet();
                 updateSize();
             }
         });
@@ -241,9 +246,13 @@ public class LuaTextEditor {
         textArea.setText(text);
     }
 
-    /** Accept ECU text only if it still matches the previous read or acknowledged write. */
-    void setTextIfUnmodified(String text) {
-        if (!cleanText.equals(textArea.getText())) {
+    long getTextRevision() {
+        return textRevision.get();
+    }
+
+    /** Accept ECU text only if the document has not changed since the read began. */
+    void setTextIfUnmodified(String text, long expectedRevision) {
+        if (textRevision.get() != expectedRevision || !cleanText.equals(textArea.getText())) {
             return;
         }
         textArea.setText(text);
@@ -252,6 +261,7 @@ public class LuaTextEditor {
 
     /** The ECU now has this acknowledged write; a later refresh must compare against it. */
     void markWrittenTextClean(String text) {
+        textRevision.incrementAndGet();
         cleanText = text;
     }
 
