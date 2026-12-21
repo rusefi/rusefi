@@ -13,15 +13,24 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.function.Consumer;
+
+import com.devexperts.logging.Logging;
+import java.awt.datatransfer.StringSelection;
 
 /**
  * Status strip at the bottom of the console window, under every tab (built once in ConsoleUI): the
  * latest firmware warning or error (critical errors blink) and Clear warning on the left, data logging on
- * the right. The Messages tab has the on-screen log buffer size. Colours from the theme files [tag:console_theme].
+ * the right. Clicking an active warning copies its text to the clipboard. The Messages tab has the on-screen log buffer size. Colours from the theme files [tag:console_theme].
  */
 public class WarningPanel {
 
+    private static final Logging log = Logging.getLogging(WarningPanel.class);
+
     static final String NO_WARNINGS = "No active warnings";
+    static final String COPY_HINT = " (click to copy to clipboard)";
     private static final String WARNING = "WARNING";
     private static final String ERROR = "firmware error";
     private final JPanel panel = new JPanel(new BorderLayout()) {
@@ -48,6 +57,9 @@ public class WarningPanel {
     };
     private final JButton reset = new JButton("Clear warning");
     private boolean haveFatalError = false;
+    /** Text of the warning on screen, null while idle: only a warning is copied on click. */
+    private String activeWarning;
+    private Consumer<String> clipboard = WarningPanel::setSystemClipboard;
     private final Timer criticalErrorBlinking = new Timer(1000, new ActionListener() {
         @Override
         public void actionPerformed(ActionEvent e) {
@@ -102,6 +114,15 @@ public class WarningPanel {
         label.setIconTextGap(10);
         label.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
 
+        label.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    copyWarningToClipboard();
+                }
+            }
+        });
+
         clear();
 
         reset.addActionListener(new ActionListener() {
@@ -142,15 +163,19 @@ public class WarningPanel {
     }
 
     private void showWarning(String message) {
+        activeWarning = message;
         label.setText(message);
-        label.setToolTipText(message);
+        label.setToolTipText(message + COPY_HINT);
+        label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         label.setForeground(themed("Console.Status.disconnected.foreground", new Color(0xb91c1c)));
         label.setFont(label.getFont().deriveFont(Font.BOLD));
         reset.setEnabled(true);
     }
 
     private void clear() {
+        activeWarning = null;
         label.setText(NO_WARNINGS);
+        label.setCursor(Cursor.getDefaultCursor());
         label.setForeground(themed("Console.TitleBar.mutedForeground", Color.GRAY));
         label.setFont(UIManager.getFont("Label.font"));
         label.setToolTipText(null);
@@ -159,6 +184,24 @@ public class WarningPanel {
         reset.setEnabled(false);
         haveFatalError = false;
         criticalErrorBlinking.stop();
+    }
+
+    private void copyWarningToClipboard() {
+        if (activeWarning != null) {
+            clipboard.accept(activeWarning);
+        }
+    }
+
+    private static void setSystemClipboard(String text) {
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+        } catch (Throwable e) {
+            log.error("getSystemClipboard error " + e, e);
+        }
+    }
+
+    void setClipboardForTests(Consumer<String> clipboard) {
+        this.clipboard = clipboard;
     }
 
     private static JComponent divider() {

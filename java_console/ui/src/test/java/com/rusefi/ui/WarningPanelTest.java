@@ -56,7 +56,7 @@ public class WarningPanelTest {
                 Rectangle warningBounds = label.getBounds();
                 Dimension preferred = strip.getPreferredSize();
                 assertTrue(hasPaintedPixels(label));
-                assertEquals(label.getText(), label.getToolTipText());
+                assertEquals(label.getText() + WarningPanel.COPY_HINT, label.getToolTipText());
                 status.blinkWarning();
                 layoutAll(strip);
                 assertEquals(before, controlBounds(strip, label));
@@ -129,6 +129,43 @@ public class WarningPanelTest {
             assertEquals(WarningPanel.NO_WARNINGS, panel[0].getWarningLabel().getText());
             assertFalse(clear.isEnabled());
         });
+    }
+
+    @Test
+    public void clickingAWarningCopiesItAndTheTooltipSaysSo() throws Exception {
+        WarningPanel[] panel = new WarningPanel[1];
+        java.util.List<String> copied = new java.util.ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            panel[0] = new WarningPanel(new Node());
+            panel[0].setClipboardForTests(copied::add);
+            JLabel label = panel[0].getWarningLabel();
+            click(label);
+            assertTrue(copied.isEmpty(), "the idle text is not a warning");
+            assertNull(label.getToolTipText());
+        });
+
+        MessagesCentral.getInstance().postMessage(WarningPanelTest.class, "WARNING: low battery");
+        SwingUtilities.invokeAndWait(() -> {
+            JLabel label = panel[0].getWarningLabel();
+            assertEquals("WARNING: low battery" + WarningPanel.COPY_HINT, label.getToolTipText());
+            assertEquals(Cursor.HAND_CURSOR, label.getCursor().getType());
+            click(label);
+            assertEquals(java.util.Collections.singletonList("WARNING: low battery"), copied);
+
+            findButton(panel[0].getPanel(null), "Clear warning").doClick(0);
+            click(label);
+            assertEquals(1, copied.size(), "nothing to copy after Clear warning");
+            assertNull(label.getToolTipText());
+            assertEquals(Cursor.DEFAULT_CURSOR, label.getCursor().getType());
+        });
+    }
+
+    private static void click(JLabel label) {
+        java.awt.event.MouseEvent event = new java.awt.event.MouseEvent(label, java.awt.event.MouseEvent.MOUSE_CLICKED,
+            System.currentTimeMillis(), 0, 1, 1, 1, false, java.awt.event.MouseEvent.BUTTON1);
+        for (java.awt.event.MouseListener listener : label.getMouseListeners()) {
+            listener.mouseClicked(event);
+        }
     }
 
     /**
