@@ -1262,42 +1262,42 @@ enum class ObdCode : uint16_t {
 	//P2297 O2 Sensor Out of Range During Deceleration Bank1 Sensor 1
 	//P2298 O2 Sensor Out of Range During Deceleration Bank2 Sensor 1
 	//P2299 Brake Pedal Pos / Accelerator Pedal Pos Incompatible
-	//P2300 Ignition Coil A Pri Ctrl Circ Low
-	//P2301 Ignition Coil A Pri Ctrl Circ High
-	//P2302 Ignition Coil A Sec Circ
-	//P2303 Ignition Coil B Pri Ctrl Circ Low
-	//P2304 Ignition Coil B Pri Ctrl Circ High
-	//P2305 Ignition Coil B Sec Circ
-	//P2306 Ignition Coil C Pri Ctrl Circ Low
-	//P2307 Ignition Coil C Pri Ctrl Circ High
-	//P2308 Ignition Coil C Sec Circ
-	//P2309 Ignition Coil D Pri Ctrl Circ Low
-	//P2310 Ignition Coil D Pri Ctrl Circ High
-	//P2311 Ignition Coil D Sec Circ
-	//P2312 Ignition Coil E Pri Ctrl Circ Low
-	//P2313 Ignition Coil E Pri Ctrl Circ High
-	//P2314 Ignition Coil E Sec Circ
-	//P2315 Ignition Coil F Pri Ctrl Circ Low
-	//P2316 Ignition Coil F Pri Ctrl Circ High
-	//P2317 Ignition Coil F Sec Circ
-	//P2318 Ignition Coil G Pri Ctrl Circ Low
-	//P2319 Ignition Coil G Pri Ctrl Circ High
-	//P2320 Ignition Coil G Sec Circ
-	//P2321 Ignition Coil H Pri Ctrl Circ Low
-	//P2322 Ignition Coil H Pri Ctrl Circ High
-	//P2323 Ignition Coil H Sec Circ
-	//P2324 Ignition Coil I Pri Ctrl Circ Low
-	//P2325 Ignition Coil I Pri Ctrl Circ High
-	//P2326 Ignition Coil I Sec Circ
-	//P2327 Ignition Coil J Pri Ctrl Circ Low
-	//P2328 Ignition Coil J Pri Ctrl Circ High
-	//P2329 Ignition Coil J Sec Circ
-	//P2330 Ignition Coil K Pri Ctrl Circ Low
-	//P2331 Ignition Coil K Pri Ctrl Circ High
-	//P2332 Ignition Coil K Sec Circ
-	//P2333 Ignition Coil L Pri Ctrl Circ Low
-	//P2334 Ignition Coil L Pri Ctrl Circ High
-	//P2335 Ignition Coil L Sec Circ
+	OBD_Ignition_Circuit_1_Low = 2300,
+	OBD_Ignition_Circuit_1_High = 2301,
+	OBD_Ignition_Circuit_1_Secondary = 2302,
+	OBD_Ignition_Circuit_2_Low = 2303,
+	OBD_Ignition_Circuit_2_High = 2304,
+	OBD_Ignition_Circuit_2_Secondary = 2305,
+	OBD_Ignition_Circuit_3_Low = 2306,
+	OBD_Ignition_Circuit_3_High = 2307,
+	OBD_Ignition_Circuit_3_Secondary = 2308,
+	OBD_Ignition_Circuit_4_Low = 2309,
+	OBD_Ignition_Circuit_4_High = 2310,
+	OBD_Ignition_Circuit_4_Secondary = 2311,
+	OBD_Ignition_Circuit_5_Low = 2312,
+	OBD_Ignition_Circuit_5_High = 2313,
+	OBD_Ignition_Circuit_5_Secondary = 2314,
+	OBD_Ignition_Circuit_6_Low = 2315,
+	OBD_Ignition_Circuit_6_High = 2316,
+	OBD_Ignition_Circuit_6_Secondary = 2317,
+	OBD_Ignition_Circuit_7_Low = 2318,
+	OBD_Ignition_Circuit_7_High = 2319,
+	OBD_Ignition_Circuit_7_Secondary = 2320,
+	OBD_Ignition_Circuit_8_Low = 2321,
+	OBD_Ignition_Circuit_8_High = 2322,
+	OBD_Ignition_Circuit_8_Secondary = 2323,
+	OBD_Ignition_Circuit_9_Low = 2324,
+	OBD_Ignition_Circuit_9_High = 2325,
+	OBD_Ignition_Circuit_9_Secondary = 2326,
+	OBD_Ignition_Circuit_10_Low = 2327,
+	OBD_Ignition_Circuit_10_High = 2328,
+	OBD_Ignition_Circuit_10_Secondary = 2329,
+	OBD_Ignition_Circuit_11_Low = 2330,
+	OBD_Ignition_Circuit_11_High = 2331,
+	OBD_Ignition_Circuit_11_Secondary = 2332,
+	OBD_Ignition_Circuit_12_Low = 2333,
+	OBD_Ignition_Circuit_12_High = 2334,
+	OBD_Ignition_Circuit_12_Secondary = 2335,
 	//P2336 Cylinder #1 Above Knock Threshold
 	//P2337 Cylinder #2 Above Knock Threshold
 	//P2338 Cylinder #3 Above Knock Threshold
