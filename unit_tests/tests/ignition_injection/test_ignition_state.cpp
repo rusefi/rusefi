@@ -7,6 +7,14 @@
 
 using ::testing::_;
 
+TEST(ignition_state, idleAdvanceCurveHasDefaultRpmAxis) {
+  EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+  EXPECT_EQ(500, config->idleAdvanceBins[0]);
+  EXPECT_EQ(1200, config->idleAdvanceBins[IDLE_ADVANCE_CURVE_SIZE - 1]);
+  EXPECT_TRUE(ensureArrayIsAscending("Idle timing", config->idleAdvanceBins));
+}
+
 TEST(ignition_state, getRunningAdvanceSimple) {
   EngineTestHelper eth(engine_type_e::TEST_ENGINE);
   const float rpm = 4500;

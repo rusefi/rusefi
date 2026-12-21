@@ -134,6 +134,9 @@ void setDefaultIgnition() {
 	// IAT correction
 	setDefaultIatTimingCorrection();
 
+	// Idle advance curve: RPM axis around a typical idle target
+	setLinearCurve(config->idleAdvanceBins, 500, 1200, 50);
+
 	// Give default axes for cylinder trim tables
 #if IGN_TRIM_SIZE == 4
 	copyArray(config->ignTrimRpmBins, { 1000, 3000, 5000, 7000 });
