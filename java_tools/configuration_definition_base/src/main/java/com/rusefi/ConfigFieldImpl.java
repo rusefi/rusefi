@@ -86,8 +86,9 @@ public class ConfigFieldImpl implements ConfigField {
                            String trueName,
                            String falseName) {
         this.hasAutoscale = hasAutoscale;
-        this.trueName = trueName == null ? "true" : trueName;
-        this.falseName = falseName == null ? "false" : falseName;
+        // "yes"/"no" options make TunerStudio draw a checkbox
+        this.trueName = trueName == null ? "yes" : trueName;
+        this.falseName = falseName == null ? "no" : falseName;
         Objects.requireNonNull(name, comment + " " + type);
         assertNoWhitespaces(name);
         this.name = name;
