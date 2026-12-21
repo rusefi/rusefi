@@ -147,14 +147,21 @@ static ObdCode getCodeForIgnition(int idx, brain_pin_diag_e diag) {
 
 	if (diag & PIN_SHORT_TO_GND) {
 		return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_Low + 3 * idx);
-	} else if (diag & PIN_OVERLOAD) {
-		return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_High + 3 * idx);
-	} else if (diag & PIN_DRIVER_NO_FEEDBACK) {
-		return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_Secondary + 3 * idx);
 	}
 
-	// PIN_OPEN
-	return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1 + idx);
+	if (diag & PIN_OPEN) {
+		return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1 + idx);
+	}
+
+	if (engine->rpmCalculator.isRunning()) {
+		if (diag & PIN_OVERLOAD) {
+			return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_High + 3 * idx);
+		} else if (diag & PIN_DRIVER_NO_FEEDBACK) {
+			return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_Secondary + 3 * idx);
+		}
+	}
+
+	return ObdCode::None;
 }
 
 static uint8_t getTSErrorCode(brain_pin_diag_e diag) {
@@ -255,10 +262,11 @@ void SensorChecker::onSlowCallback() {
 		auto diag = pin.getDiag();
 		if (diag != PIN_OK && diag != PIN_UNKNOWN) {
 			auto code = getCodeForIgnition(i, diag);
-
-			char description[32];
-			pinDiag2string(description, efi::size(description), diag);
-			warning(code, "Ignition %d fault: %s", i + 1, description);
+			if (code != ObdCode::None) {
+				char description[32];
+				pinDiag2string(description, efi::size(description), diag);
+				warning(code, "Ignition %d fault: %s", i + 1, description);
+			}
 		}
 		state->ignitorDiagnostic[i] = getTSErrorCode(diag);
 	}
