@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -164,6 +166,106 @@ class AutoupdateFirmwareDownloadTest {
     }
 
     @Test
+    void genericIOExceptionIsNotMisreportedAsConnectivityFailure() {
+        List<String> messages = new ArrayList<>();
+
+        Autoupdate.FirmwareArtifacts result = Autoupdate.downloadFirmwareForBranch(
+            new BundleInfo("master", null, "board-x"), ignored -> {}, messages::add, tempDir.resolve("dns-cache"),
+            (info, destination, obfuscated, progress, logger) -> {
+                throw new IOException("UnknownHostException: updates.example.invalid");
+            });
+
+        assertFalse(result.getBinPath().isPresent());
+        assertEquals("The firmware download could not be read or saved. Check available disk space and retry.",
+            result.getFailureMessage());
+        assertEquals(Arrays.asList(result.getFailureMessage()), messages);
+    }
+
+    @Test
+    void actualDnsFailureShowsExactConnectivityMessageAndDoesNotFallback() {
+        List<Boolean> attempts = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+
+        Autoupdate.FirmwareArtifacts result = Autoupdate.downloadFirmwareForBranch(
+            new BundleInfo("master", null, "board-x"), ignored -> {}, messages::add, tempDir.resolve("dns-cache"),
+            (info, destination, obfuscated, progress, logger) -> {
+                attempts.add(obfuscated);
+                throw new UnknownHostException("updates.example.invalid");
+            });
+
+        assertFalse(result.getBinPath().isPresent());
+        assertEquals(Arrays.asList(false), attempts);
+        assertEquals("Couldn't reach the firmware download server. Check your connection and retry.",
+            result.getFailureMessage());
+        assertEquals(Arrays.asList(result.getFailureMessage()), messages);
+    }
+
+    @Test
+    void actualTimeoutShowsExactConnectivityMessageAndDoesNotFallback() {
+        List<Boolean> attempts = new ArrayList<>();
+        Autoupdate.FirmwareArtifacts result = Autoupdate.downloadFirmwareForBranch(
+            new BundleInfo("master", null, "board-x"), ignored -> {}, ignored -> {}, tempDir.resolve("timeout-cache"),
+            (info, destination, obfuscated, progress, logger) -> {
+                attempts.add(obfuscated);
+                throw new SocketTimeoutException("read timed out");
+            });
+
+        assertEquals(Arrays.asList(false), attempts);
+        assertEquals("Couldn't reach the firmware download server. Check your connection and retry.",
+            result.getFailureMessage());
+    }
+
+    @Test
+    void productionResponseRoutingFallsBackOnlyFor404() throws Exception {
+        List<Boolean> attempts = new ArrayList<>();
+
+        Autoupdate.FirmwareArtifacts result = Autoupdate.downloadFirmwareForBranch(
+            new BundleInfo("master", null, "board-x"), ignored -> {}, ignored -> {}, tempDir.resolve("404-cache"),
+            (info, destination, obfuscated, progress, logger) -> {
+                attempts.add(obfuscated);
+                if (!Autoupdate.checkFirmwareArchiveResponse(obfuscated ? 200 : 404)) {
+                    return null;
+                }
+                return branchZip(destination.resolve("obfuscated.zip"), "board-x", "development", "one");
+            });
+
+        assertEquals(Arrays.asList(false, true), attempts);
+        assertTrue(result.getBinPath().isPresent());
+    }
+
+    @Test
+    void productionResponseRoutingDoesNotFallbackForServerOrAuthorizationErrors() {
+        List<Boolean> attempts = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+
+        Autoupdate.FirmwareArtifacts result = Autoupdate.downloadFirmwareForBranch(
+            new BundleInfo("master", null, "board-x"), ignored -> {}, messages::add, tempDir.resolve("server-cache"),
+            (info, destination, obfuscated, progress, logger) -> {
+                attempts.add(obfuscated);
+                Autoupdate.checkFirmwareArchiveResponse(obfuscated ? 200 : 503);
+                return null;
+            });
+
+        assertFalse(result.getBinPath().isPresent());
+        assertEquals(Arrays.asList(false), attempts);
+        assertEquals("The firmware download server is temporarily unavailable. Please retry later.",
+            result.getFailureMessage());
+        assertEquals(Arrays.asList(result.getFailureMessage()), messages);
+
+        List<Boolean> deniedAttempts = new ArrayList<>();
+        Autoupdate.FirmwareArtifacts denied = Autoupdate.downloadFirmwareForBranch(
+            new BundleInfo("master", null, "board-x"), ignored -> {}, ignored -> {}, tempDir.resolve("403-cache"),
+            (info, destination, obfuscated, progress, logger) -> {
+                deniedAttempts.add(obfuscated);
+                Autoupdate.checkFirmwareArchiveResponse(403);
+                return null;
+            });
+        assertEquals(Arrays.asList(false), deniedAttempts);
+        assertEquals("Access to firmware download was denied. Check your access and retry.",
+            denied.getFailureMessage());
+    }
+
+    @Test
     void returnsOnlyUnambiguousMatchingSignatureFromTopLevelBoardIni() throws Exception {
         BundleInfo wanted = new BundleInfo("development", null, "board-x");
         String signature = "rusEFI development.2026.02.03.board-x.1234";
@@ -302,8 +404,14 @@ class AutoupdateFirmwareDownloadTest {
                 names.add(zipName);
                 return new Autoupdate.FirmwareZipMetadata(503, "text/html", 0);
             }));
-        assertEquals(Autoupdate.DevFirmwareMetadataFailure.INVALID_SERVER_RESPONSE, failure.getFailure());
+        assertEquals(Autoupdate.DevFirmwareMetadataFailure.SERVER_UNAVAILABLE, failure.getFailure());
         assertEquals(1, names.size());
+
+        Autoupdate.DevFirmwareMetadataException denied = assertThrows(
+            Autoupdate.DevFirmwareMetadataException.class, () -> Autoupdate.getDevFirmwareLastModified(
+            "uaefi_pro", "development", "https://updates.test",
+            (baseUrl, zipName) -> new Autoupdate.FirmwareZipMetadata(403, "text/html", 0)));
+        assertEquals(Autoupdate.DevFirmwareMetadataFailure.ACCESS_DENIED, denied.getFailure());
     }
 
     @Test
@@ -420,6 +528,8 @@ class AutoupdateFirmwareDownloadTest {
                     historicalMalformedZip(destination.resolve("firmware.zip"), invalidPath));
             assertFalse(result.getBinPath().isPresent());
             assertFalse(result.getSrecPath().isPresent());
+            assertEquals("The downloaded firmware archive failed validation. Download it again.",
+                result.getFailureMessage());
         }
     }
 
