@@ -15,6 +15,26 @@ TEST(ignition_state, idleAdvanceCurveHasDefaultRpmAxis) {
   EXPECT_TRUE(ensureArrayIsAscending("Idle timing", config->idleAdvanceBins));
 }
 
+TEST(ignition_state, optionalTableAxesHaveDefaults) {
+  EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+  EXPECT_TRUE(ensureArrayIsAscending("Idle VE RPM", config->idleVeRpmBins));
+  EXPECT_EQ(600, config->idleVeRpmBins[0]);
+  EXPECT_EQ(1200, config->idleVeRpmBins[IDLE_VE_SIZE_RPM - 1]);
+  EXPECT_TRUE(ensureArrayIsAscending("Idle VE Load", config->idleVeLoadBins));
+  EXPECT_EQ(20, config->idleVeLoadBins[0]);
+  EXPECT_EQ(50, config->idleVeLoadBins[IDLE_VE_SIZE - 1]);
+
+  EXPECT_TRUE(ensureArrayIsAscending("airmass to timing", engineConfiguration->airmassToTimingBins));
+  EXPECT_EQ(-28, engineConfiguration->airmassToTimingBins[0]);
+  EXPECT_EQ(28, engineConfiguration->airmassToTimingBins[7]);
+
+  EXPECT_TRUE(ensureArrayIsAscending("ALS ign skip RPM", config->alsIgnSkiprpmBins));
+  EXPECT_TRUE(ensureArrayIsAscending("ALS ign skip load", config->alsIgnSkipLoadBins));
+  EXPECT_EQ(2, config->alsIgnSkipLoadBins[0]);
+  EXPECT_EQ(10, config->alsIgnSkipLoadBins[ALS_SIZE - 1]);
+}
+
 TEST(ignition_state, getRunningAdvanceSimple) {
   EngineTestHelper eth(engine_type_e::TEST_ENGINE);
   const float rpm = 4500;

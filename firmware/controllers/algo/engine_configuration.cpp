@@ -480,6 +480,8 @@ static void setDefaultEngineConfiguration() {
 	setRpmTableBin(config->alsIgnRetardrpmBins);
 	setLinearCurve(config->alsFuelAdjustmentLoadBins, 2, 10, /*precision*/1);
 	setRpmTableBin(config->alsFuelAdjustmentrpmBins);
+	setLinearCurve(config->alsIgnSkipLoadBins, 2, 10, /*precision*/1);
+	setRpmTableBin(config->alsIgnSkiprpmBins);
 	setLinearCurve(config->fuelLevelBins, 0, 5);
 
 
@@ -542,6 +544,13 @@ static void setDefaultEngineConfiguration() {
 	engineConfiguration->useStepperIdle = false;
 
 	setLinearCurve(config->iacCoastingRpmBins, 0, 8000, 1);
+
+	// Idle VE table axes
+	setLinearCurve(config->idleVeRpmBins, 600, 1200, 10);
+	setLinearCurve(config->idleVeLoadBins, 20, 50, 1);
+
+	// Idle airmass/timing equivalence: airmass delta, mg
+	setLinearCurve(engineConfiguration->airmassToTimingBins, -28, 28, 1);
 
 #if !EFI_UNIT_TEST
   // todo: remove from *engine* defaults, move into boards?
