@@ -819,12 +819,12 @@ brain_pin_diag_e Mc33810::getDiag(size_t pin)
 			if (spark_fired_mask & BIT(pin)) {
 				/* no SPKDUR detected */
 				if (spark_fault_mask & BIT(pin))
-					diag |= PIN_OPEN;
+					diag |= PIN_DRIVER_NO_FEEDBACK;
 
 				/* too short spark time means there is oscilation on coil,
 				 * that usualy because of open secondary (disconnected spark plug) */
 				if (sparkDuration[pin - MC33810_IGN_OUTPUTS] < 0.150)
-					diag |= PIN_OPEN;
+					diag |= PIN_DRIVER_NO_FEEDBACK;
 			}
 		}
 	}

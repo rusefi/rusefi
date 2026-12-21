@@ -40,6 +40,7 @@ typedef enum __attribute__ ((__packed__))
 	PIN_OVERLOAD =	0x08,
 	PIN_DRIVER_OVERTEMP = 0x10,
 	PIN_DRIVER_OFF = 0x20,
+	PIN_DRIVER_NO_FEEDBACK = 0x40,
 	PIN_UNKNOWN = 0x80
 } brain_pin_diag_e;
 
