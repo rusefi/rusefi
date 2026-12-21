@@ -457,7 +457,7 @@ public final class FirmwareRollbackController {
             return;
         }
         selectedPortSnapshot = port;
-        if (!isSerialFirmwareUpdateSupported(port)) {
+        if (!isReleaseStatusSupported(port)) {
             reset();
             return;
         }
@@ -556,6 +556,7 @@ public final class FirmwareRollbackController {
             return;
         }
         if (!isSerialFirmwareUpdateSupported(port)) {
+            reset();
             return;
         }
 
@@ -1148,6 +1149,11 @@ public final class FirmwareRollbackController {
         return port != null && port.isEcu() && !LinkManager.isCanPort(port.port);
     }
 
+    /** Development release status only reads metadata, so a live CAN ECU qualifies; LTS history stays serial-only. */
+    static boolean isReleaseStatusSupported(@Nullable PortResult port) {
+        return port != null && port.isEcu();
+    }
+
     static boolean matchesExpectedUpdateTarget(PortResult expected, @Nullable PortResult current,
                                              boolean liveConnection, @Nullable String connectedPort) {
         return isSerialFirmwareUpdateSupported(expected) && isSerialFirmwareUpdateSupported(current)
@@ -1243,7 +1249,7 @@ public final class FirmwareRollbackController {
             return false;
         }
         return hasLiveConnection()
-            ? matchesExpectedUpdateTarget(selectedPort, selectedPort, true, livePort)
+            ? isReleaseStatusSupported(selectedPort) && selectedPort.port.equals(livePort)
             : Objects.equals(signature, missingIniSignature(selectedPort));
     }
 

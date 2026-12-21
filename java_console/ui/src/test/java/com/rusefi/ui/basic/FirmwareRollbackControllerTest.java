@@ -842,6 +842,42 @@ class FirmwareRollbackControllerTest {
     }
 
     @Test
+    void devDateStatusIsAvailableForLiveCanEcu() throws Exception {
+        PortResult live = new PortResult(LinkManager.PCAN, SerialPortType.Ecu);
+        LinkManager lm = mock(LinkManager.class);
+        BinaryProtocol bp = mock(BinaryProtocol.class);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        bp.signature = "rusEFI master." + today.minusDays(1).format(DateTimeFormatter.ofPattern("yyyy.M.d"))
+            + ".gpec2a.live";
+        when(lm.getBinaryProtocol()).thenReturn(bp);
+        when(lm.getLastTriedPort()).thenReturn(live.port);
+        FirmwareRollbackController controller = new FirmwareRollbackController(
+            mock(ConnectivityContext.class), UpdateOperationCallbacks.DUMMY,
+            new SingleAsyncJobExecutor(UpdateOperationCallbacks.DUMMY), () -> Optional.of(live),
+            () -> true, () -> {}, ignored -> {}, () -> {});
+        controller.enableReleaseStatusDiscovery();
+        controller.setLinkManager(lm);
+        AtomicReference<String> lookedUpBoard = new AtomicReference<>();
+        CountDownLatch completed = new CountDownLatch(1);
+        controller.setDevMetadataLoaderForTests((board, branch) -> {
+            lookedUpBoard.set(board);
+            completed.countDown();
+            return today.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
+        });
+
+        SwingUtilities.invokeAndWait(() -> controller.refresh(live));
+        assertTrue(completed.await(5, TimeUnit.SECONDS));
+        awaitStatusSettled(controller);
+        assertEquals("gpec2a", lookedUpBoard.get());
+        assertEquals("Update available", controller.getReleaseStatus());
+        assertEquals(today, controller.getReleaseDisplay().latestDate);
+
+        when(lm.getLastTriedPort()).thenReturn("COM7");
+        assertEquals("Couldn't check for updates. Reconnect the ECU and try again.", controller.getReleaseStatus(),
+            "a CAN selection is still bound to the live connection");
+    }
+
+    @Test
     void devDateStatusRequiresSelectedPortToMatchTheLiveEcu() throws Exception {
         PortResult live = new PortResult("ECU_A", SerialPortType.Ecu);
         AtomicReference<PortResult> selected = new AtomicReference<>(new PortResult("ECU_B", SerialPortType.Ecu));
