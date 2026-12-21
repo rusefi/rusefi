@@ -145,9 +145,15 @@ static ObdCode getCodeForIgnition(int idx, brain_pin_diag_e diag) {
 		return ObdCode::None;
 	}
 
-	// TODO: do something more intelligent with `diag`?
-	UNUSED(diag);
+	if (diag & PIN_SHORT_TO_GND) {
+		return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_Low + 3 * idx);
+	} else if (diag & PIN_OVERLOAD) {
+		return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_High + 3 * idx);
+	} else if (diag & PIN_DRIVER_NO_FEEDBACK) {
+		return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1_Secondary + 3 * idx);
+	}
 
+	// PIN_OPEN
 	return (ObdCode)((int)ObdCode::OBD_Ignition_Circuit_1 + idx);
 }
 
