@@ -60,7 +60,9 @@ TEST(RealNoisyTrigger, AvoidOverdwellMinWithInstant) {
 }
 
 TEST(RealNoisyTrigger, AvoidOverdwell1NoInstant) {
-	testNoOverdwell("tests/trigger/resources/noisy-trigger-1.csv", false, 24);
+	// With the spin-up pulse completed on its timer, coil 3 also charges
+	// in the 505° to 565° interval just before the long gap in this capture.
+	testNoOverdwell("tests/trigger/resources/noisy-trigger-1.csv", false, 25);
 }
 
 TEST(RealNoisyTrigger, AvoidOverdwell1WithInstant) {

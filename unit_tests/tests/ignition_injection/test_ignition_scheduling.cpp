@@ -481,7 +481,7 @@ TEST(ignition, triggerErrorInvalidatesSequentialEvents) {
 
 // At 250 RPM, the 11° tooth predicts charge at 14° (+2 ms) and spark at
 // 20° (+6 ms). Vary the arrival of the 20° tooth after charging has begun.
-static void checkCrankingDwell(int nextToothUs, float nextRpm, int expectedDwellUs) {
+static void checkCrankingDwell(int nextToothUs, float nextRpm) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->cylindersCount = 1;
 	engineConfiguration->firingOrder = FO_1;
@@ -495,6 +495,8 @@ static void checkCrankingDwell(int nextToothUs, float nextRpm, int expectedDwell
 	engine->ignitionState.dwellDurationAngle = 6;
 	engine->engineState.timingAdvance[0] = -20;
 	initializeIgnitionActions();
+	// This pending plan must retain its 4 ms even if the global request changes.
+	engine->ignitionState.sparkDwell = 3;
 
 	int charges = 0;
 	int fires = 0;
@@ -513,6 +515,9 @@ static void checkCrankingDwell(int nextToothUs, float nextRpm, int expectedDwell
 	const auto start = getTimeNowNt();
 	const auto counter = engine->engineState.globalSparkCounter;
 	onTriggerEventSparkLogic(250, start, 11, 20);
+	ASSERT_EQ(2, engine->scheduler.size());
+	const auto& event = engine->ignitionEvents.elements[0];
+	EXPECT_EQ(event.dwellStartTimer.getMomentNt() + US2NT(4000), event.sparkEvent.eventScheduling.getMomentNt());
 	eth.setTimeAndInvokeEventsNt(start + US2NT(2100));
 	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
 
@@ -530,22 +535,24 @@ static void checkCrankingDwell(int nextToothUs, float nextRpm, int expectedDwell
 	EXPECT_EQ(counter + 1, engine->engineState.globalSparkCounter);
 	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
 	EXPECT_NEAR(2000, NT2USF(charged - start), 0.1f);
-	EXPECT_NEAR(expectedDwellUs, NT2USF(fired - charged), 0.1f);
-	EXPECT_EQ(nextToothUs ? 0 : 1, engine->engineState.overDwellCanceledCounter);
+	EXPECT_NEAR(4000, NT2USF(fired - charged), 0.1f);
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+	EXPECT_EQ(0, engine->engineState.dwellUnderChargeCounter);
+	EXPECT_EQ(0, engine->engineState.dwellOverChargeCounter);
 }
 
 TEST(ignition, CrankingDwellEarlyTooth) {
-	checkCrankingDwell(4000, 375, 2000);
+	checkCrankingDwell(4000, 375);
 }
 
 TEST(ignition, CrankingDwellLateTooth) {
-	checkCrankingDwell(7500, 200, 5500);
+	checkCrankingDwell(7500, 200);
 }
 
 TEST(ignition, CrankingDwellMissingTooth) {
-	checkCrankingDwell(0, 0, 6000);
+	checkCrankingDwell(0, 0);
 }
 
 TEST(ignition, CrankingDwellTransitionToRunning) {
-	checkCrankingDwell(3750, 400, 1750);
+	checkCrankingDwell(3750, 400);
 }
