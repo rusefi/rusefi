@@ -101,6 +101,8 @@ TEST(NissanVK56, RejectsQR25AndUniformWheel) {
 TEST(NissanVK56, MissingToothProducesErrorAndReacquires) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	eth.setTriggerType(trigger_type_e::TT_NISSAN_VK56DE);
+	// Above CUSTOM_PRIMARY_NOT_ENOUGH_TEETH detection threshold
+	Sensor::setMockValue(SensorType::Rpm, 450);
 	TriggerDecoderBase decoder("VK56DE missing tooth");
 	efitick_t now = 0;
 	for (int n = 0; n < 8 * teeth; n++) {

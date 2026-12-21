@@ -68,6 +68,9 @@ static void checkNoisyInput(bool requestStop) {
 		doScheduleStopEngine(StopRequestedReason::Lua);
 	}
 
+	// Some RPM above 150 threshold for CUSTOM_PRIMARY_NOT_ENOUGH_TEETH detection
+	Sensor::setMockValue(SensorType::Rpm, 850);
+
 	eth.firePrimaryTriggerRise();
 	eth.firePrimaryTriggerFall();
 	eth.firePrimaryTriggerRise();
@@ -76,7 +79,6 @@ static void checkNoisyInput(bool requestStop) {
 	eth.firePrimaryTriggerFall();
 	eth.firePrimaryTriggerRise();
 	eth.firePrimaryTriggerFall();
-	ASSERT_EQ(0, Sensor::getOrZero(SensorType::Rpm));
 
 	EXPECT_EQ(requestStop ? 0u : 1u, getRecentWarnings()->getCount());
 	EXPECT_EQ(!requestStop, hasRecentWarningCode(ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH));
