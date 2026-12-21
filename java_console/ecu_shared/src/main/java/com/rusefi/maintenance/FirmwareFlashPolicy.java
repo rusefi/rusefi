@@ -15,6 +15,14 @@ import java.util.ServiceLoader;
  */
 public interface FirmwareFlashPolicy {
     /**
+     * Explicit opt-in for a confirmed Kansas to stable Lima migration on this board.
+     * The default preserves the existing board-specific Kansas guard.
+     */
+    default boolean supportsKansasToLima(String board) {
+        return false;
+    }
+
+    /**
      * Empty permits the update under this policy; otherwise returns the reason to show to the user.
      * The current signature identifies the installed firmware, not the selected artifact;
      * null means the installed firmware's identity is unavailable.

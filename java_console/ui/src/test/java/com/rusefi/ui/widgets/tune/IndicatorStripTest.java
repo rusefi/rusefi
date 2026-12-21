@@ -114,6 +114,46 @@ class IndicatorStripTest {
     }
 
     @Test
+    void stripIsShownByDefaultAndViewSettingSurvivesLayoutFiles() throws Exception {
+        onEdt(() -> {
+            Node config = new Node();
+            IndicatorStripSettings settings = new IndicatorStripSettings(config);
+            IndicatorStrip gauges = new IndicatorStrip(() -> iniWithIndicators("a", "b"), settings);
+            IndicatorStrip tuning = new IndicatorStrip(() -> iniWithIndicators("a", "b"), settings);
+            try {
+                assertTrue(settings.isStripVisible(), "shown by default");
+                for (IndicatorStrip strip : Arrays.asList(gauges, tuning)) {
+                    assertTrue(strip.getContent().isVisible());
+                    assertEquals(Arrays.asList("a", "b"), shownKeys(strip));
+                }
+                assertTrue(config.getConfig().isEmpty(), "the default is not stored");
+
+                settings.setStripVisible(false);
+                for (IndicatorStrip strip : Arrays.asList(gauges, tuning)) {
+                    assertFalse(strip.getContent().isVisible());
+                    assertNull(strip.getIndicatorPanel(), "no chips, so nothing is polled");
+                }
+                assertFalse(new IndicatorStripSettings(config).isStripVisible(), "kept in the preferences");
+
+                java.util.Properties file = new java.util.Properties();
+                settings.toFile(file, "indicators.");
+                assertFalse(file.toString().contains(IndicatorStripSettings.VISIBLE_KEY),
+                    "a console preference, not part of gauge layouts");
+                settings.replaceWith(new Node());
+                assertFalse(settings.isStripVisible(), "loading a layout keeps the strip hidden");
+
+                settings.setStripVisible(true);
+                assertTrue(tuning.getContent().isVisible());
+                assertEquals(Arrays.asList("a", "b"), shownKeys(tuning));
+                assertFalse(config.getConfig().containsKey(IndicatorStripSettings.VISIBLE_KEY));
+            } finally {
+                gauges.destroy();
+                tuning.destroy();
+            }
+        });
+    }
+
+    @Test
     void movingAChipKeepsHiddenChipsInPlace() throws Exception {
         onEdt(() -> {
             IndicatorStripSettings settings = new IndicatorStripSettings(new Node());

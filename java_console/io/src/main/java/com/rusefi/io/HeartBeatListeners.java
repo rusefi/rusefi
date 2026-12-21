@@ -16,6 +16,10 @@ public enum HeartBeatListeners {
             throw new IllegalStateException("Very unexpected " + listeners);
     }
 
+    public synchronized void removeListener(Listener listener) {
+        listeners.remove(listener);
+    }
+
     public static void onDataArrived() {
         for (Listener listener : INSTANCE.listeners)
             listener.onDataArrival();

@@ -48,11 +48,32 @@ class GaugesPanelIndicatorStripTest {
                 JComponent strip = panel.getIndicatorStrip().getContent();
                 assertTrue(strip.isVisible());
                 Container toolbar = strip.getParent();
-                JComponent content = panel.getContent();
+                JComponent content = panel.getDockAreaForTests();
                 assertSame(toolbar, ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.NORTH),
                     "the strip is part of the toolbar above the gauges");
                 assertSame(strip, toolbar.getComponent(toolbar.getComponentCount() - 1),
                     "below the command bar");
+
+                // View > Indicators position > Bottom moves it under the gauges, and back
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.BOTTOM);
+                assertSame(panel.getSouthBarForTests(), strip.getParent());
+                assertSame(panel.getSouthBarForTests(),
+                    ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.SOUTH));
+                assertTrue(panel.getSouthBarForTests().hasShownStrip());
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.LEFT);
+                assertEquals(0, panel.getSouthBarForTests().getComponentCount());
+                assertSame(panel.getWestBarForTests(),
+                    ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.WEST));
+                assertSame(strip, ((com.rusefi.ui.widgets.SideStripHolder) panel.getWestBarForTests().getComponent(0))
+                    .getStrip(), "beside the gauges, in a column");
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.RIGHT);
+                assertEquals(0, panel.getWestBarForTests().getComponentCount());
+                assertEquals(1, panel.getEastBarForTests().getComponentCount());
+                context.viewSettings.setEdge(ViewSettings.Strip.INDICATORS, ViewSettings.Edge.TOP);
+                assertEquals(0, panel.getEastBarForTests().getComponentCount());
+                assertSame(toolbar, strip.getParent());
+                assertSame(strip, toolbar.getComponent(toolbar.getComponentCount() - 1));
+                assertEquals(0, panel.getSouthBarForTests().getPreferredSize().height);
 
                 // Edit dashboard > Indicators is the strip's right-click menu, filled when opened
                 JMenu indicators = null;
@@ -66,7 +87,9 @@ class GaugesPanelIndicatorStripTest {
                     listener.menuSelected(new MenuEvent(indicators));
                 }
                 assertTrue(indicators.getItemCount() > 0);
-                assertEquals(IndicatorStrip.NEW_INDICATOR, indicators.getItem(0).getText());
+                // the strip's own menu: the filter first, then a separator, then adding indicators
+                assertEquals(IndicatorStrip.ONLY_ACTIVE_AND_RECENT, indicators.getItem(0).getText());
+                assertEquals(IndicatorStrip.NEW_INDICATOR, indicators.getItem(2).getText());
             });
 
             assertFalse(hasDemand());
@@ -79,6 +102,46 @@ class GaugesPanelIndicatorStripTest {
             SwingUtilities.invokeAndWait(panel::destroy);
         }
         assertFalse(hasDemand(), "destroy releases the indicator channels");
+    }
+
+    /** While View > Indicators is off, Edit dashboard > Indicators explains how to turn them on. */
+    @Test
+    void hiddenStripLeavesAnItemThatPointsToTheViewMenu() throws Exception {
+        UIContext context = new UIContext();
+        context.iniFileState.setIniFileModelForTest(IniFileModelMocks.empty());
+        context.indicatorStripSettings.setStripVisible(false);
+        Node config = new Node();
+        config.setProperty("gauges_rows", 1);
+        config.setProperty("gauges_cols", 1);
+        GaugesPanel[] holder = new GaugesPanel[1];
+        SwingUtilities.invokeAndWait(() -> holder[0] = new GaugesPanel(context, config));
+        GaugesPanel panel = holder[0];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JPopupMenu edit = panel.getEditMenu();
+                JMenu indicators = null;
+                for (Component item : edit.getComponents()) {
+                    if (item instanceof JMenu && GaugesPanel.INDICATORS.equals(((JMenu) item).getText())) {
+                        indicators = (JMenu) item;
+                    }
+                }
+                assertNotNull(indicators);
+                JMenuItem hiddenItem = panel.getIndicatorsHiddenItemForTests();
+                assertFalse(indicators.isVisible());
+                assertTrue(hiddenItem.isVisible());
+                assertEquals(GaugesPanel.INDICATORS, hiddenItem.getText());
+                assertTrue(GaugesPanel.INDICATORS_HIDDEN.contains("View > Indicators"));
+
+                context.indicatorStripSettings.setStripVisible(true);
+                for (javax.swing.event.PopupMenuListener listener : edit.getPopupMenuListeners()) {
+                    listener.popupMenuWillBecomeVisible(new javax.swing.event.PopupMenuEvent(edit));
+                }
+                assertTrue(indicators.isVisible());
+                assertFalse(hiddenItem.isVisible());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(panel::destroy);
+        }
     }
 
     /** Save layout… / Load layout… carry the indicator strip; a file without one leaves it alone. */

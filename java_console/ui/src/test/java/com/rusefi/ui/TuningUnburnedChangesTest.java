@@ -1,5 +1,6 @@
 package com.rusefi.ui;
 
+import com.rusefi.ui.widgets.tune.SettingFieldInput;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageTestHelper;
 import com.opensr5.ini.IniFileMetaInfoImpl;
@@ -58,7 +59,7 @@ public class TuningUnburnedChangesTest {
                 TuningPane pane = tuning.get();
                 assertEquals("Offline tune", stateLabel(pane).getText());
 
-                field(pane, "injectorFlow", JTextField.class).setText("470");
+                SettingFieldInput.type(field(pane, "injectorFlow", JTextField.class), "470");
                 assertEquals("Local changes not burned to ECU (1 value)", stateLabel(pane).getText(),
                     "the label counts the edit just made, not the one before");
                 assertEquals(Collections.singletonList("injectorFlow"),
@@ -71,7 +72,7 @@ public class TuningUnburnedChangesTest {
                 assertEquals(Arrays.asList("injectorFlow", "enableB"),
                     pane.getDialogForTests().getUnburnedFieldKeysForTests());
 
-                field(pane, "injectorFlow", JTextField.class).setText("440");
+                SettingFieldInput.type(field(pane, "injectorFlow", JTextField.class), "440");
                 assertEquals("Local changes not burned to ECU (1 value)", stateLabel(pane).getText(),
                     "a value typed back to the loaded one is no longer counted");
 
@@ -115,10 +116,10 @@ public class TuningUnburnedChangesTest {
                 assertEquals(Collections.singletonList("injectorFlow"),
                     pane.getDialogForTests().getUnburnedFieldKeysForTests());
                 assertEquals(Collections.singleton("injection"), pane.getUnburnedPageKeysForTests());
-                JLabel loaded = (JLabel) all(pane.getDialogForTests().getContentPane()).stream()
-                    .filter(c -> "unburnedValue".equals(c.getName())).findFirst().orElseThrow(AssertionError::new);
-                assertTrue(loaded.getText().startsWith("Loaded: 440"),
-                    "offline the reference is the loaded tune: " + loaded.getText());
+                JButton revert = (JButton) all(pane.getDialogForTests().getContentPane()).stream()
+                    .filter(c -> "unburnedRevert".equals(c.getName()) && c.isVisible()).findFirst().orElseThrow(AssertionError::new);
+                String loaded = revert.getAccessibleContext().getAccessibleDescription();
+                assertTrue(loaded.startsWith("Loaded: 440"), "offline the reference is the loaded tune: " + loaded);
 
                 button(pane, "Undo").doClick();
                 assertEquals("Offline tune", stateLabel(pane).getText(), "Undo back to the loaded tune");
@@ -166,7 +167,7 @@ public class TuningUnburnedChangesTest {
 
     private static JButton button(TuningPane pane, String text) {
         for (Component c : all(pane.getContent())) {
-            if (c instanceof JButton && text.equals(((JButton) c).getText())) {
+            if (c instanceof JButton && text.equals(((JButton) c).getAccessibleContext().getAccessibleName())) {
                 return (JButton) c;
             }
         }

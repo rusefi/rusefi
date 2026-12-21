@@ -9,6 +9,7 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.config.FieldType;
 import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
+import com.rusefi.core.SensorSubscription;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -82,7 +83,7 @@ public class SensorLogger {
     private long firstRowMillis = -1;
     private long lastRowMillis = -1;
     private double lastRecordingSeconds = Double.NaN;
-    private SensorCentral.FullOutputLease fullOutputLease;
+    private List<CustomBinaryLogEntry> profileFields;
     private SensorCentral.SnapshotListenerToken snapshotListenerToken;
     private byte[] currentResponse;
 
@@ -105,8 +106,7 @@ public class SensorLogger {
     }
 
     /**
-     * @param profile the signals to record, or null for every recordable channel. The full output block is
-     *                read either way; the profile only decides what goes into the file.
+     * @param profile the signals to record, or null for every recordable channel.
      */
     public synchronized boolean start(File file, byte[] tune, LoggingProfile profile) {
         if (sensorLog != null) {
@@ -124,14 +124,17 @@ public class SensorLogger {
             return currentResponse == null ? 0.0 : sensor.getValue(currentResponse);
         }, outputChannels, clock::getAsLong, file.getAbsolutePath(), tune);
         SensorCentral sensorCentral = SensorCentral.getInstance();
-        fullOutputLease = sensorCentral.acquireFullOutput();
-        snapshotListenerToken = sensorCentral.addSnapshotListener(this::writeSensorLogLine);
+        boolean full = profile == null || profile.isFull();
+        profileFields = full ? null : outputChannels;
+        SensorSubscription subscription = full ? new SensorSubscription() : new SensorSubscription(
+                outputChannels.stream().map(CustomBinaryLogEntry::getChannel).toArray(String[]::new));
+        snapshotListenerToken = sensorCentral.addSnapshotListener(this::writeSensorLogLine, subscription);
         return true;
     }
 
     private synchronized void writeSensorLogLine(OutputChannelSnapshot snapshot) {
-        if (sensorLog != null && fullOutputLease != null && snapshot.isFull()
-                && snapshot.getGeneration() >= fullOutputLease.getGeneration()) {
+        if (sensorLog != null && snapshot.getGeneration() >= snapshotListenerToken.getGeneration()
+                && (profileFields == null ? snapshot.isFull() : profileFields.stream().allMatch(f -> f.isValid(snapshot)))) {
             currentResponse = snapshot.getResponse();
             long now = clock.getAsLong();
             sensorLog.writeSensorLogLine();
@@ -153,10 +156,7 @@ public class SensorLogger {
             lastRecordingSeconds = firstRowMillis < 0 ? Double.NaN : (lastRowMillis - firstRowMillis) / 1000.0;
         }
         currentResponse = null;
-        if (fullOutputLease != null) {
-            fullOutputLease.close();
-            fullOutputLease = null;
-        }
+        profileFields = null;
     }
 
     public synchronized boolean isLogging() {

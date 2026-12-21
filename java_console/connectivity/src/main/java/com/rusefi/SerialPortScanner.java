@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -57,19 +58,11 @@ public class SerialPortScanner implements PortScanner {
 
         PortResult inspectTcpPort(String tcpPort);
 
-        /**
-         * @return null when SocketCAN is unavailable, CAN when the interface opens without an ECU reply,
-         * or an ECU classification when rusEFI replies
-         */
-        @Nullable
-        PortResult inspectSocketCan();
+        Collection<String> listNativeCanPorts();
 
-        /**
-         * @return null when PCAN is unavailable, CAN when the adapter opens without an ECU reply,
-         * or an ECU classification when rusEFI replies
-         */
+        /** Report an open adapter immediately, then return its ECU classification after HELLO. */
         @Nullable
-        PortResult inspectPcan();
+        PortResult inspectNativeCanPort(String port, Runnable onAdapterOpened);
 
         boolean isLiveEcuConnected();
 
@@ -103,6 +96,10 @@ public class SerialPortScanner implements PortScanner {
         Collections.emptyList(), false, false, false, false);
 
     private final List<PortScanner.Listener> listeners = new CopyOnWriteArrayList<>();
+    private final List<PortScanner.Listener> canAdapterListeners = new CopyOnWriteArrayList<>();
+    private final Object canAdapterListenerLock = new Object();
+    private AvailableHardware knownCanAdapters = new AvailableHardware(
+        Collections.emptyList(), false, false, false, false);
 
     @Override
     public AvailableHardware getCurrentHardware() {
@@ -113,10 +110,30 @@ public class SerialPortScanner implements PortScanner {
 
     @Override
     public void addListener(PortScanner.Listener listener) {
-        boolean shouldStart = listeners.isEmpty();
+        boolean shouldStart = listeners.isEmpty() && canAdapterListeners.isEmpty();
         listeners.add(listener);
-        if (shouldStart && startTimerOnFirstListener)
+        if (shouldStart && startTimerOnFirstListener) {
             startTimer();
+        }
+    }
+
+    @Override
+    public AvailableHardware getCurrentCanAdapterHardware() {
+        synchronized (lock) {
+            return knownCanAdapters;
+        }
+    }
+
+    @Override
+    public void addCanAdapterListener(PortScanner.Listener listener) {
+        boolean shouldStart = listeners.isEmpty() && canAdapterListeners.isEmpty();
+        synchronized (canAdapterListenerLock) {
+            canAdapterListeners.add(listener);
+            listener.onChange(getCurrentCanAdapterHardware());
+        }
+        if (shouldStart && startTimerOnFirstListener) {
+            startTimer();
+        }
     }
 
     // Keep timed-out threads keyed by port until they exit: native serial opens may ignore
@@ -293,28 +310,26 @@ public class SerialPortScanner implements PortScanner {
 
     private final SerialPortCache portCache = new SerialPortCache();
 
-    // The DFU/STLink/PCAN device probes shell out to PowerShell (~800ms each). Running all three
-    // every 300ms scan cycle starves the ECU re-detection this same thread performs after a reboot,
-    // which is what makes the reconnect "loading" state drag on. Throttle them to a few seconds and
-    // skip them entirely while a live ECU is connected (a board cannot be a connected ECU and a DFU
-    // device at the same time, and the scan thread must stay responsive for the reconnect). The
-    // last-known results are reused between probes so the ProgramSelector menu stays stable.
+    // DFU/ST-Link probes can shell out and block, so throttle them to a few seconds and skip them
+    // while a live ECU is connected. CAN adapter probes run first in each scan so their confirmed
+    // availability can be published before serial discovery completes. Both reuse last-known state
+    // between probes so the ProgramSelector menu stays stable.
     // [tag:better_ux_for_flashing]
     private static final long DEVICE_PROBE_INTERVAL_MS = 3000;
+    private long lastCanProbeMs;
+    private boolean canProbeInProgress;
     // CAN transport invalidation is also requested by the firmware-update thread while scanning is suspended.
     private volatile long lastDeviceProbeMs = 0;
     private boolean lastDfuConnected = false;
     private boolean lastStLinkConnected = false;
-    private volatile boolean lastPcanConnected = false;
-    private volatile boolean lastSocketCanAvailable = false;
-    private volatile boolean pcanPortPinned = false;
-    private volatile boolean socketCanPortPinned = false;
-    @Nullable
-    private volatile PortResult lastPcanPort;
-    @Nullable
-    private volatile PortResult lastSocketCanPort;
-    private long pcanPortGeneration;
-    private long socketCanPortGeneration;
+    // Replacing a state object invalidates in-flight callbacks for that exact endpoint.
+    private static class CanPortState {
+        boolean pinned;
+        boolean opened;
+        PortResult ecu;
+    }
+
+    private final Map<String, CanPortState> nativeCanPorts = new LinkedHashMap<>();
     private long deviceProbeInvalidationGeneration;
 
     /**
@@ -322,6 +337,7 @@ public class SerialPortScanner implements PortScanner {
      * Package-private so scan-policy unit tests can drive scan cycles directly with scripted probes.
      */
     void findAllAvailablePorts(boolean includeSlowLookup) {
+        findCanAdapters();
         List<PortResult> ports = new ArrayList<>();
         boolean dfuConnected;
         boolean stLinkConnected;
@@ -332,8 +348,8 @@ public class SerialPortScanner implements PortScanner {
         // the binary protocol handshake for seconds.  Drop them before the scan pipeline.
         final Set<String> serialPorts = probes.listSerialPorts().stream()
             .filter(name -> !name.startsWith("ttyS"))
-            // PCAN uses its own probe; SLCAN stays in this list.
-            .filter(name -> !LinkManager.PCAN.equals(name))
+            // Native CAN endpoints have a dedicated probe. SLCAN uses serial discovery.
+            .filter(name -> !LinkManager.isNativeCanPort(name))
             .collect(Collectors.toCollection(TreeSet::new));
         log.info("getCommPorts (filtered): " + serialPorts);
 
@@ -395,44 +411,6 @@ public class SerialPortScanner implements PortScanner {
                 }
                 lastDfuConnected = probes.isDfuDeviceConnected();
                 lastStLinkConnected = probes.isStLinkConnected();
-                final long pcanGeneration;
-                final boolean pcanPinned;
-                synchronized (lock) {
-                    pcanGeneration = pcanPortGeneration;
-                    pcanPinned = pcanPortPinned;
-                }
-                if (!pcanPinned) {
-                    PortResult pcanResult = probes.inspectPcan();
-                    synchronized (lock) {
-                        if (pcanGeneration == pcanPortGeneration && !pcanPortPinned) {
-                            lastPcanConnected = pcanResult != null;
-                            lastPcanPort = pcanResult != null
-                                && pcanResult.type != SerialPortType.CAN
-                                && pcanResult.type != SerialPortType.Unknown
-                                ? pcanResult
-                                : null;
-                        }
-                    }
-                }
-                final long socketCanGeneration;
-                final boolean socketCanPinned;
-                synchronized (lock) {
-                    socketCanGeneration = socketCanPortGeneration;
-                    socketCanPinned = socketCanPortPinned;
-                }
-                if (!socketCanPinned) {
-                    PortResult socketCanResult = probes.inspectSocketCan();
-                    synchronized (lock) {
-                        if (socketCanGeneration == socketCanPortGeneration && !socketCanPortPinned) {
-                            lastSocketCanAvailable = socketCanResult != null;
-                            lastSocketCanPort = socketCanResult != null
-                                && socketCanResult.type != SerialPortType.CAN
-                                && socketCanResult.type != SerialPortType.Unknown
-                                ? socketCanResult
-                                : null;
-                        }
-                    }
-                }
                 synchronized (lock) {
                     if (invalidationGeneration == deviceProbeInvalidationGeneration) {
                         lastDeviceProbeMs = now;
@@ -455,13 +433,12 @@ public class SerialPortScanner implements PortScanner {
         boolean isListUpdated;
         AvailableHardware currentHardware;
         synchronized (lock) {
-            PCANConnected = lastPcanConnected;
-            socketCanAvailable = lastSocketCanAvailable;
-            if (lastPcanPort != null) {
-                ports.add(lastPcanPort);
-            }
-            if (lastSocketCanPort != null) {
-                ports.add(lastSocketCanPort);
+            PCANConnected = hasOpenCanPort(LinkManager::isPcanPort);
+            socketCanAvailable = hasOpenCanPort(LinkManager::isSocketCan);
+            for (CanPortState state : nativeCanPorts.values()) {
+                if (state.ecu != null) {
+                    ports.add(state.ecu);
+                }
             }
             ports.sort(Comparator.comparingInt(a -> a.type.sortOrder));
             currentHardware = new AvailableHardware(
@@ -472,6 +449,92 @@ public class SerialPortScanner implements PortScanner {
         if (isListUpdated) {
             for (PortScanner.Listener listener : listeners)
                 listener.onChange(currentHardware);
+        }
+    }
+
+    void findCanAdapters() {
+        if (probes.isLiveEcuConnected()) {
+            return;
+        }
+        final long now = probes.now();
+        final long invalidationGeneration;
+        synchronized (lock) {
+            if (canProbeInProgress || now - lastCanProbeMs < DEVICE_PROBE_INTERVAL_MS) {
+                return;
+            }
+            canProbeInProgress = true;
+            invalidationGeneration = deviceProbeInvalidationGeneration;
+        }
+
+        try {
+            Collection<String> candidates = probes.listNativeCanPorts();
+            synchronized (lock) {
+                nativeCanPorts.entrySet().removeIf(entry -> !entry.getValue().pinned && !candidates.contains(entry.getKey()));
+            }
+            for (String port : candidates) {
+                CanPortState state;
+                synchronized (lock) {
+                    if (invalidationGeneration != deviceProbeInvalidationGeneration) {
+                        break;
+                    }
+                    state = nativeCanPorts.computeIfAbsent(port, key -> new CanPortState());
+                    if (state.pinned) {
+                        continue;
+                    }
+                }
+                AtomicBoolean opened = new AtomicBoolean();
+                PortResult result = probes.inspectNativeCanPort(port, () -> {
+                    synchronized (lock) {
+                        if (nativeCanPorts.get(port) != state || invalidationGeneration != deviceProbeInvalidationGeneration) {
+                            return;
+                        }
+                        state.opened = true;
+                        opened.set(true);
+                    }
+                    updateCanAdapterHardware();
+                });
+                synchronized (lock) {
+                    if (nativeCanPorts.get(port) == state && invalidationGeneration == deviceProbeInvalidationGeneration) {
+                        state.opened = result != null || opened.get();
+                        state.ecu = result != null && result.isEcu() ? result : null;
+                    }
+                }
+            }
+            synchronized (lock) {
+                if (invalidationGeneration == deviceProbeInvalidationGeneration) {
+                    lastCanProbeMs = probes.now();
+                }
+            }
+            updateCanAdapterHardware();
+        } finally {
+            synchronized (lock) {
+                canProbeInProgress = false;
+            }
+        }
+    }
+
+    private boolean hasOpenCanPort(Predicate<String> transport) {
+        return nativeCanPorts.entrySet().stream().anyMatch(entry -> entry.getValue().opened && transport.test(entry.getKey()));
+    }
+
+    private void updateCanAdapterHardware() {
+        AvailableHardware updated;
+        synchronized (lock) {
+            updated = new AvailableHardware(Collections.emptyList(), false, false,
+                hasOpenCanPort(LinkManager::isPcanPort), hasOpenCanPort(LinkManager::isSocketCan));
+            if (knownCanAdapters.equals(updated)) {
+                return;
+            }
+            knownCanAdapters = updated;
+        }
+        publishCanAdapterHardware(updated);
+    }
+
+    private void publishCanAdapterHardware(AvailableHardware hardware) {
+        synchronized (canAdapterListenerLock) {
+            for (PortScanner.Listener listener : canAdapterListeners) {
+                listener.onChange(hardware);
+            }
         }
     }
 
@@ -552,18 +615,12 @@ public class SerialPortScanner implements PortScanner {
     @Override
     public void cachePort(PortResult port) {
         synchronized (lock) {
-            if (LinkManager.PCAN.equals(port.port)) {
-                lastPcanConnected = true;
-                lastPcanPort = port;
-                pcanPortPinned = true;
-                pcanPortGeneration++;
-                return;
-            }
-            if (LinkManager.SOCKET_CAN.equals(port.port)) {
-                lastSocketCanAvailable = true;
-                lastSocketCanPort = port;
-                socketCanPortPinned = true;
-                socketCanPortGeneration++;
+            if (LinkManager.isNativeCanPort(port.port)) {
+                CanPortState state = new CanPortState();
+                state.pinned = true;
+                state.opened = true;
+                state.ecu = port;
+                nativeCanPorts.put(port.port, state);
                 return;
             }
         }
@@ -579,19 +636,12 @@ public class SerialPortScanner implements PortScanner {
     @Override
     public void invalidatePort(String portName) {
         portCache.invalidate(portName);
-        if (LinkManager.SOCKET_CAN.equals(portName) || LinkManager.PCAN.equals(portName)) {
+        if (LinkManager.isNativeCanPort(portName)) {
             synchronized (lock) {
-                if (LinkManager.SOCKET_CAN.equals(portName)) {
-                    socketCanPortPinned = false;
-                    lastSocketCanPort = null;
-                    socketCanPortGeneration++;
-                } else {
-                    pcanPortPinned = false;
-                    lastPcanPort = null;
-                    pcanPortGeneration++;
-                }
+                nativeCanPorts.remove(portName);
                 deviceProbeInvalidationGeneration++;
                 lastDeviceProbeMs = probes.now() - DEVICE_PROBE_INTERVAL_MS;
+                lastCanProbeMs = probes.now() - DEVICE_PROBE_INTERVAL_MS;
                 final List<PortResult> ports = knownHardware.getKnownPorts().stream()
                     .filter(port -> !portName.equals(port.port))
                     .collect(Collectors.toList());

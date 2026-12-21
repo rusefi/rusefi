@@ -151,6 +151,7 @@ abstract class AbstractAutoFlashJob extends AsyncJobWithContext<SerialPortWithPa
             // take the port between programming and reconnect.
             lm.getCommandQueue().clearPendingCommands();
             connectivityContext.getPortScanner().resume();
+            callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.RECONNECT, 0);
             final String detectedPort = awaitEcuPort(TimeUnit.SECONDS.toMillis(60), SYSTEM_CLOCK);
             if (detectedPort != null) {
                 PortResult portToCache = new PortResult(detectedPort, context.getPort().type);

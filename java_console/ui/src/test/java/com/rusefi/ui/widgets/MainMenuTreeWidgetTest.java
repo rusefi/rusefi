@@ -255,6 +255,32 @@ todo: spllit into smaller tests?
 
         assertEquals(4, new HashSet<>(Arrays.asList(groupIcon, dialogIcon, tableIcon, curveIcon)).size(),
             "Each node type should have a distinct icon");
+
+        // VE and Ignition advance open a dialog that only wraps the table with selector panels;
+        // Anti-Lag is a settings page that also holds tables.
+        assertSame(tableIcon, verifyIcon(tree, findAnywhere(root, "VE"), "VE", 18),
+            "A dialog that only wraps a table shows the table icon");
+        assertSame(tableIcon, verifyIcon(tree, findAnywhere(root, "Ignition advance"), "Ignition advance", 18),
+            "A dialog that only wraps a table shows the table icon");
+        assertSame(dialogIcon, verifyIcon(tree, findAnywhere(root, "Anti-Lag ALS"), "Anti-Lag ALS", 18),
+            "A page with its own settings keeps the settings icon");
+        assertSame(dialogIcon, verifyIcon(tree, findAnywhere(root, "Knock Control"), "Knock Control", 18),
+            "Many settings in panels beside a curve keep the settings icon");
+    }
+
+    private static DefaultMutableTreeNode findAnywhere(DefaultMutableTreeNode parent, String name) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) parent.getChildAt(i);
+            Object userObject = node.getUserObject();
+            if (userObject instanceof SubMenuModel && name.equals(((SubMenuModel) userObject).getName())) {
+                return node;
+            }
+            DefaultMutableTreeNode found = findAnywhere(node, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     @Test
@@ -467,6 +493,50 @@ todo: spllit into smaller tests?
     }
 
     @Test
+    public void testArrowsMoveAndEnterOpensInTheTreeAndItsSearchField() throws Exception {
+        String text = "[Constants]\npage = 1\n[Menu]\nmenu = \"Setup\"\n"
+            + "subMenu = first, \"First\"\nsubMenu = second, \"Second\"\n";
+        IniFileModel ini = readLines(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            context.iniFileState.setIniFileModelForTest(ini);
+            MainMenuTreeWidget widget = new MainMenuTreeWidget(context);
+            List<String> opened = new ArrayList<>();
+            widget.setOnSelect(subMenu -> opened.add(subMenu.getKey()));
+            JTree tree = (JTree) ((JScrollPane) widget.getContentPane().getComponent(1)).getViewport().getView();
+            JTextField searchField = (JTextField) ((JPanel) widget.getContentPane().getComponent(0)).getComponent(0);
+            tree.collapseRow(0);
+            tree.setSelectionRow(0);
+
+            pressTreeKey(tree, KeyEvent.VK_RIGHT, 0);
+            assertTrue(tree.isExpanded(0), "Right expands the category");
+            pressTreeKey(tree, KeyEvent.VK_RIGHT, 0);
+            assertEquals(tree.getPathForRow(1), tree.getSelectionPath(), "Right again steps into it");
+            pressTreeKey(tree, KeyEvent.VK_DOWN, 0);
+            assertEquals(tree.getPathForRow(2), tree.getSelectionPath());
+            assertTrue(opened.isEmpty(), "Arrow keys do not open pages");
+            pressTreeKey(tree, KeyEvent.VK_ENTER, 0);
+            assertEquals(Arrays.asList("second"), opened, "Enter opens the page");
+            pressTreeKey(tree, KeyEvent.VK_LEFT, 0);
+            assertEquals(tree.getPathForRow(0), tree.getSelectionPath(), "Left on a page steps out to its category");
+            pressTreeKey(tree, KeyEvent.VK_LEFT, 0);
+            assertFalse(tree.isExpanded(0), "Left collapses the category");
+            pressTreeKey(tree, KeyEvent.VK_ENTER, 0);
+            assertTrue(tree.isExpanded(0), "Enter on a category expands it");
+
+            // the search field drives the tree with the same keys
+            opened.clear();
+            tree.setSelectionRow(0);
+            pressTreeKey(searchField, KeyEvent.VK_DOWN, 0);
+            assertEquals(tree.getPathForRow(1), tree.getSelectionPath(), "Down in the search field moves the tree");
+            assertTrue(opened.isEmpty());
+            pressTreeKey(searchField, KeyEvent.VK_ENTER, 0);
+            assertEquals(Arrays.asList("first"), opened, "Enter in the search field opens the page");
+        });
+    }
+
+    @Test
     public void testSameSelectedMouseClickRefreshesOfflinePage() throws Exception {
         String text = "[Constants]\npage = 1\n[Menu]\nmenu = \"Setup\"\nsubMenu = first, \"First\"\n";
         IniFileModel ini = readLines(IniFileReaderUtil.read(
@@ -588,7 +658,7 @@ todo: spllit into smaller tests?
         });
     }
 
-    private static void pressTreeKey(JTree tree, int keyCode, int modifiers) {
+    private static void pressTreeKey(JComponent tree, int keyCode, int modifiers) {
         Object binding = tree.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(keyCode, modifiers));
         assertNotNull(binding, "Tree key must have a binding");
         Action action = tree.getActionMap().get(binding);
@@ -805,13 +875,17 @@ todo: spllit into smaller tests?
         widget.update(dialog, model, null);
 
         JPanel content = widget.getContentPane();
-        // Should have two components: one for "Dummy" field and one for the CurveWidget's content panel
+        // Should have two components: one for "Dummy" field and one for the curve's panel
         assertEquals(2, content.getComponentCount());
-        JPanel curvePanel = (JPanel) content.getComponent(1);
+        // [tag:panel_header] the curve sits in a titled panel, below its title line
+        JPanel curveCard = (JPanel) content.getComponent(1);
+        assertEquals("Script Curve #1", ((com.rusefi.ui.laf.GradientTitleBorder) curveCard.getBorder()).getTitle());
+        JPanel curvePanel = (JPanel) CalibrationDialogWidget.panelBody(curveCard).getComponent(0);
 
-        // CurveWidget content has GridBagLayout: Canvas (weightx=0.8) and Table panel (weightx=0.2)
+        // CurveWidget content has GridBagLayout: Canvas (weightx=0.8), Table panel (weightx=0.2)
+        // and the "Fit to limits" row above them
         assertTrue(curvePanel.getLayout() instanceof GridBagLayout);
-        assertEquals(2, curvePanel.getComponentCount());
+        assertEquals(3, curvePanel.getComponentCount());
 
         // Verify weights
         GridBagLayout gbl = (GridBagLayout) curvePanel.getLayout();
@@ -935,7 +1009,7 @@ todo: spllit into smaller tests?
                 realG2.drawString(str, x, y);
             }
             @Override public void drawLine(int x1, int y1, int x2, int y2) {
-                if (new Color(200, 200, 200, 100).equals(this.color)) {
+                if (com.rusefi.ui.widgets.tune.CurveWidget.gridColor().equals(this.color)) {
                     if (x1 == x2) {
                         verticalLines[0]++;
                         xPositions.add(x1);

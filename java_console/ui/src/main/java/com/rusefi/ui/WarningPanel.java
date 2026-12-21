@@ -1,12 +1,11 @@
 package com.rusefi.ui;
 
-import com.devexperts.logging.FileLogger;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.core.MessagesCentral;
 import com.rusefi.core.preferences.storage.Node;
+import com.opensr5.ini.IniLocator;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
-import com.rusefi.ui.startup.StatusDotIcon;
 import com.rusefi.ui.widgets.JoinedButtons;
 import com.rusefi.ui.widgets.WarningIcon;
 
@@ -17,12 +16,11 @@ import java.awt.event.ActionListener;
 
 /**
  * Status strip at the bottom of the console window, under every tab (built once in ConsoleUI): the
- * latest firmware warning or error (critical errors blink), Clear warning, the log folder and the
- * on-screen log buffer size. Colours from the theme files [tag:console_theme].
+ * latest firmware warning or error (critical errors blink) and Clear warning on the left, data logging on
+ * the right. The Messages tab has the on-screen log buffer size. Colours from the theme files [tag:console_theme].
  */
 public class WarningPanel {
 
-    public static final String LOG_INFO_TEXT = "Writing logs to '" + FileLogger.DIR + "'";
     static final String NO_WARNINGS = "No active warnings";
     private static final String WARNING = "WARNING";
     private static final String ERROR = "firmware error";
@@ -35,6 +33,9 @@ public class WarningPanel {
             g.drawLine(0, 0, getWidth(), 0);
         }
     };
+    private final JPanel iniProgressArea = new JPanel(new BorderLayout(12, 0));
+    private final JLabel iniProgressLabel = new JLabel();
+    private final JProgressBar iniProgressBar = new JProgressBar();
 
     private boolean warningPainted = true;
     private final JLabel label = new JLabel("", new WarningIcon(), SwingConstants.CENTER) {
@@ -61,13 +62,32 @@ public class WarningPanel {
         this(config, (JComponent) null);
     }
 
-    /** With the console's data logging button at the right end, when the console provides one. */
+    /** With the data logging button at the right end, when the console provides one. */
     public WarningPanel(Node config, UIContext uiContext) {
-        this(config, uiContext.recordButtonFactory.get());
+        this(config, trailingControls(uiContext));
+    }
+
+    private static JComponent trailingControls(UIContext uiContext) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
+        row.setOpaque(false);
+        JComponent record = uiContext.recordButtonFactory.get();
+        if (record != null) {
+            row.add(record);
+        }
+        return row;
     }
 
     private WarningPanel(Node config, JComponent trailing) {
+        iniProgressArea.setOpaque(false);
+        iniProgressArea.setBorder(BorderFactory.createEmptyBorder(8, 14, 4, 14));
+        iniProgressArea.add(iniProgressLabel, BorderLayout.CENTER);
+        iniProgressBar.setPreferredSize(new Dimension(220, 18));
+        iniProgressBar.setStringPainted(false);
+        iniProgressArea.add(iniProgressBar, BorderLayout.EAST);
+        iniProgressArea.setVisible(false);
+
         panel.setBorder(BorderFactory.createEmptyBorder(8, 2, 8, 2));
+        panel.add(iniProgressArea, BorderLayout.NORTH);
         left.setOpaque(false);
         panel.add(left, BorderLayout.WEST);
         panel.add(label, BorderLayout.CENTER);
@@ -119,25 +139,6 @@ public class WarningPanel {
 
         // same outlined style as the toolbar buttons (Edit dashboard)
         left.add(new JoinedButtons(reset));
-        left.add(divider());
-        // todo: only display label if logs are being recorded
-        // the dot is drawn in its label's colour, so it gets its own label: green dot, normal text
-        JPanel logRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        logRow.setOpaque(false);
-        logRow.add(new JLabel(new StatusDotIcon()) {
-            {
-                setForeground(themed("Console.Status.connected.dot", new Color(0x16a34a)));
-                setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
-            }
-        });
-        logRow.add(new JLabel(LOG_INFO_TEXT));
-        left.add(logRow);
-        left.add(divider());
-        Component logSize = new LogSizeControl(config).getContent();
-        if (logSize instanceof JComponent) {
-            ((JComponent) logSize).setOpaque(false);
-        }
-        left.add(logSize);
     }
 
     private void showWarning(String message) {
@@ -190,5 +191,79 @@ public class WarningPanel {
 
     public JPanel getPanel(Node config) {
         return panel;
+    }
+
+    JLabel getIniProgressLabelForTests() {
+        return iniProgressLabel;
+    }
+
+    JProgressBar getIniProgressBarForTests() {
+        return iniProgressBar;
+    }
+
+    boolean isIniProgressVisibleForTests() {
+        return iniProgressArea.isVisible();
+    }
+
+    public void setIniLookupProgress(IniLocator.LookupProgress progress) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> setIniLookupProgress(progress));
+            return;
+        }
+        if (progress.stage == IniLocator.LookupStage.COMPLETE) {
+            iniProgressArea.setVisible(false);
+        } else {
+            iniProgressLabel.setText(iniProgressText(progress));
+            boolean determinate = progress.stage == IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD
+                && progress.totalRoots > 0;
+            if (determinate) {
+                iniProgressBar.setMinimum(0);
+                iniProgressBar.setMaximum(progress.totalRoots);
+                iniProgressBar.setValue(progress.completedRoots);
+            } else {
+                iniProgressBar.setIndeterminate(true);
+            }
+            if (determinate) {
+                iniProgressBar.setIndeterminate(false);
+            }
+            iniProgressArea.setVisible(true);
+        }
+        panel.revalidate();
+        panel.repaint();
+    }
+
+    private static String iniProgressText(IniLocator.LookupProgress progress) {
+        switch (progress.stage) {
+            case BUNDLED_INI:
+                return "Checking bundled INI…";
+            case CURRENT_DIRECTORY:
+                return "Checking current directory…";
+            case DRIVE_ROOTS:
+                return progress.totalRoots <= 0
+                    ? "Searching drive roots…"
+                    : "Searching drive roots… — " + progress.completedRoots + " of " + progress.totalRoots
+                        + " completed (" + progress.activeWorkers + " active)";
+            case CONSOLE_CACHE_DOWNLOAD:
+                return "Checking console cache / downloading INI…";
+            case TUNERSTUDIO_CACHE:
+                return "Checking TunerStudio cache…";
+            case ECU_IMAGE_SIZE:
+                return "Querying ECU filesystem image size…";
+            case ECU_IMAGE_DOWNLOAD:
+                return progress.totalRoots > 0
+                    ? "Downloading ECU filesystem image… " + progress.completedRoots * 100L / progress.totalRoots
+                        + "% (" + progress.completedRoots + " / " + progress.totalRoots + " bytes)"
+                    : "Downloading ECU filesystem image…";
+            case ECU_IMAGE_VERIFY:
+                return "Verifying ECU filesystem image…";
+            case ECU_INI_EXTRACTION:
+                return "Extracting ECU INI…";
+            case ECU_INI_LOADING:
+                return "Validating and loading ECU INI…";
+            case COMPLETE:
+                return "";
+            default:
+                throw new IllegalStateException("Unhandled INI lookup stage: " + progress.stage);
+        }
     }
 }

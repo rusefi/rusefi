@@ -149,6 +149,8 @@ public class StringCalibrationFieldRuntimeTest {
     }
 
     private static String readBack(Editor editor) {
+        // [tag:setting_entry_accept] Enter: the tune changes only once the typed value is accepted
+        editor.textField.postActionEvent();
         return ConfigurationImageGetterSetter.getStringValue(editor.field, editor.image);
     }
 

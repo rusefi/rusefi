@@ -81,11 +81,17 @@ public class OutputAssignmentPanelTest {
     void payloadUsesBigEndianCategoryAndOneBasedIndex() {
         assertArrayEquals(new byte[]{0, 18, 0, 4}, OutputAssignmentPanel.buildTestPayload(
             VariableRegistryValues.ts_command_e_TS_IGNITION_CATEGORY, 4));
-        assertArrayEquals(new byte[]{0, 19, 0, 12}, OutputAssignmentPanel.buildTestPayload(
-            VariableRegistryValues.ts_command_e_TS_INJECTOR_CATEGORY, 12));
+        assertArrayEquals(new byte[]{0, 19, 0, VariableRegistryValues.MAX_CYLINDER_COUNT},
+            OutputAssignmentPanel.buildTestPayload(
+                VariableRegistryValues.ts_command_e_TS_INJECTOR_CATEGORY,
+                VariableRegistryValues.MAX_CYLINDER_COUNT));
         assertThrows(IllegalArgumentException.class,
             () -> OutputAssignmentPanel.buildTestPayload(
                 VariableRegistryValues.ts_command_e_TS_INJECTOR_CATEGORY, 0));
+        assertThrows(IllegalArgumentException.class,
+            () -> OutputAssignmentPanel.buildTestPayload(
+                VariableRegistryValues.ts_command_e_TS_INJECTOR_CATEGORY,
+                VariableRegistryValues.MAX_CYLINDER_COUNT + 1));
     }
 
     @Test

@@ -197,10 +197,21 @@ public class DialogModel {
     public static class Command {
         private final String uiName;
         private final String command;
+        private final String enableExpression;
 
         public Command(String uiName, String command) {
+            this(uiName, command, null);
+        }
+
+        public Command(String uiName, String command, String enableExpression) {
             this.uiName = uiName;
             this.command = command;
+            this.enableExpression = enableExpression;
+        }
+
+        /** @return the condition under which the button can be pressed, null when always */
+        public String getEnableExpression() {
+            return enableExpression;
         }
 
         public String getUiName() {

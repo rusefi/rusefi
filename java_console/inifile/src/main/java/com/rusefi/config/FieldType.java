@@ -129,13 +129,16 @@ public enum FieldType {
     }
 
     public boolean isNumeric() {
+        return this == FLOAT || isInteger();
+    }
+
+    public boolean isInteger() {
         switch (this) {
             case INT8:
             case INT16:
             case INT:
             case UINT8:
-            case UINT16:
-            case FLOAT: {
+            case UINT16: {
                 return true;
             }
             default: {

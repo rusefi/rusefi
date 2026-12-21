@@ -35,6 +35,21 @@ class GaugesPanelTuneControlsTest {
         });
     }
 
+    @Test
+    void tuneControlsAreSquareIconButtonsNamedInTheirTooltips() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JComponent controls = TuningToolbarWidget.createPlaceholderControls();
+            for (String name : new String[]{"Burn to ECU", "Discard changes", "Undo", "Redo"}) {
+                JButton button = findButton(controls, name);
+                assertNotNull(button, name);
+                assertTrue(button.getText() == null || button.getText().isEmpty(), name + " shows no words");
+                assertNotNull(button.getIcon(), name + " shows an icon");
+                assertTrue(button.getToolTipText().contains("<b>" + name + "</b>"), name + " tooltip names it");
+                assertEquals(button.getPreferredSize().width, button.getPreferredSize().height, name + " is square");
+            }
+        });
+    }
+
     private static Point burnLocation(JComponent content) {
         content.setSize(1900, 900);
         layOutTree(content);
@@ -55,7 +70,7 @@ class GaugesPanelTuneControlsTest {
 
     private static JButton findButton(Container container, String text) {
         for (Component component : container.getComponents()) {
-            if (component instanceof JButton && text.equals(((JButton) component).getText())) {
+            if (component instanceof JButton && text.equals(((JButton) component).getAccessibleContext().getAccessibleName())) {
                 return (JButton) component;
             }
             if (component instanceof Container) {

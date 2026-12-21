@@ -1,5 +1,19 @@
 apply from: '../../android/dependencies.gradle'
 apply from: dependenciesPath
+apply plugin: 'jacoco'
+
+// gradlew :ecu_io:test, coverage report goes to build/reports/jacoco/test/html/index.html
+tasks.named('test') {
+    finalizedBy 'jacocoTestReport'
+}
+
+tasks.named('jacocoTestReport') {
+    dependsOn 'test'
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
 
 configurations {
     all*.exclude group: 'org.hamcrest', module: 'hamcrest-core'
@@ -7,6 +21,14 @@ configurations {
 
 tasks.withType(Test) {
     systemProperty "java.library.path", "../../unit_tests/build"
+}
+
+// PEAK PCANBasic JNI natives (PCANBasic_JNI.dll / libpcanbasic_jni.dylib) are checked in at
+// java_console/.  Cover every JavaExec in this project: the registered sandbox tasks AND the
+// ad-hoc ':ecu_io:<MainClass>.main()' task IntelliJ IDEA generates when running a main() with
+// gradle delegation, which bypasses the registered tasks.
+tasks.withType(JavaExec).configureEach {
+    systemProperty 'java.library.path', file('..').absolutePath
 }
 
 if (System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('windows')) {
@@ -39,6 +61,12 @@ dependencies {
     implementation global_libs.json
     api ts_plugin_libs.httpclient
     api ts_plugin_libs.httpcore
+    implementation 'org.java-websocket:Java-WebSocket:1.5.7'
+
+    // Pure-Java extraction of the ECU-served .ini filesystem image (#10349):
+    // 7z/LZMA2 for the inner rusefi.ini.7z. FAT12 is parsed by our Fat12Reader.
+    implementation group: 'org.apache.commons', name: 'commons-compress', version: '1.26.2'
+    implementation group: 'org.tukaani', name: 'xz', version: '1.9'
 
     testFixturesApi global_libs.mockito
     testFixturesApi testFixtures(project(':inifile'))
@@ -56,6 +84,26 @@ tasks.register('slcanConnectorSandbox', JavaExec) {
         if (project.hasProperty('slcanExpectedSignature')) {
             args project.property('slcanExpectedSignature')
         }
+    }
+}
+
+// Auto-detects the CAN adapter; never part of the automated test suite.
+tasks.register('canBusToTcpSandbox', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.rusefi.binaryprotocol.test.CanBusToTcpSandbox'
+    if (System.getProperty('CAN_DEVICE_NAME') != null) {
+        systemProperty 'CAN_DEVICE_NAME', System.getProperty('CAN_DEVICE_NAME')
+    }
+}
+
+// Reads every TS page through a TCP bridge (e.g. canBusToTcpSandbox) with per-command timing.
+tasks.register('proxyPageReadSandbox', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.rusefi.binaryprotocol.test.ProxyPageReadSandbox'
+    if (project.hasProperty('pageReadArgs')) {
+        args project.property('pageReadArgs').toString().split(' ')
     }
 }
 

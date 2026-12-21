@@ -2,7 +2,6 @@ package com.rusefi.ui;
 
 import com.opensr5.ini.GaugeModel;
 import com.opensr5.ini.IniFileModel;
-import com.rusefi.core.Sensor;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.core.ui.AutoupdateUtil;
 import com.rusefi.io.ConnectionStatusLogic;
@@ -36,6 +35,8 @@ public class GaugesGridElement {
     private final Node config;
     private final String gaugeName;
     private volatile boolean destroyed;
+    /** Records this slot's right-click changes for undo ([tag:undo_timeline]). */
+    private GaugeEditHistory.Recorder recorder = GaugeEditHistory.Recorder.NONE;
 
     private GaugesGridElement(UIContext uiContext, Node config, String gaugeName) {
         this.uiContext = uiContext;
@@ -45,12 +46,13 @@ public class GaugesGridElement {
     }
 
     private void rebuildAsLiveBarElement() {
-        wrapper.setLayout(new GridLayout(2, 1));
+        wrapper.setLayout(new BorderLayout());
 
-        addLiveGraph(new SensorLiveGraph(uiContext, config.getChild("top"), config.getProperty(GAUGE_TYPE),
-            createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH)));
-        addLiveGraph(new SensorLiveGraph(uiContext, config.getChild("bottom"), Sensor.RPMGauge.name(),
-            createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH)));
+        // One graph per slot: an RPM graph is its own slot when wanted.
+        SensorLiveGraph graph = new SensorLiveGraph(uiContext, config.getChild("top"), config.getProperty(GAUGE_TYPE),
+            createDisplayAsMenu(GaugeDisplayKind.LIVE_GRAPH));
+        graph.setEditRecorder((label, change) -> recorder.record(config, label, change));
+        addLiveGraph(graph);
         // Lay the graphs out now, as the round gauge path does; otherwise they stay zero-sized
         // until some later layout pass and the empty graph appears with a delay.
         wrapper.doLayout();
@@ -61,10 +63,11 @@ public class GaugesGridElement {
     private void addLiveGraph(SensorLiveGraph graph) {
         wrapper.addCleanupAction(graph::destroy);
         wrapper.addActiveStateAction(graph::setActive);
-        wrapper.add(graph);
+        wrapper.add(graph, BorderLayout.CENTER);
     }
 
-    private void rebuild() {
+    /** Builds the gauge again from the slot's settings, as undo put them back. */
+    void rebuild() {
         if (destroyed) {
             return;
         }
@@ -90,9 +93,11 @@ public class GaugesGridElement {
         SensorGauge.GaugeChangeListener gaugeChangeListener = new SensorGauge.GaugeChangeListener() {
             @Override
             public void onSensorChange(String gaugeName) {
-                config.setProperty(GAUGE_TYPE, gaugeName);
-                // Scale settings were chosen for the previous channel.
-                GaugeScaleOverrides.clear(config);
+                recorder.record(config, GaugeEditHistory.GAUGE_CHANGED, () -> {
+                    config.setProperty(GAUGE_TYPE, gaugeName);
+                    // Scale settings were chosen for the previous channel.
+                    GaugeScaleOverrides.clear(config);
+                });
             }
         };
 
@@ -132,8 +137,10 @@ public class GaugesGridElement {
     }
 
     void setScaleOverrides(GaugeScaleOverrides overrides) {
-        overrides.writeTo(config);
-        rebuild();
+        recorder.record(config, GaugeEditHistory.SCALE_CHANGED, () -> {
+            overrides.writeTo(config);
+            rebuild();
+        });
     }
 
     /** "Display as" submenu with the current presentation checked. */
@@ -154,10 +161,26 @@ public class GaugesGridElement {
         if (kind == getDisplayKind()) {
             return;
         }
-        wrapper.removeAllChildrenAndListeners();
+        recorder.record(config, GaugeEditHistory.TYPE_CHANGED, () -> {
+            wrapper.removeAllChildrenAndListeners();
+            writeDisplayKind(config, kind);
+            rebuild();
+        });
+    }
+
+    /** Stores how the slot presents its channel, as the "Display as" menu does. */
+    static void writeDisplayKind(Node config, GaugeDisplayKind kind) {
         config.setProperty(DISPLAY, kind.getKey());
         config.setBoolProperty(IS_LIVE_GRAPH, kind == GaugeDisplayKind.LIVE_GRAPH);
-        rebuild();
+    }
+
+    void setEditRecorder(GaugeEditHistory.Recorder recorder) {
+        this.recorder = recorder;
+    }
+
+    /** True for the element showing {@code slot}. */
+    boolean shows(Node slot) {
+        return slot.getConfig() == config.getConfig();
     }
 
     public JPanelWithListener getContent() {

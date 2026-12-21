@@ -65,7 +65,6 @@ public class ConsoleTools {
 //        registerTool("get_xml_tune_crc", ConsoleTools::calcXmlImageTuneCrc, "Calculate tune CRC for given XML tune");
 
 //        registerTool("network_connector", strings -> NetworkConnectorStartup.start(), "Connect your rusEFI ECU to rusEFI Online");
-//        registerTool("network_authenticator", strings -> LocalApplicationProxy.start(), "rusEFI Online Authenticator");
 //        registerTool("elm327_connector", strings -> Elm327ConnectorStartup.start(), "Connect your rusEFI ECU using ELM327 CAN-bus adapter");
         registerTool("pcan_connector", strings -> {
 
@@ -92,6 +91,10 @@ public class ConsoleTools {
 */
         // java -jar rusefi_console.jar local_proxy
         registerTool("local_proxy", ConsoleTools::localProxy, "Detect rusEFI ECU and proxy serial <> TCP");
+        registerTool("support_owner", LocalSupportRelayConsole::owner,
+            "Start a guest support session through the local read-only Console endpoint");
+        registerTool("support_operator", LocalSupportRelayConsole::operator,
+            "Attach a second Console through a loopback-only remote support adapter");
 
         registerTool("detect", ConsoleTools::detect, "Find attached rusEFI");
         registerTool("send_command", new ConsoleTool() {

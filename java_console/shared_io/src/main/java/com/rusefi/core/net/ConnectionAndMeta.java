@@ -84,6 +84,10 @@ public class ConnectionAndMeta {
         return PropertiesHolder.getBoolean(propertyName, properties, defaultValue);
     }
 
+    public static String getString(String propertyName, Properties properties) {
+        return properties.getProperty(propertyName, "").trim();
+    }
+
     public synchronized static Properties getProperties() throws RuntimeException {
         return PropertiesHolder.INSTANCE.getProperties();
     }

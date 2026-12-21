@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,7 +32,7 @@ public class SerialPortScannerTest {
         Set<String> serialPorts = new TreeSet<>();
         /** Scripted per-port inspection results; a missing entry means a dead port (null result). */
         final Map<String, PortResult> inspectResults = new HashMap<>();
-        final Map<String, Integer> inspectCalls = new HashMap<>();
+        final Map<String, Integer> inspectCalls = new java.util.concurrent.ConcurrentHashMap<>();
         Collection<String> tcpPorts = new ArrayList<>();
         int tcpInspectionCalls;
         PortResult tcpResult;
@@ -38,6 +40,11 @@ public class SerialPortScannerTest {
         PortResult socketCanResult;
         CountDownLatch socketCanProbeEntered;
         CountDownLatch releaseSocketCanProbe;
+        CountDownLatch socketCanOpenEntered;
+        CountDownLatch releaseSocketCanOpen;
+        String blockedSerialPort;
+        CountDownLatch serialProbeEntered;
+        CountDownLatch releaseSerialProbe;
         int pcanInspectionCalls;
         PortResult pcanResult;
         CountDownLatch pcanProbeEntered;
@@ -55,6 +62,9 @@ public class SerialPortScannerTest {
         @Override
         public PortResult inspectPort(String serialPort) {
             inspectCalls.merge(serialPort, 1, Integer::sum);
+            if (serialPort.equals(blockedSerialPort)) {
+                awaitBlockedProbe(serialProbeEntered, releaseSerialProbe);
+            }
             return inspectResults.get(serialPort);
         }
 
@@ -69,10 +79,40 @@ public class SerialPortScannerTest {
             return tcpResult != null ? tcpResult : new PortResult(tcpPort, SerialPortType.Unknown);
         }
 
+        final Map<String, PortResult> extraNativePorts = new java.util.LinkedHashMap<>();
+
         @Override
-        public PortResult inspectSocketCan() {
+        public Collection<String> listNativeCanPorts() {
+            List<String> ports = new ArrayList<>(java.util.Arrays.asList(LinkManager.PCAN, LinkManager.SOCKET_CAN));
+            ports.addAll(extraNativePorts.keySet());
+            return ports;
+        }
+
+        @Override
+        public PortResult inspectNativeCanPort(String port, Runnable onAdapterOpened) {
+            if (LinkManager.SOCKET_CAN.equals(port)) {
+                return inspectSocketCan(onAdapterOpened);
+            }
+            PortResult result = extraNativePorts.containsKey(port) ? extraNativePorts.get(port) : inspectPcan();
+            if (result != null) {
+                onAdapterOpened.run();
+            }
+            return result;
+        }
+
+        private PortResult inspectSocketCan(Runnable onAdapterOpened) {
+            if (socketCanOpenEntered == null) {
+                socketCanInspectionCalls++;
+                awaitBlockedProbe(socketCanProbeEntered, releaseSocketCanProbe);
+                PortResult result = socketCanResult;
+                if (result != null) {
+                    onAdapterOpened.run();
+                }
+                return result;
+            }
             socketCanInspectionCalls++;
-            awaitBlockedProbe(socketCanProbeEntered, releaseSocketCanProbe);
+            awaitBlockedProbe(socketCanOpenEntered, releaseSocketCanOpen);
+            onAdapterOpened.run();
             return socketCanResult;
         }
 
@@ -88,8 +128,7 @@ public class SerialPortScannerTest {
             }
         }
 
-        @Override
-        public PortResult inspectPcan() {
+        private PortResult inspectPcan() {
             pcanInspectionCalls++;
             awaitBlockedProbe(pcanProbeEntered, releasePcanProbe);
             return pcanResult;
@@ -164,8 +203,14 @@ public class SerialPortScannerTest {
     }
 
     private Thread startBlockedScan(CountDownLatch probeEntered) throws InterruptedException {
-        CountDownLatch releaseProbe = probeEntered == probes.pcanProbeEntered
-            ? probes.releasePcanProbe : probes.releaseSocketCanProbe;
+        CountDownLatch releaseProbe;
+        if (probeEntered == probes.pcanProbeEntered) {
+            releaseProbe = probes.releasePcanProbe;
+        } else if (probeEntered == probes.socketCanOpenEntered) {
+            releaseProbe = probes.releaseSocketCanOpen;
+        } else {
+            releaseProbe = probes.releaseSocketCanProbe;
+        }
         return startBlockedScan(probeEntered, releaseProbe);
     }
 
@@ -337,15 +382,156 @@ public class SerialPortScannerTest {
     }
 
     @Test
-    public void fastScanCycleNeverRunsExpensiveDeviceProbes() {
+    public void fastScanCycleFindsCanAdaptersButSkipsOtherDeviceProbes() {
         probes.dfuConnected = true;
 
         scan(false);
 
         assertEquals(0, probes.deviceProbeCalls);
-        assertEquals(0, probes.pcanInspectionCalls);
-        assertEquals(0, probes.socketCanInspectionCalls);
+        assertEquals(1, probes.pcanInspectionCalls);
+        assertEquals(1, probes.socketCanInspectionCalls);
         assertFalse(scanner.getCurrentHardware().isDfuFound());
+    }
+
+    @Test
+    public void canAdapterIsPublishedWhileSerialScanIsStillBlocked() throws Exception {
+        probes.blockedSerialPort = "COM5";
+        probes.serialPorts.add(probes.blockedSerialPort);
+        probes.inspectResults.put(probes.blockedSerialPort,
+            new PortResult(probes.blockedSerialPort, SerialPortType.Unknown));
+        probes.serialProbeEntered = new CountDownLatch(1);
+        probes.releaseSerialProbe = new CountDownLatch(1);
+        probes.socketCanResult = new PortResult(LinkManager.SOCKET_CAN, SerialPortType.CAN);
+        CountDownLatch canAdapterPublished = new CountDownLatch(1);
+        scanner = new SerialPortScanner(probes, true);
+        scanner.addListener(hardware -> { });
+        scanner.addCanAdapterListener(hardware -> {
+            if (hardware.isSocketCanAvailable()) {
+                canAdapterPublished.countDown();
+            }
+        });
+
+        try {
+            assertTrue(probes.serialProbeEntered.await(2, TimeUnit.SECONDS),
+                "serial discovery did not enter its scripted delay");
+            assertTrue(canAdapterPublished.await(2, TimeUnit.SECONDS),
+                "confirmed SocketCAN should publish without waiting for serial discovery");
+            assertEquals(1, probes.releaseSerialProbe.getCount(),
+                "serial discovery must still be blocked when CAN status is published");
+            assertTrue(scanner.getCurrentCanAdapterHardware().isSocketCanAvailable());
+        } finally {
+            probes.releaseSerialProbe.countDown();
+            scanner.stopTimer();
+        }
+    }
+
+    @Test
+    public void canAdapterListenerPublishesAvailabilityAndDisappearance() {
+        List<Boolean> socketCanAvailability = new ArrayList<>();
+        probes.socketCanResult = new PortResult(LinkManager.SOCKET_CAN, SerialPortType.CAN);
+        scanner.addCanAdapterListener(hardware -> socketCanAvailability.add(hardware.isSocketCanAvailable()));
+        socketCanAvailability.clear();
+
+        scan(false);
+        probes.time += 3001;
+        probes.socketCanResult = null;
+        scan(false);
+
+        assertEquals(java.util.Arrays.asList(true, false), socketCanAvailability);
+    }
+
+    @Test
+    public void socketCanProbeRunsAfterItIsPinnedDuringBlockedPcanProbe() throws Exception {
+        probes.pcanResult = new PortResult(LinkManager.PCAN, SerialPortType.CAN);
+        probes.pcanProbeEntered = new CountDownLatch(1);
+        probes.releasePcanProbe = new CountDownLatch(1);
+
+        Thread scanThread = startBlockedScan(probes.pcanProbeEntered);
+        try {
+            scanner.cachePort(new PortResult(LinkManager.SOCKET_CAN, SerialPortType.Ecu));
+        } finally {
+            releaseAndJoin(scanThread, probes.releasePcanProbe);
+        }
+
+        assertEquals(0, probes.socketCanInspectionCalls,
+            "SocketCAN must not be inspected after it is pinned during the PCAN probe");
+    }
+
+    @Test
+    public void socketCanOpenCallbackIsRejectedAfterInvalidationDuringOpen() throws Exception {
+        probes.socketCanResult = new PortResult(LinkManager.SOCKET_CAN, SerialPortType.CAN);
+        probes.socketCanOpenEntered = new CountDownLatch(1);
+        probes.releaseSocketCanOpen = new CountDownLatch(1);
+        CountDownLatch staleAvailabilityPublished = new CountDownLatch(1);
+        scanner.addCanAdapterListener(hardware -> {
+            if (hardware.isSocketCanAvailable()) {
+                staleAvailabilityPublished.countDown();
+            }
+        });
+        Thread scanThread = new Thread(() -> scan(false), "SerialPortScannerTest invalidated CAN open");
+        scanThread.start();
+
+        try {
+            assertTrue(probes.socketCanOpenEntered.await(2, TimeUnit.SECONDS),
+                "SocketCAN open seam did not block");
+            scanner.invalidatePort(LinkManager.SOCKET_CAN);
+        } finally {
+            probes.releaseSocketCanOpen.countDown();
+            scanThread.join(2_000);
+        }
+
+        assertFalse(scanThread.isAlive(), "invalidated CAN probe did not finish");
+        assertFalse(scanner.getCurrentCanAdapterHardware().isSocketCanAvailable(),
+            "an open callback from before invalidation must not restore stale availability");
+        assertEquals(1, staleAvailabilityPublished.getCount(),
+            "stale open must not publish a positive adapter event");
+    }
+
+    @Test
+    public void adapterListenerReplayCanArriveAfterNewerAvailabilityEvent() throws Exception {
+        probes.socketCanResult = new PortResult(LinkManager.SOCKET_CAN, SerialPortType.CAN);
+        CountDownLatch replayEntered = new CountDownLatch(1);
+        CountDownLatch releaseReplay = new CountDownLatch(1);
+        AtomicInteger callbacks = new AtomicInteger();
+        List<Boolean> publishedAvailability = Collections.synchronizedList(new ArrayList<>());
+
+        Thread registrationThread = new Thread(() -> scanner.addCanAdapterListener(hardware -> {
+            if (callbacks.getAndIncrement() == 0) {
+                replayEntered.countDown();
+                try {
+                    releaseReplay.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            publishedAvailability.add(hardware.isSocketCanAvailable());
+        }), "SerialPortScannerTest adapter listener registration");
+        registrationThread.start();
+        Thread scanThread = null;
+
+        try {
+            assertTrue(replayEntered.await(2, TimeUnit.SECONDS), "initial adapter replay did not start");
+            scanThread = new Thread(() -> scan(false), "SerialPortScannerTest adapter update");
+            scanThread.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (!scanner.getCurrentCanAdapterHardware().isSocketCanAvailable()
+                && System.nanoTime() < deadline) {
+                Thread.yield();
+            }
+            assertTrue(scanner.getCurrentCanAdapterHardware().isSocketCanAvailable(),
+                "new adapter snapshot was not published");
+        } finally {
+            releaseReplay.countDown();
+            registrationThread.join(2_000);
+            if (scanThread != null) {
+                scanThread.join(2_000);
+            }
+        }
+
+        assertFalse(registrationThread.isAlive(), "adapter listener registration did not finish");
+        assertFalse(scanThread != null && scanThread.isAlive(), "adapter update did not finish");
+        assertEquals(java.util.Arrays.asList(false, true), publishedAvailability,
+            "the initial replay must be delivered before newer adapter changes");
     }
 
     @Test
@@ -357,6 +543,33 @@ public class SerialPortScannerTest {
         assertEquals(1, probes.pcanInspectionCalls);
         assertTrue(scanner.getCurrentHardware().isPCANConnected());
         assertTrue(knownPorts().isEmpty(), "a PCAN adapter without an ECU is status, not a connect target");
+    }
+
+    @Test
+    public void scanPublishesAllRespondingEndpointsAcrossAndWithinTransports() {
+        addPort("SLCAN:COM7", SerialPortType.Ecu);
+        addPort("SLCAN:COM8", SerialPortType.Ecu);
+        probes.pcanResult = new PortResult(LinkManager.PCAN, SerialPortType.Ecu);
+        probes.socketCanResult = new PortResult(LinkManager.SOCKET_CAN, SerialPortType.Ecu);
+        for (String port : java.util.Arrays.asList("PCAN:PCAN_USBBUS2", "SocketCAN:can1")) {
+            probes.extraNativePorts.put(port, new PortResult(port, SerialPortType.Ecu));
+        }
+        probes.extraNativePorts.put("SocketCAN:can2", new PortResult("SocketCAN:can2", SerialPortType.CAN));
+
+        scan(false);
+        List<String> expected = java.util.Arrays.asList("SLCAN:COM7", "SLCAN:COM8", LinkManager.PCAN,
+            "PCAN:PCAN_USBBUS2", LinkManager.SOCKET_CAN, "SocketCAN:can1");
+        assertEquals(expected.size(), knownPorts().size());
+        for (String port : expected) {
+            assertTrue(knownPorts().contains(new PortResult(port, SerialPortType.Ecu)), port);
+        }
+
+        scanner.invalidatePort("SocketCAN:can1");
+        probes.extraNativePorts.remove("SocketCAN:can1");
+        scan(false);
+        assertEquals(expected.size() - 1, knownPorts().size());
+        assertTrue(knownPorts().contains(probes.socketCanResult));
+        assertFalse(knownPorts().contains(new PortResult("SocketCAN:can1", SerialPortType.Ecu)));
     }
 
     /** PCAN is published by its dedicated probe; SLCAN remains normally discoverable. */

@@ -136,10 +136,41 @@ public final class TuningStyle {
 
     /** A label painted as a rounded chip in its background colour. */
     static final class Chip extends JLabel {
+        /** Thickness of the line that shows how long an off chip stays on a filtered strip. */
+        static final int COUNTDOWN_LINE = 2;
+        /** The part of its minute a filtered strip still shows this chip, 0 to 1; negative for none. */
+        private float countdown = -1;
+        /** Outlined because it just changed. */
+        private boolean highlighted;
+
         Chip() {
             super(" ");
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        }
+
+        /** A line along the bottom, {@code fraction} of the width; negative removes it. */
+        void setCountdown(float fraction) {
+            float value = fraction < 0 ? -1 : Math.min(1, fraction);
+            if (value != countdown) {
+                countdown = value;
+                repaint();
+            }
+        }
+
+        float getCountdown() {
+            return countdown;
+        }
+
+        void setHighlighted(boolean highlighted) {
+            if (highlighted != this.highlighted) {
+                this.highlighted = highlighted;
+                repaint();
+            }
+        }
+
+        boolean isHighlighted() {
+            return highlighted;
         }
 
         void setSolid(boolean solid) {
@@ -150,6 +181,57 @@ public final class TuningStyle {
             }
         }
 
+        /** How wide the text is on one line, with the padding, whatever preferred size was set. */
+        int oneLineWidth() {
+            return getUI().getPreferredSize(this).width;
+        }
+
+        /**
+         * How tall the chip is when it gets {@code width}: one line if the text fits, else as many lines
+         * as the text wraps into, so a narrow strip never cuts a label short.
+         */
+        int heightForWidth(int width) {
+            int oneLine = getPreferredSize().height;
+            if (oneLineWidth() <= width) {
+                return oneLine;
+            }
+            Insets insets = getInsets();
+            int lines = wrap(getText(), getFontMetrics(getFont()), width - insets.left - insets.right).size();
+            return oneLine + (lines - 1) * getFontMetrics(getFont()).getHeight();
+        }
+
+        /** Breaks {@code text} at spaces into lines no wider than {@code width}; a longer word is split. */
+        static java.util.List<String> wrap(String text, FontMetrics metrics, int width) {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            StringBuilder line = new StringBuilder();
+            for (String word : text.trim().split("\\s+")) {
+                String candidate = line.length() == 0 ? word : line + " " + word;
+                if (metrics.stringWidth(candidate) <= width) {
+                    line.setLength(0);
+                    line.append(candidate);
+                    continue;
+                }
+                if (line.length() > 0) {
+                    lines.add(line.toString());
+                    line.setLength(0);
+                }
+                // a word wider than the line on its own goes over as many lines as it needs
+                while (word.length() > 1 && metrics.stringWidth(word) > width) {
+                    int cut = word.length() - 1;
+                    while (cut > 1 && metrics.stringWidth(word.substring(0, cut)) > width) {
+                        cut--;
+                    }
+                    lines.add(word.substring(0, cut));
+                    word = word.substring(cut);
+                }
+                line.append(word);
+            }
+            if (line.length() > 0 || lines.isEmpty()) {
+                lines.add(line.toString());
+            }
+            return lines;
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -157,10 +239,52 @@ public final class TuningStyle {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setColor(getBackground());
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), ARC, ARC);
+                if (countdown > 0) {
+                    // the time left, shrinking towards the left; inset so it stays off the rounded corners
+                    int inset = ARC / 2;
+                    int width = Math.round((getWidth() - 2 * inset) * countdown);
+                    Color text = getForeground();
+                    g2.setColor(new Color(text.getRed(), text.getGreen(), text.getBlue(), 140));
+                    g2.fillRect(inset, getHeight() - COUNTDOWN_LINE - 1, Math.max(1, width), COUNTDOWN_LINE);
+                }
+                if (highlighted) {
+                    Color accent = UIManager.getColor("Component.accentColor");
+                    g2.setColor(accent != null ? accent : getForeground());
+                    g2.setStroke(new BasicStroke(1.5f));
+                    g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, ARC, ARC);
+                }
             } finally {
                 g2.dispose();
             }
-            super.paintComponent(g);
+            // wrap only where the layout made room for the lines (ChipGridLayout); a fixed-size
+            // dialog chip keeps the label's own one-line painting
+            if (oneLineWidth() <= getWidth() || heightForWidth(getWidth()) > getHeight()) {
+                super.paintComponent(g);
+            } else {
+                paintWrapped(g);
+            }
+        }
+
+        /** The text over several lines, left-aligned like the one-line label. */
+        private void paintWrapped(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                Object hints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+                if (hints instanceof java.util.Map) {
+                    g2.addRenderingHints((java.util.Map<?, ?>) hints);
+                }
+                g2.setFont(getFont());
+                g2.setColor(getForeground());
+                FontMetrics metrics = g2.getFontMetrics();
+                Insets insets = getInsets();
+                int y = insets.top + metrics.getAscent();
+                for (String line : wrap(getText(), metrics, getWidth() - insets.left - insets.right)) {
+                    g2.drawString(line, insets.left, y);
+                    y += metrics.getHeight();
+                }
+            } finally {
+                g2.dispose();
+            }
         }
     }
 

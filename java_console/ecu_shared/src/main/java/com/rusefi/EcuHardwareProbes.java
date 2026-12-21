@@ -7,9 +7,8 @@ import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
-import com.rusefi.io.can.PCanHelper;
+import com.rusefi.io.can.NativeCanPorts;
 import com.rusefi.io.can.PCanIoStream;
-import com.rusefi.io.can.SocketCANIoStream;
 import com.rusefi.io.can.SLCANConnector;
 import com.rusefi.io.serial.BufferedSerialIoStream;
 import com.rusefi.io.tcp.TcpConnector;
@@ -124,13 +123,16 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
     }
 
     @Override
-    public PortResult inspectSocketCan() {
-        return inspectSocketCan(REAL_SOCKET_CAN_PROBE);
+    public Collection<String> listNativeCanPorts() {
+        if (OsUtil.isWindows() && !MaintenanceUtil.detectPcan(UpdateOperationCallbacks.DUMMY)) {
+            return java.util.Collections.emptyList();
+        }
+        return NativeCanPorts.listPorts();
     }
 
     @Override
-    public PortResult inspectPcan() {
-        return inspectPcan(REAL_PCAN_PROBE);
+    public PortResult inspectNativeCanPort(String port, Runnable onAdapterOpened) {
+        return inspectCan(port, REAL_CAN_PROBE, onAdapterOpened);
     }
 
     @Override
@@ -154,55 +156,15 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
     }
 
     interface CanProbe {
-        boolean isSupported();
-
-        IoStream open();
+        IoStream open(String port);
 
         String readSignature(IoStream stream);
     }
 
-    interface SocketCanProbe extends CanProbe {
-    }
-
-    interface PCanProbe extends CanProbe {
-    }
-
-    static final SocketCanProbe REAL_SOCKET_CAN_PROBE = new SocketCanProbe() {
+    private static final CanProbe REAL_CAN_PROBE = new CanProbe() {
         @Override
-        public boolean isSupported() {
-            return OsUtil.isLinux();
-        }
-
-        @Override
-        public IoStream open() {
-            return SocketCANIoStream.create();
-        }
-
-        @Override
-        public String readSignature(IoStream stream) {
-            return SerialAutoChecker.checkResponse(stream, null);
-        }
-    };
-
-    static final PCanProbe REAL_PCAN_PROBE = new PCanProbe() {
-        @Override
-        public boolean isSupported() {
-            if (OsUtil.isWindows()) {
-                // PEAK driver present? Asks PnP so that no channel is touched while probing.
-                return MaintenanceUtil.detectPcan(UpdateOperationCallbacks.DUMMY);
-            }
-            if (OsUtil.isLinux()) {
-                // SocketCAN is the Linux CAN path; there is no PCANBasic binding to load.
-                return false;
-            }
-            // macOS: the JNI bridge loads MacCAN's libPCBUSB; "present" means the library resolved.
-            // Whether an adapter is actually plugged in shows up as open() returning null.
-            return PCanHelper.isNativeApiAvailable();
-        }
-
-        @Override
-        public IoStream open() {
-            return PCanIoStream.createStream();
+        public IoStream open(String port) {
+            return NativeCanPorts.open(port);
         }
 
         @Override
@@ -212,27 +174,17 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
     };
 
     /** CAN discovery reports unavailable, an adapter without a reply, or a live rusEFI ECU. */
-    static PortResult inspectSocketCan(SocketCanProbe probe) {
-        return inspectCan(LinkManager.SOCKET_CAN, "SocketCAN", probe);
-    }
-
-    static PortResult inspectPcan(PCanProbe probe) {
-        return inspectCan(LinkManager.PCAN, "PCAN", probe);
-    }
-
-    private static PortResult inspectCan(String portName, String displayName, CanProbe probe) {
-        if (!probe.isSupported()) {
-            return null;
-        }
-        try (IoStream stream = probe.open()) {
+    static PortResult inspectCan(String portName, CanProbe probe, Runnable onAdapterOpened) {
+        try (IoStream stream = probe.open(portName)) {
             if (stream == null) {
                 return null;
             }
+            onAdapterOpened.run();
             String signature = probe.readSignature(stream);
             return new PortResult(portName,
                 signature == null ? SerialPortType.CAN : SerialPortType.Ecu);
         } catch (RuntimeException | LinkageError e) {
-            log.info(displayName + " is unavailable: " + e.getMessage());
+            log.info(portName + " is unavailable: " + e.getMessage());
             return null;
         }
     }

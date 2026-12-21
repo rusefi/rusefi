@@ -27,6 +27,15 @@ public enum PropertiesHolder {
         return INSTANCE.getProperties().getProperty(key);
     }
 
+    /**
+     * Bench tunables: a JVM system property of the same name (-Dkey=value) takes precedence over
+     * the bundled properties file, so a noisy or slow CAN bus can be accommodated per run.
+     */
+    public static String getOverridableProperty(String key, String defaultValue) {
+        String override = System.getProperty(key);
+        return override != null ? override : getProperty(key, defaultValue);
+    }
+
     public Properties getProperties() {
         if (properties == null) {
             properties = getPropertiesForReal();

@@ -39,10 +39,10 @@ public class DevicePaneTest {
     }
 
     @Test
-    public void detectedOpenBltGuidanceNamesTheManualUpdateAction() {
+    public void detectedOpenBltGuidanceNamesTheInstallAction() {
         String guidance = DevicePane.bootloaderGuidance(SessionState.DEVICE_IN_BLT);
-        assertTrue(guidance.contains("OpenBLT bootloader detected"), guidance);
-        assertTrue(guidance.contains("Manual OpenBLT Update"), guidance);
+        assertTrue(guidance.contains("waiting for new firmware"), guidance);
+        assertTrue(guidance.contains(com.rusefi.maintenance.ProgramSelector.INSTALL_FIRMWARE), guidance);
     }
 
     @Test
@@ -55,7 +55,7 @@ public class DevicePaneTest {
 
     @Test
     public void bootloaderAllowsOfflineTabsButFlashingBlocksTuning() {
-        assertTrue(DevicePane.isOfflineCapableTab("Device"));
+        assertTrue(DevicePane.isOfflineCapableTab(com.rusefi.ui.basic.EcuFirmwareTab.TITLE));
         assertTrue(DevicePane.isOfflineCapableTab("Tuning"));
         assertTrue(DevicePane.isOfflineCapableTab("Pinout"));
         assertTrue(DevicePane.isOfflineCapableTab("Manage Tunes"));
@@ -69,7 +69,7 @@ public class DevicePaneTest {
         assertTrue(DevicePane.isTabEnabled("Manage Tunes", SessionState.DEVICE_IN_BLT));
         assertFalse(DevicePane.isTabEnabled("Tuning", SessionState.FLASHING));
         assertFalse(DevicePane.isTabEnabled("Manage Tunes", SessionState.FLASHING));
-        assertTrue(DevicePane.isTabEnabled("Device", SessionState.FLASHING));
+        assertTrue(DevicePane.isTabEnabled(com.rusefi.ui.basic.EcuFirmwareTab.TITLE, SessionState.FLASHING));
         assertTrue(DevicePane.isTabEnabled("Pinout", SessionState.FLASHING));
         assertFalse(DevicePane.isTabEnabled("Messages", SessionState.FLASHING));
     }

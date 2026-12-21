@@ -14,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 import static com.devexperts.logging.Logging.getLogging;
 
@@ -152,6 +153,16 @@ public abstract class SerialIoStream extends AbstractIoStream {
         return getClass().getName() + "@" + port;
     }
 
+    public String getUsbSerialNumber() {
+        String serial = sp == null ? null : sp.getSerialNumber();
+        return serial == null || serial.isBlank() || "Unknown".equalsIgnoreCase(serial) ? null : serial;
+    }
+
+    public String getUsbPortLocation() {
+        String location = sp == null ? null : sp.getPortLocation();
+        return location == null || location.isBlank() || "0-0".equals(location) ? null : location;
+    }
+
     @Override
     public void flush() throws IOException {
   //      sp.flushIOBuffers(); todo uncomment once we migrate to fresh reliable version of connector
@@ -173,8 +184,7 @@ public abstract class SerialIoStream extends AbstractIoStream {
 
             @Override
             public int getListeningEvents() {
-                return SerialPort.LISTENING_EVENT_DATA_AVAILABLE;
-//todo: requires jSerialComm newer than 2.7 even if we want it               return SerialPort.LISTENING_EVENT_DATA_AVAILABLE | SerialPort.LISTENING_EVENT_PORT_DISCONNECTED;
+                return SerialPort.LISTENING_EVENT_DATA_AVAILABLE | SerialPort.LISTENING_EVENT_PORT_DISCONNECTED;
             }
 
             @Override
@@ -182,13 +192,11 @@ public abstract class SerialIoStream extends AbstractIoStream {
                 if (Bug3923.obscene)
                     log.info("serialEvent " + event.getEventType());
 
-/*
-requires jSerialComm newer than 2.7
                 if (event.getEventType() == SerialPort.LISTENING_EVENT_PORT_DISCONNECTED) {
-                    System.out.println("got event SerialPort.LISTENING_EVENT_PORT_DISCONNECTED");
+                    // The serial library waits for its listener to exit while closing the native port.
+                    CompletableFuture.runAsync(SerialIoStream.this::close);
                     return;
                 }
-*/
                 if (event.getEventType() != SerialPort.LISTENING_EVENT_DATA_AVAILABLE)
                     return;
                 int bytesAvailable = sp.bytesAvailable();

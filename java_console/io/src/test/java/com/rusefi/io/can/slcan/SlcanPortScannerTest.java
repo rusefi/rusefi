@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import static java.util.Arrays.asList;
@@ -142,7 +143,10 @@ public class SlcanPortScannerTest {
     private static class FakeProbes implements SlcanPortScanner.Probes {
         final Set<String> ports = new TreeSet<>();
         final Map<String, SlcanPortScanner.Result> results = new HashMap<>();
-        final Map<String, Integer> inspectCount = new HashMap<>();
+        // inspectPort is called concurrently by the probe fan-out (one thread per port), so the
+        // call counter must be thread-safe: a plain HashMap.merge from several threads can lose an
+        // update and even drop the entry entirely (get() then returns null) [tag:slcan_probe_fanout].
+        final Map<String, Integer> inspectCount = new ConcurrentHashMap<>();
 
         @Override
         public Set<String> listSerialPorts() {

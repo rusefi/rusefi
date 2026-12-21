@@ -535,8 +535,9 @@ MCP installation is not replaced or restarted. Allow several minutes for large b
 ### `update_firmware`
 
 Runs the Console's automatic OpenBLT update with configuration migration. Start with a
-live ECU connection over serial or SocketCAN; do not call `reboot_to_blt` first, since
-running firmware is needed to back up the tune. TCP/simulator connections are unsupported.
+live ECU connection over serial, PCAN, or SocketCAN; do not call `reboot_to_blt` first, since
+running firmware is needed to back up the tune. SLCAN, TCP, and simulator connections are
+unsupported (automatic OpenBLT flashing over SLCAN is not available).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -613,6 +614,16 @@ Serial is USB CDC, so baud rate is irrelevant.
     }
   }
 }
+```
+
+### From a rusEFI bundle
+
+The server is packaged in `console/rusefi_console.jar`. Connect the Console to the ECU and
+choose **Tools > Switch to MCP mode**: the Console releases the ECU and shows the client
+config for that jar and port, ready to copy. The equivalent command is:
+
+```
+java -cp console/rusefi_console.jar com.rusefi.mcp.EcuMcpServer [--port COM7]
 ```
 
 A Python client (`McpClient` in `java_console/mcp_python/`) is also available for

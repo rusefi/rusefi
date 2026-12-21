@@ -4,8 +4,10 @@ import com.opensr5.ConfigurationImage;
 import com.rusefi.TestHelper;
 import com.rusefi.proxy.*;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.binaryprotocol.BinaryProtocolLocalCache;
 import com.rusefi.io.tcp.BinaryProtocolProxy;
 import com.rusefi.io.tcp.BinaryProtocolServer;
+import com.rusefi.io.tcp.ServerSocketReference;
 import com.rusefi.io.tcp.TcpConnector;
 import com.rusefi.ui.StatusConsumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,12 +19,15 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.rusefi.TestHelper.assertLatch;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TcpCommunicationIntegrationTest {
     @BeforeEach
     public void setup() {
         MockIniFileProvider.install();
+        BinaryProtocolLocalCache.DISABLE_LOCAL_CONFIGURATION_CACHE = true;
     }
 
 
@@ -52,21 +57,18 @@ public class TcpCommunicationIntegrationTest {
 
         assertLatch(failedCountDownLatch);
     }
-/*
+
     @Test
     public void testConnectAndTransmitImageOverTcpIp() throws InterruptedException {
-        int value = 239;
-        ConfigurationImage serverImage = TestHelper.prepareImage(value);
-        int port = 6100;
+        ConfigurationImage serverImage = TestHelper.prepareImage(239);
+        serverImage.getContent()[200] = (byte) 239;
 
-        BinaryProtocolServer server = TestHelper.createVirtualController(port, serverImage, new BinaryProtocolServer.Context());
+        TestHelper.VirtualController controller = TestHelper.createVirtualController(0, serverImage, new BinaryProtocolServer.Context());
 
         CountDownLatch connectionEstablishedCountDownLatch = new CountDownLatch(1);
 
-        // todo: remove CONFIGURATION_RUSEFI_BINARY or nicer API to disable local file load
-
         LinkManager clientManager = new LinkManager();
-        clientManager.startAndConnect(TcpConnector.LOCALHOST + ":" + port, new ConnectionStatusLogic.Listener() {
+        clientManager.startAndConnect(TcpConnector.LOCALHOST + ":" + controller.getPort(), new ConnectionStatusLogic.Listener() {
             @Override
             public void onConnectionStatus(boolean isConnected) {}
 
@@ -82,38 +84,36 @@ public class TcpCommunicationIntegrationTest {
         });
         assertLatch("Connection established", connectionEstablishedCountDownLatch);
 
-        assertEquals(0, server.unknownCommands.get());
+        assertEquals(0, controller.getSimulator().getUnknownCommandsCount());
 
-        BinaryProtocol clientStreamState = clientManager.getCurrentStreamState();
+        BinaryProtocol clientStreamState = clientManager.getBinaryProtocol();
         Objects.requireNonNull(clientStreamState, "clientStreamState");
         ConfigurationImage clientImage = clientStreamState.getControllerConfiguration();
-//        String clientValue = iniField.getValue(clientImage);
-// dead?        assertEquals(Double.toString(value), clientValue);
+        assertArrayEquals(serverImage.getContent(), clientImage.getContent());
 
         clientManager.close();
+        controller.close();
     }
 
     @Test
     public void testProxy() throws InterruptedException, IOException {
         ConfigurationImage serverImage = TestHelper.prepareImage(239);
-        int controllerPort = 6102;
+        serverImage.getContent()[200] = (byte) 239;
 
         // create virtual controller
-        TestHelper.createVirtualController(controllerPort, serverImage, new BinaryProtocolServer.Context());
-        int proxyPort = 6103;
-
+        TestHelper.VirtualController controller = TestHelper.createVirtualController(0, serverImage, new BinaryProtocolServer.Context());
 
         // connect proxy to virtual controller
-        IoStream targetEcuSocket = TestHelper.connectToLocalhost(controllerPort);
+        IoStream targetEcuSocket = TestHelper.connectToLocalhost(controller.getPort());
         final AtomicInteger relayCommandCounter = new AtomicInteger();
-        BinaryProtocolProxy.createProxy(targetEcuSocket, proxyPort, (BinaryProtocolServer.Packet clientRequest) -> relayCommandCounter.incrementAndGet(),
+        ServerSocketReference proxy = BinaryProtocolProxy.createProxy(targetEcuSocket, 0, (BinaryProtocolServer.Packet clientRequest) -> relayCommandCounter.incrementAndGet(),
             StatusConsumer.ANONYMOUS);
 
         CountDownLatch connectionEstablishedCountDownLatch = new CountDownLatch(1);
 
         // connect to proxy and read virtual controller through it
         LinkManager clientManager = new LinkManager();
-        clientManager.startAndConnect(TcpConnector.LOCALHOST + ":" + proxyPort, new ConnectionStatusLogic.Listener() {
+        clientManager.startAndConnect(TcpConnector.LOCALHOST + ":" + proxy.getLocalPort(), new ConnectionStatusLogic.Listener() {
             @Override
             public void onConnectionStatus(boolean isConnected) {}
 
@@ -129,7 +129,11 @@ public class TcpCommunicationIntegrationTest {
         });
         assertLatch("Connection established", connectionEstablishedCountDownLatch);
 
+        assertArrayEquals(serverImage.getContent(), clientManager.getBinaryProtocol().getControllerConfiguration().getContent());
+        assertTrue(relayCommandCounter.get() > 0);
+
         clientManager.close();
+        proxy.close();
+        controller.close();
     }
-*/
 }

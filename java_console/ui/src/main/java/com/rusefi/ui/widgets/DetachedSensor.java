@@ -6,6 +6,7 @@ import com.rusefi.core.Sensor;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.ui.UIContext;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
@@ -14,11 +15,18 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.Collections;
 
-/** A movable, circular gauge window with a shared hover-to-close affordance. */
+/**
+ * A movable, always-on-top gauge window with a shared hover-to-close affordance. It shows the
+ * gauge the way its slot did: round as a circular window, text and bars as a rounded card, with
+ * the slot's scale settings.
+ */
 public class DetachedSensor {
     private static final String NAME = "name";
     private static final String WIDTH = "width";
+    private static final String HEIGHT = "height";
+    private static final String DISPLAY = "display";
     public static final int DEFAULT_WIDTH = 320;
     public static final String XPOS = "xpos";
     public static final String YPOS = "ypos";
@@ -27,25 +35,44 @@ public class DetachedSensor {
     private final JFrame frame;
     private final DetachedGaugePanel content;
     private String gaugeName;
+    private final GaugeDisplayKind kind;
+    private GaugeScaleOverrides overrides;
     @NotNull
     private final UIContext uiContext;
     private boolean closed;
 
     public DetachedSensor(UIContext uiContext, String gaugeName, int width) {
+        this(uiContext, gaugeName, GaugeDisplayKind.ROUND, GaugeScaleOverrides.NONE, new Dimension(width, width));
+    }
+
+    /**
+     * @param kind how the slot showed the gauge; a live graph, which is not a gauge body, opens round
+     * @param size window size; null for the kind's default
+     */
+    public DetachedSensor(UIContext uiContext, String gaugeName, GaugeDisplayKind kind, GaugeScaleOverrides overrides,
+                          @Nullable Dimension size) {
         this.uiContext = uiContext;
+        this.kind = kind == null || kind == GaugeDisplayKind.LIVE_GRAPH ? GaugeDisplayKind.ROUND : kind;
+        this.overrides = overrides == null ? GaugeScaleOverrides.NONE : overrides;
+        boolean round = this.kind == GaugeDisplayKind.ROUND;
         frame = createFrame();
         content = new DetachedGaugePanel(gaugeWrapper, this::close, shape -> {
             if (frame.getGraphicsConfiguration().getDevice().isWindowTranslucencySupported(
                     GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSPARENT)) {
                 frame.setShape(shape);
             }
-        });
-        onChange(gaugeName);
-        SensorGauge.createGaugeBody(uiContext, gaugeName, gaugeWrapper, this::onChange, null);
-        int diameter = Math.max(width, DEFAULT_WIDTH);
-        content.setPreferredSize(new Dimension(diameter, diameter));
+        }, DetachedGaugeHover.SHARED, round);
+        this.gaugeName = gaugeName;
+        updateTitle();
+        SensorGauge.createGaugeBody(uiContext, gaugeName, gaugeWrapper, this::onChange, Collections.emptyList(),
+            this.kind, this.overrides);
+        if (size == null) {
+            Component display = gaugeWrapper.getComponentCount() == 0 ? null : gaugeWrapper.getComponent(0);
+            size = round || display == null ? new Dimension(DEFAULT_WIDTH, DEFAULT_WIDTH) : display.getPreferredSize();
+        }
+        content.setPreferredSize(DetachedGaugePanel.clampSize(round, size.width, size.height, frame));
         frame.setContentPane(content);
-        frame.setMinimumSize(new Dimension(DEFAULT_WIDTH, DEFAULT_WIDTH));
+        frame.setMinimumSize(DetachedGaugePanel.minimumSize(round));
         frame.pack();
         uiContext.DetachedRepositoryINSTANCE.add(this);
 
@@ -154,25 +181,38 @@ public class DetachedSensor {
 
     public void onChange(String gaugeName) {
         this.gaugeName = gaugeName;
+        // Scale settings were chosen for the previous channel.
+        overrides = GaugeScaleOverrides.NONE;
+        updateTitle();
+        savePosition();
+    }
+
+    private void updateTitle() {
         IniFileModel iniFile = uiContext.iniFileState.getIniFileModel();
         GaugeModel gaugeModel = iniFile == null ? null : iniFile.getGauge(gaugeName);
         frame.setTitle(gaugeModel == null ? gaugeName : gaugeModel.getTitle());
-        savePosition();
     }
 
     public void saveConfig(Node child) {
         child.setProperty(NAME, gaugeName);
-        child.setProperty(WIDTH, Math.min(frame.getWidth(), frame.getHeight()));
+        boolean round = kind == GaugeDisplayKind.ROUND;
+        child.setProperty(DISPLAY, kind.getKey());
+        child.setProperty(WIDTH, round ? Math.min(frame.getWidth(), frame.getHeight()) : frame.getWidth());
+        child.setProperty(HEIGHT, round ? Math.min(frame.getWidth(), frame.getHeight()) : frame.getHeight());
+        overrides.writeTo(child);
         child.setProperty(XPOS, frame.getLocation().x);
         child.setProperty(YPOS, frame.getLocation().y);
     }
 
     public static void create(UIContext uiContext, Node child) {
         String gaugeName = child.getProperty(NAME, Sensor.RPMGauge.name());
+        GaugeDisplayKind kind = GaugeDisplayKind.lookup(child.getProperty(DISPLAY, GaugeDisplayKind.ROUND.getKey()));
         int width = child.getIntProperty(WIDTH, DEFAULT_WIDTH);
+        int height = child.getIntProperty(HEIGHT, width);
         int xpos = child.getIntProperty(XPOS, 0);
         int ypos = child.getIntProperty(YPOS, 0);
-        DetachedSensor sensor = new DetachedSensor(uiContext, gaugeName, width);
+        DetachedSensor sensor = new DetachedSensor(uiContext, gaugeName, kind, GaugeScaleOverrides.read(child),
+            new Dimension(width, height));
         sensor.frame.setLocation(xpos, ypos);
         sensor.frame.setVisible(true);
     }

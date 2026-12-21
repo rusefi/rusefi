@@ -1,9 +1,11 @@
 package com.rusefi.io.can;
 
+import com.rusefi.binaryprotocol.IncomingDataBuffer;
 import com.rusefi.config.generated.VariableRegistryValues;
 import com.rusefi.ui.StatusConsumer;
 import org.junit.jupiter.api.Test;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +19,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -47,6 +50,24 @@ class PCanIoStreamTest {
         assertEquals(1, messages.size());
         assertTrue(messages.get(0).contains("not available"));
         assertEquals(0, port.closeCalls);
+    }
+
+    @Test
+    void createReportsTransportAndTuningIds() throws Exception {
+        List<String> messages = new java.util.concurrent.CopyOnWriteArrayList<>();
+        PCanIoStream stream = PCanIoStream.createStream(messages::add, new EmptyRawCanPort() {
+            @Override public String describe() {
+                return "test adapter";
+            }
+        });
+        try {
+            String expected = String.format(
+                "CAN tuning stream opened on test adapter: tuner TX (to ECU) SID 0x%X, tuner RX (from ECU) SID 0x%X",
+                VariableRegistryValues.CAN_ECU_SERIAL_RX_ID, VariableRegistryValues.CAN_ECU_SERIAL_TX_ID);
+            assertEquals(expected, messages.get(0));
+        } finally {
+            stream.close();
+        }
     }
 
     @Test
@@ -325,14 +346,18 @@ class PCanIoStreamTest {
             }
         });
 
-        assertThrows(IllegalStateException.class, () -> readers.get(0).run());
+        // The reader reports the failure as status text; it must not throw into the uncaught-exception dialog.
+        readers.get(0).run();
 
         // #10138: close on malformed ISO-TP so a retry cannot mix frames.
         assertEquals(1, received.size());
         assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, received.get(0));
+        byte[] buffered = new byte[stream.getDataBuffer().getPendingCount()];
+        stream.getDataBuffer().getData(buffered);
+        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, buffered);
         assertTrue(openAtCallback.get(0));
         assertTrue(stream.isClosed());
-        assertTrue(status.stream().anyMatch(message -> message.contains("PCAN decode failed")));
+        assertTrue(status.stream().anyMatch(message -> message.contains("decode failed")));
     }
 
     @Test
@@ -428,6 +453,63 @@ class PCanIoStreamTest {
         } finally {
             executor.shutdownNow();
             port.close();
+        }
+    }
+
+    @Test
+    void singleFrameDuringSegmentedResponseClosesStream() {
+        assertInterruptedResponse(new byte[]{2, 9, 10});
+    }
+
+    @Test
+    void replacementFirstFrameDuringSegmentedResponseClosesStream() {
+        assertInterruptedResponse(new byte[]{0x10, 8, 9, 10, 11, 12, 13, 14});
+    }
+
+    private static void assertInterruptedResponse(byte[] interruption) {
+        ScriptedRawCanPort port = new ScriptedRawCanPort();
+        port.failOnExtraRead = true;
+        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 8, 1, 2, 3, 4, 5, 6})));
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, interruption)));
+        port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{2, 42, 43})));
+        List<Runnable> readers = new ArrayList<>();
+        PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID, () -> readers::add, ms -> {});
+        try {
+            readers.get(0).run();
+            assertTrue(stream.isClosed());
+            assertEquals(2, port.reads);
+            assertEquals(1, port.closeCalls);
+            byte[] buffered = new byte[stream.getDataBuffer().getPendingCount()];
+            stream.getDataBuffer().getData(buffered);
+            assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, buffered);
+        } finally {
+            stream.close();
+        }
+    }
+
+    @Test
+    void closedStreamCurrentlyLeavesBinaryReadWaitingForMissingByte() throws Exception {
+        PCanIoStream stream = newStream(new EmptyRawCanPort());
+        IncomingDataBuffer buffer = stream.getDataBuffer();
+        CountDownLatch started = new CountDownLatch(1);
+        FutureTask<Byte> read = new FutureTask<>(() -> {
+            started.countDown();
+            return buffer.readByte(30_000);
+        });
+        Thread worker = new Thread(read);
+        worker.start();
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            stream.close();
+            assertThrows(TimeoutException.class, () -> read.get(200, TimeUnit.MILLISECONDS));
+            buffer.markClosed();
+            assertTrue(assertThrows(ExecutionException.class,
+                () -> read.get(5, TimeUnit.SECONDS)).getCause() instanceof EOFException);
+        } finally {
+            buffer.markClosed();
+            stream.close();
+            worker.join(5000);
         }
     }
 

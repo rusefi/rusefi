@@ -8,6 +8,7 @@ import com.rusefi.ConnectivityContext;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.maintenance.ProgramSelector;
+import com.rusefi.ui.util.UiUtils;
 import com.rusefi.autoupdate.FirmwareRollbackResolver;
 import com.rusefi.autoupdate.Autoupdate.DevFirmwareMetadataFailure;
 import org.junit.jupiter.api.Test;
@@ -29,10 +30,13 @@ import java.time.format.DateTimeFormatter;
 import javax.swing.SwingUtilities;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JProgressBar;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextArea;
 
+import static com.rusefi.autoupdate.FirmwareArtifactFixture.checkedArtifact;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -412,6 +416,116 @@ class FirmwareRollbackControllerTest {
     }
 
     @Test
+    void currentKansasSummaryUsesDateFromUnsignedArchiveFirmwareArtifact() throws Exception {
+        assertKansasSummary(true, "Up to date on Kansas.", "Reflash anyway", "2026.09.13");
+    }
+
+    @Test
+    void olderKansasSummaryUsesDateFromUnsignedArchiveFirmwareArtifact() throws Exception {
+        assertKansasSummary(false, "Update available on Kansas.", "Update firmware", "2026.09.13");
+    }
+
+    private static void assertKansasSummary(boolean current, String expectedStatus, String expectedButton,
+                                            String expectedDateText) throws Exception {
+        String older = "1111111111111111111111111111111111111111";
+        String latest = "da9bcc78fc8969d5064847e3a678899a8ca51882";
+        String branch = "lts-25kansas";
+        String latestSignature = "rusEFI lts-25kansas.2026.09.13.uaefi.1976225537";
+        FirmwareRollbackController controller = ltsController(
+            current ? latestSignature : "rusEFI lts-25kansas.2026.07.07.uaefi.4024791287", "uaefi", branch,
+            "<a href=\"" + older + "/\">build</a> 2026-07-07 12:15 -\n" +
+            "<a href=\"" + latest + "/\">build</a> 2026-09-12 22:55 -", Optional.of(current ? "" : older));
+        controller.setCheckedArtifacts(checkedArtifact(
+            "rusefi-lts-25kansas_2026-09-13_" + latest + "_obfuscated.srec",
+            new BundleInfo(branch, null, "uaefi"), latestSignature));
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectivityContext context = new ConnectivityContext(new com.rusefi.FakePortScanner());
+            ProgramSelector selector = new ProgramSelector(context, new JComboBox<>(), ignored -> {}, () -> {});
+            FirmwareStatusSummaryPanel summary = new FirmwareStatusSummaryPanel(controller, selector,
+                new JButton(), new JCheckBox(), context, () -> null, () -> false);
+
+            assertTrue(UiUtils.getAllComponents(summary).stream().anyMatch(c ->
+                c instanceof JTextArea && expectedStatus.equals(((JTextArea) c).getText())), expectedStatus);
+            assertTrue(UiUtils.getAllComponents(summary).stream().anyMatch(c ->
+                c instanceof JLabel && expectedDateText.equals(((JLabel) c).getText())), expectedDateText);
+            assertTrue(UiUtils.getAllComponents(summary).stream().anyMatch(c ->
+                c instanceof JButton && expectedButton.equals(((JButton) c).getText())), expectedButton);
+        });
+    }
+
+    @Test
+    void standardKansasSrecCanSupplyDateForTheExactLatestBuild() throws Exception {
+        String latest = "da9bcc78fc8969d5064847e3a678899a8ca51882";
+        FirmwareRollbackController controller = ltsController(
+            "rusEFI lts-25kansas.2026.08.02.test_board.123", "test_board", "lts-25kansas",
+            "<a href=\"" + latest + "/\">build</a> 2026-09-12 22:55 -", Optional.of(latest));
+        controller.setCheckedArtifacts(checkedArtifact(
+            "rusefi_lts-25kansas_2026-09-13_test_board_123_" + latest + ".srec",
+            new BundleInfo("lts-25kansas", null, "test_board")));
+        assertEquals(LocalDate.of(2026, 9, 13), controller.getReleaseDisplay().latestDate);
+    }
+
+    @Test
+    void latestArtifactDateRequiresUniqueLatestBuildAndMatchingSrecIdentity() throws Exception {
+        String latest = "da9bcc78fc8969d5064847e3a678899a8ca51882";
+        String older = "1111111111111111111111111111111111111111";
+        String tie = "3333333333333333333333333333333333333333";
+        String srec = "rusefi-lts-25kansas_2026-09-13_" + latest + "_obfuscated.srec";
+        BundleInfo kansas = new BundleInfo("lts-25kansas", null, "test_board");
+
+        FirmwareRollbackController unique = ltsController(
+            "rusEFI lts-25kansas.2026.08.02.test_board.123", "test_board", "lts-25kansas",
+            "<a href=\"" + older + "/\">build</a> 2026-08-02 12:30 -\n" +
+                "<a href=\"" + latest + "/\">build</a> 2026-09-12 22:55 -", Optional.of(older));
+        unique.setCheckedArtifacts(checkedArtifact(srec.replace(latest, older), kansas));
+        assertNull(unique.getReleaseDisplay().latestDate,
+            "an artifact downloaded for a non-latest SHA cannot date the latest catalog build");
+
+        FirmwareRollbackController tied = ltsController(
+            "rusEFI lts-25kansas.2026.08.02.test_board.123", "test_board", "lts-25kansas",
+            "<a href=\"" + latest + "/\">build</a> 2026-09-12 22:55 -\n" +
+                "<a href=\"" + tie + "/\">build</a> 2026-09-12 22:55 -", Optional.of(latest));
+        tied.setCheckedArtifacts(checkedArtifact(srec, kansas));
+        assertNull(tied.getReleaseDisplay().latestDate, "tied latest catalog builds are ambiguous");
+
+        FirmwareRollbackController mismatchedTarget = ltsController(
+            "rusEFI lts-25kansas.2026.08.02.test_board.123", "test_board", "lts-25kansas",
+            "<a href=\"" + latest + "/\">build</a> 2026-09-12 22:55 -", Optional.of(latest));
+        mismatchedTarget.setCheckedArtifacts(checkedArtifact(
+            "rusefi_lts-25kansas_2026-09-13_other_board_123_" + latest + ".srec", kansas));
+        assertNull(mismatchedTarget.getReleaseDisplay().latestDate,
+            "a standard SREC for another board cannot provide the date");
+
+        mismatchedTarget.setCheckedArtifacts(checkedArtifact(
+            "rusefi-lts-26lima_2026-09-13_" + latest + "_obfuscated.srec", kansas));
+        assertNull(mismatchedTarget.getReleaseDisplay().latestDate,
+            "an obfuscated SREC for another branch cannot provide the date");
+
+        mismatchedTarget.setCheckedArtifacts(checkedArtifact(srec,
+            new BundleInfo("lts-25kansas", null, "other_board")));
+        assertNull(mismatchedTarget.getReleaseDisplay().latestDate,
+            "release metadata for another board cannot provide the date");
+    }
+
+    @Test
+    void matchingDatesDoNotOverrideAConflictingSignatureOrEcuSha() throws Exception {
+        String sha = "da9bcc78fc8969d5064847e3a678899a8ca51882";
+        String branch = "lts-25kansas";
+        String catalog = "<a href=\"" + sha + "/\">build</a> 2026-09-12 22:55 -";
+        String installed = "rusEFI lts-25kansas.2026.09.13.uaefi.1976225537";
+        String name = "rusefi-lts-25kansas_2026-09-13_" + sha + "_obfuscated.srec";
+        BundleInfo board = new BundleInfo(branch, null, "uaefi");
+        FirmwareRollbackController controller = ltsController(installed, "uaefi", branch, catalog, Optional.empty());
+        controller.setCheckedArtifacts(checkedArtifact(name, board, "rusEFI lts-25kansas.2026.09.13.uaefi.123"));
+        assertEquals("Couldn't check for updates. Try again later.", controller.getReleaseStatus());
+
+        FirmwareRollbackController conflictingSha = ltsController(installed, "uaefi", branch, catalog,
+            Optional.of("5555555555555555555555555555555555555555"));
+        conflictingSha.setCheckedArtifacts(checkedArtifact(name, board, installed));
+        assertEquals("Couldn't check for updates. Try again later.", conflictingSha.getReleaseStatus());
+    }
+
+    @Test
     void ltsLatestDateRequiresUniqueCurrentBoardBranchSignatureButNotInstalledHash() throws Exception {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         String installed = "rusEFI lts-26lima." + today.minusDays(2).format(DateTimeFormatter.ofPattern("yyyy.M.d"))
@@ -457,6 +571,12 @@ class FirmwareRollbackControllerTest {
     private static FirmwareRollbackController.ReleaseDisplay ltsReleaseDisplay(
         String installedSignature, String board, String branch, String html, Optional<String> installedHash
     ) throws Exception {
+        return ltsController(installedSignature, board, branch, html, installedHash).getReleaseDisplay();
+    }
+
+    private static FirmwareRollbackController ltsController(
+        String installedSignature, String board, String branch, String html, Optional<String> installedHash
+    ) throws Exception {
         PortResult port = spy(new PortResult("TEST_PORT", SerialPortType.Ecu));
         doReturn(installedHash).when(port).getFirmwareHash();
         LinkManager lm = mock(LinkManager.class);
@@ -485,7 +605,7 @@ class FirmwareRollbackControllerTest {
             controller.refresh(port);
         });
         assertTrue(discovered.await(5, TimeUnit.SECONDS));
-        return controllerRef.get().getReleaseDisplay();
+        return controllerRef.get();
     }
 
     private static String signatureStatus(String signature, String catalogBoard, String catalogBranch,

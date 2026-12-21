@@ -27,7 +27,8 @@ public final class SavedTab {
     public static SavedTab read(Node root) {
         String title = root.getProperty(TITLE_KEY, null);
         if (title != null && !title.isEmpty()) {
-            return new SavedTab(title, -1);
+            // a tab renamed since it was saved is still selected
+            return new SavedTab(com.rusefi.ui.basic.EcuFirmwareTab.currentTitle(title), -1);
         }
         int legacy = root.getIntProperty(INDEX_KEY, 0);
         return new SavedTab(null, legacy >= LOG_VIEWER_POSITION ? legacy + 1 : legacy);

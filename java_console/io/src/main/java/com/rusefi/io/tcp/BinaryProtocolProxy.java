@@ -56,6 +56,10 @@ public class BinaryProtocolProxy {
         };
 
         void onActivity(BinaryProtocolServer.Packet clientRequest);
+
+        /** The controller's answer to the last request, about to be relayed to the client. */
+        default void onResponse(BinaryProtocolServer.Packet controllerResponse) {
+        }
     }
 
     public static void runProxy(IoStream targetEcu, IoStream clientStream, ClientApplicationActivityListener listener, int timeoutMs) throws IOException {
@@ -89,6 +93,7 @@ public class BinaryProtocolProxy {
 
             if (log.debugEnabled())
                 log.debug("Relaying controller response length=" + controllerResponse.getPacket().length);
+            listener.onResponse(controllerResponse);
             clientStream.sendPacket(controllerResponse);
         }
     }

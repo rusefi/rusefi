@@ -47,6 +47,7 @@ class LuaTuneEditTest {
             TuningPane tuning = new TuningPane(context);
             try {
                 tuning.seedOfflineImage(ConfigurationImageTestHelper.newLittleEndian(ram.clone()), null);
+                context.setOfflineMode(false);
                 context.setTuneEditor(tuning::applyEdit);
                 assertTrue(tuning.applyEdit(image -> image.getContent()[0] = 42));
                 List<String> events = new ArrayList<>();
@@ -216,7 +217,7 @@ class LuaTuneEditTest {
 
     private static JButton writeButton(LuaScriptPanel panel) {
         for (Component component : UiUtils.getAllComponents(panel.getPanel())) {
-            if (component instanceof JButton && LuaScriptPanel.WRITE.equals(((JButton) component).getText())) {
+            if (component instanceof JButton && LuaScriptPanel.WRITE.equals(((JButton) component).getAccessibleContext().getAccessibleName())) {
                 return (JButton) component;
             }
         }

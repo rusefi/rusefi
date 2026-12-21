@@ -3,6 +3,7 @@ package com.rusefi.ui;
 import com.rusefi.core.MessagesCentral;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.core.preferences.storage.Node;
+import com.opensr5.ini.IniLocator;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -14,6 +15,25 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class WarningPanelTest {
+    @Test
+    public void consoleStatusStripShowsAndClearsIniLookupProgress() throws Exception {
+        WarningPanel[] warning = new WarningPanel[1];
+        SwingUtilities.invokeAndWait(() -> {
+            warning[0] = new WarningPanel(new Node());
+            warning[0].setIniLookupProgress(new IniLocator.LookupProgress(
+                IniLocator.LookupStage.ECU_IMAGE_DOWNLOAD, 75, 100, 0, 1));
+
+            assertTrue(warning[0].isIniProgressVisibleForTests());
+            assertEquals("Downloading ECU filesystem image… 75% (75 / 100 bytes)",
+                warning[0].getIniProgressLabelForTests().getText());
+            assertFalse(warning[0].getIniProgressBarForTests().isIndeterminate());
+            assertEquals(75, warning[0].getIniProgressBarForTests().getValue());
+
+            warning[0].setIniLookupProgress(IniLocator.LookupProgress.stage(IniLocator.LookupStage.COMPLETE));
+            assertFalse(warning[0].isIniProgressVisibleForTests());
+        });
+    }
+
     @Test
     public void criticalBlinkDoesNotMoveStatusControls() throws Exception {
         WarningPanel[] warning = new WarningPanel[1];
@@ -111,7 +131,30 @@ public class WarningPanelTest {
         });
     }
 
-    /** The console's logging button sits at the right end of the strip, after the warnings and log controls. */
+    /**
+     * Only data logging is a logging control here: no always-on "writing logs" line, which read as a
+     * recording light, and no on-screen buffer size, which belongs to the Messages tab.
+     */
+    @Test
+    public void statusStripHasNoTextLogControls() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext uiContext = new UIContext();
+            uiContext.recordButtonFactory = () -> new JButton("Record");
+            JPanel strip = new WarningPanel(new Node(), uiContext).getPanel(null);
+            for (Component component : com.rusefi.ui.util.UiUtils.getAllComponents(strip)) {
+                if (component instanceof JLabel) {
+                    String text = String.valueOf(((JLabel) component).getText());
+                    assertFalse(text.startsWith("Writing logs"), text);
+                    assertNotEquals(LogSizeControl.CAPTION, text);
+                }
+                assertFalse(component instanceof JTextField, "no buffer size field");
+            }
+            assertNotNull(findButton(strip, "Clear warning"));
+            assertNotNull(findButton(strip, "Record"));
+        });
+    }
+
+    /** The console's logging button sits at the right end of the strip, after the warnings. */
     @Test
     public void recordButtonFromTheConsoleSitsAtTheRight() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
@@ -129,7 +172,19 @@ public class WarningPanelTest {
             assertTrue(recordX > clearX);
 
             assertNull(findButton(new WarningPanel(new Node()).getPanel(null), "Record"), "no console, no button");
+            // [tag:ram_write_mode] Auto / Manual is on the tune toolbar, next to Write, not here
+            assertFalse(hasToggle(strip), "no ECU RAM write switch in the status strip");
         });
+    }
+
+    private static boolean hasToggle(java.awt.Container container) {
+        for (java.awt.Component child : container.getComponents()) {
+            if (child instanceof JToggleButton
+                || child instanceof java.awt.Container && hasToggle((java.awt.Container) child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void layoutAll(java.awt.Container container) {

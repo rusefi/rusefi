@@ -69,16 +69,6 @@ public class IniFileMetaInfoImpl implements IniFileMetaInfo {
 /*
             crc32CheckCommands = file.getValues("crc32CheckCommand");
  */
-            // pageIdentifier is optional: older inis (and any single-page controller .ini) may
-            // omit it.  When present it gives the real TS wire page id for each page block.
-            try {
-                for (String value : file.getValues("pageIdentifier")) {
-                    pageIdentifiers.add(parsePageIdentifier(value));
-                }
-            } catch (MandatoryLineMissing ignored) {
-                // leave pageIdentifiers empty -> getPageIdentifier() falls back to the ordinal
-            }
-
             // optional 'endianness' line: same default/semantics as IniFileModel.isLittleEndian()
             ByteOrder order = ByteOrder.LITTLE_ENDIAN;
             try {
@@ -90,6 +80,16 @@ public class IniFileMetaInfoImpl implements IniFileMetaInfo {
                 // omitted line means little-endian
             }
             byteOrder = order;
+
+            // pageIdentifier is optional: older inis (and any single-page controller .ini) may
+            // omit it.  When present it gives the real TS wire page id for each page block.
+            try {
+                for (String value : file.getValues("pageIdentifier")) {
+                    pageIdentifiers.add(parsePageIdentifier(value, byteOrder));
+                }
+            } catch (MandatoryLineMissing ignored) {
+                // leave pageIdentifiers empty -> getPageIdentifier() falls back to the ordinal
+            }
         } catch (MandatoryLineMissing e) {
             throw new RuntimeException("While reading " + file.msg, e);
         }
@@ -160,10 +160,14 @@ public class IniFileMetaInfoImpl implements IniFileMetaInfo {
 
     /**
      * Parse a single {@code pageIdentifier} token into its 16-bit wire value.  The generator
-     * emits each identifier little-endian as two {@code \xNN} byte escapes, e.g. the Lua page
-     * {@code "\x00\x04"} decodes to 0x0400.  (Quotes are already stripped by the tokenizer.)
+     * emits each identifier as two {@code \xNN} byte escapes in controller wire order (the
+     * ini's {@code endianness}), e.g. the Lua page 0x0400 is {@code "\x00\x04"} on a
+     * little-endian controller and {@code "\x04\x00"} on a big-endian one
+     * [tag:ts_page_identifier_endianness].  Decoding with the same order the console packs
+     * command arguments with keeps the on-wire bytes verbatim, exactly like TunerStudio which
+     * sends the ini byte string as-is.  (Quotes are already stripped by the tokenizer.)
      */
-    public static int parsePageIdentifier(String token) {
+    public static int parsePageIdentifier(String token, ByteOrder order) {
         String t = token.trim();
         if (t.contains("\\x")) {
             int value = 0;
@@ -173,7 +177,11 @@ public class IniFileMetaInfoImpl implements IniFileMetaInfo {
                     continue;
                 }
                 int b = Integer.parseInt(part.substring(0, 2), 16);
-                value |= (b & 0xff) << shift; // first byte is the low byte (little-endian)
+                if (order == ByteOrder.BIG_ENDIAN) {
+                    value = (value << 8) | (b & 0xff); // first byte is the high byte
+                } else {
+                    value |= (b & 0xff) << shift; // first byte is the low byte
+                }
                 shift += 8;
             }
             return value;

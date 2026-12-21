@@ -114,18 +114,35 @@ public final class UnsupportedEcuCardHost implements LinkManager.EcuCompatibilit
             return;
         }
         boolean identityChanged;
+        boolean wasBlocked;
+        String identity = signature == null ? "" : signature.toString();
         synchronized (this) {
-            boolean wasBlocked = blockers.remove(port) != null;
-            String identity = signature == null ? "" : signature.toString();
+            wasBlocked = blockers.remove(port) != null;
             String previousIdentity = compatibleIdentities.put(port, identity);
             identityChanged = wasBlocked
                 || (previousIdentity != null && !previousIdentity.equals(identity));
             refreshLocked();
         }
+        // After flashing, the scanner may already have classified the new application. Promote
+        // that exact result to the session, even if the scanner notified us before the handshake.
+        PortResult recoveredPort = null;
+        if (signature != null && !wasBlocked) {
+            for (PortResult candidate : portScanner.getCurrentHardware().getKnownPorts()) {
+                if (port.equals(candidate.port) && candidate.isEcu() && candidate.getSignature() != null
+                    && identity.equals(candidate.getSignature().toString())) {
+                    recoveredPort = candidate;
+                    break;
+                }
+            }
+        }
         if (identityChanged) {
-            // The live stream proves compatibility but cannot safely be probed for DFU/OpenBLT support.
-            PortResult recoveredPort = new PortResult(port, SerialPortType.EcuUnknown);
+            if (recoveredPort == null) {
+                // A compatible response alone cannot identify the installed bootloader.
+                recoveredPort = new PortResult(port, SerialPortType.EcuUnknown);
+            }
             portScanner.cachePort(recoveredPort);
+        }
+        if (recoveredPort != null) {
             for (Consumer<PortResult> listener : compatiblePortListeners) {
                 listener.accept(recoveredPort);
             }

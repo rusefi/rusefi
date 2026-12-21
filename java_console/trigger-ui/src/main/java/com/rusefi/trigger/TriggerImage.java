@@ -247,8 +247,7 @@ public class TriggerImage {
                 int w = getWidth();
                 int h = getHeight();
                 int size = Math.min(w, h);
-                int wheelBorder = size / 25; // proportional border
-                int wheelDiameter = size - 2 * wheelBorder;
+                int wheelDiameter = wheelDiameter(w, h, g.getFontMetrics(), showTdc);
                 int smallDiameter = (int) (wheelDiameter * 0.84); // 420/500 ratio from original constants
                 int middleX = w / 2;
                 int middleY = h / 2;
@@ -267,7 +266,7 @@ public class TriggerImage {
                         2 * tdcMarkRadius,
                         2 * tdcMarkRadius);
 
-                    g.drawString("TDC", middleX + smallX + tdcMarkRadius * 2, middleY + smallY);
+                    g.drawString(TDC_LABEL, middleX + smallX + tdcMarkRadius * 2, middleY + smallY);
                 }
                 g.setColor(Color.black);
 
@@ -308,6 +307,23 @@ public class TriggerImage {
             }
         };
     }
+
+    /** The wheel's outer diameter in a panel of this size; {@code showTdc} when "TDC" is written at its edge. */
+    static int wheelDiameter(int width, int height, FontMetrics metrics, boolean showTdc) {
+        int size = Math.min(width, height);
+        int wheelBorder = size / 25; // proportional border
+        if (!showTdc) {
+            return size - 2 * wheelBorder;
+        }
+        // "TDC" sits on the wheel's edge and reaches out past it: as high as the font above or below
+        // the wheel, and as wide as the label (plus its mark) to either side; the wheel leaves that room.
+        int markRoom = size / 30 + 2;
+        int above = Math.max(wheelBorder, metrics.getAscent() + markRoom);
+        int beside = Math.max(wheelBorder, metrics.stringWidth(TDC_LABEL) + markRoom);
+        return Math.max(0, Math.min(width - 2 * beside, height - 2 * above));
+    }
+
+    private static final String TDC_LABEL = "TDC";
 
     private static double arcToRusEFI(double angle) {
         return angle + _180 - 90;

@@ -109,6 +109,44 @@ public class FirmwareFlashEligibilityTest {
     }
 
     @Test
+    public void kansasToLimaNeedsExplicitSupportingPolicyAndIsBoardSpecific() throws IOException {
+        withProviders("", () -> {
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+            String kansas = "rusEFI lts-25kansas.2026.09.09.eligible_board.hash";
+            BundleInfo lima = new BundleInfo("lts-26lima", null, "eligible_board");
+            assertFalse(FirmwareFlashEligibility.supportsKansasToLima("eligible_board"));
+            assertFalse(FirmwareFlashEligibility.isAllowed(kansas, lima, true, callbacks));
+            verify(callbacks).firmwareUpdateBlocked("This migration requires an active board firmware policy.");
+        });
+        withProviders(KansasLimaPolicy.class.getName(), () -> {
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+            String kansas = "rusEFI lts-25kansas.2026.09.09.eligible_board.hash";
+            assertTrue(FirmwareFlashEligibility.isAllowed(kansas,
+                new BundleInfo("lts-26lima", null, "eligible_board"), true, callbacks));
+            assertFalse(FirmwareFlashEligibility.isAllowed(kansas,
+                new BundleInfo("lts-26lima", null, "eligible_board"), false, callbacks));
+            assertFalse(FirmwareFlashEligibility.isAllowed(kansas,
+                new BundleInfo("lts-26lima", null, "unrelated_board"), true, callbacks));
+            assertFalse(FirmwareFlashEligibility.isAllowed(kansas,
+                new BundleInfo("development", null, "eligible_board"), true, callbacks));
+            assertFalse(FirmwareFlashEligibility.isAllowed(
+                "rusEFI lts-26lima.2026.09.09.eligible_board.hash",
+                new BundleInfo("lts-25kansas", null, "eligible_board"), true, callbacks));
+        });
+    }
+
+    @Test
+    public void boardPolicyRejectionIsReportedBeforeMigrationCapability() throws IOException {
+        withProviders(DenyingKansasLimaPolicy.class.getName(), () -> {
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+            assertFalse(FirmwareFlashEligibility.isAllowed(
+                "rusEFI lts-25kansas.2026.09.09.eligible_board.hash",
+                new BundleInfo("lts-26lima", null, "eligible_board"), true, callbacks));
+            verify(callbacks).firmwareUpdateBlocked("Kansas update denied by board policy");
+        });
+    }
+
+    @Test
     public void providerReceivesRunningSignatureAndSelectedDestination() throws IOException {
         withProviders(RejectingPolicy.class.getName(), () -> {
             UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
@@ -131,6 +169,50 @@ public class FirmwareFlashEligibilityTest {
     @Test
     public void providerExceptionAbortsInsteadOfAllowingFlash() throws IOException {
         assertProviderFailure(ThrowingPolicy.class.getName());
+    }
+
+    @Test
+    public void providerCapabilityFailureAbortsInsteadOfAllowingMigration() throws IOException {
+        withProviders(ThrowingCapabilityPolicy.class.getName(), () -> {
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+            assertFalse(FirmwareFlashEligibility.isAllowed(
+                "rusEFI lts-25kansas.2026.09.09.eligible_board.hash",
+                new BundleInfo("lts-26lima", null, "eligible_board"), true, callbacks));
+            verify(callbacks).firmwareUpdateBlocked(startsWith("Couldn't check whether this migration is allowed"));
+        });
+    }
+
+    @Test
+    public void malformedProviderCannotEnableMigration() throws IOException {
+        withProviders("does.not.Exist", () -> {
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+            assertFalse(FirmwareFlashEligibility.supportsKansasToLima("eligible_board"));
+            assertFalse(FirmwareFlashEligibility.isAllowed(
+                "rusEFI lts-25kansas.2026.09.09.eligible_board.hash",
+                new BundleInfo("lts-26lima", null, "eligible_board"), true, callbacks));
+            verify(callbacks).firmwareUpdateBlocked(startsWith("Couldn't check whether this firmware can be installed"));
+        });
+    }
+
+    @Test
+    public void staleKansasLimaSelectionCannotBeRevalidatedAfterPolicyDisappears() throws IOException {
+        String source = "rusEFI lts-25kansas.2026.09.09.eligible_board.hash";
+        BundleInfo destination = new BundleInfo("lts-26lima", null, "eligible_board");
+        FirmwareSelection[] selection = new FirmwareSelection[1];
+        withProviders(KansasLimaPolicy.class.getName(), () -> {
+            try {
+                Path srec = Files.write(temp.resolve("kansas-lima.srec"), new byte[]{1, 2, 3});
+                selection[0] = new FirmwareSelection(source, destination, srec.toString(), null, true);
+                assertTrue(selection[0].revalidateForSrec(source, UpdateOperationCallbacks.DUMMY));
+            } catch (IOException | java.security.NoSuchAlgorithmException e) {
+                throw new AssertionError(e);
+            }
+        });
+        withProviders("", () -> {
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+            assertFalse(selection[0].revalidateForSrec(source, callbacks));
+            verify(callbacks).firmwareUpdateBlocked("This migration requires an active board firmware policy.");
+        });
     }
 
     @Test
@@ -216,6 +298,36 @@ public class FirmwareFlashEligibilityTest {
         @Override
         public Optional<String> getRejectionReason(String currentSignature, BundleInfo destination) {
             throw new IllegalStateException("policy failed");
+        }
+    }
+
+    public static class KansasLimaPolicy implements FirmwareFlashPolicy {
+        @Override
+        public boolean supportsKansasToLima(String board) {
+            return "eligible_board".equals(board);
+        }
+
+        @Override
+        public Optional<String> getRejectionReason(String currentSignature, BundleInfo destination) {
+            return Optional.empty();
+        }
+    }
+
+    public static class DenyingKansasLimaPolicy extends KansasLimaPolicy {
+        @Override
+        public Optional<String> getRejectionReason(String currentSignature, BundleInfo destination) {
+            if (currentSignature != null && currentSignature.contains("lts-25kansas")
+                && destination != null && "lts-26lima".equals(destination.getBranchName())) {
+                return Optional.of("Kansas update denied by board policy");
+            }
+            return Optional.empty();
+        }
+    }
+
+    public static class ThrowingCapabilityPolicy extends KansasLimaPolicy {
+        @Override
+        public boolean supportsKansasToLima(String board) {
+            throw new IllegalStateException("capability check failed");
         }
     }
 }

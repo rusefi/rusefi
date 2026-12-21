@@ -11,17 +11,17 @@ import java.util.regex.Pattern;
 /**
  * Help card beside a setting row: the setting's name, units and the first sentence of its INI help,
  * with "More" expanding the full text in the card. It opens after the mouse rests on any part of a
- * row that has help, when Tab moves focus into the row, or at once (expanded) from the row's help
- * icon. Help appears where the user is looking: tooltips that only repeat what the row shows, and a
+ * row that has help, when Tab moves focus into the row, or at once (expanded) on a click on the row's
+ * dotted-underlined name or F1 in its field. Help appears where the user is looking: tooltips that only repeat what the row shows, and a
  * help line in the status strip, which users rarely notice, were both dropped in its favour.
  * <p>
  * The mouse must be able to reach the card, often diagonally across the rows below, while moving up
  * and down the rows should follow at once. So a card switches rows immediately unless the mouse is
  * heading for it ({@link #headingTo}, the "menu-aim" triangle); then it switches only if the mouse
- * stops on another row. Hiding waits until the mouse rests off the rows and the card. "More" and the
- * help icon pin the card: it then ignores the mouse and closes on its close button, Esc or a click
- * elsewhere. One card at a time. The Tuning toolbar's Help choice ({@link Mode}) can show
- * descriptions instead, or neither; the help icon still opens the card.
+ * stops on another row. Hiding waits until the mouse rests off the rows and the card. "More", the
+ * name click and F1 pin the card: it then ignores the mouse and closes on its close button, Esc or a
+ * click elsewhere. One card at a time. The Tuning toolbar's Help choice ({@link Mode}) can show
+ * descriptions instead, or neither; the name click and F1 still open the card.
  * <p>
  * A dialog's, table's or curve's "Help" button (INI topic help) opens the same card, pinned, below
  * the button, so all help in Tuning looks alike.
@@ -41,7 +41,7 @@ public final class SettingHelpCard {
     private static final Pattern IDENTIFIER_ONLY = Pattern.compile("[a-z][A-Za-z0-9_]*(\\s+\\d+)?");
     private static final Pattern LINK_ONLY = Pattern.compile("https?://\\S+");
     private static final int DESCRIPTION_MAX_CHARS = 140;
-    static final String MORE_HINT = "(click ? for more)";
+    static final String MORE_HINT = "(click the name for more)";
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?])\\s+(?=[A-Z])");
 
     /** What a card shows; stored on a setting row as its {@link #KEY} client property. */
@@ -160,7 +160,7 @@ public final class SettingHelpCard {
 
     /**
      * The description line with {@link #MORE_HINT} after it when it leaves part of the help out, so
-     * users know the ? icon has more; null for none.
+     * users know clicking the name shows more; null for none.
      */
     static String descriptionWithHint(String helpText) {
         String description = description(helpText);

@@ -232,6 +232,10 @@ public class SlcanPortScanner {
         List<Thread> threads = new ArrayList<>();
 
         for (String port : ports) {
+            // One probe thread per port, all running concurrently: inspector.apply (the Probes
+            // inspectPort implementation) must tolerate concurrent invocation on distinct ports.
+            // The real probe opens independent serial ports; a test fake sharing mutable state
+            // across ports must make it thread-safe [tag:slcan_probe_fanout].
             // Checking, registering and starting must be atomic with respect to other scans.
             synchronized (probeThreadsRef) {
                 Thread previous = probeThreadsRef.get(port);
