@@ -6,3 +6,16 @@ dependencies {
   runtimeOnly global_libs.jaxb_runtime
   testImplementation testFixtures(project(':inifile'))
 }
+
+// Java 17 and older use a legacy default charset on many Windows installations.
+tasks.register('windows1252Test', Test) {
+  testClassesDirs = sourceSets.test.output.classesDirs
+  classpath = sourceSets.test.runtimeClasspath
+  useJUnitPlatform()
+  jvmArgs '-Dfile.encoding=windows-1252'
+  include '**/MsqEncodingTest.class'
+}
+
+tasks.named('test') {
+  dependsOn tasks.named('windows1252Test')
+}

@@ -7,9 +7,12 @@ import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Marshaller;
 import jakarta.xml.bind.Unmarshaller;
 import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 
 import static com.devexperts.logging.Logging.getLogging;
 
@@ -25,12 +28,14 @@ public class XmlUtil {
 
         Marshaller marshaller = jaxbContext.createMarshaller();
         marshaller.setProperty(Marshaller.JAXB_FORMATTED_OUTPUT, true);
+        marshaller.setProperty(Marshaller.JAXB_ENCODING, StandardCharsets.UTF_8.name());
 
         StringWriter xmlWriter = new StringWriter();
         marshaller.marshal(instance, xmlWriter);
 
         log.info("Writing " + fileName);
-        try (FileWriter writer = new FileWriter(fileName)) {
+        // The bytes must match the XML declaration even with a legacy Windows default charset.
+        try (Writer writer = Files.newBufferedWriter(Paths.get(fileName), StandardCharsets.UTF_8)) {
             marshaller.marshal(instance, writer);
         } finally {
             log.info("Marshalling finished " + fileName);
