@@ -40,7 +40,8 @@ missing axes to -40..40 degrees and 0..1000 kPa. TunerStudio displays P gains
 multiplied by 100; stored values are the actual gains.
 
 Intake/exhaust integral limits apply in both modes. A zero/zero pair initializes
-to -1000/+1000 during defaults repair; one-sided zero bounds remain valid.
+to -50/+50 for both intake and exhaust during defaults repair;
+one-sided zero bounds remain valid.
 The shared PID's existing integral guard also applies. Changing modes or
 integral bounds resets PID state; any burn while advanced mode is enabled resets
 the trim and target hysteresis so old curve history is discarded.

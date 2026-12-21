@@ -417,21 +417,29 @@ TEST(Vvt, AdvancedModeDefaultsAndOldTuneMigration) {
 	setArrayValues(config->vvtAdvOilPressureBinsExhaust, 0);
 	engineConfiguration->vvtIntake_iTermMin = 0;
 	engineConfiguration->vvtIntake_iTermMax = 0;
+	engineConfiguration->vvtExhaust_iTermMin = 0;
+	engineConfiguration->vvtExhaust_iTermMax = 0;
 	EXPECT_TRUE(applyDefaultsOrFixAfterBurn(nullptr));
 	EXPECT_FLOAT_EQ(config->vvtAdvDistanceBinsIntake[4], 0);
 	EXPECT_FLOAT_EQ(config->vvtAdvDistanceBinsIntake[8], 40);
 	EXPECT_FLOAT_EQ(config->vvtAdvOilPressureBinsExhaust[5], 1000);
-	EXPECT_EQ(engineConfiguration->vvtIntake_iTermMin, -1000);
-	EXPECT_EQ(engineConfiguration->vvtIntake_iTermMax, 1000);
+	EXPECT_EQ(engineConfiguration->vvtIntake_iTermMin, -50);
+	EXPECT_EQ(engineConfiguration->vvtIntake_iTermMax, 50);
+	EXPECT_EQ(engineConfiguration->vvtExhaust_iTermMin, -50);
+	EXPECT_EQ(engineConfiguration->vvtExhaust_iTermMax, 50);
 
 	// A zero on just one side is a valid limit, not an uninitialized pair.
 	engineConfiguration->vvtIntake_iTermMin = 0;
 	engineConfiguration->vvtIntake_iTermMax = 20;
+	engineConfiguration->vvtExhaust_iTermMin = -20;
+	engineConfiguration->vvtExhaust_iTermMax = 0;
 	engineConfiguration->vvtControlMinRpm = 300;
 	engineConfiguration->cranking.rpm = 500;
 	applyDefaultsOrFixAfterBurn(nullptr);
 	EXPECT_EQ(engineConfiguration->vvtIntake_iTermMin, 0);
 	EXPECT_EQ(engineConfiguration->vvtIntake_iTermMax, 20);
+	EXPECT_EQ(engineConfiguration->vvtExhaust_iTermMin, -20);
+	EXPECT_EQ(engineConfiguration->vvtExhaust_iTermMax, 0);
 	EXPECT_EQ(engineConfiguration->vvtControlMinRpm, 300);
 }
 
