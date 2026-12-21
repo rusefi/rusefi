@@ -322,17 +322,17 @@ public class TSProjectConsumerTest {
 
     @Test
     public void testReaderKeepComments() throws IOException {
-        TSProjectConsumer consumer = new TestTSProjectConsumer(new ReaderStateImpl());
+        ReaderStateImpl state = new ReaderStateImpl();
+        TSProjectConsumer consumer = new TestTSProjectConsumer(state);
+        state.getVariableRegistry().put(TSProjectConsumer.TS_INCLUDE_TEMPLATE_COMMENTS, "true");
         TsFileContent content = consumer.getTsFileContent(new StringBufferInputStream(smallContent));
         assertEquals(smallContent, content.getPrefix());
         assertEquals("", content.getPostfix());
     }
 
     @Test
-    public void testReaderDropComments() throws IOException {
-        ReaderStateImpl state = new ReaderStateImpl();
-        TSProjectConsumer consumer = new TestTSProjectConsumer(state);
-        state.getVariableRegistry().put(TSProjectConsumer.TS_DROP_TEMPLATE_COMMENTS, "true");
+    public void testReaderDropsCommentsByDefault() throws IOException {
+        TSProjectConsumer consumer = new TestTSProjectConsumer(new ReaderStateImpl());
         TsFileContent content = consumer.getTsFileContent(new StringBufferInputStream(smallContent));
         assertEquals("hello = \";\"\n" +
             "world;comment\n" +

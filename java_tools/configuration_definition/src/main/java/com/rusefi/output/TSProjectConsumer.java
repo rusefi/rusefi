@@ -47,7 +47,7 @@ public class TSProjectConsumer implements ConfigurationConsumer {
     private static final String TEMPLATE_TAG = "@@";
     public static final String SETTING_CONTEXT_HELP_END = "SettingContextHelpEnd";
     public static final String SETTING_CONTEXT_HELP = "SettingContextHelp";
-    public static final String TS_DROP_TEMPLATE_COMMENTS = "ts_drop_template_comments";
+    public static final String TS_INCLUDE_TEMPLATE_COMMENTS = "ts_include_template_comments";
     private static final Pattern GAUGE_SECTION = Pattern.compile(
         "(?im)^\\h*\\[GaugeConfigurations]\\h*(?:;[^\\n]*)?\\r?\\n([\\s\\S]*?)(?=^\\h*\\[|\\z)");
 
@@ -330,7 +330,8 @@ public class TSProjectConsumer implements ConfigurationConsumer {
         StringBuilder prefix = new StringBuilder();
         StringBuilder postfix = new StringBuilder();
 
-        dropComments = Boolean.valueOf(state.getVariableRegistry().get(TS_DROP_TEMPLATE_COMMENTS));
+        // left out unless a board asks for them: comments cost space on the ECU's on-board drive image
+        dropComments = !Boolean.parseBoolean(state.getVariableRegistry().get(TS_INCLUDE_TEMPLATE_COMMENTS));
 
         boolean isBeforeStartTag = true;
         boolean isAfterEndTag = false;
