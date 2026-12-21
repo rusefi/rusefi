@@ -2285,13 +2285,13 @@ Add an AFR offset according to continuous time in the Engine State Machine WOT s
 VVT Advanced Mode: master enable. Replaces the fixed PID offset (Hold Duty) with an oil-pressure-based base duty curve, and the fixed PID P factor with a distance-from-target P factor curve.
 
 ### vvtIntake_iTermMin
-Intake VVT integral minimum. Both integral limits zero restore defaults of -1000 and 1000.
+Intake VVT integral minimum. Applies in both basic and advanced modes.
 
 ### vvtIntake_iTermMax
 Intake VVT integral maximum. Applies in both basic and advanced modes.
 
 ### vvtExhaust_iTermMin
-Exhaust VVT integral minimum. Both integral limits zero restore defaults of -1000 and 1000.
+Exhaust VVT integral minimum. Applies in both basic and advanced modes.
 
 ### vvtExhaust_iTermMax
 Exhaust VVT integral maximum. Applies in both basic and advanced modes.

@@ -8014,7 +8014,7 @@ struct engine_configuration_s {
 	offset 4160 bit 31 */
 	bool unusedBit_1453_31 : 1 {};
 	/**
-	 * Intake VVT integral minimum. Both integral limits zero restore defaults of -1000 and 1000.
+	 * Intake VVT integral minimum. Applies in both basic and advanced modes.
 	 * units: %
 	 * offset 4164
 	 */
@@ -8026,7 +8026,7 @@ struct engine_configuration_s {
 	 */
 	int16_t vvtIntake_iTermMax;
 	/**
-	 * Exhaust VVT integral minimum. Both integral limits zero restore defaults of -1000 and 1000.
+	 * Exhaust VVT integral minimum. Applies in both basic and advanced modes.
 	 * units: %
 	 * offset 4168
 	 */
