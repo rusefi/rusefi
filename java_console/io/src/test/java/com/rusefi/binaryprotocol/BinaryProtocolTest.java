@@ -113,6 +113,45 @@ public class BinaryProtocolTest {
     }
 
     @Test
+    public void luaResetRetriesBusyButDoesNotReplayAnUnacknowledgedCommand() {
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = createProtocol(stream);
+            byte[] reset = Integration.CMD_LUA_RESET.getBytes(StandardCharsets.US_ASCII);
+            doReturn(new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN}, new byte[]{0}, null)
+                .when(protocol).executeCommand(eq(Integration.TS_EXECUTE), eq(reset), anyString());
+
+            assertTrue(protocol.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET));
+            assertFalse(protocol.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET));
+            verify(protocol, times(3)).executeCommand(eq(Integration.TS_EXECUTE), eq(reset), anyString());
+        }
+    }
+
+    @Test
+    public void luaResetPersistentBusyStopsAtIoTimeout() {
+        try (TestStream stream = new TestStream()) {
+            java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong();
+            BinaryProtocol protocol = spy(new BinaryProtocol(new LinkManager(), stream, null, clock::get));
+            doAnswer(invocation -> {
+                clock.addAndGet(Timeouts.BINARY_IO_TIMEOUT);
+                return new byte[]{(byte) Integration.TS_RESPONSE_OVERRUN};
+            }).when(protocol).executeCommand(eq(Integration.TS_EXECUTE), any(byte[].class), anyString());
+            assertFalse(protocol.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET));
+            verify(protocol).executeCommand(eq(Integration.TS_EXECUTE), any(byte[].class), anyString());
+        }
+    }
+
+    @Test
+    public void luaResetInvalidReplyIsNotRetried() {
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = createProtocol(stream);
+            doReturn(new byte[]{(byte) Integration.TS_RESPONSE_OUT_OF_RANGE})
+                    .when(protocol).executeCommand(eq(Integration.TS_EXECUTE), any(byte[].class), anyString());
+            assertFalse(protocol.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET));
+            verify(protocol).executeCommand(eq(Integration.TS_EXECUTE), any(byte[].class), anyString());
+        }
+    }
+
+    @Test
     public void test() {
         byte[] packet = BinaryProtocol.smartPacketPrefix2(0, 2000, 1000, false, java.nio.ByteOrder.LITTLE_ENDIAN);
         byte[] fullRequest = BinaryProtocol.getFullRequest((byte) Integration.TS_READ_COMMAND, packet);

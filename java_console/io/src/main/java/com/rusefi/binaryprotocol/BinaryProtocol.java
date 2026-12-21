@@ -865,6 +865,27 @@ public class BinaryProtocol {
         return result;
     }
 
+    // A settings save may temporarily reject requests. Only retry an explicit busy reply:
+    // a missing or malformed reply does not tell us whether the ECU processed the request.
+    private byte[] executeWhenReady(char opcode, byte[] packet, String message) {
+        long deadline = currentTimeMillis.getAsLong() + Timeouts.BINARY_IO_TIMEOUT;
+        byte[] response;
+        do {
+            response = executeCommand(opcode, packet, message);
+            if (!checkResponseCode(response, (byte) Integration.TS_RESPONSE_OVERRUN) || response.length != 1
+                    || currentTimeMillis.getAsLong() >= deadline) {
+                return response;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        } while (!stream.isClosed() && currentTimeMillis.getAsLong() < deadline);
+        return response;
+    }
+
     public byte @NotNull [] smartPacketPrefix(int offset, int requestSize) {
         return smartPacketPrefix(0, offset, requestSize);
     }
@@ -1324,6 +1345,12 @@ public class BinaryProtocol {
             return false;
         }
         return true;
+    }
+
+    /** Execute inline on the communication thread. An ACK confirms dispatch, not command output. */
+    public boolean executeTextCommandOnLinkThread(String text) {
+        byte[] response = executeWhenReady(Integration.TS_EXECUTE, getTextCommandBytesOnlyText(text), "execute");
+        return checkResponseCode(response) && response.length == 1;
     }
 
     public static byte[] getTextCommandBytes(String text) {

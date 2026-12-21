@@ -363,12 +363,13 @@ public class EcuMcpServer {
                 "Upload a Lua script to the ECU (write LUASCRIPT, burn flash, then luareset). " +
                         "Provide either 'script' (inline source) or 'path' (file on the MCP server host); " +
                         "'script' takes precedence if both are given. " +
-                        "Returns success, bytesWritten, fieldSize, burnSucceeded.",
+                        "Returns success, bytesWritten, fieldSize, burnSucceeded and resetConfirmed. " +
+                        "Success requires burn and reset acknowledgement; verify running Lua output separately.",
                 schemaObject(new String[][]{
                         {"script", "string", "Inline Lua source. ASCII only — non-ASCII characters are not transmitted."},
                         {"path", "string", "Path to a .lua file on the MCP server host (not the client). " +
                                 "'--include <file>' directives are expanded relative to the file's directory."},
-                        {"timeoutMs", "integer", "Write + burn timeout in ms. Default 120000."}
+                        {"timeoutMs", "integer", "Write, burn and reset timeout in ms. Default 120000."}
                 }, new String[]{}, false)));
         tools.add(tool("get_lua",
                 "Read the currently-flashed Lua script from the cached controller image. " +
@@ -803,8 +804,6 @@ public class EcuMcpServer {
         o.put("fieldSize", r.fieldSize);
         o.put("burnSucceeded", r.burnSucceeded);
         o.put("resetConfirmed", r.resetConfirmed);
-        if (r.success && !r.resetConfirmed)
-            o.put("warning", "luareset not confirmed - old VM may still be running, verify a version marker or call lua_reset");
         return o;
     }
 

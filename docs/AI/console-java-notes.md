@@ -537,6 +537,15 @@ later. Cancellation does not interrupt an in-flight transaction, whose outcome
 can be ambiguous after a timeout. Only an acknowledged binary execute response
 produces a synthetic command confirmation. See `QueuedTextCommandTest`.
 
+`LuaService.applyLuaScript` already runs on the communication executor. After a
+successful burn it calls `BinaryProtocol.executeTextCommandOnLinkThread` inline
+to acknowledge `luareset`; it must not queue a command and wait for the same
+executor. Only an explicit busy rejection is retried, within the I/O timeout.
+A missing or invalid reset reply fails the apply result without replaying an
+operation whose outcome is unknown. Results retain completed write/burn progress.
+An execute ACK proves dispatch; use a Lua execution marker to verify the new VM.
+See `LuaServiceTest.applyLuaScriptResetsOnCommunicationWorker`.
+
 Uploading a large Lua field and compiling it are separate checks. Successful
 RAM readback does not prove the new VM is running: check its execution marker
 and Lua diagnostics. Compiled instruction count, constants and runtime data
