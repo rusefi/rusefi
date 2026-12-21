@@ -11,7 +11,9 @@ import javax.swing.*;
 import java.awt.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Tests for the purple bootloader indicator on the connection status icon [tag:better_ux_for_flashing].
@@ -196,6 +198,49 @@ public class ConnectionStatusIconTest {
         tabbedPane.putClientProperty("bootloaderMode", "DFU");
         SwingUtilities.invokeAndWait(() -> {});
         assertEquals("DFU bootloader", icon.getText());
+    }
+
+    @Test
+    void showsConnectingInAmberWhileWaitingForTheEcuToComeBack() {
+        when(linkManager.isAutoReconnectPending()).thenReturn(true);
+        ConnectionStatusIcon icon = new ConnectionStatusIcon(linkManager, tabbedPane);
+
+        assertEquals("Connecting…", icon.getText());
+        assertTrue(icon.getToolTipText().contains("reconnects by itself"), icon.getToolTipText());
+        Color c = dotColor(icon);
+        assertTrue(c.getRed() > c.getBlue() && c.getGreen() > c.getBlue() && c.getGreen() > 60,
+            "Expected amber while waiting to reconnect, got " + c);
+    }
+
+    @Test
+    void showsDisconnectedAfterTheUserDisconnects() {
+        when(linkManager.isAutoReconnectPending()).thenReturn(false);
+        ConnectionStatusIcon icon = new ConnectionStatusIcon(linkManager, tabbedPane);
+
+        assertEquals("Disconnected", icon.getText());
+    }
+
+    @Test
+    void clickingConnectShowsConnectingStraightAway() {
+        ConnectionStatusIcon icon = new ConnectionStatusIcon(linkManager, tabbedPane);
+        assertEquals("Disconnected", icon.getText());
+        doAnswer(invocation -> {
+            when(linkManager.isAutoReconnectPending()).thenReturn(true);
+            return null;
+        }).when(linkManager).reconnect();
+
+        icon.doClick();
+
+        assertEquals("Connecting…", icon.getText());
+    }
+
+    private static Color dotColor(ConnectionStatusIcon icon) {
+        Icon delegate = icon.getIcon();
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        delegate.paintIcon(icon, g, 0, 0);
+        g.dispose();
+        return new Color(img.getRGB(delegate.getIconWidth() / 2, delegate.getIconHeight() / 2), true);
     }
 
     @Test

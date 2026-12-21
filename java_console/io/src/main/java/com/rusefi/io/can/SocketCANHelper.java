@@ -22,10 +22,18 @@ public class SocketCANHelper {
     private static final long ENOBUFS_RETRY_DELAY_MS = 1;
     private static Logging log = getLogging(SocketCANIoStream.class);
 
+    static String deviceName() {
+        return System.getProperty("CAN_DEVICE_NAME", "can0");
+    }
+
     @NotNull
     public static RawCanChannel createSocket() {
+        return createSocket(deviceName());
+    }
+
+    static RawCanChannel createSocket(String device) {
         try {
-            NetworkDevice canInterface = NetworkDevice.lookup(System.getProperty("CAN_DEVICE_NAME", "can0"));
+            NetworkDevice canInterface = NetworkDevice.lookup(device);
             return createSocket(canInterface, CanChannels::newRawChannel);
         } catch (IOException e) {
             throw new IllegalStateException("Error looking up", e);
@@ -85,12 +93,23 @@ public class SocketCANHelper {
         }
     }
 
-    public static CanConnector.CanPacket read(RawCanChannel socket) throws IOException {
+    static CanFrame readFrame(RawCanChannel socket) throws IOException {
         CanFrame rx = socket.read();
-        if (log.debugEnabled())
-            log.debug("GOT " + String.format("%X", rx));
+        if (log.debugEnabled()) {
+            log.debug(String.format("Received CAN ID 0x%X", rx.getId()));
+        }
+        return rx;
+    }
+
+    static byte[] payloadOf(CanFrame rx) {
         byte[] raw = new byte[rx.getDataLength()];
         rx.getData(raw, 0, raw.length);
+        return raw;
+    }
+
+    public static CanConnector.CanPacket read(RawCanChannel socket) throws IOException {
+        CanFrame rx = readFrame(socket);
+        byte[] raw = payloadOf(rx);
         return new CanConnector.CanPacket() {
             @Override
             public int id() {

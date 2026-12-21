@@ -20,8 +20,7 @@ import java.util.TreeSet;
  * release's recommended set still reaches users who edited it, and Reset drops the changes. Custom profiles
  * start empty. {@link #LOCKED} channels are in every profile; the time is part of every log row anyway.
  * Signals are named by .ini output channel, not by log label, so profiles survive label changes and
- * channels the connected ECU's .ini lacks are skipped. The ECU is read the same way for every profile: a
- * profile only makes the file smaller.
+ * channels the connected ECU's .ini lacks are skipped. Reduced profiles subscribe to their recordable fields.
  */
 public final class LoggingProfile {
     public enum Kind {FULL, RECOMMENDED, CUSTOM}

@@ -130,7 +130,7 @@ public class SensorGauge {
 
         gauge.setValue(SensorCentral.getInstance().getValue(channelName));
         GaugeOptionsButton.install(component, () -> createOptionsMenu(extraMenuItems,
-            () -> popOut(uiContext, popOutLocation(component), gaugeName)));
+            () -> popOut(uiContext, component, popOutLocation(component), gaugeName, kind, overrides)));
         MouseListener mouseListener = new MouseAdapter() {
             // The menu follows the platform popup trigger (press on macOS/Linux, release on
             // Windows). mouseClicked is lost whenever the mouse moves a pixel between press
@@ -148,14 +148,14 @@ public class SensorGauge {
             private void showMenuOnPopupTrigger(MouseEvent e) {
                 if (e.isPopupTrigger()) {
                     GaugePopups.show(createPopupMenu(uiContext, wrapper, listener, extraMenuItems, kind,
-                        () -> popOut(uiContext, popOutLocation(component), gaugeName)), e);
+                        () -> popOut(uiContext, component, popOutLocation(component), gaugeName, kind, overrides)), e);
                 }
             }
 
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (!SwingUtilities.isRightMouseButton(e) && e.getClickCount() == 2) {
-                    popOut(uiContext, e.getLocationOnScreen(), gaugeName);
+                    popOut(uiContext, component, e.getLocationOnScreen(), gaugeName, kind, overrides);
                 }
             }
         };
@@ -294,8 +294,11 @@ public class SensorGauge {
         return gauge.isShowing() ? gauge.getLocationOnScreen() : new Point();
     }
 
-    private static void popOut(UIContext uiContext, Point screenLocation, String gaugeName) {
-        new DetachedSensor(uiContext, gaugeName, DetachedSensor.DEFAULT_WIDTH).show(screenLocation);
+    /** Opens the gauge as the slot shows it: same display kind and scale, and a card keeps its on-screen size. */
+    private static void popOut(UIContext uiContext, JComponent gauge, Point screenLocation, String gaugeName,
+                               GaugeDisplayKind kind, GaugeScaleOverrides overrides) {
+        Dimension size = kind == GaugeDisplayKind.ROUND || gauge.getWidth() <= 0 ? null : gauge.getSize();
+        new DetachedSensor(uiContext, gaugeName, kind, overrides, size).show(screenLocation);
     }
 
 }

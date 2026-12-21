@@ -17,7 +17,7 @@ public class TabbedPanelTest {
     public void builtInTabsHaveIcons() {
         String[] tabs = {
             "Gauges", "Messages", "Lua Scripting", "Engine Sniffer", "Tuning",
-            "Knock Analyzer", "Pinout", "Manage Tunes", "Device", "OBD Codes",
+            "Knock Analyzer", "Pinout", "Manage Tunes", com.rusefi.ui.basic.EcuFirmwareTab.TITLE, "OBD Codes",
             "AI Troubleshooting", "SLCAN Sniffer"
         };
 

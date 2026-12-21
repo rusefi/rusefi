@@ -5,8 +5,12 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
 import com.rusefi.tune.ConfigurationImageGetterSetter2;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.ExpressionEvaluator;
+import com.opensr5.ini.TsStringFunction;
 import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.IniField;
+import com.opensr5.ini.field.PcVariableArrayIniField;
+import com.opensr5.ini.field.StringIniField;
 import com.rusefi.UiVersion;
 import com.rusefi.xml.XmlUtil;
 import org.jetbrains.annotations.NotNull;
@@ -26,10 +30,15 @@ public class Msq {
 
     public final VersionInfo versionInfo;
 
-    public Bibliography bibliography = new Bibliography();
+    public Bibliography bibliography;
 
     public Msq() {
-        versionInfo = new VersionInfo(Integer.toString(UiVersion.CONSOLE_VERSION));
+        this(new VersionInfo(Integer.toString(UiVersion.CONSOLE_VERSION)), new Bibliography());
+    }
+
+    Msq(VersionInfo versionInfo, Bibliography bibliography) {
+        this.versionInfo = versionInfo;
+        this.bibliography = bibliography;
     }
 
     static {
@@ -96,8 +105,10 @@ public class Msq {
         ConfigurationImage ci = new ConfigurationImage(instance.getMetaInfo().getPageSize(0), instance.getByteOrder());
 
         Page page = findPage();
-        if (page == null)
+        if (page == null) {
             return ci;
+        }
+        SavedTuneValues savedValues = new SavedTuneValues(this, instance);
         for (Constant constant : page.constant) {
             if (constant.getName().startsWith("UNALLOCATED_SPACE")) {
                 continue;
@@ -108,7 +119,7 @@ public class Msq {
                 continue;
             }
             log.debug("Setting " + field);
-            ConfigurationImageGetterSetter2.setValue(field, ci, constant);
+            writeConstant(instance, savedValues, field, ci, constant);
         }
         return ci;
     }
@@ -124,7 +135,10 @@ public class Msq {
         Objects.requireNonNull(instance, "ini model");
         ConfigurationImage ci = base.clone();
         Page page = findPage();
-        if (page == null) return ci;
+        if (page == null) {
+            return ci;
+        }
+        SavedTuneValues savedValues = new SavedTuneValues(this, instance);
         for (Constant constant : page.constant) {
             if (constant.getName().startsWith("UNALLOCATED_SPACE")) continue;
             IniField field = instance.getAllIniFields().get(constant.getName());
@@ -133,12 +147,78 @@ public class Msq {
                 continue;
             }
             try {
-                ConfigurationImageGetterSetter2.setValue(field, ci, constant);
+                writeConstant(instance, savedValues, field, ci, constant);
             } catch (IllegalArgumentException e) {
                 log.info("applyOnto: skipping incompatible value for " + constant.getName() + ": " + e.getMessage());
             }
         }
         return ci;
+    }
+
+    private void writeConstant(IniFileModel ini, SavedTuneValues savedValues, IniField field,
+                               ConfigurationImage image, Constant constant) {
+        if (ini.getPcVariableNames().contains(field.getName())) {
+            return; // PC selectors contribute to conversion but have no image storage.
+        }
+        if (SavedTuneValues.hasSavedDisplayUnits(constant, field)) {
+            if (field instanceof ArrayIniField && ((ArrayIniField) field).getScaleExpression() != null) {
+                checkTableUnits(ini, savedValues, field, constant);
+            }
+            constant = savedValues.toBaseUnits(constant, field);
+        } else {
+            field = resolveSerializationField(ini, savedValues, field, constant);
+        }
+        ConfigurationImageGetterSetter2.setValue(field, image, constant);
+    }
+
+    /** Resolve TS display scaling without reinterpreting the base values written by {@link #valueOf}. */
+    public IniField resolveSerializationField(IniFileModel ini, IniField field, Constant constant) {
+        return resolveSerializationField(ini, new SavedTuneValues(this, ini), field, constant);
+    }
+
+    private static IniField resolveSerializationField(IniFileModel ini, SavedTuneValues savedValues, IniField field, Constant constant) {
+        if (!(field instanceof ArrayIniField) || field instanceof PcVariableArrayIniField) {
+            return field;
+        }
+        ArrayIniField array = (ArrayIniField) field;
+        String units = constant.getUnits();
+        if (array.getScaleExpression() == null || units == null || units.isEmpty()
+                || (Objects.equals(units, field.getUnits()) && Objects.equals(constant.getDigits(), field.getDigits()))) {
+            // shortcut: identical metadata denotes Console base values; add producer metadata if another writer uses display values with it.
+            return field;
+        }
+        checkTableUnits(ini, savedValues, field, constant);
+        Double scale = ExpressionEvaluator.tryEvaluateWithContext(array.getScaleExpression(),
+            savedValues.variables(array.getScaleExpression()));
+        if (scale == null || !Double.isFinite(scale) || scale == 0) {
+            throw new IllegalArgumentException("cannot resolve table scale");
+        }
+        Double translate = array.getTranslateExpression() == null ? Double.valueOf(array.getTranslate())
+            : ExpressionEvaluator.tryEvaluateWithContext(array.getTranslateExpression(),
+                savedValues.variables(array.getTranslateExpression()));
+        // shortcut: array serialization has no translation support; implement it before accepting translated display values.
+        if (translate == null || translate != 0) {
+            throw new IllegalArgumentException("unsupported table translation");
+        }
+        ArrayIniField resolved = new ArrayIniField(array.getName(), array.getOffset(), array.getType(),
+            array.getCols(), array.getRows(), array.getUnits(), scale, array.getMin(), array.getMax(),
+            array.getDigits(), array.getScaleExpression(), array.getTranslate(), array.getTranslateExpression());
+        resolved.setPageIndex(array.getPageIndex());
+        return resolved;
+    }
+
+    private static void checkTableUnits(IniFileModel ini, SavedTuneValues savedValues, IniField field, Constant constant) {
+        String source = TsStringFunction.resolveWithVariables(constant.getUnits(), ini, null, savedValues::variables);
+        String target = TsStringFunction.resolveWithVariables(field.getUnits(), ini, null, savedValues::variables);
+        // Older INIs can omit a display-label dependency even though the numeric scale is known.
+        if (source == null || target == null) {
+            if (SavedTuneValues.hasSavedDisplayUnits(constant, field)) {
+                return;
+            }
+        } else if (source.equalsIgnoreCase(target)) {
+            return;
+        }
+        throw new IllegalArgumentException(field.getName() + ": units do not match (" + source + " vs " + target + ")");
     }
 
     public static Msq readTune(String fileName) throws JAXBException {
@@ -160,12 +240,14 @@ public class Msq {
     }
 
     private void loadConstant(IniField field, ConfigurationImage image, Page page) {
-        String value = ConfigurationImageGetterSetter.getStringValue(field, image);
+        boolean lua = field instanceof StringIniField && "luaScript".equalsIgnoreCase(field.getName());
+        String value = lua ? getLuaScript(image, (StringIniField) field)
+            : ConfigurationImageGetterSetter.getStringValue(field, image);
         if (page == null) {
             log.error("Msq: No page");
             return;
         }
-        if (value.isEmpty()) {
+        if (value.isEmpty() && !lua) {
             log.debug("Skipping " + field.getName());
             return;
         }
@@ -176,6 +258,22 @@ public class Msq {
             constant.setCols(Integer.toString(arrayIniField.getCols()));
             constant.setRows(Integer.toString(arrayIniField.getRows()));
         }
+    }
+
+    private static String getLuaScript(ConfigurationImage image, StringIniField field) {
+        StringBuilder value = new StringBuilder();
+        byte[] content = image.getContent();
+        for (int i = 0; i < field.getSize(); i++) {
+            int character = content[field.getOffset() + i] & 0xff;
+            if (character == 0) {
+                return value.toString();
+            }
+            if (character > 0x7f) {
+                throw new IllegalArgumentException("Lua script must contain only ASCII bytes");
+            }
+            value.append((char) character);
+        }
+        throw new IllegalArgumentException("Lua script is not NUL-terminated");
     }
 
     public Page findPage() {

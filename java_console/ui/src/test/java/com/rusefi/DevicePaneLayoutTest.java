@@ -7,6 +7,7 @@ import com.rusefi.ui.basic.FirmwareStatusSummaryPanel;
 import com.rusefi.ui.basic.FirmwareUpdateCard;
 import com.rusefi.ui.basic.SoftwareUpdateCoordinator;
 import com.rusefi.ui.basic.StartupUpdateActions;
+import com.rusefi.ui.basic.TunerUpdateText;
 import com.rusefi.autoupdate.FirmwareRollbackResolver;
 import com.rusefi.maintenance.ProgramSelector;
 import com.rusefi.ui.util.UiUtils;
@@ -50,11 +51,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DevicePaneLayoutTest {
     @Test
-    void startupFirmwareTopPanelHidesEmptySecondarySections() throws Exception {
+    void startupEcuFirmwareCardKeepsRollbackBesideMainButtonAndNoTunerControls() throws Exception {
         String previousRollbackFlag = System.getProperty("RE_FIRMWARE_ROLLBACK_ENABLED");
         System.setProperty("RE_FIRMWARE_ROLLBACK_ENABLED", "false");
         try {
             AtomicReference<JPanel> panelRef = new AtomicReference<>();
+            AtomicReference<StartupUpdateActions> startupActions = new AtomicReference<>();
+            AtomicReference<ProgramSelector> startupSelector = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> {
                 FakePortScanner scanner = new FakePortScanner();
                 ConnectivityContext connectivity = new ConnectivityContext(scanner);
@@ -65,90 +68,22 @@ class DevicePaneLayoutTest {
                     ignored -> { }, () -> { }, () -> null, () -> { });
                 ProgramSelector selector = new ProgramSelector(connectivity, new JComboBox<>(), ignored -> { }, () -> { });
                 actions.configureFirmwareSelector(selector);
-                panelRef.set(StartupFrame.createFirmwareTopPanel(actions, selector));
+                panelRef.set(StartupFrame.createFirmwareUpdateCard(actions, selector, status));
+                startupActions.set(actions);
+                startupSelector.set(selector);
             });
             SwingUtilities.invokeAndWait(() -> {
+                // [tag:ecu_firmware_card] the startup card is laid out like the main console's ECU Firmware tab
                 List<Component> components = UiUtils.getAllComponents(panelRef.get());
                 assertFalse(components.stream().anyMatch(component -> component instanceof JLabel
-                    && "Tuner application:".equals(((JLabel) component).getText())));
-                JLabel firmwareOptions = (JLabel) components.stream().filter(component -> component instanceof JLabel
-                    && "Firmware options:".equals(((JLabel) component).getText()))
-                    .findFirst().orElseThrow(AssertionError::new);
-                JButton updateApplication = (JButton) components.stream().filter(component -> component instanceof JButton
-                    && "Update application".equals(((JButton) component).getText()))
-                    .findFirst().orElseThrow(AssertionError::new);
-                assertFalse(updateApplication.isVisible());
-                assertFalse(firmwareOptions.isVisible());
-                assertFalse(firmwareOptions.getParent().isVisible());
-            });
-        } finally {
-            if (previousRollbackFlag == null) {
-                System.clearProperty("RE_FIRMWARE_ROLLBACK_ENABLED");
-            } else {
-                System.setProperty("RE_FIRMWARE_ROLLBACK_ENABLED", previousRollbackFlag);
-            }
-        }
-    }
-
-    @Test
-    void startupApplicationUpdateRowKeepsApplicationAndFirmwareStatusesDistinct() throws Exception {
-        String previousRollbackFlag = System.getProperty("RE_FIRMWARE_ROLLBACK_ENABLED");
-        System.setProperty("RE_FIRMWARE_ROLLBACK_ENABLED", "false");
-        try {
-            AtomicReference<JPanel> panelRef = new AtomicReference<>();
-            AtomicReference<StartupUpdateActions> actionsRef = new AtomicReference<>();
-            SwingUtilities.invokeAndWait(() -> {
-                FakePortScanner scanner = new FakePortScanner();
-                ConnectivityContext connectivity = new ConnectivityContext(scanner);
-                StatusPanelWithProgressBar status = new StatusPanelWithProgressBar();
-                StartupUpdateActions actions = new StartupUpdateActions(connectivity, status,
-                    new SingleAsyncJobExecutor(status), new AtomicReference<>(Optional.empty()),
-                    new SoftwareUpdateCoordinator(new CompletableFuture<>()),
-                    ignored -> { }, () -> { }, () -> null, () -> { });
-                ProgramSelector selector = new ProgramSelector(connectivity, new JComboBox<>(), ignored -> { }, () -> { });
-                actions.configureFirmwareSelector(selector);
-                panelRef.set(StartupFrame.createFirmwareTopPanel(actions, selector));
-                actionsRef.set(actions);
-
-                actions.getUpdateSoftwareStatus().setText("Application update available.");
-                actions.getUpdateSoftwareStatus().setVisible(true);
-                actions.getUpdateSoftwareStatus().dispatchEvent(
-                    new ComponentEvent(actions.getUpdateSoftwareStatus(), ComponentEvent.COMPONENT_SHOWN));
-                actions.getUpdateSoftwareButton().setText("Update now");
-                actions.getUpdateSoftwareButton().setVisible(true);
-                actions.getUpdateSoftwareButton().dispatchEvent(
-                    new ComponentEvent(actions.getUpdateSoftwareButton(), ComponentEvent.COMPONENT_SHOWN));
-                actions.getRollbackFirmwareButton().setVisible(true);
-                actions.getRollbackFirmwareButton().dispatchEvent(
-                    new ComponentEvent(actions.getRollbackFirmwareButton(), ComponentEvent.COMPONENT_SHOWN));
-            });
-            SwingUtilities.invokeAndWait(() -> {
-                List<Component> components = UiUtils.getAllComponents(panelRef.get());
-                JLabel applicationStatus = actionsRef.get().getUpdateSoftwareStatus();
-                JButton updateNow = actionsRef.get().getUpdateSoftwareButton();
-                assertTrue(applicationStatus.isVisible());
-                assertTrue(applicationStatus.getParent().isVisible(),
-                    "showing application status reveals its application-update row");
-                assertTrue(updateNow.isVisible());
-                assertTrue(updateNow.getParent().getParent().isVisible(),
-                    "showing application action reveals its row ancestor");
-                assertEquals("Application update available.", applicationStatus.getText());
-                assertEquals("Update now", updateNow.getText());
-                assertFalse(applicationStatus.getText().contains("firmware"));
-                JTextArea firmwareStatus = (JTextArea) components.stream()
-                    .filter(component -> component instanceof JTextArea)
-                    .map(component -> (JTextArea) component)
-                    .filter(area -> area.getText().startsWith("Disconnected"))
-                    .findFirst().orElseThrow(AssertionError::new);
-                assertFalse(firmwareStatus.getText().contains("Application update"));
-                assertFalse(components.stream().anyMatch(component -> component instanceof JLabel
-                    && "Tuner application:".equals(((JLabel) component).getText())));
-                JLabel firmwareOptions = (JLabel) components.stream().filter(component -> component instanceof JLabel
-                    && "Firmware options:".equals(((JLabel) component).getText()))
-                    .findFirst().orElseThrow(AssertionError::new);
-                assertTrue(firmwareOptions.isVisible());
-                assertTrue(firmwareOptions.getParent().isVisible(),
-                    "showing rollback reveals the firmware-options section");
+                    && "Firmware options:".equals(((JLabel) component).getText())),
+                    "rollback sits beside the main button, as in the main console, not in a section of its own");
+                JButton rollback = startupActions.get().getRollbackFirmwareButton();
+                assertTrue(SwingUtilities.isDescendingFrom(rollback, startupSelector.get().getControl()));
+                assertTrue(components.contains(rollback));
+                assertFalse(components.stream().anyMatch(component -> component instanceof JButton
+                    && TunerUpdateText.DOWNLOAD.equals(((JButton) component).getText())),
+                    "the rusEFI Tuner's own update is not part of the ECU firmware card");
             });
         } finally {
             if (previousRollbackFlag == null) {
@@ -229,7 +164,7 @@ class DevicePaneLayoutTest {
         }
         assertNotNull(releaseStatus.get(), "metadata discovery should finish while DevicePane is disconnected");
         assertTrue(releaseStatus.get().contains("Update available"));
-        assertTrue(releaseStatus.get().contains("matching INI unavailable"));
+        assertTrue(releaseStatus.get().contains("default settings"));
         assertEquals("2024.01.01", installedDate.get());
         assertEquals(DateTimeFormatter.ofPattern("yyyy.MM.dd").format(latestPublishedDate), latestDate.get());
         assertEquals("uaefi_pro", metadataBoard.get());
@@ -435,19 +370,9 @@ class DevicePaneLayoutTest {
                         "primary firmware action uses natural width instead of stretching across the summary");
                     Rectangle rollbackBounds = SwingUtilities.convertRectangle(
                         rollback.getParent(), rollback.getBounds(), card);
-                JCheckBox softwareOption = (JCheckBox) UiUtils.getAllComponents(content).stream()
-                    .filter(c -> c instanceof JCheckBox
-                        && "Update this console software automatically when a newer version is available"
-                            .equals(((JCheckBox) c).getToolTipText()))
-                    .findFirst().orElseThrow(AssertionError::new);
-                Rectangle softwareBounds = SwingUtilities.convertRectangle(
-                    softwareOption.getParent(), softwareOption.getBounds(), card);
-                assertTrue(softwareBounds.y + softwareBounds.height <= card.getHeight(),
-                    "wrapped software option remains fully visible inside the card at font scale 2x");
-                int softwareOptionY = SwingUtilities.convertPoint(softwareOption, 0, 0, card).y;
-                assertTrue(rollbackBounds.y + rollbackBounds.height <= softwareOptionY,
-                    "compact branch reflow leaves the full recovery button before software options: "
-                        + rollbackBounds + ", softwareY=" + softwareOptionY + ", card=" + card.getBounds()
+                assertTrue(rollbackBounds.y + rollbackBounds.height <= card.getHeight(),
+                    "compact branch reflow leaves the full recovery button inside the card: "
+                        + rollbackBounds + ", card=" + card.getBounds()
                         + ", rollbackParent=" + rollback.getParent().getBounds() + ", summary="
                         + SwingUtilities.getAncestorOfClass(FirmwareStatusSummaryPanel.class, rollback).getBounds());
                   }
@@ -551,7 +476,7 @@ class DevicePaneLayoutTest {
 
         SwingUtilities.invokeAndWait(() -> {
             JTextArea releaseStatus = (JTextArea) UiUtils.getAllComponents((JComponent) pane[0].getContent()).stream()
-                .filter(c -> c instanceof JTextArea
+                .filter(c -> c instanceof JTextArea && c.isVisible()
                     && SwingUtilities.getAncestorOfClass(FirmwareStatusSummaryPanel.class, c) != null)
                 .findFirst().orElseThrow(AssertionError::new);
             assertFalse(releaseStatus.getText().contains("Reconnect the ECU"),
@@ -656,9 +581,6 @@ class DevicePaneLayoutTest {
                 new SingleAsyncJobExecutor(statusPanel), selected,
                 new SoftwareUpdateCoordinator(new CompletableFuture<>()),
                 ignored -> { }, () -> { }, () -> null, () -> { });
-            // Exercise the visible manual-update control regardless of this machine's persisted auto-update preference.
-            actions.getUpdateSoftwareButton().setVisible(true);
-            actions.getUpdateSoftwareButton().setEnabled(true);
             actions.setDevMetadataProviderForTests((board, branch) ->
                 LocalDate.now(ZoneOffset.UTC).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli());
             JComboBox<PortResult> ports = new JComboBox<>();
@@ -781,7 +703,7 @@ class DevicePaneLayoutTest {
                         "Identity rows have equal compact spacing");
                 }
                 JTextArea status = (JTextArea) java.util.Arrays.stream(summary[0].getComponents())
-                    .filter(component -> component instanceof JTextArea).findFirst()
+                    .filter(component -> component instanceof JTextArea && component.isVisible()).findFirst()
                     .orElseThrow(AssertionError::new);
                 JCheckBox keepTune = (JCheckBox) summaryComponents.stream().filter(c -> c instanceof JCheckBox
                     && "Keep my current tune".equals(((JCheckBox) c).getText()))
@@ -889,17 +811,9 @@ class DevicePaneLayoutTest {
             "Startup backup note fits inside the card: note=" + noteBounds + ", card=" + card.getBounds());
 
         List<Component> all = UiUtils.getAllComponents(panel);
-        JButton updateSoftware = (JButton) all.stream().filter(c -> c instanceof JButton
-            && "Update application".equals(((JButton) c).getText()))
-            .findFirst().orElseThrow(AssertionError::new);
-        JLabel firmwareOptions = (JLabel) all.stream().filter(c -> c instanceof JLabel
-            && "Firmware options:".equals(((JLabel) c).getText()))
-            .findFirst().orElseThrow(AssertionError::new);
         List<Component> secondaryControls = new ArrayList<>();
-        secondaryControls.add(updateSoftware);
-        if (firmwareOptions.isVisible()) {
-            secondaryControls.add(firmwareOptions);
-        }
+        all.stream().filter(c -> c instanceof JButton && c.isVisible()
+            && "Rollback Firmware".equals(((JButton) c).getText())).forEach(secondaryControls::add);
         for (Component control : secondaryControls) {
             Rectangle bounds = SwingUtilities.convertRectangle(control.getParent(), control.getBounds(), card);
             assertTrue(control.isVisible() && bounds.y >= 0 && bounds.y + bounds.height <= card.getHeight(),
@@ -973,7 +887,7 @@ class DevicePaneLayoutTest {
         while (System.nanoTime() < deadline) {
             AtomicReference<String> status = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> status.set(UiUtils.getAllComponents(summary[0]).stream()
-                .filter(component -> component instanceof JTextArea
+                .filter(component -> component instanceof JTextArea && component.isVisible()
                     && !((JTextArea) component).getText().equals("Dev"))
                 .map(component -> ((JTextArea) component).getText()).findFirst().orElse("")));
             actual = status.get();
@@ -996,7 +910,7 @@ class DevicePaneLayoutTest {
         while (System.nanoTime() < unknownDeadline) {
             AtomicReference<String> status = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> status.set(UiUtils.getAllComponents(summary[0]).stream()
-                .filter(component -> component instanceof JTextArea
+                .filter(component -> component instanceof JTextArea && component.isVisible()
                     && !((JTextArea) component).getText().equals("Dev"))
                 .map(component -> ((JTextArea) component).getText()).findFirst().orElse("")));
             actual = status.get();
@@ -1076,7 +990,7 @@ class DevicePaneLayoutTest {
         while (System.nanoTime() < deadline) {
             AtomicReference<String> status = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> status.set(UiUtils.getAllComponents(summary[0]).stream()
-                .filter(component -> component instanceof JTextArea
+                .filter(component -> component instanceof JTextArea && component.isVisible()
                     && !((JTextArea) component).getText().equals("Dev"))
                 .map(component -> ((JTextArea) component).getText()).findFirst().orElse("")));
             actual = status.get();
@@ -1105,7 +1019,6 @@ class DevicePaneLayoutTest {
                 "the primary action belongs to the live ECU identity/status block");
 
             for (String option : new String[]{
-                "Update this console software automatically when a newer version is available",
                 "A tune backup is attempted before updating, but can fail. If it succeeds, this option controls restoring it afterwards. Check settings before using the ECU."
             }) {
                 JCheckBox box = (JCheckBox) all.stream()
@@ -1138,7 +1051,7 @@ class DevicePaneLayoutTest {
         SwingUtilities.invokeAndWait(() -> {
             JComponent device = (JComponent) createPane().getContent();
             List<Component> deviceComponents = UiUtils.getAllComponents(device);
-            deviceComponents.stream().filter(c -> c instanceof JTextArea
+            deviceComponents.stream().filter(c -> c instanceof JTextArea && c.isVisible()
                 && !((JTextArea) c).getText().equals("—")).map(c -> (JTextArea) c).findFirst()
                 .orElseThrow(AssertionError::new)
                 .setText("Couldn't check for updates. Reconnect the ECU and try again.");
@@ -1152,20 +1065,16 @@ class DevicePaneLayoutTest {
             layoutRecursively(device);
             JCheckBox[] options = deviceComponents.stream().filter(c -> c instanceof JCheckBox)
                 .map(c -> (JCheckBox) c).toArray(JCheckBox[]::new);
-            assertEquals(2, options.length, "the tune option and console software option each appear once");
+            // [tag:tuner_vs_ecu_update_wording] the tuner's auto-update setting lives in the rusEFI Tuner window
+            assertEquals(1, options.length, "only the tune option; no rusEFI Tuner setting in the ECU card");
             for (JCheckBox option : options) {
                 assertTrue(option.getHeight() >= option.getPreferredSize().height,
                     "wrapped Device checkbox is not clipped: " + option.getToolTipText());
-                if (option.getToolTipText().startsWith("Update this console")) {
-                    assertEquals("Auto-update console software", visibleCheckboxText(option),
-                        "software option keeps its full label when the available width requires wrapping");
-                }
                 assertTrue(option.getX() >= 0 && option.getY() >= 0
                     && option.getX() + option.getWidth() <= option.getParent().getWidth()
                     && option.getY() + option.getHeight() <= option.getParent().getHeight(),
                     "Device option bounds fit: " + option.getToolTipText());
             }
-            assertTrue(java.util.Arrays.stream(options).anyMatch(c -> "Auto-update console software".equals(visibleCheckboxText(c))));
             assertTrue(deviceComponents.stream().anyMatch(c -> c instanceof JCheckBox
                 && "Keep my current tune".equals(visibleCheckboxText((JCheckBox) c))));
             JLabel help = (JLabel) deviceComponents.stream().filter(c -> c instanceof JLabel
@@ -1404,26 +1313,21 @@ class DevicePaneLayoutTest {
 
             SwingUtilities.invokeAndWait(() -> {
                 List<Component> all = UiUtils.getAllComponents((JComponent) pane[0].getContent());
-                assertTrue(all.stream().anyMatch(component -> component instanceof JTextArea
-                    && "OpenBLT bootloader v1.16.0 — uaefi_pro (COM8)"
-                        .equals(((JTextArea) component).getText())));
-                assertTrue(all.stream().filter(component -> component instanceof JTextArea)
+                List<String> text = all.stream().filter(component -> component instanceof JTextArea)
                     .map(component -> ((JTextArea) component).getText())
-                    .anyMatch(text -> text.contains("Manual OpenBLT Update is available")));
-                assertTrue(all.stream().filter(component -> component instanceof JTextArea)
-                    .map(component -> ((JTextArea) component).getText())
-                    .anyMatch(text -> text.contains("Manual updates may restore a tune backed up earlier in this session")));
-                assertEquals(2, all.stream().filter(component -> component instanceof JLabel
-                    && "Not available in bootloader mode".equals(((JLabel) component).getText())).count());
+                    .collect(java.util.stream.Collectors.toList());
+                assertTrue(text.contains(FirmwareStatusSummaryPanel.BOOTLOADER_HEADLINE), text.toString());
+                assertTrue(text.contains("Details: OpenBLT bootloader v1.16.0 · uaefi_pro · COM8"), text.toString());
+                assertTrue(text.stream().anyMatch(value -> value.contains("A tune saved earlier in this session")));
                 JCheckBox keepTune = (JCheckBox) all.stream().filter(component -> component instanceof JCheckBox
                     && "Keep my current tune".equals(((JCheckBox) component).getText()))
                     .findFirst().orElseThrow(AssertionError::new);
                 assertTrue(keepTune.isSelected());
                 assertFalse(keepTune.isEnabled());
-                assertTrue(keepTune.getToolTipText().contains("independently of this option"));
+                assertFalse(keepTune.isVisible());
                 JSplitButton update = (JSplitButton) all.stream().filter(component -> component instanceof JSplitButton)
                     .findFirst().orElseThrow(AssertionError::new);
-                assertEquals("Manual OpenBLT Update", ((JButton) update.getComponent(0)).getText());
+                assertEquals(ProgramSelector.INSTALL_FIRMWARE, ((JButton) update.getComponent(0)).getText());
                 assertTrue(((JButton) update.getComponent(0)).isEnabled());
             });
         } finally {

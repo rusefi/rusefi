@@ -1,5 +1,6 @@
 package com.rusefi.ui.console;
 
+import com.rusefi.ui.basic.EcuFirmwareTab;
 import com.rusefi.ui.widgets.TuningIcons;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.rusefi.config.generated.Integration;
@@ -304,6 +305,9 @@ public class TabbedPanel {
             case "Tuning":
                 iconName = "dialog";
                 break;
+            case "VE Autotune":
+                iconName = "table";
+                break;
             case "Knock Analyzer":
                 iconName = "curve";
                 break;
@@ -313,7 +317,7 @@ public class TabbedPanel {
             case "Manage Tunes":
                 iconName = "group";
                 break;
-            case "Device":
+            case EcuFirmwareTab.TITLE:
                 iconName = "controller";
                 break;
             case ObdCodesPane.TITLE:

@@ -23,10 +23,21 @@ public final class FirmwareFlashEligibility {
         return isAllowed(currentSignature, destination, false, callbacks);
     }
 
-    private static boolean isProviderAllowed(@Nullable String currentSignature, @Nullable BundleInfo destination,
-                                             UpdateOperationCallbacks callbacks) {
+    /** Whether the active board policy explicitly enables the Kansas-to-Lima branch action. */
+    public static boolean supportsKansasToLima(String board) {
         try {
             Optional<FirmwareFlashPolicy> policy = FirmwareFlashPolicy.load();
+            return policy.isPresent() && policy.get().supportsKansasToLima(board);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static boolean isAllowed(@Nullable String currentSignature, @Nullable BundleInfo destination,
+                             boolean confirmedSwitch, UpdateOperationCallbacks callbacks) {
+        Optional<FirmwareFlashPolicy> policy;
+        try {
+            policy = FirmwareFlashPolicy.load();
             if (policy.isPresent()) {
                 Optional<String> rejection = Objects.requireNonNull(
                     policy.get().getRejectionReason(currentSignature, destination));
@@ -37,14 +48,6 @@ public final class FirmwareFlashEligibility {
             }
         } catch (RuntimeException e) {
             callbacks.firmwareUpdateBlocked("Couldn't check whether this firmware can be installed: " + e.getMessage());
-            return false;
-        }
-        return true;
-    }
-
-    static boolean isAllowed(@Nullable String currentSignature, @Nullable BundleInfo destination,
-                             boolean confirmedSwitch, UpdateOperationCallbacks callbacks) {
-        if (!isProviderAllowed(currentSignature, destination, callbacks)) {
             return false;
         }
         RusEfiSignature source = currentSignature == null ? null : SignatureHelper.parse(currentSignature);
@@ -66,8 +69,29 @@ public final class FirmwareFlashEligibility {
         if (confirmedSwitch && FirmwareBranch.canSwitch(from, to)) {
             return true;
         }
+        if (confirmedSwitch && isKansasToLima(from, to)) {
+            if (!policy.isPresent()) {
+                callbacks.firmwareUpdateBlocked("This migration requires an active board firmware policy.");
+                return false;
+            }
+            try {
+                if (policy.get().supportsKansasToLima(source.getBundleTarget())) {
+                    return true;
+                }
+            } catch (RuntimeException e) {
+                callbacks.firmwareUpdateBlocked(
+                    "Couldn't check whether this migration is allowed: " + e.getMessage());
+                return false;
+            }
+            callbacks.firmwareUpdateBlocked("This migration is not enabled for this ECU board.");
+            return false;
+        }
         callbacks.firmwareUpdateBlocked("This update would change firmware branches, which is not allowed here.");
         return false;
+    }
+
+    private static boolean isKansasToLima(String from, String to) {
+        return "lts-25kansas".equals(from) && "lts-26lima".equals(to);
     }
 
     private static boolean knownIdentity(String board, String branch) {

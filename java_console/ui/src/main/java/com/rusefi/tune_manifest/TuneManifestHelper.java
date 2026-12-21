@@ -98,6 +98,12 @@ public class TuneManifestHelper {
 
     static List<TuneModel> parseManifest(String localManifest, @Nullable TuneManifestExtension extension,
                                          @Nullable AvailableHardware hardware) throws IOException, ParseException {
+        return parseManifest(localManifest, extension, hardware, false);
+    }
+
+    private static List<TuneModel> parseManifest(String localManifest, @Nullable TuneManifestExtension extension,
+                                                 @Nullable AvailableHardware hardware, boolean includeAll)
+        throws IOException, ParseException {
         try {
             List<TuneModel> tunes = new ArrayList<>();
             JSONParser parser = new JSONParser();
@@ -110,7 +116,7 @@ public class TuneManifestHelper {
                     if (extension != null) {
                         tune = Objects.requireNonNull(extension.parse(object, tune), "TuneManifestExtension.parse returned null");
                     }
-                    if (extension == null || extension.includeTune(tune, hardware)) {
+                    if (includeAll || extension == null || extension.includeTune(tune, hardware)) {
                         tunes.add(tune);
                     }
                 }
@@ -146,6 +152,15 @@ public class TuneManifestHelper {
         downloadAllTunesInternal(baseUrl, extension, hardware, shouldContinue, callback);
     }
 
+    /** Downloads every tune once so callers can reselect locally as available hardware changes. */
+    public static void downloadAllTunesForSelectionSnapshot(String baseUrl, TuneManifestExtension extension,
+                                                             BooleanSupplier shouldContinue, Callback callback)
+        throws IOException, ParseException {
+        Objects.requireNonNull(extension, "extension");
+        Objects.requireNonNull(shouldContinue, "shouldContinue");
+        downloadAllTunesInternal(baseUrl, extension, null, shouldContinue, callback, true);
+    }
+
     private static void downloadAllTunesInternal(String baseUrl, @Nullable TuneManifestExtension extension,
                                                  @Nullable AvailableHardware hardware, Callback callback) throws IOException, ParseException {
         downloadAllTunesInternal(baseUrl, extension, hardware, () -> true, callback);
@@ -154,11 +169,17 @@ public class TuneManifestHelper {
     private static void downloadAllTunesInternal(String baseUrl, @Nullable TuneManifestExtension extension,
                                                  @Nullable AvailableHardware hardware, BooleanSupplier shouldContinue,
                                                  Callback callback) throws IOException, ParseException {
+        downloadAllTunesInternal(baseUrl, extension, hardware, shouldContinue, callback, false);
+    }
+
+    private static void downloadAllTunesInternal(String baseUrl, @Nullable TuneManifestExtension extension,
+                                                 @Nullable AvailableHardware hardware, BooleanSupplier shouldContinue,
+                                                 Callback callback, boolean includeAll) throws IOException, ParseException {
         String localManifest = downloadFile(baseUrl, baseUrl + MANIFEST_FILE_NAME, MANIFEST_FILE_NAME, "application/json");
         if (localManifest == null) {
             throw new IOException("Manifest not found at " + baseUrl + MANIFEST_FILE_NAME);
         }
-        List<TuneModel> tunes = parseManifest(localManifest, extension, hardware);
+        List<TuneModel> tunes = parseManifest(localManifest, extension, hardware, includeAll);
 
         for (TuneModel t : tunes) {
             if (!shouldContinue.getAsBoolean()) {
@@ -166,8 +187,17 @@ public class TuneManifestHelper {
             }
             String localTuneName = t.getSaferLocalFileName();
             // at the moment we always download latest version of all tunes
-            String localFile = downloadFile(baseUrl, t.getUrl(), localTuneName);
-            t.setError(localFile == null);
+            try {
+                String localFile = downloadFile(baseUrl, t.getUrl(), localTuneName);
+                t.setError(localFile == null);
+            } catch (IOException e) {
+                if (!includeAll) {
+                    throw e;
+                }
+                // An unavailable tune must not hide the rest of the session's snapshot.
+                log.error("Failed to download tune " + t.getUrl(), e);
+                t.setError(true);
+            }
         }
         callback.onDownloaded(tunes);
     }

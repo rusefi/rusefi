@@ -17,7 +17,9 @@ import java.time.LocalDate;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
 
 /** Daily tune backups: reuse matching calibration content, never overwrite an existing file. */
@@ -27,9 +29,22 @@ public final class TuneSnapshot {
 
     /** Read fresh configuration pages on the link thread. Call from a background thread. */
     public static Msq read(LinkManager lm, BinaryProtocol bp, IniFileModel ini) throws Exception {
+        return read(lm, bp, ini, 60);
+    }
+
+    /**
+     * Like {@link #read(LinkManager, BinaryProtocol, IniFileModel)}, giving up after {@code timeoutSeconds} or when
+     * the calling thread is interrupted. Once given up, no further pages are requested, so the link is free again
+     * after the page in flight.
+     */
+    public static Msq read(LinkManager lm, BinaryProtocol bp, IniFileModel ini, int timeoutSeconds) throws Exception {
+        AtomicBoolean abandoned = new AtomicBoolean();
         FutureTask<Msq> read = new FutureTask<>(() -> {
             Map<Integer, ConfigurationImage> pages = new TreeMap<>();
             for (int index = 0; index < ini.getMetaInfo().getnPages(); index++) {
+                if (abandoned.get()) {
+                    throw new CancellationException("Tune read abandoned");
+                }
                 int id = ini.getMetaInfo().getPageIdentifier(index);
                 byte[] bytes = bp.readFromPage(id, 0, ini.getMetaInfo().getPageSize(index));
                 if (bytes == null) {
@@ -48,9 +63,11 @@ public final class TuneSnapshot {
         });
         lm.submit(read);
         try {
-            return read.get(60, TimeUnit.SECONDS);
+            return read.get(timeoutSeconds, TimeUnit.SECONDS);
         } finally {
-            // Prevent a timed-out queued read from starting later; never interrupt a wire transaction.
+            // Prevent a timed-out queued read from starting later, and stop a running one between pages;
+            // never interrupt a wire transaction.
+            abandoned.set(true);
             read.cancel(false);
         }
     }
@@ -83,7 +100,11 @@ public final class TuneSnapshot {
         }
     }
 
-    private static boolean matches(Path path, Msq tune) {
+    /**
+     * Whether the file holds the same calibration as {@code tune}: signature and every page's constants.
+     * Comments and console metadata do not count; an unreadable file never matches.
+     */
+    static boolean matches(Path path, Msq tune) {
         try {
             Msq existing = Msq.readTune(path.toString());
             if (!Objects.equals(existing.versionInfo.getSignature(), tune.versionInfo.getSignature())

@@ -35,13 +35,21 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
     private final Supplier<PortResult> selectedPort;
     private final BooleanSupplier tunePreservationBusy;
     private final JCheckBox keepTune;
+    /** Plain-words headline of states that need one; the release status below carries the rest. */
+    private final JTextArea headline = valueArea();
     private final JTextArea status = valueArea();
+    /** Technical names (bootloader, INI, port) kept out of the headline, for support and experienced users. */
+    private final JTextArea details = valueArea();
+    private final IdentityRows identityRows = new IdentityRows();
     private final JTextArea ecuValue = valueArea();
     private final JLabel installedValue = new JLabel();
     private final JLabel latestValue = new JLabel();
     private final JTextArea branchValue = valueArea();
     private final JTextArea backupNote = valueArea();
     private final Component statusGap = Box.createVerticalStrut(10);
+    private final Component headlineGap = Box.createVerticalStrut(4);
+    private final Component rowsGap = Box.createVerticalStrut(12);
+    private final Component detailsGap = Box.createVerticalStrut(10);
     private boolean wasDisplayable;
 
     public FirmwareStatusSummaryPanel(FirmwareRollbackController rollbackController, ProgramSelector selector,
@@ -63,7 +71,6 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
 
         status.setAlignmentX(LEFT_ALIGNMENT);
         status.setToolTipText(RELEASE_STATUS_HINT);
-        branchSwitch.setText("Switch firmware branch");
         branchSwitch.setToolTipText("Switch this connected ECU to another supported firmware branch");
         Font buttonFont = branchSwitch.getFont();
         branchSwitch.setFont(buttonFont);
@@ -71,7 +78,6 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
             com.formdev.flatlaf.util.UIScale.scale(10), com.formdev.flatlaf.util.UIScale.scale(6),
             com.formdev.flatlaf.util.UIScale.scale(10)));
         selector.addPrimaryFirmwareControl(branchSwitch);
-        IdentityRows identityRows = new IdentityRows();
         identityRows.addRow("ECU", ecuValue);
         identityRows.addRow("Branch", branchValue);
         identityRows.addRow("Installed firmware", installedValue);
@@ -87,15 +93,24 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
         backupNote.setForeground(field("Tune backup").getForeground());
         backupNote.setFont(backupNote.getFont().deriveFont(Math.max(11f, backupNote.getFont().getSize2D() - 1f)));
         backupNote.setAlignmentX(LEFT_ALIGNMENT);
+        headline.setFont(headline.getFont().deriveFont(Font.BOLD, headline.getFont().getSize2D() + 1f));
+        headline.setAlignmentX(LEFT_ALIGNMENT);
+        details.setForeground(backupNote.getForeground());
+        details.setFont(backupNote.getFont());
+        details.setAlignmentX(LEFT_ALIGNMENT);
 
+        add(headline);
+        add(headlineGap);
         add(status);
-        add(Box.createVerticalStrut(12));
+        add(rowsGap);
         add(identityRows);
         add(statusGap);
         add(keepTune);
         add(backupNote);
         add(Box.createVerticalStrut(8));
         add(selector.getControl());
+        add(detailsGap);
+        add(details);
 
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
@@ -142,46 +157,51 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
         status.setToolTipText(RELEASE_STATUS_HINT);
         String ecu;
         String branch;
+        String headlineText = "";
         String statusText;
+        String detailsText = "";
         String installedText;
         String latestText;
+        boolean showFacts = true;
+        boolean showKeepTune = true;
         if (bootloader != null) {
+            // [tag:tuner_vs_ecu_update_wording] Plain words first; "OpenBLT" and "bootloader" only in details.
             com.rusefi.updater.OpenbltDetectorStrategy.OpenbltInfo info = bootloader.bootloaderInfo;
             String version = info == null || info.version == null || info.version.trim().isEmpty()
-                ? "version unavailable" : "v" + info.version;
+                ? "version unknown" : "v" + info.version;
             String board = info == null || info.board == null || info.board.trim().isEmpty()
-                ? "board unavailable" : info.board;
-            ecu = "OpenBLT bootloader " + version + " — " + board + " (" + displayPort(bootloader.port) + ")";
-            branch = "Unavailable in bootloader mode";
-            statusText = "OpenBLT bootloader detected. Manual OpenBLT Update is available; application branch and "
-                + "firmware dates are unavailable until the ECU is running application firmware.";
-            status.setToolTipText("Application release status is unavailable while the ECU is in OpenBLT.");
-            installedText = "Not available in bootloader mode";
-            latestText = "Not available in bootloader mode";
+                ? "board unknown" : info.board;
+            ecu = board + " (" + displayPort(bootloader.port) + ")";
+            branch = "—";
+            headlineText = BOOTLOADER_HEADLINE;
+            statusText = "It isn't running its firmware right now, so it can't run the engine. "
+                + "Install firmware to get it going again.";
+            status.setToolTipText(null);
+            detailsText = "Details: OpenBLT bootloader " + version + " · " + board + " · "
+                + displayPort(bootloader.port);
+            installedText = "—";
+            latestText = "—";
+            showFacts = false;
+            showKeepTune = false;
             keepTune.setEnabled(false);
-            keepTune.setToolTipText("Your preference is preserved for normal updates. A manual OpenBLT update may "
-                + "restore a tune backed up earlier in this session, independently of this option. A fresh tune "
-                + "backup is unavailable in bootloader mode.");
-            backupNote.setText("A fresh tune backup is unavailable in bootloader mode. Manual updates may restore "
-                + "a tune backed up earlier in this session, independently of this option.");
+            backupNote.setText("A tune saved earlier in this session may be put back after installing.");
         } else if (missingIni != null) {
             RusEfiSignature signature = missingIni.signature;
-            ecu = "Detected " + signature.getBundleTarget() + " (" + displayPort(missingIni.port.port)
-                + ") — matching INI unavailable";
+            ecu = signature.getBundleTarget() + " (" + displayPort(missingIni.port.port) + ")";
             branch = FirmwareBranchSwitchController.label(signature.getBranch());
-            statusText = "ECU detected; matching INI unavailable, so tune backup and restore are disabled. "
-                + release.status;
-            installedText = format(FirmwareRollbackController.parseSignatureDate(signature));
             BundleInfo fallbackFirmware = signature.asBundleInfo();
+            headlineText = MISSING_INI_HEADLINE;
+            statusText = "Your tune can't be saved before updating, and after the update the ECU starts with "
+                + "default settings. " + branchStatus(release.status, fallbackFirmware, branch);
+            detailsText = "Details: no matching INI file for this firmware's signature";
+            showKeepTune = false;
+            installedText = format(FirmwareRollbackController.parseSignatureDate(signature));
             latestText = release.latestDate != null ? format(release.latestDate)
                 : FirmwareRollbackController.isLtsBundle(fallbackFirmware)
                     || FirmwareRollbackController.isDevelopmentBundle(fallbackFirmware)
                     ? "Unknown" : "Not available for this firmware branch";
             keepTune.setEnabled(false);
-            keepTune.setToolTipText("Tune backup and restore are unavailable without the matching INI. "
-                + "Your preference is preserved for the next compatible ECU.");
-            backupNote.setText("The tune cannot be backed up or restored without the matching INI. "
-                + "The ECU will use firmware defaults after the update.");
+            backupNote.setText("");
         } else {
             ecu = firmware == null ? "Not connected" : firmware.getTarget();
             String port = rollbackController.getConnectedPortLabel();
@@ -189,7 +209,7 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
                 ecu += " (" + port + ")";
             }
             branch = firmware == null ? "—" : FirmwareBranchSwitchController.label(firmware.getBranchName());
-            statusText = release.status;
+            statusText = branchStatus(release.status, firmware, branch);
             installedText = format(release.installedDate);
             latestText = format(release.latestDate);
             keepTune.setEnabled(isTunePreservationAvailable());
@@ -208,11 +228,29 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
         selector.setPrimaryActionStatus(isUpToDateReleaseStatus(release.status),
             isUpdateAvailableReleaseStatus(release.status));
 
+        headline.setText(headlineText);
+        headline.setVisible(!headlineText.isEmpty());
+        headlineGap.setVisible(!headlineText.isEmpty());
+        if (isLts && release.latestDate == null
+            && (isUpToDateReleaseStatus(release.status) || isUpdateAvailableReleaseStatus(release.status))) {
+            latestText = "Build date unavailable";
+        }
         status.setText(statusText);
         installedValue.setText(installedText);
         latestValue.setText(latestText);
+        identityRows.setVisible(showFacts);
+        rowsGap.setVisible(showFacts);
         statusGap.setVisible(!statusText.isEmpty());
+        // Hidden, not unticked: the preference still applies once the ECU can back up its tune again.
+        keepTune.setVisible(showKeepTune);
+        backupNote.setVisible(!backupNote.getText().isEmpty());
+        details.setText(detailsText);
+        details.setVisible(!detailsText.isEmpty());
+        detailsGap.setVisible(!detailsText.isEmpty());
     }
+
+    public static final String BOOTLOADER_HEADLINE = "Your ECU is waiting for new firmware.";
+    public static final String MISSING_INI_HEADLINE = "This tuner can't read your ECU's settings.";
 
     public boolean isTunePreservationAvailable() {
         return !tunePreservationBusy.getAsBoolean()
@@ -222,6 +260,18 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
 
     static boolean isUpdateAvailableReleaseStatus(String releaseStatus) {
         return "Update available".equals(releaseStatus);
+    }
+
+    private static String branchStatus(String status, @Nullable BundleInfo firmware, String branch) {
+        if (FirmwareRollbackController.isLtsBundle(firmware)) {
+            if (isUpToDateReleaseStatus(status)) {
+                return "Up to date on " + branch + ".";
+            }
+            if (isUpdateAvailableReleaseStatus(status)) {
+                return "Update available on " + branch + ".";
+            }
+        }
+        return status;
     }
 
     private static boolean isUpToDateReleaseStatus(String releaseStatus) {
@@ -284,8 +334,10 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
     @Override
     public void doLayout() {
         if (getWidth() > 0) {
+            updateRows(headline, getWidth());
             updateRows(status, getWidth());
             updateRows(backupNote, getWidth());
+            updateRows(details, getWidth());
         }
         super.doLayout();
         if (ecuValue.getWidth() > 0) {

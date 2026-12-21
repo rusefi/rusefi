@@ -12,8 +12,7 @@ import com.rusefi.core.SignatureHelper;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
-import com.rusefi.io.can.PCanRawPort;
-import com.rusefi.io.can.SocketCanRawPort;
+import com.rusefi.io.can.NativeCanPorts;
 import com.rusefi.io.serial.BufferedSerialIoStream;
 import com.rusefi.maintenance.jobs.OpenbltRebooter;
 import com.rusefi.updater.OpenbltDetectorStrategy;
@@ -237,6 +236,16 @@ public final class FirmwareOperations {
         @Nullable String firmwareSrecFile, CalibrationsHelper.FirmwareUpdatePolicy policy,
         @Nullable FirmwareSelection suppliedSelection
     ) {
+        return flashOpenbltSerialAutomatic(parent, ecuPort, bp, lm, callbacks, connectivityContext,
+            firmwareSrecFile, policy, suppliedSelection, false);
+    }
+
+    public static boolean flashOpenbltSerialAutomatic(
+        JComponent parent, PortResult ecuPort, BinaryProtocol bp, LinkManager lm,
+        UpdateOperationCallbacks callbacks, ConnectivityContext connectivityContext,
+        @Nullable String firmwareSrecFile, CalibrationsHelper.FirmwareUpdatePolicy policy,
+        @Nullable FirmwareSelection suppliedSelection, boolean requireSameEcu
+    ) {
         FirmwareSelection selection = suppliedSelection;
         if (selection == null) {
             selection = firmwareSrecFile == null
@@ -266,9 +275,21 @@ public final class FirmwareOperations {
             return false;
         }
         final FirmwareSelection chosen = selection;
+        final String expectedSignature = requireSameEcu ? bp.signature : null;
+        final com.rusefi.core.io.ConnectedEcuTarget expectedTarget = requireSameEcu
+            ? com.rusefi.core.io.ConnectedEcuTarget.forManualRecovery(chosen.getDestination().getTarget())
+            : null;
         return updateFirmwareAndRestorePreviousCalibrations(
             parent, ecuPort, bp, lm, callbacks,
-            () -> bltUpdateFirmware(parent, ecuPort, callbacks, connectivityContext, selectedSrec, bp, chosen),
+            () -> {
+                if (!requireSameEcu || (lm.getBinaryProtocol() == bp && !bp.isClosed() && !lm.isLocalTuneEditingPaused())) {
+                    return true;
+                }
+                callbacks.firmwareUpdateBlocked("The ECU connection changed during tune backup. Update cancelled.");
+                return false;
+            },
+            () -> bltUpdateFirmware(parent, ecuPort, callbacks, connectivityContext, selectedSrec, bp, chosen,
+                expectedSignature, expectedTarget),
             connectivityContext, policy);
     }
 
@@ -382,7 +403,7 @@ public final class FirmwareOperations {
             connectivityContext.getPortScanner(),
             (firmware, openbltCallbacks) -> OpenBltFlasher.flashCan(
                 preparedFirmware,
-                LinkManager.SOCKET_CAN.equals(canPort) ? new SocketCanRawPort() : new PCanRawPort(),
+                NativeCanPorts.rawPort(canPort),
                 openbltCallbacks));
     }
 
@@ -426,7 +447,9 @@ public final class FirmwareOperations {
 
     private static boolean bltUpdateFirmware(JComponent parent, PortResult ecuPort, UpdateOperationCallbacks callbacks,
                                              ConnectivityContext connectivityContext, @Nullable String firmwareSrecFile,
-                                             @Nullable BinaryProtocol bp, @Nullable FirmwareSelection selection) {
+                                             @Nullable BinaryProtocol bp, @Nullable FirmwareSelection selection,
+                                             @Nullable String expectedSignature,
+                                             @Nullable com.rusefi.core.io.ConnectedEcuTarget expectedTarget) {
         if (selection != null && (bp == null || !selection.revalidateForSrec(bp.signature, callbacks))) {
             return false;
         }
@@ -439,23 +462,13 @@ public final class FirmwareOperations {
         }
         try {
             return bltUpdateFirmwareWithSuspendedScanner(parent, ecuPort, callbacks, connectivityContext,
-                firmwareSrecFile, bp, selection);
+                firmwareSrecFile, bp, selection, expectedSignature, expectedTarget);
         } finally {
             // Invalidate the cache so the scanner re-inspects the port (now running new
             // firmware) on its first post-resume scan cycle.
             connectivityContext.getPortScanner().invalidatePort(ecuPort.port);
             connectivityContext.getPortScanner().resume();
         }
-    }
-
-    private static boolean bltUpdateFirmwareWithSuspendedScanner(JComponent parent, PortResult ecuPort,
-                                                                  UpdateOperationCallbacks callbacks,
-                                                                  ConnectivityContext connectivityContext,
-                                                                  @Nullable String firmwareSrecFile,
-                                                                  @Nullable BinaryProtocol bp,
-                                                                  @Nullable FirmwareSelection selection) {
-        return bltUpdateFirmwareWithSuspendedScanner(parent, ecuPort, callbacks, connectivityContext,
-            firmwareSrecFile, bp, selection, null, null);
     }
 
     /** The caller holds scanner ownership through this reboot-and-flash sequence. */
@@ -544,7 +557,7 @@ public final class FirmwareOperations {
         final List<PortResult> openBltPortsBefore = connectivityContext.getCurrentHardware().getKnownPorts(OpenBlt);
 
         if (expectedSignature != null && selection == null) {
-            callbacks.firmwareUpdateBlocked("A verified firmware selection is required for a no-INI update.");
+            callbacks.firmwareUpdateBlocked("A verified firmware selection is required for this update.");
             return false;
         }
         String selectionSignature = bp == null ? expectedSignature : bp.signature;
@@ -705,6 +718,6 @@ public final class FirmwareOperations {
     }
 
     private static boolean isAutomaticCanPort(String port) {
-        return LinkManager.PCAN.equals(port) || LinkManager.SOCKET_CAN.equals(port);
+        return LinkManager.isAutomaticOpenBltCanPort(port);
     }
 }

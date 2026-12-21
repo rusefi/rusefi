@@ -57,6 +57,12 @@ public class EnumIniField extends IniField {
         return bitSize0;
     }
 
+    public boolean isSingleBitFlag() {
+        return type.isInteger() && bitSize0 == 0
+            && bitPosition >= 0 && bitPosition < getSize() * Byte.SIZE
+            && (enums.size() == 0 || enums.isBitField());
+    }
+
     public EnumKeyValueMap getEnums() {
         return enums;
     }

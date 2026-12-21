@@ -29,6 +29,15 @@ public class StartupCard extends JPanel {
         add(row);
     }
 
+    /** Centers this card on the dialog owner's screen. Call before showing the dialog. */
+    public void installInFullScreen(JDialog dialog) {
+        JPanel content = new JPanel(new GridBagLayout());
+        content.add(this);
+        dialog.setContentPane(content);
+        dialog.setUndecorated(true);
+        dialog.setBounds(dialog.getGraphicsConfiguration().getBounds());
+    }
+
     /** A thin horizontal divider across the content column. */
     public static JComponent divider() {
         JComponent line = new JComponent() {

@@ -1,0 +1,106 @@
+package com.rusefi.io.can;
+
+import com.devexperts.logging.Logging;
+import com.rusefi.core.OsUtil;
+import com.rusefi.io.IoStream;
+import com.rusefi.io.LinkManager;
+import peak.can.MutableInteger;
+import peak.can.basic.*;
+
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.Predicate;
+
+public final class NativeCanPorts {
+    private static final Logging log = Logging.getLogging(NativeCanPorts.class);
+
+    private NativeCanPorts() {
+    }
+
+    public static List<String> listPorts() {
+        if (OsUtil.isLinux()) {
+            return socketPorts(Paths.get("/sys/class/net"), System.getProperty("CAN_DEVICE_NAME"));
+        }
+        try {
+            PCANBasic api = new PCANBasic();
+            if (!api.initializeAPI()) {
+                return Collections.emptyList();
+            }
+            return pcanPorts(channel -> {
+                MutableInteger condition = new MutableInteger(0);
+                return api.GetValue(channel, TPCANParameter.PCAN_CHANNEL_CONDITION, condition, Integer.BYTES)
+                    == TPCANStatus.PCAN_ERROR_OK && condition.getValue() != TPCANParameterValue.PCAN_CHANNEL_UNAVAILABLE.getValue();
+            });
+        } catch (RuntimeException | LinkageError e) {
+            log.debug("PCAN channel enumeration unavailable: " + e);
+            return Collections.singletonList(LinkManager.PCAN);
+        }
+    }
+
+    static List<String> pcanPorts(Predicate<TPCANHandle> present) {
+        List<String> ports = new ArrayList<>();
+        // Keep probing the legacy default even on drivers without channel-condition support.
+        ports.add(LinkManager.PCAN);
+        for (TPCANHandle channel : TPCANHandle.values()) {
+            if (TPCANHandle.isPCANUSBHardware(channel) && channel != PCanHelper.CHANNEL && present.test(channel)) {
+                ports.add(LinkManager.PCAN + ":" + channel.name());
+            }
+        }
+        return ports;
+    }
+
+    static List<String> socketPorts(Path interfaces, String configuredDevice) {
+        List<String> ports = new ArrayList<>();
+        ports.add(LinkManager.SOCKET_CAN);
+        if (configuredDevice != null) {
+            return ports;
+        }
+        try (DirectoryStream<Path> devices = Files.newDirectoryStream(interfaces)) {
+            for (Path device : devices) {
+                String name = device.getFileName().toString();
+                try {
+                    // Linux ARPHRD_CAN is 280. can0 already has the legacy SocketCAN name.
+                    if (!name.equals("can0") && Files.readAllLines(device.resolve("type")).contains("280")) {
+                        ports.add(LinkManager.SOCKET_CAN + ":" + name);
+                    }
+                } catch (IOException ignored) {
+                    // An interface can disappear during enumeration.
+                }
+            }
+        } catch (IOException e) {
+            log.debug("Cannot enumerate SocketCAN interfaces: " + e);
+        }
+        Collections.sort(ports);
+        return ports;
+    }
+
+    public static RawCanPort rawPort(String port) {
+        if (LinkManager.isSocketCan(port)) {
+            return new SocketCanRawPort(socketDevice(port));
+        }
+        if (LinkManager.isPcanPort(port)) {
+            TPCANHandle channel = port.equals(LinkManager.PCAN) ? PCanHelper.CHANNEL :
+                TPCANHandle.valueOf(port.substring(LinkManager.PCAN.length() + 1));
+            return new PCanRawPort(channel);
+        }
+        throw new IllegalArgumentException("Unknown native CAN port " + port);
+    }
+
+    public static IoStream open(String port) {
+        if (LinkManager.isSocketCan(port)) {
+            return SocketCANIoStream.create(socketDevice(port));
+        }
+        return PCanIoStream.createStream(log::info, rawPort(port));
+    }
+
+    static String socketDevice(String port) {
+        return port.equals(LinkManager.SOCKET_CAN) ? SocketCANHelper.deviceName() :
+            port.substring(LinkManager.SOCKET_CAN.length() + 1);
+    }
+}

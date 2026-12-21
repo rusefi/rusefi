@@ -6,6 +6,7 @@ import com.rusefi.core.IniTokenUtil;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -55,7 +56,8 @@ public class IniFileReaderUtil {
      */
     public static RawIniFile read(InputStream in, String msg) {
         List<RawIniFile.Line> lines = new ArrayList<>();
-        BufferedReader reader = new BufferedReader(new InputStreamReader(in));
+        // Generated .ini files are UTF-8; the platform default would change "°" on Windows ANSI locales (#10741)
+        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
 
         try {
             String line;

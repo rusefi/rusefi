@@ -12,7 +12,8 @@ public interface UpdateOperationCallbacks extends StatusConsumer {
         ERASE(25, 45, "erasing"),
         PROGRAM(45, 95, "flashing"),
         CALIBRATION_FINALIZE(95, 99, "finalizing update"),
-        CALIBRATION_RESTORE(95, 99, "migrating tune");
+        CALIBRATION_RESTORE(95, 99, "migrating tune"),
+        RECONNECT(99, 99, "waiting for the ECU to reconnect");
 
         private final int start;
         private final int end;
@@ -24,13 +25,54 @@ public interface UpdateOperationCallbacks extends StatusConsumer {
             this.description = description;
         }
 
-        int map(int percent) {
+        public int map(int percent) {
             int bounded = Math.max(0, Math.min(100, percent));
             return start + (end - start) * bounded / 100;
         }
 
         public String getDescription() {
             return description;
+        }
+    }
+
+    final class FirmwareProgress {
+        private final String stage;
+        private final int percent;
+
+        public FirmwareProgress(String stage, int percent) {
+            this.stage = stage;
+            this.percent = percent;
+        }
+
+        public String stage() {
+            return stage;
+        }
+
+        public int percent() {
+            return percent;
+        }
+
+        public boolean isTerminal() {
+            return "FINISHED".equals(stage) || "WARNING".equals(stage) || "FAILED".equals(stage);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof FirmwareProgress)) {
+                return false;
+            }
+            FirmwareProgress progress = (FirmwareProgress) other;
+            return percent == progress.percent && stage.equals(progress.stage);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * stage.hashCode() + percent;
+        }
+
+        @Override
+        public String toString() {
+            return stage + " " + percent + "%";
         }
     }
 

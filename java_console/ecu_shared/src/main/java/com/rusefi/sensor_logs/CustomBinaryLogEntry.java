@@ -5,6 +5,7 @@ import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.ScalarIniField;
 import com.rusefi.config.FieldType;
 import com.rusefi.core.ISensorHolder;
+import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCategory;
 
 import java.io.DataOutputStream;
@@ -89,6 +90,10 @@ public class CustomBinaryLogEntry implements BinaryLogEntry {
             default:
                 throw new UnsupportedOperationException("type " + getLogType());
         }
+    }
+
+    boolean isValid(OutputChannelSnapshot snapshot) {
+        return snapshot.isRangeValid(field.getOffset(), field.getSize());
     }
 
     public double getValue(byte[] response) {

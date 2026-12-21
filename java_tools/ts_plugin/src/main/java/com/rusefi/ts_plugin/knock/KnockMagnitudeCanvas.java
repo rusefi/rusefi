@@ -56,17 +56,19 @@ public class KnockMagnitudeCanvas {
     }
 
     public void setFrequencyStart(int start) {
-        boolean needSetup = this.yAxisFrequencyStart < 0;
+        boolean changed = this.yAxisFrequencyStart != start;
         this.yAxisFrequencyStart = start;
-        if (needSetup)
+        if (changed) {
             setupFrequencyyAxis();
+        }
     }
 
     public void setFrequencyStep(float step) {
-        boolean needSetup = this.yAxisFrequencyStep < 0;
+        boolean changed = this.yAxisFrequencyStep != step;
         this.yAxisFrequencyStep = step;
-        if (needSetup)
+        if (changed) {
             setupFrequencyyAxis();
+        }
     }
 
     public void setupFrequencyyAxis() {
@@ -80,6 +82,10 @@ public class KnockMagnitudeCanvas {
     /** A copy of the slice currently shown. */
     public float[] getMagnitudes() {
         return magnitudes.clone();
+    }
+
+    public double getFrequencyAtBin(int bin) {
+        return yAxisHz[bin];
     }
 
     public void processValues(float[] values) {

@@ -12,6 +12,7 @@ import com.rusefi.io.UpdateOperationCallbacks;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JPanel;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
@@ -40,6 +41,24 @@ public class AbstractAutoFlashJobAwaitEcuPortTest {
     private static final long GRACE_MS = 5_000;
 
     private final FakePortScanner scanner = new FakePortScanner();
+
+    @Test
+    void remoteOpenBltJobDoesNotSwitchToAReplacementConnection() {
+        LinkManager link = mock(LinkManager.class);
+        BinaryProtocol original = mock(BinaryProtocol.class);
+        when(link.getBinaryProtocol()).thenReturn(mock(BinaryProtocol.class));
+        UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+        Runnable completion = mock(Runnable.class);
+        OpenBltAutoJob job = new OpenBltAutoJob(new PortResult("COM_OLD", SerialPortType.EcuWithOpenblt),
+            new JPanel(), new ConnectivityContext(scanner), link, null,
+            com.rusefi.maintenance.CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION, null, original);
+
+        job.doJob(callbacks, completion);
+
+        verify(callbacks).firmwareUpdateBlocked("The ECU connection changed before the update. Start a new support session.");
+        verify(callbacks, never()).firmwareHandoffStarted();
+        verify(completion).run();
+    }
     private final AbstractAutoFlashJob job = new AbstractAutoFlashJob(
         "test", new PortResult("COM_OLD", SerialPortType.Ecu), null,
         new ConnectivityContext(scanner), null) {

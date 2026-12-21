@@ -25,6 +25,20 @@ class FirmwareBranchSwitchPanelTest {
     }
 
     @Test
+    void kansasChooserOffersOnlyStableLimaWithNoReturnWarning() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            List<String> branches = new ArrayList<>();
+            FirmwareBranchSwitchPanel panel = new FirmwareBranchSwitchPanel("Kansas", branches::add, () -> {});
+            assertEquals(2, buttons(panel).stream().filter(button -> !button.getText().isEmpty()).count());
+            assertTrue(warning(panel).getText().contains("cannot return to Kansas"));
+            assertTrue(buttons(panel).stream().anyMatch(button -> "Upgrade to Lima (stable)".equals(button.getText())));
+            panel.clickLimaForTests();
+            panel.clickDevelopmentForTests();
+            assertEquals(List.of("lts-26lima"), branches);
+        });
+    }
+
+    @Test
     void branchChoicesShareOneRow() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             FirmwareBranchSwitchPanel panel = new FirmwareBranchSwitchPanel("Lima", ignored -> {}, () -> {});

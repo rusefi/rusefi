@@ -20,8 +20,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -215,7 +217,7 @@ class SensorLoggerTest {
         assertEquals(2.35, logger.getLastRecordingSeconds(), 1e-9);
     }
 
-    /** A profile only decides which fields go into the file; the rows still match the header. */
+    /** Partial snapshots must cover all recorded fields and belong to this recording. */
     @Test
     void profileRecordsOnlyItsSignals() throws Exception {
         BinaryProtocol protocol = mock(BinaryProtocol.class);
@@ -234,19 +236,31 @@ class SensorLoggerTest {
         profile.add("coolant");
         SensorLogger logger = new SensorLogger(() -> protocol);
         Path file = tempDir.resolve("profile.mlg");
+        SensorCentral sensorCentral = SensorCentral.getInstance();
+        // SensorCentral is shared by the whole test JVM: other subscribers, such as ConnectionStatusLogic, stay registered.
+        Set<String> otherDemand = new HashSet<>(sensorCentral.getOutputChannelDemand().getChannels());
+        Set<String> recordingDemand = new HashSet<>(otherDemand);
+        recordingDemand.add("rpmvalue");
+        recordingDemand.add("coolant");
         try {
             assertTrue(logger.start(file.toFile(), null, profile));
-            SensorCentral sensorCentral = SensorCentral.getInstance();
             long generation = sensorCentral.getOutputChannelDemand().getGeneration();
-            assertTrue(sensorCentral.getOutputChannelDemand().isFull(), "the ECU is read the same way");
+            assertFalse(sensorCentral.getOutputChannelDemand().isFull());
+            assertEquals(recordingDemand, sensorCentral.getOutputChannelDemand().getChannels());
             byte[] response = {0, -24, 3, 85, 0, 100, 0};
             BitSet valid = new BitSet(response.length - 1);
-            valid.set(0, response.length - 1);
+            valid.set(0, 3);
             sensorCentral.grabSensorValues(new OutputChannelSnapshot(
-                    response, valid, Collections.emptySet(), generation, true), ini, null);
+                    response, valid, Collections.emptySet(), generation, false), ini, null);
+            valid.set(3);
+            sensorCentral.grabSensorValues(new OutputChannelSnapshot(
+                    response, valid, Collections.emptySet(), generation - 1, false), ini, null);
+            sensorCentral.grabSensorValues(new OutputChannelSnapshot(
+                    response, valid, Collections.emptySet(), generation, false), ini, null);
         } finally {
             logger.stop();
         }
+        assertEquals(otherDemand, sensorCentral.getOutputChannelDemand().getChannels());
 
         ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.BIG_ENDIAN);
         assertEquals(3, data.getShort(22));

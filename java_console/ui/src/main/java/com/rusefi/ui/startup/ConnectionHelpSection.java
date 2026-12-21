@@ -1,6 +1,8 @@
 package com.rusefi.ui.startup;
 
 import javax.swing.*;
+import com.rusefi.ui.widgets.FullTextWidth;
+
 import java.awt.*;
 import java.awt.geom.Path2D;
 import java.util.List;
@@ -36,8 +38,9 @@ public class ConnectionHelpSection extends JPanel {
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
         header.add(toggle, BorderLayout.CENTER);
-        JPanel toolRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel toolRow = new JPanel(new ToolRowLayout());
         toolRow.setOpaque(false);
+        toolRow.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
         for (Component tool : tools) {
             toolRow.add(tool);
         }
@@ -93,6 +96,63 @@ public class ConnectionHelpSection extends JPanel {
             g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
         } finally {
             g2.dispose();
+        }
+    }
+
+    /**
+     * Right-aligned row, vertically centred, each tool as wide as its whole label needs at the
+     * display scale, so a label such as "Open Quick Assist" is never shortened to "Open Quick Ass...".
+     */
+    static class ToolRowLayout implements LayoutManager {
+        private static final int GAP = 8;
+
+        @Override
+        public void addLayoutComponent(String name, Component comp) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component comp) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            int width = 0;
+            int height = 0;
+            int count = 0;
+            for (Component c : parent.getComponents()) {
+                if (c.isVisible()) {
+                    width += FullTextWidth.preferredWidth(c);
+                    height = Math.max(height, c.getPreferredSize().height);
+                    count++;
+                }
+            }
+            Insets insets = parent.getInsets();
+            return new Dimension(width + Math.max(0, count - 1) * GAP + insets.left + insets.right,
+                height + insets.top + insets.bottom);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            return preferredLayoutSize(parent);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+            Insets insets = parent.getInsets();
+            int x = parent.getWidth() - insets.right;
+            int innerHeight = parent.getHeight() - insets.top - insets.bottom;
+            Component[] tools = parent.getComponents();
+            for (int i = tools.length - 1; i >= 0; i--) {
+                Component c = tools[i];
+                if (!c.isVisible()) {
+                    continue;
+                }
+                int width = FullTextWidth.preferredWidth(c);
+                int height = Math.min(innerHeight, c.getPreferredSize().height);
+                x -= width;
+                c.setBounds(x, insets.top + (innerHeight - height) / 2, width, height);
+                x -= GAP;
+            }
         }
     }
 

@@ -45,8 +45,15 @@ public class IniFileReader {
                 veAnalyzeMaps,
                 lambdaTargetTables,
                 veAnalyzeFilters,
+                veAnalyzeOptions,
+                new WueAnalyzeModel(wueAnalyzeMaps, wueLambdaTargetTables, wueAnalyzeFilters, wueAnalyzeOptions, wuePercentOffset),
                 eventTriggers,
-                requiresPowerCycle);
+                requiresPowerCycle,
+                maintainedPcVariableExpressions,
+                maintainedConstantExpressions,
+                pcVariableDefaults,
+                pcScalarVariables,
+                pcVariableNames);
     }
     private static final Logging log = Logging.getLogging(IniFileReader.class);
     public static final String RUSEFI_INI_PREFIX = "rusefi";
@@ -61,6 +68,12 @@ public class IniFileReader {
     private final Map<String, List<String>> defines = new TreeMap<>();
     /** [ConstantsExtensions] {@code requiresPowerCycle = name}: settings applied only after a restart. */
     private final List<String> requiresPowerCycle = new ArrayList<>();
+    private final Map<String, String> maintainedPcVariableExpressions = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    /** [tag:maintained_ecu_constant] */
+    private final Map<String, String> maintainedConstantExpressions = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private final Map<String, Double> pcVariableDefaults = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private final Set<String> pcScalarVariables = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    private final Set<String> pcVariableNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
     private String dialogId;
     private String dialogUiName;
@@ -92,6 +105,7 @@ public class IniFileReader {
     private boolean isOutputChannelsSection;
     private boolean isDatalogSection;
     private boolean isPcVariablesSection;
+    private boolean isConstantsExtensionsSection;
     private final IniFileMetaInfo metaInfo;
     private final String iniFilePath;
 
@@ -129,6 +143,14 @@ public class IniFileReader {
     private final List<VeAnalyzeMap> veAnalyzeMaps = new ArrayList<>();
     private final List<String> lambdaTargetTables = new ArrayList<>();
     private final List<VeAnalyzeFilter> veAnalyzeFilters = new ArrayList<>();
+    private final List<String> veAnalyzeOptions = new ArrayList<>();
+
+    private boolean isWueAnalyzeSection = false;
+    private final List<WueAnalyzeMap> wueAnalyzeMaps = new ArrayList<>();
+    private final List<String> wueLambdaTargetTables = new ArrayList<>();
+    private final List<VeAnalyzeFilter> wueAnalyzeFilters = new ArrayList<>();
+    private final List<String> wueAnalyzeOptions = new ArrayList<>();
+    private double wuePercentOffset;
 
     private boolean isEventTriggersSection = false;
     private final List<EventTriggerModel> eventTriggers = new ArrayList<>();
@@ -245,6 +267,7 @@ public class IniFileReader {
                 isOutputChannelsSection = first.equals("[OutputChannels]");
                 isDatalogSection = first.equalsIgnoreCase("[Datalog]");
                 isPcVariablesSection = first.equalsIgnoreCase("[PcVariables]");
+                isConstantsExtensionsSection = first.equalsIgnoreCase("[ConstantsExtensions]");
                 isGaugeConfigurationsSection = first.equalsIgnoreCase("[GaugeConfigurations]");
                 isTableEditorSection = first.equalsIgnoreCase("[TableEditor]");
                 isCurveEditorSection = first.equalsIgnoreCase("[CurveEditor]");
@@ -252,6 +275,7 @@ public class IniFileReader {
                 isControllerCommandsSection = first.equalsIgnoreCase("[ControllerCommands]");
                 isFrontPageSection = first.equalsIgnoreCase("[FrontPage]");
                 isVeAnalyzeSection = first.equalsIgnoreCase("[VeAnalyze]");
+                isWueAnalyzeSection = first.equalsIgnoreCase("[WueAnalyze]");
                 isEventTriggersSection = first.equalsIgnoreCase("[EventTriggers]");
 
                 if (wasGaugeSection && !isGaugeConfigurationsSection) {
@@ -286,6 +310,9 @@ public class IniFileReader {
             } else if (isPcVariablesSection) {
                 handlePcVariableDefinition(list, line);
                 return;
+            } else if (isConstantsExtensionsSection) {
+                handleConstantExtension(list);
+                return;
             } else if (isGaugeConfigurationsSection) {
                 handleGaugeConfiguration(list);
                 return;
@@ -302,7 +329,10 @@ public class IniFileReader {
                 handleFrontPage(list);
                 return;
             } else if (isVeAnalyzeSection) {
-                handleVeAnalyze(list);
+                handleVeAnalyze(list, rawText);
+                return;
+            } else if (isWueAnalyzeSection) {
+                handleWueAnalyze(list, rawText);
                 return;
             } else if (isEventTriggersSection) {
                 handleEventTrigger(list);
@@ -449,13 +479,21 @@ public class IniFileReader {
 
     /**
      * Parse [PcVariables] section fields. These are TunerStudio-local variables (no ECU offset).
-     * We only handle 'bits' and 'array' types for now
      */
     private void handlePcVariableDefinition(LinkedList<String> list, RawIniFile.Line line) {
         if (list.size() < 4)
             return;
         if (FIELD_TYPE_ARRAY.equals(list.get(1))) {
             handlePcVariableArray(list);
+            return;
+        }
+        if (FIELD_TYPE_SCALAR.equals(list.get(1))) {
+            if (isNumeric(list.get(3))) {
+                // The legacy offset-bearing form is not a [PcVariables] scalar declaration.
+                return;
+            }
+            // PC scalars can be used in expressions but have no address in an ECU configuration image.
+            pcScalarVariables.add(list.getFirst());
             return;
         }
         if (!FIELD_TYPE_BITS.equals(list.get(1)))
@@ -480,6 +518,7 @@ public class IniFileReader {
 
         // Store in secondary fields so they're findable via findIniField() but don't conflict with real config fields
         secondaryIniFields.put(field.getName(), field);
+        pcVariableNames.add(field.getName());
     }
 
     /**
@@ -490,6 +529,20 @@ public class IniFileReader {
         // same layout as a [Constants] array, without the offset
         LinkedList<String> withOffset = new LinkedList<>(list);
         withOffset.add(3, "0");
+        // A spaced dimension such as [ 16] can span several lexer tokens.
+        int dimension = 4;
+        if (withOffset.get(dimension).startsWith("[")) {
+            int end = dimension;
+            while (end < withOffset.size() && !withOffset.get(end).endsWith("]")) {
+                end++;
+            }
+            if (end > dimension && end < withOffset.size()) {
+                List<String> tokens = withOffset.subList(dimension, end + 1);
+                String joined = String.join("", tokens);
+                tokens.clear();
+                withOffset.add(dimension, joined);
+            }
+        }
         PcVariableArrayIniField field;
         try {
             field = new PcVariableArrayIniField((ArrayIniField) ArrayIniField.parse(withOffset));
@@ -499,11 +552,53 @@ public class IniFileReader {
         }
         // same place as 'bits' PC variables: findable via findIniField() without mixing with config fields
         secondaryIniFields.put(field.getName(), field);
+        pcVariableNames.add(field.getName());
+    }
+
+    /** Parse PC scalar defaults/expressions and preserve existing PC array defaults. */
+    private void handleConstantExtension(LinkedList<String> list) {
+        if ("requiresPowerCycle".equalsIgnoreCase(list.getFirst())) {
+            if (list.size() >= 2) {
+                requiresPowerCycle.add(list.get(1));
+            }
+            return;
+        }
+        if (list.size() < 3) {
+            return;
+        }
+        String name = list.get(1);
+        if (!pcScalarVariables.contains(name)) {
+            if ("maintainConstantValue".equalsIgnoreCase(list.getFirst())) {
+                if (!(secondaryIniFields.get(name) instanceof PcVariableArrayIniField)) {
+                    maintainedConstantExpressions.put(name, list.get(2));
+                }
+                return;
+            }
+            handleDefaultValue(list);
+            return;
+        }
+        if ("defaultValue".equalsIgnoreCase(list.getFirst())) {
+            try {
+                pcVariableDefaults.put(name, Double.parseDouble(list.get(2)));
+            } catch (NumberFormatException e) {
+                log.warn("Skipping PC scalar defaultValue " + list + ": " + e);
+            }
+        } else if ("maintainConstantValue".equalsIgnoreCase(list.getFirst())) {
+            maintainedPcVariableExpressions.put(name, list.get(2));
+        }
+    }
+
+    private static boolean isNumeric(String value) {
+        try {
+            Double.parseDouble(value);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     /**
-     * [ConstantsExtensions] format: defaultValue = name, value value value
-     * Only the values of PC variable arrays are used.
+     * [ConstantsExtensions] defaultValue = name, value value value.
      */
     private void handleDefaultValue(LinkedList<String> list) {
         if (list.size() < 3) {
@@ -580,7 +675,14 @@ public class IniFileReader {
         list.removeFirst(); // "commandButton"
         String uiName = list.removeFirst();
         String command = list.removeFirst();
-        DialogModel.Command cmd = new DialogModel.Command(uiName, command);
+        String enableExpression = null;
+        for (String token : list) {
+            if (PanelModel.isExpression(token)) {
+                enableExpression = token;
+                break;
+            }
+        }
+        DialogModel.Command cmd = new DialogModel.Command(uiName, command, enableExpression);
         commandsOfCurrentDialog.add(cmd);
         orderedEntriesOfCurrentDialog.add(new DialogModel.DialogEntry(DialogModel.DialogEntry.Kind.COMMAND, cmd));
     }
@@ -1028,7 +1130,7 @@ public class IniFileReader {
         }
     }
 
-    private void handleVeAnalyze(LinkedList<String> list) {
+    private void handleVeAnalyze(LinkedList<String> list, String rawText) {
         if (list.size() < 2) {
             return;
         }
@@ -1037,28 +1139,109 @@ public class IniFileReader {
             if (list.size() >= 6) {
                 veAnalyzeMaps.add(new VeAnalyzeMap(list.get(1), list.get(2), list.get(3), list.get(4), list.get(5)));
             }
-        } else if (key.equalsIgnoreCase("lambdaTargetTables")) {
-            for (int i = 1; i < list.size(); i++) {
+        } else {
+            handleAnalyzeCommonLine(list, rawText, lambdaTargetTables, veAnalyzeFilters, veAnalyzeOptions);
+        }
+    }
+
+    private void handleWueAnalyze(LinkedList<String> list, String rawText) {
+        if (list.size() < 2) {
+            return;
+        }
+        String key = list.get(0);
+        if (key.equalsIgnoreCase("wueAnalyzeMap")) {
+            if (list.size() >= 9) {
+                wueAnalyzeMaps.add(new WueAnalyzeMap(list.get(1), list.get(2), list.get(3), list.get(4),
+                        list.get(5), list.get(6), list.get(7), list.get(8)));
+            }
+        } else if (key.equalsIgnoreCase("wuePercentOffset")) {
+            wuePercentOffset = Double.parseDouble(list.get(1));
+        } else {
+            handleAnalyzeCommonLine(list, rawText, wueLambdaTargetTables, wueAnalyzeFilters, wueAnalyzeOptions);
+        }
+    }
+
+    /** Lines shared by [VeAnalyze] and [WueAnalyze]: lambdaTargetTables, filter and option. */
+    private static void handleAnalyzeCommonLine(LinkedList<String> list, String rawText, List<String> lambdaTargetTables,
+                                                List<VeAnalyzeFilter> filters, List<String> options) {
+        String key = list.get(0);
+        if (key.equalsIgnoreCase("lambdaTargetTables")) {
+            for (int i = 1; i < list.size() && !list.get(i).startsWith(";"); i++) {
                 lambdaTargetTables.add(list.get(i));
             }
+        } else if (key.equalsIgnoreCase("option")) {
+            options.add(list.get(1));
         } else if (key.equalsIgnoreCase("filter")) {
-            if (list.size() >= 6) {
-                String name = list.get(1);
-                String displayName = list.get(2);
-                String outputChannel = list.get(3);
-                String operator = list.get(4);
-                double defaultValue = Double.parseDouble(list.get(5));
-
-                boolean userAdjustable = false;
-                for (int i = 6; i < list.size(); i++) {
-                    if (list.get(i).equalsIgnoreCase("true")) {
-                        userAdjustable = true;
-                        break;
-                    }
-                }
-                veAnalyzeFilters.add(new VeAnalyzeFilter(name, displayName, outputChannel, operator, defaultValue, userAdjustable));
+            VeAnalyzeFilter filter = parseAnalyzeFilter(rawText);
+            if (filter != null) {
+                filters.add(filter);
             }
         }
+    }
+
+    /**
+     * Filter lines are parsed from the raw text: the shared tokenizer treats '=' as a separator, which would
+     * drop the '=' comparison operator. Commas between channel, operator and value are optional in real files.
+     */
+    @Nullable
+    static VeAnalyzeFilter parseAnalyzeFilter(String rawText) {
+        int assignment = rawText.indexOf('=');
+        if (assignment < 0) {
+            return null;
+        }
+        // name, optional quoted display name, then bare words separated by commas and/or whitespace
+        List<String> words = new ArrayList<>();
+        String displayName = null;
+        StringBuilder sb = new StringBuilder();
+        boolean inQuote = false;
+        String value = rawText.substring(assignment + 1);
+        for (int i = 0; i <= value.length(); i++) {
+            char c = i < value.length() ? value.charAt(i) : ';';
+            if (inQuote) {
+                if (c == '"' || i == value.length()) {
+                    inQuote = false;
+                    displayName = sb.toString();
+                    sb.setLength(0);
+                } else {
+                    sb.append(c);
+                }
+                continue;
+            }
+            if (c == '"') {
+                inQuote = true;
+            } else if (c == ',' || c == ';' || Character.isWhitespace(c)) {
+                if (sb.length() > 0) {
+                    words.add(sb.toString());
+                    sb.setLength(0);
+                }
+                if (c == ';') {
+                    // inline comment
+                    break;
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        if (words.isEmpty()) {
+            return null;
+        }
+        String name = words.get(0);
+        if (displayName == null && words.size() == 1) {
+            return VeAnalyzeFilter.standard(name);
+        }
+        if (displayName == null || words.size() < 4) {
+            log.warn("Unexpected analyze filter: " + rawText);
+            return null;
+        }
+        double defaultValue;
+        try {
+            defaultValue = Double.parseDouble(words.get(3));
+        } catch (NumberFormatException e) {
+            log.warn("Unexpected analyze filter value: " + rawText);
+            return null;
+        }
+        boolean userAdjustable = words.size() > 4 && words.get(4).equalsIgnoreCase("true");
+        return new VeAnalyzeFilter(name, displayName, words.get(1), words.get(2), defaultValue, userAdjustable);
     }
 
     private void handleEventTrigger(LinkedList<String> list) {

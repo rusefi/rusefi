@@ -3,10 +3,10 @@ package com.rusefi.ui.laf;
 import javax.swing.*;
 import javax.swing.border.AbstractBorder;
 import java.awt.*;
-import java.awt.event.AWTEventListener;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.lang.ref.WeakReference;
 
 /**
  * A titled group inside a Tuning dialog: a rounded outline with the bold title inside its top
@@ -15,80 +15,187 @@ import java.awt.event.MouseEvent;
  */
 public class GradientTitleBorder extends AbstractBorder {
     private static final int ARC = 10;
-    private static final int TITLE_HEIGHT = 24;
-    private static final int PADDING = 8;
-    private static final int VERTICAL_MARGIN = 3;
+    public static final int TITLE_HEIGHT = 24;
+    public static final int PADDING = 8;
+    /** Space kept above and below the outline. */
+    public static final int VERTICAL_MARGIN = 3;
     private final String title;
     private boolean mouseOver = false;
+    private String linkText;
+    private Component linkGroup;
+    /** [tag:panel_header] A row of the group's own laid out on the title line, right of the title. */
+    private Component titleLine;
 
     public GradientTitleBorder(String title) {
         this.title = title;
     }
 
-    public static void installBorder(String uiName, JPanel panelWidget) {
-        GradientTitleBorder border = new GradientTitleBorder(uiName);
-        panelWidget.setBorder(border);
-        border.installMouseListener(panelWidget);
-    }
-
     /**
-     * Keeps the outline highlighted while the pointer is anywhere inside the group, including over
-     * its fields. Moving onto a child sends the group a mouseExited, so the group's own events alone
-     * would make the outline flicker; while highlighted, a toolkit-wide listener watches every mouse
-     * event and turns the highlight off once the pointer is outside the group's bounds.
+     * A link at the right end of the title line, such as "Fuel guide ↗" for a group whose INI text
+     * line is only a URL. The border paints it; clicks and the hand cursor come from {@code group}.
      */
-    public void installMouseListener(Component c) {
-        AWTEventListener watcher = new AWTEventListener() {
+    public void setLink(JComponent group, String text, String tooltip, Runnable open) {
+        linkText = text;
+        linkGroup = group;
+        MouseAdapter mouse = new MouseAdapter() {
             @Override
-            public void eventDispatched(AWTEvent event) {
-                if (!(event instanceof MouseEvent)) {
-                    return;
-                }
-                MouseEvent e = (MouseEvent) event;
-                Component source = e.getComponent();
-                boolean inside = source != null && c.isShowing() && source.isShowing()
-                    && c.contains(SwingUtilities.convertPoint(source, e.getPoint(), c));
-                if (!inside) {
-                    setMouseOver(c, false, this);
-                }
-            }
-        };
-        c.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                setMouseOver(c, true, watcher);
+            public void mouseMoved(MouseEvent e) {
+                boolean over = isOverLink(e.getPoint());
+                group.setCursor(over ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : null);
+                group.setToolTipText(over ? tooltip : null);
             }
 
             @Override
             public void mouseExited(MouseEvent e) {
-                if (!c.contains(e.getPoint())) {
-                    setMouseOver(c, false, watcher);
+                group.setCursor(null);
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (isOverLink(e.getPoint())) {
+                    open.run();
                 }
             }
-        });
+        };
+        group.addMouseListener(mouse);
+        group.addMouseMotionListener(mouse);
+        group.repaint();
+    }
+
+    /**
+     * [tag:panel_header] Lets {@code row}, the group's first child, share the title line: the
+     * border keeps no room of its own above the group's content and centres the title on the row.
+     * The row must leave the title's width free at its left; see {@link #titleWidth}.
+     */
+    public void setTitleLine(Component row) {
+        titleLine = row;
+    }
+
+    /** From the group's left edge to the end of the title. */
+    public int titleWidth(Component c) {
+        Font base = c.getFont() != null ? c.getFont() : UIManager.getFont("Label.font");
+        return PADDING + 2 + c.getFontMetrics(base.deriveFont(Font.BOLD)).stringWidth(title);
+    }
+
+    public String getLinkText() {
+        return linkText;
+    }
+
+    /** True when {@code point}, in the group's coordinates, is on the painted link. */
+    public boolean isOverLink(Point point) {
+        Rectangle link = linkGroup == null ? null : linkBounds(linkGroup, 0, 0, linkGroup.getWidth());
+        return link != null && link.contains(point);
+    }
+
+    /** Where the link sits at the right end of the title line, or null without a link. */
+    private Rectangle linkBounds(Component c, int x, int y, int width) {
+        if (linkText == null || c.getFont() == null) {
+            return null;
+        }
+        int linkWidth = c.getFontMetrics(c.getFont()).stringWidth(linkText);
+        return new Rectangle(x + width - PADDING - 4 - linkWidth, y + VERTICAL_MARGIN, linkWidth + 4, TITLE_HEIGHT);
+    }
+
+    public static GradientTitleBorder installBorder(String uiName, JPanel panelWidget) {
+        GradientTitleBorder border = new GradientTitleBorder(uiName);
+        panelWidget.setBorder(border);
+        border.installMouseListener(panelWidget);
+        return border;
+    }
+
+    /**
+     * Lights the outline of the innermost hover group under the pointer, and only that one.
+     * The group is worked out from where each mouse event says the pointer is, not from the
+     * group's own enter / exit events: a quick move skips a group's thin margin and lands straight
+     * on one of its fields, so the group itself may never see mouseEntered.
+     */
+    public void installMouseListener(Component c) {
+        hoverGroup = c;
+        installHoverTracker();
         c.addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !c.isShowing()) {
-                setMouseOver(c, false, watcher);
+                setMouseOver(false);
             }
         });
     }
 
-    private void setMouseOver(Component c, boolean over, AWTEventListener watcher) {
+    /** The group whose outline this border lights under the mouse, or null for a plain border. */
+    private Component hoverGroup;
+    /** The one border lit right now; weak so a closed dialog is not kept alive. */
+    private static WeakReference<GradientTitleBorder> lit = new WeakReference<>(null);
+    private static boolean trackerInstalled;
+
+    private static void installHoverTracker() {
+        if (trackerInstalled) {
+            return;
+        }
+        trackerInstalled = true;
+        Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+            if (event instanceof MouseEvent) {
+                light(groupUnderPointer((MouseEvent) event));
+            }
+        }, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
+    }
+
+    /**
+     * The innermost hover group under the pointer, or null when the pointer is over none or has
+     * left the window. During a drag Swing keeps sending events to the pressed component, so the
+     * pointer is looked up from the top of its hierarchy rather than taken as the event's source.
+     */
+    static GradientTitleBorder groupUnderPointer(MouseEvent e) {
+        Component source = e.getComponent();
+        if (source == null || e.getID() == MouseEvent.MOUSE_EXITED && source instanceof Window) {
+            return null;
+        }
+        Component root = source;
+        while (root.getParent() != null && !(root instanceof Window)) {
+            root = root.getParent();
+        }
+        Point p = SwingUtilities.convertPoint(source, e.getPoint(), root);
+        Component under = SwingUtilities.getDeepestComponentAt(root, p.x, p.y);
+        for (Component c = under; c != null; c = c.getParent()) {
+            if (c instanceof JComponent && ((JComponent) c).getBorder() instanceof GradientTitleBorder) {
+                GradientTitleBorder border = (GradientTitleBorder) ((JComponent) c).getBorder();
+                if (border.hoverGroup == c) {
+                    return border;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void light(GradientTitleBorder border) {
+        GradientTitleBorder previous = lit.get();
+        if (previous == border) {
+            return;
+        }
+        if (previous != null) {
+            previous.setMouseOver(false);
+        }
+        lit = new WeakReference<>(border);
+        if (border != null) {
+            border.setMouseOver(true);
+        }
+    }
+
+    private void setMouseOver(boolean over) {
         if (mouseOver == over) {
             return;
         }
         mouseOver = over;
-        Toolkit toolkit = Toolkit.getDefaultToolkit();
-        if (over) {
-            toolkit.addAWTEventListener(watcher, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
-        } else {
-            toolkit.removeAWTEventListener(watcher);
+        if (!over && lit.get() == this) {
+            lit = new WeakReference<>(null);
         }
-        c.repaint();
+        hoverGroup.repaint();
     }
 
     public String getTitle() {
         return title;
+    }
+
+    /** True while the outline is drawn in the hover colour. */
+    boolean isHighlightedForTests() {
+        return mouseOver;
     }
 
     private static Color color(String key, Color fallback) {
@@ -111,7 +218,16 @@ public class GradientTitleBorder extends AbstractBorder {
             g2.setFont(base.deriveFont(Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
             g2.setColor(color("Console.Tuning.section.title", color("Label.foreground", Color.DARK_GRAY)));
-            g2.drawString(title, x + PADDING + 2, y + VERTICAL_MARGIN + (TITLE_HEIGHT - fm.getHeight()) / 2 + fm.getAscent() + 1);
+            int lineHeight = titleLine != null && titleLine.getHeight() > 0 ? titleLine.getHeight() : TITLE_HEIGHT;
+            int baseline = y + VERTICAL_MARGIN + (lineHeight - fm.getHeight()) / 2 + fm.getAscent() + 1;
+            g2.drawString(title, x + PADDING + 2, baseline);
+
+            Rectangle link = linkBounds(c, x, y, width);
+            if (link != null) {
+                g2.setFont(base);
+                g2.setColor(color("Console.Link.foreground", Color.BLUE));
+                g2.drawString(linkText, link.x + 2, baseline);
+            }
         } finally {
             g2.dispose();
         }
@@ -124,7 +240,8 @@ public class GradientTitleBorder extends AbstractBorder {
 
     @Override
     public Insets getBorderInsets(Component c, Insets insets) {
-        insets.set(TITLE_HEIGHT + VERTICAL_MARGIN, PADDING, PADDING - 2 + VERTICAL_MARGIN, PADDING);
+        int top = titleLine != null ? VERTICAL_MARGIN : TITLE_HEIGHT + VERTICAL_MARGIN;
+        insets.set(top, PADDING, PADDING - 2 + VERTICAL_MARGIN, PADDING);
         return insets;
     }
 }

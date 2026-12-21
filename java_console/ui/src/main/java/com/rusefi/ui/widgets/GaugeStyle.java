@@ -65,6 +65,9 @@ public final class GaugeStyle {
         // detached gauge windows without transparency, and their close box
         m.put("detached.background", 0xFFF3F4F6);
         m.put("detached.close", 0xFFFF0000);
+        // Tuning gauge strip: drop line, width dividers and height grip; deeper than progressStrong so a
+        // thin line still shows on a light card
+        m.put("strip.handle", 0xFFB07800);
         // gauge options button under the mouse
         m.put("hover", 0x18000000);
         FALLBACKS = Collections.unmodifiableMap(m);
@@ -114,6 +117,7 @@ public final class GaugeStyle {
     public static Color graphAreaTop() { return color("graph.areaTop"); }
     public static Color graphAreaBottom() { return color("graph.areaBottom"); }
     public static Color editAccent() { return color("edit.accent"); }
+    public static Color stripHandle() { return color("strip.handle"); }
     public static Color editOutline() { return color("edit.outline"); }
     public static Color editClose() { return color("edit.close"); }
     public static Color editGrid() { return color("edit.grid"); }

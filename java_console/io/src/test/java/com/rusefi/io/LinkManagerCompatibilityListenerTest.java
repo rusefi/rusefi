@@ -1,5 +1,6 @@
 package com.rusefi.io;
 
+import com.rusefi.binaryprotocol.RemoteSupportOutputBatch;
 import com.rusefi.core.RusEfiSignature;
 import com.rusefi.core.SignatureHelper;
 import com.rusefi.core.io.UnsupportedEcuInfo;
@@ -13,11 +14,16 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class LinkManagerCompatibilityListenerTest {
     @Test
     public void canTransportsCanReconnectWithoutAppearingAsSerialPorts() {
+        for (String port : java.util.Arrays.asList("PCAN:PCAN_USBBUS2", "SocketCAN:can1")) {
+            assertTrue(LinkManager.isCanPort(port));
+            assertTrue(LinkManager.isPortAvailableForReconnect(port, Collections.emptySet()));
+        }
         assertTrue(LinkManager.isCanPort("SLCAN:COM7"));
         assertTrue(LinkManager.isSpecialNotSerial("SLCAN:COM7"));
         assertTrue(LinkManager.isPortAvailableForReconnect("SLCAN:COM7", Collections.emptySet()));
@@ -111,6 +117,30 @@ public class LinkManagerCompatibilityListenerTest {
         linkManager.onIniResolutionStarted("COM_TEST");
 
         assertEquals(java.util.Collections.singletonList("started:COM_TEST"), events);
+        linkManager.close();
+    }
+
+    @Test
+    public void remoteTextBatchRequiresExplicitNegotiation() {
+        LinkManager linkManager = new LinkManager();
+        assertFalse(linkManager.canBatchRemoteOutputText());
+        assertThrows(OwnerMutationGate.MutationBlockedException.class,
+            () -> linkManager.enterBinaryCommandForDispatch(null, RemoteSupportOutputBatch.TEXT_COMMAND));
+
+        linkManager.setRemoteSupportOperator(1234, () -> false);
+        assertFalse(linkManager.canBatchRemoteOutputText(),
+            "the backward-compatible operator setter must fail closed");
+        assertThrows(OwnerMutationGate.MutationBlockedException.class,
+            () -> linkManager.enterBinaryCommandForDispatch(null, RemoteSupportOutputBatch.TEXT_COMMAND));
+
+        linkManager.setRemoteSupportOperator(1234, () -> false, () -> true, () -> true);
+        assertTrue(linkManager.canBatchRemoteOutputText());
+        try (OwnerMutationGate.Permit ignored =
+                 linkManager.enterBinaryCommandForDispatch(null, RemoteSupportOutputBatch.TEXT_COMMAND)) {
+            assertTrue(linkManager.isRemoteSupportOperator());
+        }
+        linkManager.setRemoteSupportOperator(1234, () -> false, () -> true, () -> false);
+        assertFalse(linkManager.canBatchRemoteOutputText());
         linkManager.close();
     }
 }

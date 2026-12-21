@@ -10,10 +10,16 @@ import java.awt.*;
  * <p>
  * The component marked with {@link #WRAP_AFTER} (the label) ends the first line; the spacer
  * right after it is dropped from the wrapped layout.
+ * <p>
+ * [tag:setting_row_squeeze] Before wrapping, a drop-down editor gives up to
+ * {@link #SQUEEZE_SHARE} of its width, so rows with a button after the editor, such as a pin and
+ * its Pinout button, stay on one line beside rows without one and their editors line up.
  */
 final class SettingRowLayout implements LayoutManager2 {
     static final String WRAP_AFTER = "SettingRowLayout.wrapAfter";
     private static final int LINE_GAP = 2;
+    /** The share of its preferred width a drop-down may lose before the row wraps. */
+    static final double SQUEEZE_SHARE = 0.4;
 
     private final Container target;
     private final BoxLayout line;
@@ -41,7 +47,36 @@ final class SettingRowLayout implements LayoutManager2 {
 
     private boolean wraps() {
         return target.getWidth() > 0 && splitIndex() >= 0
-            && target.getWidth() < line.preferredLayoutSize(target).width;
+            && target.getWidth() < line.preferredLayoutSize(target).width - squeezable();
+    }
+
+    /** The editor after the label: the first shown component past the spacer. */
+    private Component editor() {
+        int split = splitIndex();
+        if (split < 0) {
+            return null;
+        }
+        for (int i = split + 1; i < target.getComponentCount(); i++) {
+            Component c = target.getComponent(i);
+            if (c.isVisible() && !(c instanceof Box.Filler)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /** How much narrower than its preferred width the editor may get on one line. */
+    private int squeezable() {
+        Component editor = editor();
+        if (!(editor instanceof JComboBox)) {
+            return 0;
+        }
+        return (int) (editor.getPreferredSize().width * SQUEEZE_SHARE);
+    }
+
+    /** Narrower than the one-line layout, but not narrow enough to wrap. */
+    private boolean squeezed() {
+        return target.getWidth() > 0 && !wraps() && target.getWidth() < line.preferredLayoutSize(target).width;
     }
 
     @Override
@@ -72,6 +107,8 @@ final class SettingRowLayout implements LayoutManager2 {
         int height;
         if (wrapped) {
             height = twoLines(true).height;
+        } else if (squeezed()) {
+            height = squeezedLine();
         } else {
             line.layoutContainer(parent);
             height = line.preferredLayoutSize(parent).height;
@@ -81,6 +118,33 @@ final class SettingRowLayout implements LayoutManager2 {
             reportedHeight = height;
             SwingUtilities.invokeLater(parent::revalidate);
         }
+    }
+
+    /** One line with the editor narrower by what the row lacks; returns the line's height. */
+    private int squeezedLine() {
+        Insets insets = target.getInsets();
+        Component editor = editor();
+        int lacking = line.preferredLayoutSize(target).width - target.getWidth();
+        int height = 0;
+        for (Component c : target.getComponents()) {
+            if (c.isVisible()) {
+                height = Math.max(height, c.getPreferredSize().height);
+            }
+        }
+        // centred in the row's height, as the one-line BoxLayout does
+        int inner = Math.max(height, target.getHeight() - insets.top - insets.bottom);
+        int x = insets.left;
+        for (Component c : target.getComponents()) {
+            Dimension d = c.getPreferredSize();
+            if (!c.isVisible()) {
+                c.setBounds(x, insets.top, 0, 0);
+                continue;
+            }
+            int width = c == editor ? Math.max(0, d.width - lacking) : d.width;
+            c.setBounds(x, insets.top + (inner - d.height) / 2, width, d.height);
+            x += width;
+        }
+        return insets.top + height + insets.bottom;
     }
 
     /** The two-line layout at the row's current width; positions the components when {@code apply}. */
@@ -121,6 +185,20 @@ final class SettingRowLayout implements LayoutManager2 {
         }
         x = labelX;
         int top = insets.top + firstHeight + LINE_GAP;
+        // [tag:setting_row_squeeze] short of room, a drop-down narrows so what follows it, such as
+        // its Pinout button, keeps its width
+        Component editor = editor();
+        int lacking = 0;
+        if (editor instanceof JComboBox) {
+            int secondLine = 0;
+            for (int i = split + 1; i < target.getComponentCount(); i++) {
+                Component c = target.getComponent(i);
+                if (c.isVisible() && !(i == split + 1 && c instanceof Box.Filler)) {
+                    secondLine += c.getPreferredSize().width;
+                }
+            }
+            lacking = Math.max(0, labelX + secondLine - right);
+        }
         for (int i = split + 1; i < target.getComponentCount(); i++) {
             Component c = target.getComponent(i);
             Dimension d = c.getPreferredSize();
@@ -128,9 +206,10 @@ final class SettingRowLayout implements LayoutManager2 {
                 place(apply, c, x, top, 0, 0);
                 continue;
             }
-            int width = Math.max(0, Math.min(d.width, right - x));
+            int wanted = c == editor ? Math.max(0, d.width - lacking) : d.width;
+            int width = Math.max(0, Math.min(wanted, right - x));
             place(apply, c, x, top + (secondHeight - d.height) / 2, width, d.height);
-            x += d.width;
+            x += c == editor ? width : d.width;
         }
         int secondWidth = x - insets.left;
         return new Dimension(Math.max(firstWidth, secondWidth) + insets.left + insets.right,

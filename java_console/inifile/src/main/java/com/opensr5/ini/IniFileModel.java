@@ -109,6 +109,11 @@ public interface IniFileModel {
 
     Map<String, CurveModel> getCurves();
 
+    /** Names declared in [PcVariables], including PC-only arrays and enum variables. */
+    default Set<String> getPcVariableNames() {
+        return Collections.emptySet();
+    }
+
     @Nullable
     TableModel getTable(String name);
 
@@ -124,6 +129,16 @@ public interface IniFileModel {
 
     List<VeAnalyzeFilter> getVeAnalyzeFilters();
 
+    /** {@code option = ...} values of the [VeAnalyze] section. */
+    default List<String> getVeAnalyzeOptions() {
+        return Collections.emptyList();
+    }
+
+    /** Content of the [WueAnalyze] section; empty when the ini has no such section. */
+    default WueAnalyzeModel getWueAnalyze() {
+        return WueAnalyzeModel.EMPTY;
+    }
+
     List<EventTriggerModel> getEventTriggers();
 
     /**
@@ -131,6 +146,31 @@ public interface IniFileModel {
      * [ConstantsExtensions]. Names compare case-insensitively.
      */
     default Set<String> getRequiresPowerCycle() {
+        return Collections.emptySet();
+    }
+
+    /** PC scalar expressions maintained by [ConstantsExtensions], keyed by PC variable name. */
+    default Map<String, String> getMaintainedPcVariableExpressions() {
+        return Collections.emptyMap();
+    }
+
+    /**
+     * [tag:maintained_ecu_constant] [ConstantsExtensions] {@code maintainConstantValue} of ECU
+     * settings, keyed by setting name. The tuning software keeps each setting equal to its
+     * expression: this is how a calibration command returns its result through the
+     * {@code calibrationMode}/{@code calibrationValue} output channels.
+     */
+    default Map<String, String> getMaintainedConstantExpressions() {
+        return Collections.emptyMap();
+    }
+
+    /** PC scalar defaults from [ConstantsExtensions], keyed by PC variable name. */
+    default Map<String, Double> getPcVariableDefaults() {
+        return Collections.emptyMap();
+    }
+
+    /** Names of scalar fields declared in [PcVariables]. */
+    default Set<String> getPcScalarVariables() {
         return Collections.emptySet();
     }
 }

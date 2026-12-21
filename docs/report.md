@@ -476,3 +476,14 @@ Open follow-ups:
 - Migration is staged and uncommitted, pending commit review.
 - Hardware behavior and platform-specific native packaging are not validated
   by these host Java checks.
+
+## 2026-12-21 - Stable Lima Tuner refresh
+
+Port the Lima-dev Tuner, updater, console dependencies, tune file handling
+and TunerStudio plugin changes. Set both Java versions to 20261221. Keep
+stable firmware, generators, generated mappings and submodule pins. Keep
+the existing test helper imported by three stable proxy tests; the standalone
+proxy server and stack reporting tool are outside the UI migration.
+
+Validation: Java suite across 25 modules, 4127 passed and 65 skipped.
+Console and updater shadow JARs built. Staged diff whitespace check passed.

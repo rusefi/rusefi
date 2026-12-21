@@ -78,7 +78,23 @@ class EcuFirmwareUpdaterTest {
         JSONObject result = new EcuFirmwareUpdater().update(lm, null, () -> fail("Unexpected handoff"));
         assertEquals(false, result.get("success"));
         assertEquals(false, result.get("handoffStarted"));
-        assertTrue(result.get("messages").toString().contains("serial or SocketCAN"));
+        assertTrue(result.get("messages").toString().contains("serial, PCAN, or SocketCAN"));
+        verify(lm, never()).disconnect();
+    }
+
+    @Test
+    void productionJobAcceptsPcanTransport() {
+        // PCAN must pass the transport gate (the OpenBLT CAN flash path supports it); with no live
+        // binary protocol the job then fails for a different reason, never the transport rejection.
+        LinkManager lm = mock(LinkManager.class);
+        when(lm.getLastTriedPort()).thenReturn(LinkManager.PCAN);
+        when(lm.getBinaryProtocol()).thenReturn(null);
+        JSONObject result = new EcuFirmwareUpdater().update(lm, null, () -> fail("Unexpected handoff"));
+        assertEquals(false, result.get("success"));
+        assertEquals(false, result.get("handoffStarted"));
+        String messages = result.get("messages").toString();
+        assertFalse(messages.contains("serial, PCAN, or SocketCAN"), messages);
+        assertTrue(messages.contains("No live ECU connection"), messages);
         verify(lm, never()).disconnect();
     }
 

@@ -208,10 +208,7 @@ public class WizardContainer extends JPanel {
                 continue;
             }
             if (field instanceof EnumIniField) {
-                EnumIniField ef = (EnumIniField) field;
-                int raw = image.getByteBuffer(ef).getInt();
-                int ordinal = ConfigurationImage.getBitRange(raw, ef.getBitPosition(), ef.getBitSize0() + 1);
-                boolean isSet = ordinal == 1;
+                boolean isSet = image.readNumericValue(field) == 1;
                 label.setText(shortName + ": " + (isSet ? "yes" : "no"));
                 label.setForeground(isSet ? WizardStyle.success() : WizardStyle.error());
             } else {
@@ -560,13 +557,7 @@ public class WizardContainer extends JPanel {
         if (cfg == null) return false;
 
         IniField field = cfg.ini.findIniField(flagName).orElse(null);
-        if (field instanceof EnumIniField) {
-            EnumIniField ef = (EnumIniField) field;
-            int raw = cfg.image.getByteBuffer(ef).getInt();
-            int ordinal = ConfigurationImage.getBitRange(raw, ef.getBitPosition(), ef.getBitSize0() + 1);
-            return ordinal == 1;
-        }
-        return false;
+        return field instanceof EnumIniField && cfg.image.readNumericValue(field) == 1;
     }
 
     private void createFiringOrderStep() {

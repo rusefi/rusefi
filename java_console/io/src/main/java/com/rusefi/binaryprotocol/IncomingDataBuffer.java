@@ -30,7 +30,7 @@ public class IncomingDataBuffer {
         log.configureDebugEnabled(false);
     }
 
-    private static final int BUFFER_SIZE = 32768;
+    static final int BUFFER_SIZE = 32768;
     private final String loggingPrefix;
 
     /**
@@ -38,6 +38,7 @@ public class IncomingDataBuffer {
      */
     private final CircularByteBuffer cbb = new CircularByteBuffer(BUFFER_SIZE);
     private final AbstractIoStream.StreamStats streamStats;
+    private boolean closed;
 
     public IncomingDataBuffer(String loggingPrefix, AbstractIoStream.StreamStats streamStats) {
         this.loggingPrefix = loggingPrefix;
@@ -113,22 +114,33 @@ public class IncomingDataBuffer {
             log.info(freshData.length + " byte(s) arrived, total " + cbb.length());
     }
 
+    /** Wake pending reads when the transport closes. Already buffered bytes can still be read. */
+    public void markClosed() {
+        synchronized (cbb) {
+            closed = true;
+            cbb.notifyAll();
+        }
+    }
+
     /**
      * Blocking method which would wait for specified amount of data
      *
-     * @return true in case of timeout, false if everything is fine
+     * @return true if the requested bytes cannot be read (timeout, closure or interruption)
      */
     public boolean waitForBytes(String loggingMessage, long startTimestamp, int count) {
         return waitForBytes(Timeouts.BINARY_IO_TIMEOUT, loggingMessage, startTimestamp, count);
     }
 
     /**
-     * @return true in case of timeout, false if we have received count of bytes
+     * @return true if the requested bytes cannot be read (timeout, closure or interruption)
      */
     public boolean waitForBytes(int timeoutMs, String loggingMessage, long startTimestamp, int count) {
         //log.info(loggingMessage + ": waiting for " + count + " byte(s)");
         synchronized (cbb) {
             while (cbb.length() < count) {
+                if (closed) {
+                    return true;
+                }
                 int timeout = (int) (startTimestamp + timeoutMs - System.currentTimeMillis());
                 if (timeout <= 0) {
                     log.info(loggingMessage + ": timeout " + timeoutMs + "ms. Got only " + cbb.length() + " byte(s) while expecting " + count);

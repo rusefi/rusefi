@@ -32,11 +32,15 @@ public class UnburnedRowMarkTest {
         + "enableA = bits, U32, 4, [0:0], \"Disabled\", \"Enabled\"\n"
         + "enableB = bits, U32, 4, [1:1], \"Disabled\", \"Enabled\"\n"
         + "injMode = bits, U08, 8, [0:1], \"Sequential\", \"Batch\", \"Simultaneous\", \"Off\"\n"
+        + "useMetricOnInterface = bits, U08, 9, [0:0], \"Imperial\", \"Metric\"\n"
+        + "cltLow = scalar, F32, 12, {bitStringValue(unitsLabels, useMetricOnInterface)}, 1, 0, -55, 200, 1\n"
+        + "[PcVariables]\nunitsLabels = bits, U08, [0:2], \"F\", \"C\"\n"
         + "[UserDefined]\ndialog = injection, \"Injection\"\n"
         + "field = \"Injector flow\", injectorFlow\n"
         + "field = \"Enable A\", enableA\n"
         + "field = \"Enable B\", enableB\n"
-        + "field = \"Injection mode\", injMode\n";
+        + "field = \"Injection mode\", injMode\n"
+        + "field = \"Lowest temperature\", cltLow\n";
 
     private static IniFileModel ini() throws IniParsingException {
         return IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
@@ -45,8 +49,10 @@ public class UnburnedRowMarkTest {
     }
 
     private static ConfigurationImage burned() {
-        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[12]);
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[16]);
         image.getByteBuffer(0, 4).putFloat(440);
+        image.getByteBuffer(9, 1).put((byte) 1); // metric
+        image.getByteBuffer(12, 4).putFloat(-17.8f);
         return image;
     }
 
@@ -80,15 +86,104 @@ public class UnburnedRowMarkTest {
         onPage(burned(), widget -> assertEquals(Collections.emptyList(), widget.getUnburnedFieldKeysForTests()));
     }
 
+    /**
+     * [tag:unburned_revert_slot] An edit shows the revert icon in room the row always keeps: the row
+     * keeps its size and its editor does not move, so the page does not jump.
+     */
+    @Test
+    void anEditDoesNotMoveTheRow() throws Exception {
+        onPage(burned(), widget -> {
+            JComponent row = row(widget, "injectorFlow");
+            JTextField editor = find(row, JTextField.class);
+            JButton revert = find(row, JButton.class, "unburnedRevert");
+            Dimension before = row.getPreferredSize();
+            assertFalse(revert.isVisible());
+
+            SettingFieldInput.type(editor, "470");
+            assertTrue(revert.isVisible(), "the revert icon shows");
+            invalidateTree(row);
+            assertEquals(before, row.getPreferredSize(), "the row wants the same room as before");
+            assertEquals(editor.getPreferredSize().height + 2 * 3, before.height,
+                "the empty slot does not make the row taller than its editor and margins");
+            row.setSize(before);
+            layOut(row);
+            Rectangle slot = ((JComponent) row.getClientProperty(UnburnedRowMark.SLOT)).getBounds();
+            assertTrue(editor.getX() + editor.getWidth() <= slot.x, "the icon sits after the editor");
+            assertEquals(UnburnedRowMark.BUTTON_SIZE, revert.getWidth());
+        });
+    }
+
+    private static void invalidateTree(Container container) {
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                invalidateTree((Container) child);
+            }
+        }
+        container.invalidate();
+    }
+
+    private static void layOut(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                layOut((Container) child);
+            }
+        }
+    }
+
+    /** [tag:ram_write_mode] Manual write: a setting ECU RAM does not have yet is outlined, the others not. */
+    @Test
+    void unwrittenSettingIsOutlined() throws Exception {
+        ConfigurationImage ram = burned();
+        onPage(burned(), widget -> {
+            widget.setRamImage(() -> ram);
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
+
+            assertTrue(UnburnedRowMark.isUnwrittenMarked(row(widget, "injectorFlow")));
+            assertFalse(UnburnedRowMark.isUnwrittenMarked(row(widget, "enableA")));
+
+            // written: RAM now has it, only the burned mark stays
+            ram.getByteBuffer(0, 4).putFloat(470);
+            widget.refreshUnburnedMarks();
+            assertFalse(UnburnedRowMark.isUnwrittenMarked(row(widget, "injectorFlow")));
+            assertEquals(Collections.singletonList("injectorFlow"), widget.getUnburnedFieldKeysForTests());
+
+            // Auto: no RAM reference, no outline
+            ram.getByteBuffer(0, 4).putFloat(440);
+            widget.setRamImage(() -> null);
+            assertFalse(UnburnedRowMark.isUnwrittenMarked(row(widget, "injectorFlow")));
+        });
+    }
+
     @Test
     void editedSettingIsMarkedWithItsBurnedValue() throws Exception {
         onPage(burned(), widget -> {
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
 
             assertEquals(Collections.singletonList("injectorFlow"), widget.getUnburnedFieldKeysForTests());
-            String burnedText = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
+            String burnedText = UnburnedRowMark.referenceText(row(widget, "injectorFlow"));
             assertTrue(burnedText.startsWith("Burned: 440"), burnedText);
             assertTrue(burnedText.endsWith("cc/min"), burnedText);
+        });
+    }
+
+    @Test
+    void unitsGivenByAnExpressionAreShownResolved() throws Exception {
+        onPage(burned(), widget -> {
+            SettingFieldInput.type(find(row(widget, "cltLow"), JTextField.class), "10");
+
+            assertEquals("Burned: -17.8 C", UnburnedRowMark.referenceText(row(widget, "cltLow")));
+        });
+    }
+
+    @Test
+    void expressionUnitsFollowTheBurnedTune() throws Exception {
+        ConfigurationImage burned = burned();
+        burned.getByteBuffer(9, 1).put((byte) 0); // imperial
+        onPage(burned, widget -> {
+            SettingFieldInput.type(find(row(widget, "cltLow"), JTextField.class), "10");
+
+            assertEquals("Burned: -17.8 F", UnburnedRowMark.referenceText(row(widget, "cltLow")));
         });
     }
 
@@ -96,10 +191,10 @@ public class UnburnedRowMarkTest {
     void settingTypedBackToItsBurnedValueIsUnmarked() throws Exception {
         onPage(burned(), widget -> {
             JTextField flow = find(row(widget, "injectorFlow"), JTextField.class);
-            flow.setText("470");
+            SettingFieldInput.type(flow, "470");
             assertFalse(widget.getUnburnedFieldKeysForTests().isEmpty());
 
-            flow.setText("440");
+            SettingFieldInput.type(flow, "440");
             assertEquals(Collections.emptyList(), widget.getUnburnedFieldKeysForTests());
         });
     }
@@ -110,7 +205,7 @@ public class UnburnedRowMarkTest {
             find(row(widget, "enableB"), JCheckBox.class).doClick();
 
             assertEquals(Collections.singletonList("enableB"), widget.getUnburnedFieldKeysForTests());
-            assertEquals("Burned: Off", find(row(widget, "enableB"), JLabel.class, "unburnedValue").getText());
+            assertEquals("Burned: Off", UnburnedRowMark.referenceText(row(widget, "enableB")));
         });
     }
 
@@ -140,7 +235,7 @@ public class UnburnedRowMarkTest {
         ConfigurationImage burned = burned();
         burned.getByteBuffer(0, 4).putFloat(440.04f); // shown as 440.0 with one digit
         onPage(burned, widget -> {
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             find(row(widget, "injectorFlow"), JButton.class, "unburnedRevert").doClick();
 
             assertEquals(440.04f, widget.getWorkingImage().getByteBuffer(0, 4).getFloat());
@@ -154,7 +249,7 @@ public class UnburnedRowMarkTest {
             @SuppressWarnings("unchecked")
             JComboBox<Object> mode = find(row(widget, "injMode"), JComboBox.class);
             mode.setSelectedItem("Batch");
-            assertEquals("Burned: Sequential", find(row(widget, "injMode"), JLabel.class, "unburnedValue").getText());
+            assertEquals("Burned: Sequential", UnburnedRowMark.referenceText(row(widget, "injMode")));
 
             find(row(widget, "injMode"), JButton.class, "unburnedRevert").doClick();
             assertEquals("Sequential", mode.getSelectedItem());
@@ -167,7 +262,7 @@ public class UnburnedRowMarkTest {
         AtomicReference<ConfigurationImage> burned = new AtomicReference<>(burned());
         onPage(burned.get(), widget -> {
             widget.setBurnedImage(burned::get);
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             assertFalse(widget.getUnburnedFieldKeysForTests().isEmpty());
 
             burned.set(widget.getWorkingImage().clone()); // as after a burn
@@ -180,7 +275,7 @@ public class UnburnedRowMarkTest {
     void withoutABurnedTuneNothingIsMarked() throws Exception {
         onPage(burned(), widget -> {
             widget.setBurnedImage(null);
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             assertEquals(Collections.emptyList(), widget.getUnburnedFieldKeysForTests());
         });
     }
@@ -197,15 +292,15 @@ public class UnburnedRowMarkTest {
                 IniFileModel ini = ini();
                 widget.setBurnedImage(() -> burned);
                 widget.update(ini.getDialogs().get("injection"), ini, burned.clone());
-                find(row(widget, "injectorFlow"), JTextField.class).setText("470");
-                String text = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
+                SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
+                String text = UnburnedRowMark.referenceText(row(widget, "injectorFlow"));
                 assertTrue(text.startsWith("Loaded: 440"), text);
-                assertEquals(UnburnedWording.LOADED.revertTooltip,
-                    find(row(widget, "injectorFlow"), JButton.class, "unburnedRevert").getToolTipText());
+                String tooltip = find(row(widget, "injectorFlow"), JButton.class, "unburnedRevert").getToolTipText();
+                assertTrue(tooltip.contains("Loaded: 440") && tooltip.contains(UnburnedWording.LOADED.revertTooltip), tooltip);
 
                 context.setOfflineMode(false); // connected: the reference is the burned tune again
                 widget.refreshUnburnedMarks();
-                text = find(row(widget, "injectorFlow"), JLabel.class, "unburnedValue").getText();
+                text = UnburnedRowMark.referenceText(row(widget, "injectorFlow"));
                 assertTrue(text.startsWith("Burned: 440"), text);
             } catch (Throwable t) {
                 failure.set(t);
@@ -221,7 +316,7 @@ public class UnburnedRowMarkTest {
     @Test
     void openInTuningHighlightKeepsTheMark() throws Exception {
         onPage(burned(), widget -> {
-            find(row(widget, "injectorFlow"), JTextField.class).setText("470");
+            SettingFieldInput.type(find(row(widget, "injectorFlow"), JTextField.class), "470");
             assertTrue(widget.highlightField("injectorFlow"));
             assertEquals(Collections.singletonList("injectorFlow"), widget.getUnburnedFieldKeysForTests());
         });

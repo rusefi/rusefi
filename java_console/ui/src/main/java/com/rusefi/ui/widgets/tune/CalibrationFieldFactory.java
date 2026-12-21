@@ -2,7 +2,6 @@ package com.rusefi.ui.widgets.tune;
 
 import com.rusefi.ui.PinoutLookup;
 import com.rusefi.ui.widgets.ConnectorIcon;
-import com.rusefi.ui.widgets.TuningIcons;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
 import com.opensr5.ini.field.EnumIniField;
@@ -48,16 +47,30 @@ public class CalibrationFieldFactory {
      * and a label even 1 px short is cut to "..." several letters early.
      */
     static final int LABEL_TEXT_SLACK = 6;
-    private static final int HELP_ICON_SIZE = 18;
-    private static final int HELP_COLUMN_WIDTH = 24;
-    private static final Icon SETTING_HELP_ICON = loadHelpIcon();
     private static final Pattern URL_PATTERN = Pattern.compile("https?://[^\\s<>\"']+");
 
     private static class CalibrationTextField extends JTextField {
         private int fieldEditorWidth;
+        /** [tag:setting_entry_accept] What the field showed when its value last matched the tune. */
+        private String acceptedText;
 
         CalibrationTextField(String text, int columns) {
             super(text, columns);
+            acceptedText = text;
+        }
+
+        /** Shows a value the tune already holds; nothing is written. */
+        void showStored(String text) {
+            acceptedText = text;
+            setText(text);
+        }
+
+        boolean isTyping() {
+            return !getText().equals(acceptedText);
+        }
+
+        void restoreAccepted() {
+            setText(acceptedText);
         }
 
         void setFieldEditorWidth(int fieldEditorWidth) {
@@ -116,11 +129,10 @@ public class CalibrationFieldFactory {
         // a row with help shows its help card; tooltips that only repeat the row would compete with it
         helpText = SettingHelpCard.usefulHelp(helpText);
         boolean hasHelp = helpText != null;
-        row.add(Box.createHorizontalStrut(10));
-        row.add(createHelpSlot(helpText));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
 
         String labelText = field.getUiName();
-        JLabel label = new JLabel(labelText);
+        JLabel label = hasHelp ? new HelpNameLabel(labelText) : new JLabel(labelText);
         applyStyle(label);
         if (labelWidth > 0) {
             if (labelText != null && label.getPreferredSize().width > labelWidth && !labelText.startsWith("<html>")) {
@@ -167,11 +179,11 @@ public class CalibrationFieldFactory {
             }
         } else {
             String currentValue = ci == null ? "" : ConfigurationImageGetterSetter.getStringValue(iniField, ci);
-            JTextField textField = createTextField(
+            CalibrationTextField textField = createTextField(
                 iniField, currentValue, workingImage, onChange, fieldEditorWidth);
             row.add(textField);
             value = textField::getText;
-            showStoredValue = textField::setText;
+            showStoredValue = textField::showStored;
         }
         JPanel unburnedSlot = UnburnedRowMark.createSlot();
         row.add(unburnedSlot);
@@ -184,7 +196,72 @@ public class CalibrationFieldFactory {
         row.putClientProperty(UnburnedRowMark.SLOT, unburnedSlot);
         row.putClientProperty(UnburnedRowMark.EDITOR, showStoredValue);
         SettingHelpCard.attach(row, labelText, iniField.getUnits(), helpText);
+        if (hasHelp) {
+            installHelpOpeners(row, label);
+        }
         return row;
+    }
+
+    /**
+     * Opens the setting's help card, expanded and pinned, on a click on its underlined name or F1 in
+     * its field, in every Help mode; this replaced the ? icon in front of the name.
+     */
+    private static void installHelpOpeners(JPanel row, JLabel name) {
+        name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        name.getAccessibleContext().setAccessibleDescription("Click for help; F1 in the field");
+        name.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 1) {
+                    SettingHelpCard.showExpanded(name);
+                }
+            }
+        });
+        row.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+            .put(KeyStroke.getKeyStroke("F1"), SETTING_HELP_ACTION);
+        row.getActionMap().put(SETTING_HELP_ACTION, new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                SettingHelpCard.showExpanded(name);
+            }
+        });
+    }
+
+    static final String SETTING_HELP_ACTION = "settingHelp";
+
+    /**
+     * A setting name that has help: a dotted underline under the text says the name opens help. A
+     * name wrapped onto two lines (HTML) is not underlined but opens help all the same.
+     */
+    static final class HelpNameLabel extends JLabel {
+        HelpNameLabel(String text) {
+            super(text);
+            setName("settingHelpName");
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            String text = getText();
+            if (text == null || text.isEmpty() || text.startsWith("<html>")) {
+                return;
+            }
+            FontMetrics fm = g.getFontMetrics(getFont());
+            Insets insets = getInsets();
+            int textHeight = fm.getAscent() + fm.getDescent();
+            int baseline = insets.top + (getHeight() - insets.top - insets.bottom - textHeight) / 2 + fm.getAscent();
+            int width = Math.min(fm.stringWidth(text), getWidth() - insets.left - insets.right);
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setColor(TuningStyle.color("Console.Tuning.mutedForeground", Color.GRAY));
+                g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f,
+                    new float[]{1.5f, 2f}, 0f));
+                int y = baseline + 3;
+                g2.drawLine(insets.left, y, insets.left + width, y);
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 
     /**
@@ -194,7 +271,7 @@ public class CalibrationFieldFactory {
      * description too.
      */
     private static JPanel withDescription(JPanel line, String text) {
-        int indent = 10 + HELP_COLUMN_WIDTH;
+        int indent = 10;
         int width = Math.max(120, line.getPreferredSize().width - indent);
         JTextArea description = new JTextArea(text);
         description.setName("settingDescription");
@@ -226,41 +303,19 @@ public class CalibrationFieldFactory {
         return row;
     }
 
-    private static JComponent createHelpSlot(String helpText) {
-        JPanel slot = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        slot.setName("settingHelpSlot");
-        // shows the row's background, including a FieldHighlight tint
-        slot.setOpaque(false);
-        Dimension slotSize = new Dimension(HELP_COLUMN_WIDTH, HELP_ICON_SIZE);
-        slot.setMinimumSize(slotSize);
-        slot.setPreferredSize(slotSize);
-        slot.setMaximumSize(slotSize);
 
-        if (helpText == null || helpText.trim().isEmpty()) {
-            return slot;
-        }
-
-        JButton button = new JButton(SETTING_HELP_ICON);
-        button.setName("settingHelpButton");
-        button.setBorderPainted(false);
-        button.setContentAreaFilled(false);
-        button.setFocusPainted(false);
-        button.setMargin(new Insets(0, 0, 0, 0));
-        button.setPreferredSize(new Dimension(HELP_ICON_SIZE, HELP_ICON_SIZE));
-        button.setMaximumSize(button.getPreferredSize());
-        button.getAccessibleContext().setAccessibleName("Setting help");
-        button.addActionListener(event -> SettingHelpCard.showExpanded(button));
-        slot.add(button);
-        return slot;
-    }
-
-    private static Icon loadHelpIcon() {
-        ImageIcon source = TuningIcons.load("help");
-        return source == null ? null : new ImageIcon(
-            source.getImage().getScaledInstance(HELP_ICON_SIZE, HELP_ICON_SIZE, Image.SCALE_SMOOTH));
-    }
+    static final String ABOUT_PAGE = "About this page";
+    static final String ABOUT_SECTION = "About this section";
 
     static JButton createTopicHelpButton(IniFileModel ini, String reference) {
+        return createTopicHelpButton(ini, reference, ABOUT_PAGE);
+    }
+
+    /**
+     * INI topic help as a link-style button, "About this page" at the right of the page's header row
+     * ("About this section" for a panel inside it), opening the topic card pinned below it.
+     */
+    static JButton createTopicHelpButton(IniFileModel ini, String reference, String text) {
         if (reference == null || reference.trim().isEmpty()) {
             return null;
         }
@@ -274,13 +329,63 @@ public class CalibrationFieldFactory {
         } else {
             return null;
         }
-        JButton button = new JButton("Help", SETTING_HELP_ICON);
+        Color link = TuningStyle.color("Console.Link.foreground", Color.BLUE);
+        JButton button = new JButton(text, new BookIcon(link));
         button.setName("topicHelpButton");
-        button.setToolTipText("Help for this page");
+        button.setForeground(link);
+        button.setBorderPainted(false);
+        button.setContentAreaFilled(false);
+        button.setFocusPainted(true);
+        button.setMargin(new Insets(2, 2, 2, 2));
+        button.setIconTextGap(6);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.getAccessibleContext().setAccessibleName(help == null ? "Topic help" : help.getTitle());
         button.putClientProperty(SettingHelpCard.TOPIC_KEY, card);
         button.addActionListener(event -> SettingHelpCard.showTopic(button, card));
         return button;
+    }
+
+    /** A 15 px open book in the link colour, for "About this page". */
+    static final class BookIcon implements Icon {
+        private final Color color;
+
+        BookIcon(Color color) {
+            this.color = color;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(color);
+                g2.translate(x, y);
+                java.awt.geom.Path2D.Float book = new java.awt.geom.Path2D.Float();
+                book.moveTo(7.5f, 4.5f);
+                book.lineTo(7.5f, 12.5f);
+                book.moveTo(7.5f, 4.5f);
+                book.curveTo(6, 3, 3.5f, 3, 1.5f, 3.5f);
+                book.lineTo(1.5f, 11.5f);
+                book.curveTo(3.5f, 11, 6, 11, 7.5f, 12.5f);
+                book.curveTo(9, 11, 11.5f, 11, 13.5f, 11.5f);
+                book.lineTo(13.5f, 3.5f);
+                book.curveTo(11.5f, 3, 9, 3, 7.5f, 4.5f);
+                g2.draw(book);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 15;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 15;
+        }
     }
 
     /** INI topic help lines may use simple HTML such as {@code <br>}; the card shows plain text. */
@@ -342,17 +447,26 @@ public class CalibrationFieldFactory {
      */
     public static JPanel createLabelRow(DialogModel.Field field) {
         String uiName = field.getUiName();
+        if (isLinkOnly(uiName)) {
+            // a link line is just a link: its colour markup is not a warning or a note
+            return createLinkRow(uiName);
+        }
+        if (uiName != null && (uiName.startsWith(RED_PREFIX) || uiName.startsWith(BLUE_PREFIX))) {
+            return createCalloutRow(uiName);
+        }
         JLabel label = new JLabel(stripStylePrefix(uiName));
         applyStyle(label);
-        label.setOpaque(true);
+        // plain text sits on the card; only an INI colour gets a background of its own
+        label.setOpaque(uiName != null && (uiName.startsWith(RED_PREFIX) || uiName.startsWith(BLUE_PREFIX)));
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
         applyBackgroundColor(label, uiName);
         applyLinkLogic(label, uiName);
 
         JPanel row = createRowPanel();
-        row.add(Box.createHorizontalStrut(10));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
         row.add(label);
         fixRowHeight(row);
+        row.putClientProperty(TEXT_ROW, label);
         return row;
     }
 
@@ -373,10 +487,39 @@ public class CalibrationFieldFactory {
         }
 
         JPanel row = createRowPanel();
-        row.add(Box.createHorizontalStrut(10));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
         row.add(button);
+        // [tag:panel_gap] buttons one under the other stay COMMAND_GAP apart
+        row.setBorder(BorderFactory.createEmptyBorder(COMMAND_GAP / 2, 0, COMMAND_GAP / 2, 0));
         fixRowHeight(row);
+        row.putClientProperty(COMMAND_ROW, Boolean.TRUE);
         return row;
+    }
+
+    /** Between two command buttons one under the other. */
+    static final int COMMAND_GAP = 6;
+    private static final String COMMAND_ROW = "rusefi.commandRow";
+    /** Client property of a plain text row: its label. */
+    private static final String TEXT_ROW = "rusefi.textRow";
+
+    /**
+     * Text lines right after a command button explain it: they are shown muted, so the buttons
+     * and what they do read as groups rather than one block of text.
+     */
+    static void muteCommandNotes(Container container) {
+        boolean afterCommand = false;
+        for (Component child : container.getComponents()) {
+            Object note = child instanceof JComponent ? ((JComponent) child).getClientProperty(TEXT_ROW) : null;
+            if (child instanceof JComponent && ((JComponent) child).getClientProperty(COMMAND_ROW) != null) {
+                afterCommand = true;
+            } else if (afterCommand && note instanceof JLabel) {
+                if (!((JLabel) note).isOpaque()) {
+                    ((JLabel) note).setForeground(TuningStyle.muted());
+                }
+            } else {
+                afterCommand = false;
+            }
+        }
     }
 
     private static JCheckBox createCheckBox(EnumIniField enumField, IniField iniField, String currentValue, ConfigurationImage workingImage, Runnable onChange) {
@@ -575,10 +718,35 @@ public class CalibrationFieldFactory {
         return PinoutLookup.pinChoice(comboBox.getSelectedItem());
     }
 
-    private static JTextField createTextField(IniField iniField, String currentValue,
-                                              ConfigurationImage workingImage, Runnable onChange,
-                                              int fieldEditorWidth) {
+    /** [tag:setting_entry_accept] Marks a setting's text field; see {@link #createTextField}. */
+    private static final String SETTING_TEXT_ENTRY = "rusefi.settingTextEntry";
+
+    /** [tag:setting_entry_accept] True for a setting's text field. */
+    static boolean isSettingTextEntry(Component component) {
+        return component instanceof JComponent
+            && Boolean.TRUE.equals(((JComponent) component).getClientProperty(SETTING_TEXT_ENTRY));
+    }
+
+    /**
+     * [tag:setting_entry_accept] Accepts what is typed in {@code component}, as Enter does, when it is a
+     * setting's text field; for actions that use the tune without taking focus from the field (menus).
+     */
+    static void acceptTyping(Component component) {
+        if (isSettingTextEntry(component)) {
+            ((JTextField) component).postActionEvent();
+        }
+    }
+
+    /**
+     * [tag:setting_entry_accept] A setting's text field. What is typed reaches the tune (and the ECU) only when
+     * accepted, by Enter or by leaving the field; Esc or Ctrl+Z puts back the value shown before. A value that
+     * does not fit the setting is outlined in red while typed and put back when accepted.
+     */
+    private static CalibrationTextField createTextField(IniField iniField, String currentValue,
+                                                        ConfigurationImage workingImage, Runnable onChange,
+                                                        int fieldEditorWidth) {
         CalibrationTextField textField = createTextFieldComponent(iniField, currentValue);
+        textField.putClientProperty(SETTING_TEXT_ENTRY, Boolean.TRUE);
         if (fieldEditorWidth > 0) {
             textField.setFieldEditorWidth(Math.min(fieldEditorWidth, MAX_FIELD_EDITOR_WIDTH));
             Dimension size = textField.getPreferredSize();
@@ -586,32 +754,82 @@ public class CalibrationFieldFactory {
         }
         textField.setMaximumSize(textField.getPreferredSize());
         textField.getDocument().addDocumentListener(new DocumentListener() {
-            private void sync() {
-                if (workingImage == null) return;
-                try {
-                    ConfigurationImageGetterSetter.setValue2(iniField, workingImage, iniField.getName(), textField.getText());
-                    if (onChange != null) onChange.run();
-                } catch (Exception ignored) {
-                    // invalid input while typing
-                }
+            private void validate() {
+                boolean valid = workingImage == null || !textField.isTyping()
+                    || fits(iniField, workingImage, textField.getText());
+                textField.putClientProperty("JComponent.outline", valid ? null : "error");
             }
 
             @Override
             public void insertUpdate(DocumentEvent e) {
-                sync();
+                validate();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
-                sync();
+                validate();
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
-                sync();
+                validate();
             }
         });
+        textField.addActionListener(e -> accept(textField, iniField, workingImage, onChange));
+        textField.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusLost(java.awt.event.FocusEvent e) {
+                accept(textField, iniField, workingImage, onChange);
+            }
+        });
+        Runnable restore = textField::restoreAccepted;
+        textField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ESCAPE"), "restoreSetting");
+        textField.getActionMap().put("restoreSetting", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                // otherwise Esc is passed on
+                return textField.isTyping();
+            }
+
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                restore.run();
+            }
+        });
+        // [tag:tune_undo_keys] Ctrl+Z while typing puts the value back; otherwise it undoes the tune
+        TuningToolbarWidget.bindUndoCancelsEntry(textField, JComponent.WHEN_FOCUSED, textField::isTyping, restore);
         return textField;
+    }
+
+    /** Whether {@code text} can be written into the setting, tried on a copy of the tune. */
+    private static boolean fits(IniField iniField, ConfigurationImage workingImage, String text) {
+        try {
+            ConfigurationImageGetterSetter.setValue2(iniField, workingImage.clone(), iniField.getName(), text);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** [tag:setting_entry_accept] Writes the typed value; one that does not fit puts the shown value back. */
+    private static void accept(CalibrationTextField textField, IniField iniField, ConfigurationImage workingImage,
+                               Runnable onChange) {
+        if (workingImage == null || !textField.isTyping()) {
+            return;
+        }
+        String before = ConfigurationImageGetterSetter.getStringValue(iniField, workingImage);
+        try {
+            ConfigurationImageGetterSetter.setValue2(iniField, workingImage, iniField.getName(), textField.getText());
+        } catch (Exception e) {
+            textField.restoreAccepted();
+            return;
+        }
+        String after = ConfigurationImageGetterSetter.getStringValue(iniField, workingImage);
+        // shown as stored, which can be rounded to the setting's digits
+        textField.showStored(after);
+        if (!after.equals(before) && onChange != null) {
+            onChange.run();
+        }
     }
 
     private static CalibrationTextField createTextFieldComponent(IniField iniField, String currentValue) {
@@ -783,6 +1001,173 @@ public class CalibrationFieldFactory {
         Font font = component.getFont();
         if (font != null) {
             component.setFont(font.deriveFont(font.getSize() * 1.2f));
+        }
+    }
+
+    /**
+     * True for an INI text line that is only a link: an {@code <a href=...>} line or a bare URL, such
+     * as {@code !https://rusefi.com/s/fuel}.
+     */
+    static boolean isLinkOnly(String text) {
+        return linkUrl(text) != null;
+    }
+
+    private static final Pattern ANCHOR = Pattern.compile("<a href=([^> ]+)>([^<]+)</a>");
+
+    private static String unwrapHtml(String text) {
+        String plain = stripStylePrefix(text).trim();
+        if (plain.startsWith("<html>") && plain.endsWith("</html>")) {
+            plain = plain.substring("<html>".length(), plain.length() - "</html>".length()).trim();
+        }
+        return plain;
+    }
+
+    /** The link target of a link-only text line, else null. */
+    static String linkUrl(String text) {
+        if (text == null) {
+            return null;
+        }
+        String plain = unwrapHtml(text);
+        Matcher anchor = ANCHOR.matcher(plain);
+        if (anchor.matches()) {
+            return anchor.group(1);
+        }
+        return URL_PATTERN.matcher(plain).matches() ? plain : null;
+    }
+
+    /**
+     * What a link-only text line says: its own anchor text when the INI gives one, else a name
+     * instead of the bare URL, "Fuel guide" in the Fuel group, "Guide" outside a titled group.
+     */
+    static String linkName(String text, String groupTitle) {
+        Matcher anchor = ANCHOR.matcher(unwrapHtml(text));
+        String name;
+        if (anchor.matches() && !URL_PATTERN.matcher(anchor.group(2).trim()).matches()) {
+            name = anchor.group(2).trim();
+        } else if (groupTitle != null && !groupTitle.trim().isEmpty()) {
+            name = groupTitle.trim() + " guide";
+        } else {
+            name = "Guide";
+        }
+        return name + " ↗";
+    }
+
+    /** A link-only text line outside a titled group: the link by name, opening the URL on click. */
+    static JPanel createLinkRow(String uiName) {
+        JLabel label = createLinkLabel(uiName, null);
+        JPanel row = createRowPanel();
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
+        row.add(label);
+        fixRowHeight(row);
+        return row;
+    }
+
+    /** An INI text line that is only a link, as a link: "Fuel guide ↗" in a group titled Fuel. */
+    static JLabel createLinkLabel(String uiName, String groupTitle) {
+        String url = linkUrl(uiName);
+        JLabel label = new JLabel(linkName(uiName, groupTitle));
+        label.setForeground(TuningStyle.color("Console.Link.foreground", Color.BLUE));
+        label.setToolTipText(url);
+        label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        label.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                openUrl(url);
+            }
+        });
+        return label;
+    }
+
+    /** Where a setting row's name starts: the strut at the start of every row. */
+    static final int ROW_INDENT = 10;
+    /** Between two callouts one under the other. */
+    static final int CALLOUT_GAP = 8;
+
+    /** Name of the callout box drawn for a '!' or '#' INI text line, for tests. */
+    static final String CALLOUT_NAME = "iniCallout";
+
+    /**
+     * An INI text line marked '!' or '#' as a soft callout across the dialog: '!' lines are warnings
+     * (amber box, warning icon), '#' lines notes (blue box, info icon). The INI asks for red or blue
+     * text backgrounds; the callout keeps that meaning in the console theme's banner colours.
+     */
+    static JPanel createCalloutRow(String uiName) {
+        boolean warning = uiName.startsWith(RED_PREFIX);
+        Color background = warning ? TuningStyle.color("Console.Banner.warning.background", Color.ORANGE)
+            : TuningStyle.color("Console.Banner.info.background", Color.CYAN);
+        Color border = warning ? TuningStyle.color("Console.Banner.warning.borderColor", Color.ORANGE)
+            : TuningStyle.color("Console.Banner.info.borderColor", Color.BLUE);
+        Color accent = warning ? TuningStyle.color("Console.Banner.warning.accent", Color.ORANGE)
+            : TuningStyle.color("Console.Banner.info.accent", Color.BLUE);
+        JLabel label = new JLabel(stripStylePrefix(uiName), new CalloutIcon(warning, accent), SwingConstants.LEADING);
+        label.setIconTextGap(8);
+        applyLinkLogic(label, uiName);
+
+        JPanel box = new JPanel(new BorderLayout());
+        box.setName(CALLOUT_NAME);
+        box.setBackground(background);
+        box.setBorder(new com.formdev.flatlaf.ui.FlatLineBorder(new Insets(6, 10, 6, 10), border, 1, 8));
+        box.add(label, BorderLayout.CENTER);
+        box.setMaximumSize(new Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
+        box.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel row = createRowPanel();
+        // [tag:panel_gap] the box starts where the setting names do and ends as far from the right
+        row.setBorder(BorderFactory.createEmptyBorder(CALLOUT_GAP / 2, ROW_INDENT, CALLOUT_GAP / 2, ROW_INDENT));
+        row.add(box);
+        fixRowHeight(row);
+        return row;
+    }
+
+    /** A 16 px info circle or warning triangle in the callout's accent colour. */
+    static final class CalloutIcon implements Icon {
+        private final boolean warning;
+        private final Color color;
+
+        CalloutIcon(boolean warning, Color color) {
+            this.warning = warning;
+            this.color = color;
+        }
+
+        boolean isWarning() {
+            return warning;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(color);
+                g2.translate(x, y);
+                if (warning) {
+                    java.awt.geom.Path2D.Float triangle = new java.awt.geom.Path2D.Float();
+                    triangle.moveTo(8, 2);
+                    triangle.lineTo(14.5f, 13.5f);
+                    triangle.lineTo(1.5f, 13.5f);
+                    triangle.closePath();
+                    g2.draw(triangle);
+                    g2.drawLine(8, 6, 8, 9);
+                    g2.fillOval(7, 11, 2, 2);
+                } else {
+                    g2.drawOval(1, 1, 14, 14);
+                    g2.drawLine(8, 7, 8, 11);
+                    g2.fillOval(7, 4, 2, 2);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
         }
     }
 

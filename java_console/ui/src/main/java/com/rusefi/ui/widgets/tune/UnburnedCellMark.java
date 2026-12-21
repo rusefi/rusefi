@@ -40,6 +40,17 @@ final class UnburnedCellMark {
 
     static void apply(Component renderer, @Nullable String nowText, @Nullable String burnedText,
                       UnburnedWording wording) {
+        apply(renderer, nowText, burnedText, null, wording);
+    }
+
+    /**
+     * As {@link #apply(Component, String, String, UnburnedWording)}, plus the [tag:ram_write_mode] outline of a
+     * cell whose value ECU RAM does not have yet.
+     *
+     * @param ramText the value in ECU RAM for the tooltip when the cell is not written, else null
+     */
+    static void apply(Component renderer, @Nullable String nowText, @Nullable String burnedText,
+                      @Nullable String ramText, UnburnedWording wording) {
         if (!(renderer instanceof JComponent)) {
             return;
         }
@@ -48,20 +59,48 @@ final class UnburnedCellMark {
         if (border instanceof Corner) {
             border = ((Corner) border).inner;
         }
-        boolean marked = burnedText != null;
-        component.setBorder(marked ? new Corner(border) : border);
-        component.setToolTipText(marked ? tooltip(nowText, burnedText, wording) : null);
+        boolean burnedMark = burnedText != null;
+        boolean unwrittenMark = ramText != null;
+        boolean marked = burnedMark || unwrittenMark;
+        component.setBorder(marked ? new Corner(border, burnedMark, unwrittenMark) : border);
+        component.setToolTipText(marked ? tooltip(nowText, burnedText, ramText, wording) : null);
     }
 
+    /** True when the cell shows the not-burned triangle. */
     static boolean isMarked(Component renderer) {
-        return renderer instanceof JComponent && ((JComponent) renderer).getBorder() instanceof Corner;
+        return renderer instanceof JComponent && ((JComponent) renderer).getBorder() instanceof Corner
+            && ((Corner) ((JComponent) renderer).getBorder()).burned;
+    }
+
+    /** [tag:ram_write_mode] True when the cell shows the not-written outline. */
+    static boolean isUnwrittenMarked(Component renderer) {
+        return renderer instanceof JComponent && ((JComponent) renderer).getBorder() instanceof Corner
+            && ((Corner) ((JComponent) renderer).getBorder()).unwritten;
     }
 
     static String tooltip(@Nullable String nowText, String burnedText, UnburnedWording wording) {
-        String now = nowText == null ? "" : "Now: " + escape(nowText) + "<br>";
-        return "<html>" + now + wording.reference + ": " + escape(burnedText)
-            + "<br><i>" + wording.cellNote + "</i></html>";
+        return tooltip(nowText, burnedText, null, wording);
     }
+
+    static String tooltip(@Nullable String nowText, @Nullable String burnedText, @Nullable String ramText,
+                          UnburnedWording wording) {
+        StringBuilder text = new StringBuilder("<html>");
+        if (nowText != null) {
+            text.append("Now: ").append(escape(nowText)).append("<br>");
+        }
+        if (ramText != null) {
+            text.append(UNWRITTEN_REFERENCE).append(": ").append(escape(ramText)).append("<br>");
+        }
+        if (burnedText != null) {
+            text.append(wording.reference).append(": ").append(escape(burnedText)).append("<br>");
+        }
+        text.append("<i>").append(ramText != null ? UNWRITTEN_NOTE : wording.cellNote).append("</i></html>");
+        return text.toString();
+    }
+
+    /** [tag:ram_write_mode] Prefix of the value ECU RAM has: "ECU RAM: 440". */
+    static final String UNWRITTEN_REFERENCE = "ECU RAM";
+    static final String UNWRITTEN_NOTE = "Not written to the ECU yet (Ctrl+W)";
 
     /** One stored cell of {@code field} as a number in the burned tune. */
     static double burnedValue(ArrayIniField field, int row, int col, ConfigurationImage burned) {
@@ -79,16 +118,37 @@ final class UnburnedCellMark {
     }
 
     static void updateCountLabel(JLabel label, int changedCells) {
-        label.setText(countText(changedCells));
-        label.setVisible(changedCells > 0);
+        updateCountLabel(label, changedCells, 0);
+    }
+
+    static void updateCountLabel(JLabel label, int changedCells, int unwrittenCells) {
+        label.setText(countText(changedCells, unwrittenCells));
+        label.setVisible(changedCells > 0 || unwrittenCells > 0);
     }
 
     static String countText(int changedCells) {
+        return countText(changedCells, 0);
+    }
+
+    /** "2 cells not written · 3 not burned" in Manual write mode ([tag:ram_write_mode]), else as before. */
+    static String countText(int changedCells, int unwrittenCells) {
+        if (unwrittenCells > 0) {
+            String text = unwrittenCells + (unwrittenCells == 1 ? " cell not written" : " cells not written");
+            return changedCells > 0 ? text + " · " + changedCells + " not burned" : text;
+        }
         if (changedCells <= 0) {
             return "";
         }
         return changedCells + (changedCells == 1 ? " cell not burned" : " cells not burned");
     }
+
+    /** [tag:ram_write_mode] The outline of cells and setting rows ECU RAM does not have yet. */
+    static Color unwrittenColor() {
+        return TuningStyle.color("Console.Tuning.unwritten.border", new Color(0xc2410c));
+    }
+
+    /** Width of the not-written outline. */
+    static final int UNWRITTEN_STROKE = 2;
 
     /**
      * The triangle's colour on a cell: the warning colour, or the cell's black or white text colour when
@@ -121,12 +181,23 @@ final class UnburnedCellMark {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
-    /** The triangle, drawn over the cell after its own border. */
+    /**
+     * The not-burned triangle and the not-written outline ([tag:ram_write_mode]), drawn over the cell after
+     * its own border. The outline is edged on the inside like the triangle, so it shows on every cell colour.
+     */
     static final class Corner implements Border {
         final Border inner;
+        final boolean burned;
+        final boolean unwritten;
 
         Corner(Border inner) {
+            this(inner, true, false);
+        }
+
+        Corner(Border inner, boolean burned, boolean unwritten) {
             this.inner = inner;
+            this.burned = burned;
+            this.unwritten = unwritten;
         }
 
         @Override
@@ -137,10 +208,25 @@ final class UnburnedCellMark {
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(edge(c));
-                g2.fill(triangle(x, y, SIZE + EDGE));
-                g2.setColor(markColor(c.getBackground(), UnburnedRowMark.bar()));
-                g2.fill(triangle(x, y, SIZE));
+                if (unwritten) {
+                    int s = UNWRITTEN_STROKE;
+                    g2.setColor(edge(c));
+                    g2.fillRect(x + s, y + s, width - 2 * s, 1);
+                    g2.fillRect(x + s, y + height - s - 1, width - 2 * s, 1);
+                    g2.fillRect(x + s, y + s, 1, height - 2 * s);
+                    g2.fillRect(x + width - s - 1, y + s, 1, height - 2 * s);
+                    g2.setColor(markColor(c.getBackground(), unwrittenColor()));
+                    g2.fillRect(x, y, width, s);
+                    g2.fillRect(x, y + height - s, width, s);
+                    g2.fillRect(x, y, s, height);
+                    g2.fillRect(x + width - s, y, s, height);
+                }
+                if (burned) {
+                    g2.setColor(edge(c));
+                    g2.fill(triangle(x, y, SIZE + EDGE));
+                    g2.setColor(markColor(c.getBackground(), UnburnedRowMark.bar()));
+                    g2.fill(triangle(x, y, SIZE));
+                }
             } finally {
                 g2.dispose();
             }

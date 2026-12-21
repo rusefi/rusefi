@@ -31,6 +31,10 @@ public class MainMenuTreeWidget {
     private final JTree tree;
 
     private final JTextField searchField = new JTextField();
+    /** Room at the header's end where the Tuning tab shows the grip that moves the menu [tag:strip_drag]. */
+    private final JComponent gripSlot = new JPanel();
+    /** The header's buttons, right of the search field; the grip slot comes last. */
+    private final JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
     private boolean isUpdatingModel = false;
     private boolean isProcessingSearchSelection = false;
     private Consumer<SubMenuModel> onSelect;
@@ -45,7 +49,8 @@ public class MainMenuTreeWidget {
         tree = menuTree.getTree();
         menuTree.setOnSelectedRowClicked(this::handleSelection);
         tree.addTreeSelectionListener(e -> {
-            if (isUpdatingModel) {
+            // [tag:settings_menu_keys] arrow keys only move; Enter opens
+            if (isUpdatingModel || menuTree.isKeyboardNavigating()) {
                 return;
             }
             TreePath path = e.getPath();
@@ -53,6 +58,9 @@ public class MainMenuTreeWidget {
                 handleSelection(path);
             }
         });
+
+        menuTree.installKeys(tree, this::handleSelection);
+        menuTree.installKeys(searchField, this::handleSelection);
 
         JPanel topPanel = new JPanel(new BorderLayout(4, 0));
         topPanel.setOpaque(false);
@@ -77,7 +85,6 @@ public class MainMenuTreeWidget {
             }
         });
 
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         buttonPanel.setOpaque(false);
         JButton expandAll = new JButton(TuningStyle.FoldIcon.EXPAND_ALL);
         expandAll.setToolTipText("Expand All");
@@ -93,6 +100,9 @@ public class MainMenuTreeWidget {
 
         buttonPanel.add(expandAll);
         buttonPanel.add(collapseAll);
+        gripSlot.setOpaque(false);
+        gripSlot.setPreferredSize(new Dimension(24, 30));
+        buttonPanel.add(gripSlot);
 
         topPanel.add(searchField, BorderLayout.CENTER);
         topPanel.add(buttonPanel, BorderLayout.EAST);
@@ -100,7 +110,7 @@ public class MainMenuTreeWidget {
         // A white sidebar like the Log Viewer's.
         Color sidebar = TuningStyle.sidebarBackground();
         contentPane.setBackground(sidebar);
-        contentPane.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, TuningStyle.separator()));
+        setSeparatorOnRight(true);
         tree.setBackground(sidebar);
         JScrollPane treeScroll = new JScrollPane(tree);
         treeScroll.setBorder(BorderFactory.createEmptyBorder());
@@ -235,6 +245,11 @@ public class MainMenuTreeWidget {
         return menuTree.getUnburnedPageKeys();
     }
 
+    /** Whether the page's enable/visible condition greys it out in the tree. */
+    public boolean isPageDisabled(String subMenuKey) {
+        return menuTree.isDisabled(new SubMenuModel(subMenuKey, subMenuKey));
+    }
+
     /** @see SettingsMenuTree#getUnlockHint */
     public String getUnlockHint(SubMenuModel subMenu) {
         return menuTree.getUnlockHint(subMenu);
@@ -286,6 +301,22 @@ public class MainMenuTreeWidget {
                 handleSelection(path);
             }
         }
+    }
+
+    /** The line between the menu and the work area: on the menu's right while it is left of the work area. */
+    public void setSeparatorOnRight(boolean onRight) {
+        contentPane.setBorder(BorderFactory.createMatteBorder(0, onRight ? 0 : 1, 0, onRight ? 1 : 0,
+            TuningStyle.separator()));
+    }
+
+    public JComponent getGripSlot() {
+        return gripSlot;
+    }
+
+    /** Adds a button to the header, after expand / collapse and before the grip. */
+    public void addHeaderButton(JComponent button) {
+        buttonPanel.add(button, buttonPanel.getComponentCount() - 1);
+        buttonPanel.revalidate();
     }
 
     public JPanel getContentPane() {

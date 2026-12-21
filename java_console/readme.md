@@ -10,7 +10,7 @@ For advanced calibration workflows, [TunerStudio](http://www.tunerstudio.com/ind
 
 ## Windows PCAN
 
-The console automatically probes a PCAN-USB adapter for a rusEFI ECU on Windows.
+The console automatically probes attached PCAN-USB channels for a rusEFI ECU on Windows.
 Install the PEAK driver and connect the ECU
 
 Windows universal bundles include `PCANBasic_JNI.dll` and `PCANBasic.dll` beside
@@ -25,8 +25,8 @@ validation remains strict.
 
 ## Linux SocketCAN
 
-The console automatically probes a Linux SocketCAN interface for a rusEFI ECU.
-It uses `can0` by default. The interface bitrate must match the ECU configuration;
+The console automatically probes Linux SocketCAN interfaces for a rusEFI ECU.
+Each interface bitrate must match the ECU configuration;
 the standard rusEFI default is 500 kbit/s.
 
 Configure and enable `can0`:
@@ -50,7 +50,7 @@ traffic with the `can-utils` package:
 candump can0
 ```
 
-To use another SocketCAN interface, set the Java system property before `-jar`:
+To restrict discovery to one SocketCAN interface, set the Java system property before `-jar`:
 
 ```bash
 java -DCAN_DEVICE_NAME=can1 -jar rusefi_console.jar
