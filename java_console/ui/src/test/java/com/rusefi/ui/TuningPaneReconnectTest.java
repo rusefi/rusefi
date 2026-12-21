@@ -32,6 +32,84 @@ import static org.mockito.Mockito.*;
 
 class TuningPaneReconnectTest {
     @Test
+    void controllerReloadWithoutLocalEditsIsMarkedAsPendingChanges() throws Throwable {
+        // Coverage-first reproduction: a base-tune-style controller reload is shown as a local diff.
+        // These assertions describe the current bad behavior, pending a separate fix.
+        IniFileModel ini = ini("[OutputChannels]\nochBlockSize = 1\n"
+            + "controllerReloadRequested = scalar, U08, 0, \"\", 1, 0\n"
+            + "[EventTriggers]\ntriggeredPageRefresh = 1, {controllerReloadRequested}\n");
+        ConfigurationImage initial = image(1);
+        ConfigurationImage refreshed = image(2);
+        BinaryProtocol ecu = protocol(ini, initial);
+        java.util.concurrent.atomic.AtomicReference<ConfigurationImage> controllerImage =
+            new java.util.concurrent.atomic.AtomicReference<>(initial);
+        when(ecu.getControllerConfiguration()).thenAnswer(ignored -> controllerImage.get());
+        doAnswer(call -> {
+            controllerImage.set(call.getArgument(0));
+            return null;
+        }).when(ecu).setConfigurationImage(any());
+        when(ecu.readFullImageFromController(any()))
+            .thenReturn(ConfigurationImageWithMeta.valueOf(ini, refreshed));
+        UIContext context = new UIContext();
+        context.iniFileState.setIniFileModelForTest(ini);
+        context.getLinkManager().setBinaryProtocolForTests(ecu);
+        ConnectionStatusLogic status = ConnectionStatusLogic.INSTANCE;
+        ConnectionStatusValue previousStatus = status.getValue();
+        SensorCentral sensors = SensorCentral.getInstance();
+        java.util.Map<String, Double> previousOutputs = new java.util.HashMap<>(sensors.getOutputChannelMap());
+        double previousRefresh = sensors.getValue("controllerReloadRequested");
+        TuningPane[] tuning = new TuningPane[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                status.setValue(ConnectionStatusValue.CONNECTED);
+                tuning[0] = new TuningPane(context);
+                tuning[0].setActive(true);
+                tuning[0].navigateToField("fuelPage", "fuel");
+                assertTrue(tuning[0].getUnburnedPageKeysForTests().isEmpty());
+                assertTrue(tuning[0].getDialogForTests().getUnburnedFieldKeysForTests().isEmpty());
+                assertNull(find(javax.swing.JLabel.class, tuning[0].getContent(),
+                    label -> label.getText().startsWith("Pending changes not burned")));
+            });
+            SwingUtilities.invokeAndWait(() -> { });
+
+            // Drive the real INI event trigger with a rising edge, without making a tuner edit.
+            sensors.grabSensorValues(new byte[]{0, 0}, ini, initial);
+            sensors.grabSensorValues(new byte[]{0, 1}, ini, initial);
+            context.getLinkManager().COMMUNICATION_EXECUTOR.submit(() -> { }).get(5, TimeUnit.SECONDS);
+            SwingUtilities.invokeAndWait(() -> {
+                assertArrayEquals(refreshed.getContent(), ecu.getControllerConfiguration().getContent());
+                assertArrayEquals(refreshed.getContent(), tuning[0].getTuneImage().getContent());
+                assertEquals(ConnectionStatusValue.CONNECTED, status.getValue());
+                assertFalse(context.isOfflineMode());
+                assertNotNull(find(javax.swing.JLabel.class, tuning[0].getContent(),
+                    label -> "Pending changes not burned (1 value)".equals(label.getText())),
+                    "BUG: the controller-supplied value is counted as a pending tuner change");
+                assertEquals(java.util.Collections.singletonList("fuel"),
+                    tuning[0].getDialogForTests().getUnburnedFieldKeysForTests(),
+                    "BUG: the reloaded field is marked against the stale baseline");
+                assertEquals(java.util.Collections.singleton("fuelPage"), tuning[0].getUnburnedPageKeysForTests(),
+                    "BUG: the menu page is dotted even though no local edit was made");
+            });
+            verify(ecu).readFullImageFromController(any());
+            verify(ecu).setConfigurationImage(argThat(tune ->
+                java.util.Arrays.equals(refreshed.getContent(), tune.getContent())));
+            verify(ecu, never()).uploadChangesWithoutBurn(any());
+            verify(ecu, never()).burn();
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (tuning[0] != null) {
+                    tuning[0].destroy();
+                }
+                context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
+                status.setValue(previousStatus);
+            });
+            sensors.setValue(previousRefresh, "controllerReloadRequested");
+            sensors.getOutputChannelMap().clear();
+            sensors.getOutputChannelMap().putAll(previousOutputs);
+        }
+    }
+
+    @Test
     void pageRefreshKeepsBurnEnabledWithPendingChangesIssue10871() throws Throwable {
         // #10871: refreshing ECU RAM must preserve the live connection's Burn control.
         IniFileModel ini = ini("[OutputChannels]\nochBlockSize = 1\n"
