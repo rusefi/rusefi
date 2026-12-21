@@ -287,6 +287,25 @@ static void sendOkResponse(TsChannelBase *tsChannel) {
 	tsChannel->sendResponse(TS_CRC, nullptr, 0);
 }
 
+#if EFI_UNIT_TEST
+static bool settingsFlashBusyForUnitTest = false;
+void setSettingsFlashBusyForUnitTest(bool busy) {
+	settingsFlashBusyForUnitTest = busy;
+}
+#endif
+
+bool shouldRejectTsCommandDuringSettingsFlash(char command, uint32_t page) {
+	if ((command == TS_READ_COMMAND || command == TS_READ32_COMMAND) &&
+		(page == TS_PAGE_SETTINGS || page == TS_PAGE_SCATTER_OFFSETS ||
+			page == TS_PAGE_LTFT_TRIMS || page == TS_PAGE_SECOND_TABLES || page == TS_PAGE_LUA)) {
+		return false;
+	}
+
+	return command != TS_OUTPUT_COMMAND && command != TS_OUTPUT_ALL_COMMAND &&
+		command != TS_GET_SCATTERED_GET_COMMAND && command != TS_HELLO_COMMAND &&
+		command != TS_GET_CONFIG_ERROR && command != TS_GET_TEXT;
+}
+
 void sendErrorCode(TsChannelBase *tsChannel, uint8_t code, const char *msg) {
 	//TODO uncomment once I have test it myself
 	UNUSED(msg);
@@ -701,8 +720,9 @@ void TunerStudio::handleBurnCommand(TsChannelBase* tsChannel, uint16_t page) {
 	}
 }
 
-#if (EFI_PROD_CODE || EFI_SIMULATOR)
+#if EFI_PROD_CODE || EFI_SIMULATOR || EFI_UNIT_TEST
 
+#if EFI_PROD_CODE || EFI_SIMULATOR
 static bool isKnownCommand(char command) {
 	return command == TS_HELLO_COMMAND || command == TS_READ_COMMAND || command == TS_READ32_COMMAND || command == TS_OUTPUT_COMMAND
 			|| command == TS_OUTPUT_ALL_COMMAND || command == TS_BURN_COMMAND
@@ -727,6 +747,8 @@ static bool isKnownCommand(char command) {
 			|| command == TS_BOARD_COMMAND;
 }
 
+#endif // Transport framing is not used by host tests.
+
 /**
  * rusEfi own test command
  */
@@ -740,7 +762,7 @@ static void handleTestCommand(TsChannelBase* tsChannel) {
 	tunerStudioDebug(tsChannel, "got T (Test)");
 	tsChannel->write((const uint8_t*)QUOTE(SIGNATURE_HASH), sizeof(QUOTE(SIGNATURE_HASH)));
 
-	chsnprintf(testOutputBuffer, sizeof(testOutputBuffer), " %d %d", engine->engineState.warnings.lastErrorCode, tsState.testCommandCounter);
+	chsnprintf(testOutputBuffer, sizeof(testOutputBuffer), " %d %d", static_cast<int>(engine->engineState.warnings.lastErrorCode), tsState.testCommandCounter);
 	tsChannel->write((const uint8_t*)testOutputBuffer, strlen(testOutputBuffer));
 
 	chsnprintf(testOutputBuffer, sizeof(testOutputBuffer), " uptime=%ds ", (int)getTimeNowS());
@@ -817,6 +839,7 @@ bool TunerStudio::handlePlainCommand(TsChannelBase* tsChannel, uint8_t command) 
 
 TunerStudio tsInstance;
 
+#if EFI_PROD_CODE || EFI_SIMULATOR
 static int tsProcessOne(TsChannelBase* tsChannel) {
 	assertStack("communication", ObdCode::STACK_USAGE_COMMUNICATION, EXPECTED_REMAINING_STACK, -1);
 	tsInstance.handlePendingBurnTimeout(tsChannel);
@@ -985,6 +1008,7 @@ void TunerstudioThread::ThreadTask() {
 }
 
 #endif // EFI_PROD_CODE || EFI_SIMULATOR
+#endif // Dispatcher helpers also compile in unit tests.
 tunerstudio_counters_s tsState;
 
 void tunerStudioError(TsChannelBase* tsChannel, const char *msg) {
@@ -993,7 +1017,7 @@ void tunerStudioError(TsChannelBase* tsChannel, const char *msg) {
 	tsState.errorCounter++;
 }
 
-#if EFI_PROD_CODE || EFI_SIMULATOR
+#if EFI_PROD_CODE || EFI_SIMULATOR || EFI_UNIT_TEST
 
 extern CommandHandler console_line_callback;
 
@@ -1053,6 +1077,29 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, char *data, int inco
 				| (uint32_t(bytes[2]) << 16) | (uint32_t(bytes[3]) << 24);
 		}
 	}
+
+#if defined(EFI_FLASH_SERVICE) || EFI_UNIT_TEST
+#if EFI_UNIT_TEST
+	const bool flashBusy = settingsFlashBusyForUnitTest;
+#else
+	const bool flashBusy = boardSettingsFlashBusy();
+#endif
+	uint32_t readPage = UINT32_MAX;
+	if (command == TS_READ_COMMAND && incomingPacketSize >= 7) {
+		uint16_t page16;
+		memcpy(&page16, data, sizeof(page16));
+		readPage = page16;
+	} else if (command == TS_READ32_COMMAND && incomingPacketSize >= 13) {
+		readPage = data32[0];
+	}
+
+	// Only known RAM-backed calibration reads and live telemetry may proceed.
+	// Storage reads and mutations must not wait on the flash worker's mutex.
+	if (flashBusy && shouldRejectTsCommandDuringSettingsFlash(command, readPage)) {
+		tsChannel->writeCrcResponse(TS_RESPONSE_OVERRUN);
+		return true;
+	}
+#endif
 
 	// only few commands have page argument, default page is 0
 	uint16_t page = 0;
@@ -1312,7 +1359,7 @@ static char tsErrorBuff[80];
 	return true;
 }
 
-#endif // EFI_PROD_CODE || EFI_SIMULATOR
+#endif // EFI_PROD_CODE || EFI_SIMULATOR || EFI_UNIT_TEST
 
 bool isTuningVeNow() {
 	// When tuning detection is enabled, suspend STFT/LTFT for 20 s after each VE table write.

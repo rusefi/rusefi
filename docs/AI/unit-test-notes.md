@@ -49,6 +49,14 @@ PRs can restore the latest compatible archive and compile their own changes.
 
 Unit tests use Google Test and run on PC, not on the ECU.
 
+The TunerStudio command dispatcher and its protocol helpers compile in host tests;
+the transport I/O loop and channel thread do not. `SettingsFlashCommandTest` uses
+`setSettingsFlashBusyForUnitTest` to exercise the packet gate without a board
+flash worker. It resets the flag after each case. Host mocks start with no
+console callback or filled composite buffer; a test that executes a console
+command must install its callback first. Busy-policy tests reject such commands
+before invoking those services.
+
 Fuel-pipeline fixtures used by custom boards must initialize `config->lambdaTable`
 explicitly: the default lambda calibration only populates a 16x16 table. With
 some custom boards 24 RPM bins, a `TEST_ENGINE` fixture otherwise divides by zero and returns

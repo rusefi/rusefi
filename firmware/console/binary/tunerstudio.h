@@ -54,6 +54,11 @@ void tunerStudioError(TsChannelBase* tsChannel, const char *msg);
 void sendErrorCode(TsChannelBase *tsChannel, uint8_t code, /*empty line by default, use nullptr not to log*/const char *msg="");
 
 void requestBurn();
+// Boards opting into the asynchronous flash service provide this nonblocking hook.
+#if defined(EFI_FLASH_SERVICE)
+bool boardSettingsFlashBusy();
+#endif
+bool shouldRejectTsCommandDuringSettingsFlash(char command, uint32_t page);
 
 // Lua script might want to know how long since last TS request to see if unit is being actively monitored
 int getSecondsSinceChannelsRequest();
@@ -67,6 +72,7 @@ void updateTunerStudioState();
 bool isTuningVeNow();
 #if EFI_UNIT_TEST
 void resetCalibrationTimerForTest();
+void setSettingsFlashBusyForUnitTest(bool busy);
 #endif
 void startTunerStudioConnectivity();
 bool needToTriggerTsRefresh();

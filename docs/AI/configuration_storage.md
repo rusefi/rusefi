@@ -139,6 +139,16 @@ timestamp and prints `BURN TOOK <duration>ms` when the elapsed milliseconds
 exceed 5000, including failed saves. The logging threshold remains five
 seconds regardless of the board's watchdog grace period.
 
+Boards using `EFI_FLASH_SERVICE` provide the nonblocking
+`boardSettingsFlashBusy()` hook. While it reports busy, the normal TunerStudio
+channel serves live telemetry and `R`/`READ32` requests for RAM-backed settings,
+scatter offsets, trims, secondary tables and Lua. Storage-image reads, unknown
+pages, writes, burns, CRC requests and console commands return busy (`0x81`).
+Truncated read requests cannot qualify as RAM reads. To bracket a save on the
+bench, probe the settings CRC rather than assuming a page read will fail.
+The board still owns flash scheduling, locking and the busy flag; boards without
+this opt-in retain their existing dispatch behavior.
+
 `readConfiguration()` reads the first copy, validates CRC + version + size,
 falls back to the backup copy on any failure. `readFromFlash()` then maps the
 result: `CrcFailed`/`NotFound`/`Failed`/`NotSupported` -> full reset to

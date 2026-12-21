@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <initializer_list>
 #include "tunerstudio.h"
 #include "tunerstudio_io.h"
 #include "tunerstudio_impl.h"
@@ -166,6 +167,128 @@ public:
 
 	size_t writeIdx = 0;
 };
+
+class SettingsFlashCommandTest : public ::testing::Test {
+protected:
+	EngineTestHelper eth{engine_type_e::TEST_ENGINE};
+	BufferTsChannel channel;
+	TunerStudio ts;
+
+	void SetUp() override { setSettingsFlashBusyForUnitTest(true); }
+	void TearDown() override { setSettingsFlashBusyForUnitTest(false); }
+
+	void readPage(char command, uint32_t page, int packetSize = -1) {
+		char packet[13]{};
+		packet[0] = command;
+		if (command == TS_READ_COMMAND) {
+			uint16_t args[] = {static_cast<uint16_t>(page), 0, 1};
+			memcpy(packet + 1, args, sizeof(args));
+			ts.handleCrcCommand(&channel, packet, packetSize < 0 ? 7 : packetSize);
+		} else {
+			uint32_t args[] = {page, 0, 1};
+			for (unsigned i = 0; i < 3; i++) {
+				for (unsigned byte = 0; byte < 4; byte++) {
+					packet[1 + i * 4 + byte] = args[i] >> (8 * byte);
+				}
+			}
+			ts.handleCrcCommand(&channel, packet, packetSize < 0 ? 13 : packetSize);
+		}
+	}
+};
+
+TEST_F(SettingsFlashCommandTest, writeWhileBusy) {
+	auto* target = reinterpret_cast<uint8_t*>(&engineConfiguration->cranking.rpm);
+	const auto before = *target;
+	const auto offset = static_cast<uint16_t>(target - reinterpret_cast<uint8_t*>(config));
+	char packet[8]{};
+	packet[0] = TS_CHUNK_WRITE_COMMAND;
+	uint16_t args[] = {TS_PAGE_SETTINGS, offset, 1};
+	memcpy(packet + 1, args, sizeof(args));
+	packet[7] = before ^ 1;
+	ts.handleCrcCommand(&channel, packet, sizeof(packet));
+	ASSERT_GE(channel.writeIdx, 7u);
+	EXPECT_EQ(TS_RESPONSE_OVERRUN, st5TestBuffer[2]);
+	EXPECT_EQ(before, *target);
+
+	setSettingsFlashBusyForUnitTest(false);
+	channel.reset();
+	ts.handleCrcCommand(&channel, packet, sizeof(packet));
+	ASSERT_GE(channel.writeIdx, 7u);
+	EXPECT_EQ(TS_RESPONSE_OK, st5TestBuffer[2]);
+	EXPECT_EQ(before ^ 1, *target);
+}
+
+TEST(TunerstudioCommands, settingsFlashBusyReadPolicy) {
+	for (const uint32_t page : {TS_PAGE_SETTINGS, TS_PAGE_SCATTER_OFFSETS, TS_PAGE_LTFT_TRIMS,
+		TS_PAGE_SECOND_TABLES, TS_PAGE_LUA}) {
+		EXPECT_FALSE(shouldRejectTsCommandDuringSettingsFlash(TS_READ_COMMAND, page));
+		EXPECT_FALSE(shouldRejectTsCommandDuringSettingsFlash(TS_READ32_COMMAND, page));
+	}
+	for (char command : {TS_OUTPUT_COMMAND, TS_OUTPUT_ALL_COMMAND, TS_GET_SCATTERED_GET_COMMAND,
+		TS_HELLO_COMMAND, TS_GET_CONFIG_ERROR, TS_GET_TEXT}) {
+		EXPECT_FALSE(shouldRejectTsCommandDuringSettingsFlash(command, UINT32_MAX));
+	}
+}
+
+TEST(TunerstudioCommands, settingsFlashBusyRejectsStorageAndMutations) {
+	for (char command : {TS_CHUNK_WRITE_COMMAND, TS_BURN_COMMAND, TS_EXECUTE,
+		TS_CRC_CHECK_COMMAND, TS_CRC32_CHECK_COMMAND, TS_BOARD_COMMAND, TS_TEST_COMMAND, TS_IO_TEST_COMMAND}) {
+		EXPECT_TRUE(shouldRejectTsCommandDuringSettingsFlash(command, TS_PAGE_SETTINGS));
+	}
+	for (const uint32_t page : std::initializer_list<uint32_t>{TS_PAGE_FS_IMAGE_SIZE, TS_PAGE_FS_IMAGE_DATA, UINT32_MAX, 0x0500}) {
+		EXPECT_TRUE(shouldRejectTsCommandDuringSettingsFlash(TS_READ_COMMAND, page));
+		EXPECT_TRUE(shouldRejectTsCommandDuringSettingsFlash(TS_READ32_COMMAND, page));
+	}
+	EXPECT_TRUE(shouldRejectTsCommandDuringSettingsFlash('?', TS_PAGE_SETTINGS));
+}
+
+TEST_F(SettingsFlashCommandTest, readsSettingsFromRamWhileBusy) {
+	for (char command : {TS_READ_COMMAND, TS_READ32_COMMAND}) {
+		channel.reset();
+		readPage(command, TS_PAGE_SETTINGS);
+		ASSERT_EQ(8u, channel.writeIdx);
+		EXPECT_EQ(TS_RESPONSE_OK, st5TestBuffer[2]);
+		EXPECT_EQ(*reinterpret_cast<uint8_t*>(config), st5TestBuffer[3]);
+	}
+}
+
+TEST_F(SettingsFlashCommandTest, telemetryRemainsAvailableWhileBusy) {
+	char packet[5]{};
+	packet[0] = TS_OUTPUT_COMMAND;
+	uint16_t args[] = {0, 2};
+	memcpy(packet + 1, args, sizeof(args));
+	ts.handleCrcCommand(&channel, packet, sizeof(packet));
+	ASSERT_EQ(9u, channel.writeIdx);
+	EXPECT_EQ(TS_RESPONSE_OK, st5TestBuffer[2]);
+}
+
+TEST_F(SettingsFlashCommandTest, protectsCommandsAtDispatchWhileBusy) {
+	for (char command : {TS_CHUNK_WRITE_COMMAND, TS_BURN_COMMAND, TS_EXECUTE,
+		TS_CRC_CHECK_COMMAND, TS_CRC32_CHECK_COMMAND, TS_BOARD_COMMAND, TS_TEST_COMMAND, TS_IO_TEST_COMMAND}) {
+		channel.reset();
+		char packet[16]{};
+		packet[0] = command;
+		ts.handleCrcCommand(&channel, packet, sizeof(packet));
+		ASSERT_EQ(7u, channel.writeIdx);
+		EXPECT_EQ(TS_RESPONSE_OVERRUN, st5TestBuffer[2]);
+		EXPECT_FALSE(channel.settingsBurnPending);
+	}
+}
+
+TEST_F(SettingsFlashCommandTest, rejectsStorageUnknownAndTruncatedReadsWhileBusy) {
+	for (uint32_t page : std::initializer_list<uint32_t>{TS_PAGE_FS_IMAGE_SIZE, TS_PAGE_FS_IMAGE_DATA, UINT32_MAX}) {
+		channel.reset();
+		readPage(TS_READ32_COMMAND, page);
+		ASSERT_EQ(7u, channel.writeIdx);
+		EXPECT_EQ(TS_RESPONSE_OVERRUN, st5TestBuffer[2]);
+	}
+	for (char command : {TS_READ_COMMAND, TS_READ32_COMMAND}) {
+		channel.reset();
+		readPage(command, TS_PAGE_SETTINGS, 1);
+		ASSERT_EQ(7u, channel.writeIdx);
+		EXPECT_EQ(TS_RESPONSE_OVERRUN, st5TestBuffer[2]);
+	}
+}
 
 #define CODE 2
 #define PAYLOAD "123"
