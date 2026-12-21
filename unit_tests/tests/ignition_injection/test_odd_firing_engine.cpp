@@ -79,10 +79,12 @@ TEST(OddFireRunningMode, hd) {
 
 	ASSERT_EQ( 8,  engine->scheduler.size());
 	auto const turnInjectionPinLowAction{ action_s::make<endInjection>(scheduler_arg_t{})};
-	eth.assertEvent5("fuel down2#2", 2, turnInjectionPinLowAction, static_cast<efitimeus_t>(eth.angleToTimeUs(180 + PORT_INJECTION_OFFSET + cylinderOne)));
-	eth.assertEvent5("spark down2#4", 4, fireSparkAndPrepareNextScheduleAction, static_cast<efitimeus_t>(eth.angleToTimeUs(-180 + cylinderOne - timing)));
+	// The second spin-up spark fires on its timer. No pending spark carries
+	// over into the running cycle when the executor drains above.
+	eth.assertEvent5("fuel down2#1", 1, turnInjectionPinLowAction, static_cast<efitimeus_t>(eth.angleToTimeUs(180 + PORT_INJECTION_OFFSET + cylinderOne)));
+	eth.assertEvent5("spark down2#3", 3, fireSparkAndPrepareNextScheduleAction, static_cast<efitimeus_t>(eth.angleToTimeUs(expectedAngle3)));
+	eth.assertEvent5("spark down2#5", 5, fireSparkAndPrepareNextScheduleAction, static_cast<efitimeus_t>(eth.angleToTimeUs(expectedAngle5)));
 	eth.assertEvent5("fuel down2#7", 7, turnInjectionPinLowAction, static_cast<efitimeus_t>(eth.angleToTimeUs(540 + PORT_INJECTION_OFFSET + cylinderTwo)));
-	eth.assertEvent5("spark down2#0", 0, fireSparkAndPrepareNextScheduleAction, static_cast<efitimeus_t>(eth.angleToTimeUs(-540 + cylinderTwo - timing)));
 
 	ASSERT_EQ(2, engine->getBailedOnDwellCount()) << "Please check if our dwell algorithm have really got better.";
 }

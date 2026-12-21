@@ -4,6 +4,14 @@
 
 extern int tooManyTeethCounter;
 
+static void checkCrankingCoils(EngineTestHelper& eth) {
+    EXPECT_GT(engine->getBailedOnDwellCount(), 0);
+    EXPECT_EQ(0u, eth.recentWarnings()->getCount());
+    EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+    EXPECT_EQ(0, engine->engineState.dwellOverChargeCounter);
+    EXPECT_EQ(0, engine->engineState.dwellUnderChargeCounter);
+}
+
 TEST(real6g75, withoutSparkPlugs) {
     tooManyTeethCounter = 0;
     CsvReader reader(/*triggerCount*/ 1, /* vvtCount */ 0);
@@ -28,9 +36,8 @@ TEST(real6g75, withoutSparkPlugs) {
     // which resets synchronization and causes us to miss the sync point on the next pass as well.
     ASSERT_EQ(4, tooManyTeethCounter);
     
-    // single warning from the tapered tail of the log below cranking RPM
-    ASSERT_EQ(1, eth.recentWarnings()->getCount());
-    EXPECT_EQ(ObdCode::CUSTOM_Ignition_Coil_Overcharge_1, eth.recentWarnings()->get(0).Code);
+    // The tapered tail must still discharge the coil at the planned time.
+    checkCrankingCoils(eth);
 
     // Actual cranking RPM is around 160, but data has a tapering tail at the end
     // that goes down to 60, so it averages out at 143
@@ -69,9 +76,7 @@ TEST(real6g75, realWithSparkPlugs) {
 
     ASSERT_EQ(2, tooManyTeethCounter);
 
-    ASSERT_EQ(2, eth.recentWarnings()->getCount());
-    EXPECT_EQ(ObdCode::CUSTOM_OUT_OF_ORDER_COIL, eth.recentWarnings()->get(0).Code);
-    EXPECT_EQ(ObdCode::CUSTOM_Ignition_Coil_Overcharge_2, eth.recentWarnings()->get(1).Code);
+    checkCrankingCoils(eth);
 
     ASSERT_NEAR(166.9, Sensor::getOrZero(SensorType::Rpm), 0.1);
 }

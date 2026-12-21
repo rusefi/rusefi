@@ -46,7 +46,15 @@ Access the scheduler via `engine->scheduler` or `getScheduler()`.
 
 - `scheduleByAngle(timer, nowNt, angle, action)` (`firmware/controllers/engine_cycle/rpm_calculator.cpp`) converts an angle delta to time using `rpmCalculator.oneDegreeUs` (recomputed on each RPM update) and calls the plain time scheduler. So "angle" scheduling is really "time as of the most recent tooth" - accuracy depends on how recently RPM/phase was refreshed.
 - `TriggerScheduler` (`firmware/controllers/system/timer/trigger_scheduler.{h,cpp}`, an `EngineModule`) adds a tooth-synchronized layer for events far in the future (e.g. a spark many teeth away). `scheduleOrQueue()`: if the target angle falls before the next expected tooth, it time-schedules immediately via `scheduleByAngle`; otherwise the `AngleBasedEvent` is parked on a linked list and `scheduleEventsUntilNextTriggerTooth()` (called on every decoded tooth from `mainTriggerCallback`) converts it to a time-based schedule once its angle window arrives. This keeps long-range events phase-accurate under RPM change instead of extrapolating stale RPM over many degrees.
-- Consumers: `spark_logic.cpp` (dwell start via `scheduleByAngle`, spark fire via `scheduleOrQueue`, overdwell protection auto-fires at 1.5x the event's saved dwell if the fire event stays queued), `main_trigger_callback.cpp` (injector open via `scheduleByAngle`, close at open-time + duration via `getScheduler()->schedule`). The spark watchdog uses the same pending plan as the dwell/spark angles. For example, a queued 6 ms plan retains a 9 ms timeout across a global dwell reduction to 3.25 ms; the next plan adopts the new dwell after this spark fires.
+- In `main_trigger_callback.cpp`, `scheduleByAngle` schedules injector opening and `getScheduler()->schedule` schedules closing at the opening time plus the injection duration.
+
+### Spark scheduling across startup
+
+In `spark_logic.cpp`, the dwell angle selects the trigger tooth both during cranking and once running. Switching to the spark angle for cranking can leave too little time to charge, especially when the spark falls exactly on a tooth edge. A state change between the two teeth can also skip the spark.
+
+While `isCranking()` is true, including spin-up with positive RPM, the dwell-start tooth sets both timers. Firing is due at the scheduled charge time plus the cylinder's saved dwell. Early, late or missing teeth and a transition to running cannot retime this pulse. If RPM changes during dwell, the actual firing angle can shift. See `ignition.CrankingDwell*`.
+
+Once running, `scheduleOrQueue` targets the spark angle. If the fire event stays queued, the watchdog fires at 1.5 times the saved dwell. A queued 6 ms plan retains a 9 ms timeout across a global dwell reduction to 3.25 ms. The next plan adopts the new dwell after this spark fires. A spark cut skips charging and retains the angle-based discharge path in both states.
 
 ## Periodic Control Loops
 

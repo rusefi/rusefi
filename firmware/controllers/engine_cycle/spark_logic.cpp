@@ -491,6 +491,16 @@ static void scheduleSparkEvent(bool limitedSpark, IgnitionEvent *event,
 #endif /* FUEL_MATH_EXTREME_LOGGING */
 
 
+	// During cranking the next tooth can arrive early, late, or not at all.
+	// Use the dwell-start tooth for both timers so RPM changes cannot stretch
+	// or truncate the pulse. A cut has no charge time and still needs spark down.
+	if (!limitedSpark && getEngineRotationState()->isCranking()) {
+		const efitick_t fireTime = sumTickAndFloat(chargeTime, MSF2NT(dwellMs));
+		engine->scheduler.schedule("spark", &event->sparkEvent.eventScheduling, fireTime,
+			action_s::make<fireSparkAndPrepareNextSchedule>(event));
+		return;
+	}
+
 	bool isTimeScheduled = engine->module<TriggerScheduler>()->scheduleOrQueue(
 		"spark",
 		&event->sparkEvent, edgeTimestamp, sparkAngle,
@@ -701,8 +711,8 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 */
 #endif // EFI_ANTILAG_SYSTEM
 
-			// The watchdog must use the dwell saved with these angles. Global dwell
-			// may have changed since this cylinder's pending plan was prepared.
+			// Both cranking and the running watchdog need the dwell saved with these
+			// angles. Global dwell can change while this cylinder's plan is pending.
 			scheduleSparkEvent(limitedSpark, event, rpm, event->sparkDwell, dwellAngle, sparkAngle, edgeTimestamp, currentPhase, nextPhase);
 		}
 	}
