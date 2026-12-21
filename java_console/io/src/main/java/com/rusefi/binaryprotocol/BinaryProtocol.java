@@ -243,25 +243,34 @@ public class BinaryProtocol {
     }
 
     public void doSend(final String command, boolean fireEvent) throws InterruptedException {
-        log.info("Sending [" + command + "]");
-        if (fireEvent && LinkManager.LOG_LEVEL.isDebugEnabled()) {
-            communicationLoggingListener.onPortHolderMessage(BinaryProtocol.class, "Sending [" + command + "]");
-        }
+        doSend(command, fireEvent, Timeouts.COMMAND_QUEUE_TIMEOUT_MS, Timeouts.COMMAND_TIMEOUT_SEC * 1000L);
+    }
 
-        Future f = linkManager.submit(new Runnable() {
-            @Override
-            public void run() {
-                sendTextCommand(command);
+    // Millisecond budgets keep queue/dispatch coverage deterministic without long sleeps.
+    void doSend(final String command, boolean fireEvent, long queueTimeoutMs, long executionTimeoutMs)
+            throws InterruptedException {
+        log.info("Queuing [" + command + "]");
+        CountDownLatch started = new CountDownLatch(1);
+        FutureTask<Boolean> send = new FutureTask<>(() -> {
+            started.countDown();
+            log.info("Sending [" + command + "]");
+            if (fireEvent && LinkManager.LOG_LEVEL.isDebugEnabled()) {
+                communicationLoggingListener.onPortHolderMessage(BinaryProtocol.class, "Sending [" + command + "]");
             }
-
-            @Override
-            public String toString() {
-                return "Runnable for " + command;
-            }
+            return sendTextCommand(command);
         });
+        linkManager.submit(send);
 
+        boolean timedOut;
         try {
-            f.get(Timeouts.COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS);
+            // A large Lua/configuration transfer can occupy this executor for
+            // longer than the command's wire timeout. Start that budget only
+            // once this command is dispatched, preserving serialized ECU I/O.
+            if (!started.await(queueTimeoutMs, TimeUnit.MILLISECONDS)) {
+                log.error("timeout waiting for command queue [" + command + "] giving up");
+                return;
+            }
+            timedOut = send.get(executionTimeoutMs, TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {
             if (e.getCause() instanceof OwnerMutationGate.MutationBlockedException) {
                 throw (OwnerMutationGate.MutationBlockedException) e.getCause();
@@ -270,11 +279,16 @@ public class BinaryProtocol {
         } catch (TimeoutException e) {
             log.error("timeout sending [" + command + "] giving up: " + e);
             return;
+        } finally {
+            // Cancel work still in the queue, but never interrupt an in-flight
+            // transaction: after a wire timeout its outcome can be ambiguous.
+            send.cancel(false);
         }
-        /**
-         * this here to make CommandQueue happy
-         */
-        linkManager.getCommandQueue().handleConfirmationMessage(CommandQueue.CONFIRMATION_PREFIX + command);
+        if (!timedOut) {
+            linkManager.getCommandQueue().handleConfirmationMessage(CommandQueue.CONFIRMATION_PREFIX + command);
+        } else {
+            log.error("ECU did not acknowledge command [" + command + "]");
+        }
     }
 
     @Nullable

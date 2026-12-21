@@ -530,10 +530,19 @@ state and marking editor text clean happen only after acknowledged writes; reset
 is queued afterward. See `LuaWriteTransferTest` and `LuaTuneEditTest`.
 
 Large page reads or writes hold the communication executor. A console command
-queued behind them can exceed `BinaryProtocol.doSend`'s queue-inclusive timeout
-before reaching the wire, even while the ECU remains healthy. Distinguish this
-from a missing CAN reply or closed adapter using the CAN trace and advancing ECU
-uptime. A queued-command timeout alone does not establish an ECU reset.
+queued behind them waits up to `Timeouts.COMMAND_QUEUE_TIMEOUT_MS` (60 seconds)
+for dispatch; `BinaryProtocol.doSend` starts its separate 10-second execution
+budget after dispatch. Expired queued requests are canceled so they cannot run
+later. Cancellation does not interrupt an in-flight transaction, whose outcome
+can be ambiguous after a timeout. Only an acknowledged binary execute response
+produces a synthetic command confirmation. See `QueuedTextCommandTest`.
+
+Uploading a large Lua field and compiling it are separate checks. Successful
+RAM readback does not prove the new VM is running: check its execution marker
+and Lua diagnostics. Compiled instruction count, constants and runtime data
+must fit the board's Lua/common heap; source length alone does not establish
+that. A dense script can report `Lua script loading failed: not enough memory`
+while CAN replies and ECU uptime remain healthy.
 
 ## Console theme files
 

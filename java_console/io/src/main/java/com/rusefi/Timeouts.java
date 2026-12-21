@@ -13,6 +13,9 @@ public interface Timeouts {
      */
     int BINARY_IO_TIMEOUT = Integer.getInteger("BINARY_IO_TIMEOUT", 10) * SECOND;
     int READ_IMAGE_TIMEOUT = 60 * SECOND;
+    // Allow a queued text command to wait behind a large page transfer without
+    // consuming its separate COMMAND_TIMEOUT_SEC execution budget.
+    int COMMAND_QUEUE_TIMEOUT_MS = 60 * SECOND;
 
     // local connection is happy with 1 second, but remote TCP is asking for 5 seconds
     int CONNECTION_RESTART_DELAY = Integer.getInteger("CONNECTION_RESTART_DELAY", 10) * SECOND;
