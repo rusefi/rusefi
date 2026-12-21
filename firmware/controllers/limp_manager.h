@@ -114,6 +114,12 @@ public:
 
 	bool allowTriggerInput() const;
 
+	// True while fuel and spark are held back because engine phase (cam/MAP sync) is not known yet.
+	// Cached by updateState() so it is cheap and side-effect free to read from the trigger callback.
+	bool isWaitingForPhaseSync() const {
+		return m_waitingForPhaseSync;
+	}
+
 	void updateRevLimit(float rpm);
 	angle_t getLimitingTimingRetard() const;
 	float getLimitingFuelCorrection() const;
@@ -138,6 +144,8 @@ private:
 	Clearable m_allowInjection;
 	Clearable m_allowIgnition;
 	Clearable m_allowTriggerInput;
+
+	bool m_waitingForPhaseSync = false;
 
 	Clearable m_transientAllowInjection = true;
 	Clearable m_transientAllowIgnition = true;

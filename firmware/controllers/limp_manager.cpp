@@ -156,6 +156,7 @@ void LimpManager::updateState(float rpm, efitick_t nowNt) {
 		}
 	}
 
+	m_waitingForPhaseSync = false;
   if (!engine->triggerCentral.triggerState.hasSynchronizedPhase()) {
 	  // The board hook is a dynamic version of isPhaseSyncRequiredForIgnition:
 	  // it can require phase sync for a bounded cranking window (while a
@@ -169,6 +170,7 @@ void LimpManager::updateState(float rpm, efitick_t nowNt) {
 		// VTwin Harley: uneven firing order, so we need "cam" MAP sync to make sure no spark happens out of sync
 		  allowFuel.clear(ClearReason::EnginePhase);
 		  allowSpark.clear(ClearReason::EnginePhase);
+		  m_waitingForPhaseSync = true;
 		}
 	}
 
