@@ -108,6 +108,14 @@ Consequence (observed, `SdEcuPcCycleSandbox`): switching **PC/MSD → ECU** yank
 
 **MSD thread wedge → periodic CDC disconnects (confirmed on hardware + USBPcap, 2026-07)**: if the host abandons a mass-storage command mid-data-phase (cancels its IN URB without sending a Bulk-Only Mass Storage Reset — Windows usbstor does exactly this), the MSD thread blocks forever: `lib_scsi` `data_read10` → `scsi_transport_transmit(_wait)` → `usbTransmit`/`usbTransmitWait`, which is `osalThreadSuspendS` with **no timeout** (`firmware/ChibiOS/os/hal/src/hal_usb.c`). The existing `m_botResetPending`/`transportAbandoned()` escape hatch only fires on the class-specific BOT reset request, which Windows does not send in this scenario. A wedged MSD thread never re-arms the bulk-OUT endpoint, so every subsequent CBW NAKs forever; usbstor then resets the whole composite device on a ~20 s timeout cycle, cancelling the CDC IRPs each time — the user-visible symptom is *recurring CDC console/TS disconnects*, with MSD as the hidden culprit. Diagnose with console `sdinfo`: `MSD: executing opcode 0x28 for <huge> ms` = wedged (diagnostics from `MassStorageController::printDiagnostics`). Wire-level signature (USBPcap): all-endpoint `USBD_STATUS_CANCELED` storms, a CBW submit whose IRP survives ~20 s then cancels, no CSW/STALL ever returned.
 
+### SLCAN tuning and OpenBLT
+
+Keep the serial port in the scanner cache as `SLCAN:<port>` from discovery through
+handoff. CANable2 USB ID `16d0:117e` selects this path even in a mixed serial bundle.
+Check the adapter version before CAN setup. Use the same non-rebooting OpenBLT
+probe and ISO-TP HELLO as native CAN, mapping an idle adapter to `Unknown` for
+serial scanner retries. Only the exact live port can start an automatic update.
+
 ### WeAct SLCAN discovery after binary HELLO
 
 Live WeAct V1.0.0.6_4fa52575 can discard the V query when CR/V/CR follows

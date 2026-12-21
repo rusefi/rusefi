@@ -144,6 +144,15 @@ public class EcuHardwareProbesInspectTest {
     }
 
     @Test
+    void canableCoexistsWithSerialAndIsQualifiedOnlyOnce() {
+        String adapter = EcuHardwareProbes.discoveryName("COM7", 0x16d0, 0x117e);
+        assertEquals("SLCAN:COM7", adapter);
+        assertEquals("COM8", EcuHardwareProbes.discoveryName("COM8", 0x16d0, 0x117f));
+        assertEquals(java.util.Collections.singleton(adapter),
+            EcuHardwareProbes.discoveryPorts(java.util.Collections.singleton(adapter), true));
+    }
+
+    @Test
     public void qualifiedNativeProbeUsesAndReportsTheExactEndpoint() {
         for (String port : Arrays.asList("SocketCAN:can1", "PCAN:PCAN_USBBUS2", "candleLight:demo")) {
             FakeCanProbe probe = new FakeCanProbe();

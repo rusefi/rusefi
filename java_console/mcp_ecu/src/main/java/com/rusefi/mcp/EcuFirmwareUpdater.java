@@ -93,11 +93,11 @@ final class EcuFirmwareUpdater {
     private static void runProductionJob(LinkManager lm, String firmware, UpdateOperationCallbacks callbacks)
         throws Exception {
         String port = lm.getLastTriedPort();
-        // Native CAN adapters use the automatic CAN OpenBLT flash path. A
-        // plain serial port goes through the serial path. SLCAN and other special ports are rejected.
+        // CAN adapters use the automatic CAN OpenBLT flash path. A
+        // plain serial port goes through the serial path.
         boolean canOpenBlt = port != null && LinkManager.isAutomaticOpenBltCanPort(port);
         if (port == null || (!canOpenBlt && LinkManager.isSpecialNotSerial(port))) {
-            throw new IllegalArgumentException("OpenBLT update requires a serial, PCAN, candleLight, or SocketCAN ECU connection");
+            throw new IllegalArgumentException("OpenBLT update requires a serial, PCAN, candleLight, SLCAN, or SocketCAN ECU connection");
         }
         BinaryProtocol bp = lm.getBinaryProtocol();
         if (bp == null || bp.isClosed()) {

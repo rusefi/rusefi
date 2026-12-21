@@ -3,7 +3,6 @@ package com.rusefi.io.tcp;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.can.NativeCanPorts;
-import com.rusefi.io.can.SLCANConnector;
 import com.rusefi.ui.StatusConsumer;
 
 import java.io.Closeable;
@@ -16,7 +15,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * owns the ECU stream; nothing else may talk to that adapter while it runs.
  */
 public final class CanTcpProxy implements Closeable {
-    private static final int SLCAN_BITRATE_500K = 6;
     private final IoStream ecu;
     private final ServerSocketReference server;
     private final AtomicLong bytesToEcu = new AtomicLong();
@@ -51,10 +49,8 @@ public final class CanTcpProxy implements Closeable {
      */
     public static IoStream openCanStream(String port) throws IOException {
         IoStream stream;
-        if (LinkManager.isNativeCanPort(port)) {
+        if (LinkManager.isCanPort(port)) {
             stream = NativeCanPorts.open(port);
-        } else if (LinkManager.isSlcanPort(port)) {
-            stream = SLCANConnector.createStream(port.substring(LinkManager.SLCAN_PREFIX.length()), SLCAN_BITRATE_500K);
         } else {
             throw new IllegalArgumentException("Not a CAN port: " + port);
         }

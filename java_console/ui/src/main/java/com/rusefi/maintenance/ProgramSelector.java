@@ -1316,8 +1316,9 @@ public class ProgramSelector {
     }
 
     private static boolean canUseManualPcan(AvailableHardware hardware, @Nullable PortResult selected) {
-        // A second adapter must not offer to program the ECU selected on candleLight.
-        return hardware.isPCANConnected() && (selected == null || !LinkManager.isCandleLightPort(selected.port));
+        // Keep the update on the selected USB adapter.
+        return hardware.isPCANConnected() && (selected == null
+            || (!LinkManager.isCandleLightPort(selected.port) && !LinkManager.isSlcanPort(selected.port)));
     }
 
     private static boolean isUnflashableEcu(@Nullable PortResult port) {
@@ -1335,9 +1336,9 @@ public class ProgramSelector {
         return port != null && isAutomaticCanPort(port.port) && port.isEcu();
     }
 
-    /** An ECU waiting in OpenBLT on a native CAN adapter. [tag:openblt_can_discovery] */
+    /** An ECU waiting in OpenBLT on a CAN adapter. [tag:openblt_can_discovery] */
     static boolean isCanOpenBlt(@Nullable PortResult port) {
-        return port != null && port.type == OpenBlt && LinkManager.isNativeCanPort(port.port);
+        return port != null && port.type == OpenBlt && LinkManager.isCanPort(port.port);
     }
 
     /** CAN transports supported by the OpenBLT flasher. */

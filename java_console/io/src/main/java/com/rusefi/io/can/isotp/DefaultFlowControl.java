@@ -11,11 +11,11 @@ public class DefaultFlowControl {
         return configuredFlowControl(false);
     }
 
-    public static byte[] configuredFlowControl(boolean candleLight) {
+    public static byte[] configuredFlowControl(boolean boundBursts) {
         int blockSize = configuredBlockSize();
-        // WinUSB reads one Classic CAN packet per transfer. Bound bursts on long replies
+        // Bound long replies for adapters with limited USB or serial buffering
         // while preserving a board-specific block size or explicit JVM override.
-        if (candleLight && blockSize == 0 && System.getProperty(BLOCK_SIZE_PROPERTY) == null) {
+        if (boundBursts && blockSize == 0 && System.getProperty(BLOCK_SIZE_PROPERTY) == null) {
             blockSize = 8;
         }
         int milliseconds = configuredByte(SEPARATION_TIME_PROPERTY, 0x7f);

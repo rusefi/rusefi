@@ -8,7 +8,7 @@ import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.io.can.NativeCanPorts;
 import com.rusefi.io.can.PCanIoStream;
-import com.rusefi.io.can.SLCANConnector;
+import com.fazecast.jSerialComm.SerialPort;
 import com.rusefi.io.serial.BufferedSerialIoStream;
 import com.rusefi.io.tcp.TcpConnector;
 import com.rusefi.maintenance.CalibrationsHelper;
@@ -59,7 +59,16 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
 
     @Override
     public Set<String> listSerialPorts() {
-        return discoveryPorts(LinkManager.getCommPorts(), UiProperties.useCanbusConnector());
+        Set<String> ports = new TreeSet<>();
+        for (SerialPort port : SerialPort.getCommPorts()) {
+            ports.add(discoveryName(port.getSystemPortName(), port.getVendorID(), port.getProductID()));
+        }
+        return discoveryPorts(ports, UiProperties.useCanbusConnector());
+    }
+
+    static String discoveryName(String name, int vendor, int product) {
+        // CANable2 still has to answer the SLCAN version query before any CAN traffic.
+        return vendor == 0x16d0 && product == 0x117e ? LinkManager.SLCAN_PREFIX + name : name;
     }
 
     // Use transport-qualified names throughout the existing scanner cache and auto-connect path.
@@ -69,7 +78,7 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
         }
         Set<String> ports = new TreeSet<>();
         for (String port : serialPorts) {
-            ports.add(LinkManager.SLCAN_PREFIX + port);
+            ports.add(LinkManager.isSlcanPort(port) ? port : LinkManager.SLCAN_PREFIX + port);
         }
         // PCAN uses a separate probe. Each SLCAN serial port is a separate endpoint.
         return ports;
@@ -81,8 +90,10 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
             return inspectCanPort(serialPort, PCanIoStream::createStream);
         }
         if (LinkManager.isSlcanPort(serialPort)) {
-            return inspectCanPort(serialPort, () -> SLCANConnector.createStream(
-                serialPort.substring(LinkManager.SLCAN_PREFIX.length()), 6));
+            PortResult result = inspectCan(serialPort, SLCAN_PROBE, () -> {});
+            // Serial discovery retries Unknown on the next scan, including after ECU power-up.
+            return result != null && result.type == SerialPortType.CAN
+                ? new PortResult(serialPort, SerialPortType.Unknown) : result;
         }
         return EcuHardwareProbes.inspect(serialPort, REAL_PROBE, missingIniRecoveryState);
     }
@@ -163,7 +174,17 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
         }
     }
 
-    private static final CanProbe REAL_CAN_PROBE = new CanProbe() {
+    private static final CanProbe REAL_CAN_PROBE = new AdapterProbe(com.rusefi.Timeouts.BINARY_IO_TIMEOUT);
+    // Leave room for both channel setups within the serial scanner's five-second deadline.
+    private static final CanProbe SLCAN_PROBE = new AdapterProbe(1_000);
+
+    private static final class AdapterProbe implements CanProbe {
+        private final int helloTimeoutMs;
+
+        private AdapterProbe(int helloTimeoutMs) {
+            this.helloTimeoutMs = helloTimeoutMs;
+        }
+
         @Override
         public IoStream open(String port) {
             return NativeCanPorts.open(port);
@@ -171,14 +192,14 @@ public class EcuHardwareProbes implements SerialPortScanner.HardwareProbes {
 
         @Override
         public String readSignature(IoStream stream) {
-            return SerialAutoChecker.checkResponse(stream, null);
+            return SerialAutoChecker.checkResponse(stream, null, helloTimeoutMs);
         }
 
         @Override
         public boolean hasOpenBlt(String port) {
             return OpenBltCanProbe.isBootloaderPresent(NativeCanPorts.rawPort(port));
         }
-    };
+    }
 
     /**
      * CAN discovery reports unavailable, an adapter without a reply, a live rusEFI ECU, or an ECU

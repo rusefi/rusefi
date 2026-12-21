@@ -63,9 +63,9 @@ Which CAN transports are scanned:
 | PCAN | Windows with the PEAK driver installed, or macOS with the PCBUSB library. Each attached USB channel. | `PCAN` for channel 1, otherwise e.g. `PCAN:PCAN_USBBUS2` | 500 kbit/s, fixed |
 | candleLight | Windows x64 with one WinUSB adapter. Supports tuning, the [TunerStudio proxy](#tunerstudio-through-the-can-proxy) and OpenBLT updates on compatible bundles. | `candleLight:<device>` | 500 kbit/s, fixed |
 | SocketCAN | Linux. All CAN interfaces, or only the one named by `-DCAN_DEVICE_NAME=can1`. | `SocketCAN` for the default or explicitly configured interface, otherwise e.g. `SocketCAN:can1` | Whatever the interface is configured for |
-| SLCAN | Only when the bundle sets `use_canbus_connector=true` in `shared_io.properties`. | `SLCAN:<serial port>` | 500 kbit/s, fixed |
+| SLCAN | CANable2 (`16d0:117e`) automatically, other adapters with `use_canbus_connector=true` in `shared_io.properties`. | `SLCAN:<serial port>` | 500 kbit/s, fixed |
 
-Notes on SLCAN mode: every serial port is probed as an SLCAN adapter *instead of* as a
+With `use_canbus_connector=true`, every serial port is probed as an SLCAN adapter instead of as a
 direct USB ECU, so a tuner in this mode does not discover ECUs plugged in over USB.
 It is meant for bundles whose ECUs are tuned only through a CAN adapter.
 
@@ -149,8 +149,15 @@ without the SLCAN mode above.
 
 ### SLCAN adapter (CANable, WeAct)
 
-Requires a bundle with `use_canbus_connector=true`. Plug in the adapter, power the ECU
-and start the tuner; the port is listed as `SLCAN:COM5` or similar.
+Keep the adapter on its USB serial driver. Close any serial terminal or CAN monitor
+using it. Power the ECU and select the connected port, for example `SLCAN:COM5`.
+CANable2 devices with USB ID `16d0:117e` appear alongside regular USB ECUs. For
+other SLCAN adapters use a bundle with `use_canbus_connector=true`.
+
+With CAN OpenBLT enabled in the bundle, choose **Actions → Compare ECU with
+Downloaded Firmware…** on the live connection and use **Update ECU Firmware**
+when offered. If the ECU already responds in OpenBLT, select its SLCAN port
+and use **Install Firmware**. Keep the same port connected throughout the update.
 
 ## TunerStudio through the CAN proxy
 

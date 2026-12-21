@@ -686,7 +686,7 @@ public final class FirmwareOperations {
             return false;
         }
         try {
-            if (LinkManager.isNativeCanPort(port)) {
+            if (LinkManager.isCanPort(port)) {
                 // A bootloader found on a CAN adapter is programmed over that same adapter. The
                 // caller already holds the scanner suspended. [tag:openblt_can_discovery]
                 callbacks.logLine("flashCan " + port + " " + fileName);

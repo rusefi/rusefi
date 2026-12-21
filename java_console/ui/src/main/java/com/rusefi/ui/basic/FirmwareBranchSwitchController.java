@@ -149,7 +149,6 @@ public final class FirmwareBranchSwitchController {
     private @Nullable Snapshot currentSnapshot() {
         PortResult port = portProvider.get().orElse(null);
         if (port == null || (port.type != SerialPortType.Ecu && port.type != SerialPortType.EcuWithOpenblt)
-            || LinkManager.isSlcanPort(port.port)
             || (port.type == SerialPortType.Ecu && LinkManager.isCanPort(port.port))) {
             return null;
         }

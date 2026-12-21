@@ -2,6 +2,7 @@ package com.rusefi.io.can;
 
 import org.junit.jupiter.api.Test;
 import com.opensr5.io.DataListener;
+import com.rusefi.libopenblt.transport.XcpCan;
 import com.rusefi.binaryprotocol.IncomingDataBuffer;
 import com.rusefi.io.serial.AbstractIoStream;
 import java.io.IOException;
@@ -12,6 +13,34 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SLCANConnectorTest {
+    @Test
+    void deliberateCloseDuringReceiveDoesNotReportAdapterFailure() throws Exception {
+        FakeSerial serial = new FakeSerial(true);
+        SLCANConnector connector = new SLCANConnector("fake", 6, () -> serial);
+        connector.open(new CanAddress(0x720, false));
+        serial.onBufferAccess = connector::close;
+        serial.reply("t");
+        assertFalse(connector.receive(100).isPresent());
+    }
+
+    @Test
+    void openBltConnectFiltersTunerTrafficAndReadsExtendedReply() throws Exception {
+        FakeSerial serial = new FakeSerial(true);
+        SLCANConnector connector = new SLCANConnector("fake", 6, () -> serial);
+        XcpCan xcp = new XcpCan(
+            connector, new CanAddress(0x10667, true), new CanAddress(0x107e1, true));
+        xcp.connect();
+        try {
+            serial.reply("t720201AA\rT000107E18FF10010800080101\r");
+            assertArrayEquals(new byte[]{-1, 16, 1, 8, 0, 8, 1, 1},
+                xcp.sendPacket(new byte[]{-1, 0}, 100, 8));
+            assertTrue(serial.commands.contains("T000106672FF00"));
+        } finally {
+            xcp.disconnect();
+        }
+        assertTrue(serial.isClosed());
+    }
+
     @Test
     void canableSetupUsesVersionBarriersAndCloseIsIdempotent() throws Exception {
         FakeSerial serial = new FakeSerial(true);
@@ -112,6 +141,7 @@ class SLCANConnectorTest {
         boolean automaticRetransmission;
         boolean rejectAutomaticRetransmission;
         boolean acknowledgeSetup;
+        Runnable onBufferAccess = () -> {};
 
         FakeSerial(boolean canable) {
             this.canable = canable;
@@ -119,6 +149,7 @@ class SLCANConnectorTest {
 
         @Override
         public IncomingDataBuffer getDataBuffer() {
+            onBufferAccess.run();
             return buffer;
         }
 

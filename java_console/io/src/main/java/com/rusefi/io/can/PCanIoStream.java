@@ -47,7 +47,7 @@ public class PCanIoStream extends AbstractIoStream {
         @Override
         protected void onTpFirstFrame() {
             // Keep the decoder's block counter and every CTS in this reply in sync.
-            flowControl = DefaultFlowControl.configuredFlowControl(can instanceof GsUsbRawPort);
+            flowControl = DefaultFlowControl.configuredFlowControl(can instanceof GsUsbRawPort || can instanceof SLCANConnector);
             sendCanPacket(flowControl);
         }
 

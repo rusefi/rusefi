@@ -71,7 +71,9 @@ public class ProgramSelectorTest {
         assertNull(resolveNormalFlashPort(socketCan, true, LinkManager.PCAN, detected, true));
         assertNull(resolveNormalFlashPort(pcan, true, LinkManager.SOCKET_CAN, detected, true));
         assertSame(pcan, resolveNormalFlashPort(pcan, true, LinkManager.PCAN, detected, true));
-        assertNull(resolveNormalFlashPort(slcan, true, LinkManager.SLCAN_PREFIX + "COM_SLCAN", detected, true));
+        assertSame(slcan, resolveNormalFlashPort(slcan, true, slcan.port, detected, true));
+        assertNull(resolveNormalFlashPort(slcan, true, "SLCAN:COM8", detected, true));
+        assertNull(resolveNormalFlashPort(slcan, true, slcan.port, detected, false));
         assertFalse(ProgramSelector.hasRealSerialPort(detected));
         assertTrue(ProgramSelector.hasFirmwareTarget(false, socketCan));
         assertEquals(OPENBLT_AUTO, mainButtonModeFor(socketCan, true, false));

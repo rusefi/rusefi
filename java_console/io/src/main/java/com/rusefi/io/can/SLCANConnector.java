@@ -6,7 +6,6 @@ import com.rusefi.io.can.slcan.SlcanSetup;
 import com.rusefi.io.can.slcan.SlcanVersion;
 import com.rusefi.io.serial.BufferedSerialIoStream;
 
-import java.io.EOFException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
@@ -24,7 +23,7 @@ public final class SLCANConnector implements RawCanPort {
     private volatile CanAddress extraReceiveAddress;
     private boolean canable;
 
-    private SLCANConnector(String port, int bitrate) {
+    SLCANConnector(String port, int bitrate) {
         this(port, bitrate, () -> BufferedSerialIoStream.openPort(port));
     }
 
@@ -57,6 +56,10 @@ public final class SLCANConnector implements RawCanPort {
 
     @Override
     public void open(CanAddress receiveAddress) throws IOException {
+        if (serial != null) {
+            throw new IOException("SLCAN already open on " + port);
+        }
+        line.setLength(0);
         this.receiveAddress = receiveAddress;
         serial = opener.get();
         if (serial == null) {
@@ -179,13 +182,14 @@ public final class SLCANConnector implements RawCanPort {
     private String readLine(long deadline) throws IOException {
         while (remaining(deadline) > 0) {
             IoStream current = serial;
-            if (current == null || current.isClosed()) {
+            if (current == null) {
+                return null; // Intentional close while the tuner reader is still polling.
+            }
+            if (current.isClosed()) {
                 throw new IOException("SLCAN disconnected");
             }
-            final int value;
-            try {
-                value = current.getDataBuffer().readByte(remaining(deadline)) & 0xff;
-            } catch (EOFException timeout) {
+            int value = current.getDataBuffer().pollByte(remaining(deadline));
+            if (value < 0) {
                 return null; // Preserve a partial line across receive calls.
             }
             if (value == 7) {

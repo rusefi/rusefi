@@ -117,6 +117,9 @@ public final class NativeCanPorts {
     }
 
     public static RawCanPort rawPort(String port) {
+        if (LinkManager.isSlcanPort(port)) {
+            return new SLCANConnector(port.substring(LinkManager.SLCAN_PREFIX.length()), 6);
+        }
         if (LinkManager.isCandleLightPort(port)) {
             return new GsUsbRawPort(port, CandleLightWinUsb::open);
         }

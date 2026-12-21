@@ -78,7 +78,7 @@ class EcuFirmwareUpdaterTest {
         JSONObject result = new EcuFirmwareUpdater().update(lm, null, () -> fail("Unexpected handoff"));
         assertEquals(false, result.get("success"));
         assertEquals(false, result.get("handoffStarted"));
-        assertTrue(result.get("messages").toString().contains("serial, PCAN, candleLight, or SocketCAN"));
+        assertTrue(result.get("messages").toString().contains("serial, PCAN, candleLight, SLCAN, or SocketCAN"));
         verify(lm, never()).disconnect();
     }
 
@@ -88,13 +88,13 @@ class EcuFirmwareUpdaterTest {
         when(lm.getLastTriedPort()).thenReturn(LinkManager.CANDLE_LIGHT);
         JSONObject result = new EcuFirmwareUpdater().update(lm, null, () -> fail("Unexpected handoff"));
         assertEquals(false, result.get("handoffStarted"));
-        assertTrue(result.get("messages").toString().contains("serial, PCAN, candleLight, or SocketCAN"));
+        assertTrue(result.get("messages").toString().contains("serial, PCAN, candleLight, SLCAN, or SocketCAN"));
         verify(lm, never()).disconnect();
     }
 
     @Test
     void productionJobChecksLiveConnectionOnNativeCanBeforeHandoff() {
-        for (String port : Arrays.asList(LinkManager.PCAN, LinkManager.SOCKET_CAN, "candleLight:demo")) {
+        for (String port : Arrays.asList(LinkManager.PCAN, LinkManager.SOCKET_CAN, "candleLight:demo", "SLCAN:COM7")) {
             LinkManager lm = mock(LinkManager.class);
             when(lm.getLastTriedPort()).thenReturn(port);
             JSONObject result = new EcuFirmwareUpdater().update(lm, null, () -> fail("Unexpected handoff"));

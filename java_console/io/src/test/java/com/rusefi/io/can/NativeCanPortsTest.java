@@ -20,6 +20,13 @@ class NativeCanPortsTest {
     private static final String DEVICE = "\\\\?\\usb#VID_1D50&PID_606F&MI_00#ABC123#{guid}";
 
     @Test
+    void slcanRawPortUsesTheSelectedSerialDeviceAt500K() {
+        assertEquals("SLCAN COM7 (bitrate S6)", NativeCanPorts.rawPort("SLCAN:COM7").describe());
+        assertEquals("SLCAN /dev/ttyACM1 (bitrate S6)", NativeCanPorts.rawPort("slcan:/dev/ttyACM1").describe());
+        assertThrows(IllegalArgumentException.class, () -> NativeCanPorts.rawPort("SLCAN:"));
+    }
+
+    @Test
     void windowsCanDiscoverEitherBackendIndependently() {
         List<String> pcan = Collections.singletonList("PCAN");
         List<String> candle = Collections.singletonList("candleLight:abc123");

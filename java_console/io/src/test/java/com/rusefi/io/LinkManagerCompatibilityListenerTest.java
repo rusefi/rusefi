@@ -27,7 +27,9 @@ public class LinkManagerCompatibilityListenerTest {
         assertTrue(LinkManager.isAutomaticOpenBltCanPort(port));
         assertFalse(LinkManager.isAutomaticOpenBltCanPort(LinkManager.CANDLE_LIGHT));
         assertFalse(LinkManager.isAutomaticOpenBltCanPort("candleLight:"));
-        assertFalse(LinkManager.isAutomaticOpenBltCanPort("SLCAN:COM7"));
+        assertTrue(LinkManager.isAutomaticOpenBltCanPort("SLCAN:COM7"));
+        assertTrue(LinkManager.isAutomaticOpenBltCanPort("slcan:/dev/ttyACM0"));
+        assertFalse(LinkManager.isAutomaticOpenBltCanPort("SLCAN:"));
         assertTrue(LinkManager.isAutomaticOpenBltCanPort("PCAN:PCAN_USBBUS2"));
         assertTrue(LinkManager.isAutomaticOpenBltCanPort("SocketCAN:can1"));
     }

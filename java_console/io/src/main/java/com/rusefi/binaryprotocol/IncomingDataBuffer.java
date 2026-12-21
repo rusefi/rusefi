@@ -156,7 +156,9 @@ public class IncomingDataBuffer {
                 }
                 int timeout = (int) (startTimestamp + timeoutMs - System.currentTimeMillis());
                 if (timeout <= 0) {
-                    log.info(loggingMessage + ": timeout " + timeoutMs + "ms. Got only " + cbb.length() + " byte(s) while expecting " + count);
+                    if (loggingMessage != null) {
+                        log.info(loggingMessage + ": timeout " + timeoutMs + "ms. Got only " + cbb.length() + " byte(s) while expecting " + count);
+                    }
                     return true; // timeout. Sad face.
                 }
                 try {
@@ -224,6 +226,11 @@ public class IncomingDataBuffer {
                 log.info(packet.length + " consumed, " + cbb.length() + " remaining");
         }
         streamStats.onArrived(packet.length);
+    }
+
+    /** Poll a transport that can be idle indefinitely. Return -1 when no byte is available. */
+    public int pollByte(int timeoutMs) throws EOFException {
+        return waitForBytes(timeoutMs, null, System.currentTimeMillis(), 1) ? -1 : getByte() & 0xff;
     }
 
     public byte readByte() throws IOException {

@@ -188,7 +188,7 @@ class FirmwareBranchSwitchControllerTest {
             f.currentPort.set(new PortResult("SLCAN:COM4", SerialPortType.EcuWithOpenblt));
             f.lastTriedPort.set("SLCAN:COM4");
             f.controller.refreshButton();
-            assertFalse(f.controller.getButton().isVisible());
+            assertTrue(f.controller.getButton().isVisible());
             f.currentPort.set(new PortResult("COM4", SerialPortType.Ecu));
             f.lastTriedPort.set("COM4");
             f.executorIdle.set(false);

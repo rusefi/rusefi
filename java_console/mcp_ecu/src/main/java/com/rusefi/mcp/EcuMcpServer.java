@@ -533,7 +533,7 @@ public class EcuMcpServer {
                 }, new String[]{}, false)));
         tools.add(tool("update_firmware",
                 "Update the connected ECU via OpenBLT and migrate its configuration using the console's " +
-                        "backup/flash/restore flow. Requires running firmware over serial, PCAN, candleLight, or SocketCAN. " +
+                        "backup/flash/restore flow. Requires running firmware over serial, PCAN, candleLight, SLCAN, or SocketCAN. " +
                         "Stops data logging. Backs up the tune before flashing; incompatible fields remain at " +
                         "firmware defaults and are reported in warnings/messages. Reconnects after the update. " +
                         "This synchronous operation may take several minutes.",

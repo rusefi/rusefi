@@ -155,14 +155,14 @@ class ProgramSelectorSocketCanTest {
         assertEquals(0, scannerOperations(scanner));
     }
 
-    /** Keep SLCAN connectable without routing it to a PCAN or serial flasher. */
+    /** Use the live SLCAN adapter even when PCAN is available. */
     @Test
-    void slcanIsExcludedFromAutomaticCanFlashUntilRawTransportExists() {
+    void slcanUsesAutomaticCanFlash() {
         PortResult slcan = new PortResult("SLCAN:COM7", SerialPortType.Ecu);
 
         assertTrue(LinkManager.isSlcanPort(slcan.port));
         assertTrue(LinkManager.isCanPort(slcan.port));
-        assertNull(ProgramSelector.resolveNormalFlashPort(
+        assertEquals(slcan, ProgramSelector.resolveNormalFlashPort(
             slcan,
             true,
             slcan.port,
