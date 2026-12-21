@@ -44,10 +44,14 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -118,6 +122,7 @@ public class EcuMcpServer {
 
     /** CLI: optional fixed serial port; null => autodetect on first connect. */
     private final String forcedPort;
+    private final Map<String, McpTool> extensionTools;
 
     public EcuMcpServer(String forcedPort) {
         this(forcedPort,
@@ -127,9 +132,27 @@ public class EcuMcpServer {
 
     /** Test-friendly constructor: caller supplies the transport streams. */
     public EcuMcpServer(String forcedPort, BufferedReader in, PrintStream out) {
+        this(forcedPort, in, out, ServiceLoader.load(McpToolProvider.class));
+    }
+
+    EcuMcpServer(String forcedPort, BufferedReader in, PrintStream out,
+                 Iterable<McpToolProvider> providers) {
         this.forcedPort = forcedPort;
         this.in = in;
         this.out = out;
+        extensionTools = new LinkedHashMap<>();
+        Set<String> names = new HashSet<>();
+        for (Object definition : (JSONArray) builtInToolsList().get("tools")) {
+            names.add((String) ((JSONObject) definition).get("name"));
+        }
+        for (McpToolProvider provider : providers) {
+            for (McpTool tool : provider.getTools()) {
+                if (!names.add(tool.getName())) {
+                    throw new IllegalArgumentException("Duplicate MCP tool name: " + tool.getName());
+                }
+                extensionTools.put(tool.getName(), tool);
+            }
+        }
     }
 
     /** Exposed for tests so they can drive the dispatch loop. */
@@ -185,7 +208,8 @@ public class EcuMcpServer {
 
     /** Embedded mode borrows an already connected Console; it never discovers or owns a port. */
     EcuMcpServer(LinkManager linkManager, BinaryProtocol protocol) {
-        this(null, null, null);
+        // ConsoleEcuSession has its own read-only allowlist, never board extensions.
+        this(null, null, null, Collections.emptyList());
         this.linkManager = linkManager;
         this.borrowedProtocol = protocol;
         installMessagesListener();
@@ -313,6 +337,16 @@ public class EcuMcpServer {
 
     @SuppressWarnings("unchecked")
     JSONObject toolsList() {
+        JSONObject result = builtInToolsList();
+        JSONArray tools = (JSONArray) result.get("tools");
+        for (McpTool tool : extensionTools.values()) {
+            tools.add(tool.getDefinition());
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static JSONObject builtInToolsList() {
         JSONArray tools = new JSONArray();
         tools.add(tool("connect",
                 "Connect to the ECU (autodetect serial port unless --port was passed on startup). " +
@@ -613,7 +647,12 @@ public class EcuMcpServer {
                 case "reboot":      toolResult = doReboot(Integration.CMD_REBOOT, args); break;
                 case "reboot_to_blt": toolResult = doReboot(Integration.CMD_REBOOT_OPENBLT, args); break;
                 default:
-                    return toolError("Unknown tool: " + name);
+                    McpTool extension = extensionTools.get(name);
+                    if (extension == null || borrowedProtocol != null) {
+                        return toolError("Unknown tool: " + name);
+                    }
+                    toolResult = extension.execute(this::extensionConnection, args);
+                    break;
             }
         } catch (Throwable t) {
             log.error("Tool '" + name + "' failed", t);
@@ -669,6 +708,15 @@ public class EcuMcpServer {
                 ? EcuFirmwareUpdater.validateFirmwarePath(args.get("firmwarePath")) : null;
         LinkManager lm = ensureConnected(null);
         return new EcuFirmwareUpdater().update(lm, firmware, () -> dataLogger.stop());
+    }
+
+    private McpEcuConnection extensionConnection() throws Exception {
+        if (closed) {
+            throw new IOException("MCP server is closed");
+        }
+        LinkManager link = ensureConnected(null);
+        return new McpEcuConnection(link, link.getBinaryProtocol(),
+                () -> !closed && linkManager == link);
     }
 
     private LinkManager ensureConnected(String portOrNull) throws Exception {

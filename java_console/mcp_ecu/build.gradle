@@ -7,7 +7,7 @@ dependencies {
     api project(':models')
     api project(':inifile')
     implementation project(':connectivity')
-    implementation global_libs.json
+    api global_libs.json
 
     testImplementation global_libs.junit5api
     testImplementation global_libs.mockito

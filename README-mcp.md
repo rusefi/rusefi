@@ -15,6 +15,10 @@ Use `capture_engine_sniffer` for a Digital Sniffer snapshot with parsed crank/ca
 
 `:mcp_ecu` is also packaged in the bundle's `console/rusefi_console.jar`. In the Console, **Tools > Switch to MCP mode** releases the ECU and shows the MCP client config which starts the server from that jar.
 
+Boards can contribute standalone MCP tools through `McpToolProvider` and a Java
+service descriptor. See [board-provided tools](java_console/mcp_ecu/README.md#board-provided-tools)
+for registration, packaging and access to the existing ECU connection.
+
 #### .ini file resolution
 
 When the MCP Lua server (or the console UI) connects to an ECU it obtains a **signature** string, e.g. `rusEFI master.2026.06.07.purple-gateway.753206531`. The numeric suffix (`753206531`) is the **signature hash**. An `.ini` file matching that hash is required before the connection can proceed.

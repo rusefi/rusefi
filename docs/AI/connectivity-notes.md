@@ -18,6 +18,14 @@ from `McpClientConfig`: the running JVM's `java`, `-cp <console jar> com.rusefi.
 <port>`, with `java.library.path` set to the jar's folder for the PCAN libraries. The entry bypasses
 `Launcher`, which prints to stdout and would corrupt the JSON-RPC stream.
 
+Standalone board tools use `McpToolProvider` service discovery; see
+[the provider API](../../java_console/mcp_ecu/README.md#board-provided-tools).
+Capture one `McpEcuConnection` per operation, check its board signature and reuse
+it for all chunks. It serializes exchanges on the owner link and rejects stale
+connections. Do not expose extension tools through the separate read-only
+`ConsoleEcuSession` catalog. Provider constructors and catalog discovery must
+remain free of ECU access, since clients list tools before choosing a connection.
+
 ## Serial Connectivity
 
 `LinkManager.close()` disconnects but is also used before reconnecting the same

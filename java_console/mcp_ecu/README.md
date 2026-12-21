@@ -94,6 +94,92 @@ released firmware it is downloaded automatically from rusefi.com and cached unde
 [README-mcp.md](../../README-mcp.md) at the repo root for the full resolution chain and
 troubleshooting of `Connection failed: Failed to located .ini`.
 
+## Board-provided tools
+
+The standalone server discovers `com.rusefi.mcp.McpToolProvider` implementations
+using Java `ServiceLoader`. A board can add tools without editing the shared
+catalog or dispatch switch. Providers have a public no-argument constructor and
+return a fixed collection of `McpTool` definitions and handlers. Discovery happens
+once per server, without connecting to an ECU; the catalog remains stable across
+connections. Tool names must be unique across providers and built-in tools.
+Duplicate names or invalid providers stop server construction.
+
+For example, a board module depending on `project(':mcp_ecu')` can define:
+
+```java
+package example;
+
+import com.rusefi.mcp.*;
+import org.json.simple.JSONObject;
+import java.util.Collection;
+import java.util.Collections;
+
+public final class BoardTools implements McpToolProvider {
+    @Override
+    public Collection<McpTool> getTools() {
+        JSONObject schema = new JSONObject();
+        schema.put("type", "object");
+        schema.put("properties", new JSONObject());
+        schema.put("additionalProperties", false);
+        JSONObject definition = new JSONObject();
+        definition.put("name", "example_identity");
+        definition.put("description", "Read the connected ECU identity.");
+        definition.put("inputSchema", schema);
+        return Collections.singletonList(new McpTool(definition, (context, args) -> {
+            if (!args.isEmpty()) {
+                throw new IllegalArgumentException("No arguments expected");
+            }
+            McpEcuConnection ecu = context.connect();
+            JSONObject result = new JSONObject();
+            result.put("signature", ecu.getSignature());
+            return result;
+        }));
+    }
+}
+```
+
+Register its fully qualified class name in
+`src/main/resources/META-INF/services/com.rusefi.mcp.McpToolProvider`:
+
+```text
+example.BoardTools
+```
+
+The provider classes, dependencies and service descriptor must be on the server
+classpath. A board's existing `:custom-java-ui` output is included in the Console
+bundle; it can contain this provider as well as its Console tab providers. For a
+separate provider JAR, launch with
+`java -cp 'mcp_ecu-all.jar:board-tools.jar' com.rusefi.mcp.EcuMcpServer --port SocketCAN:can0`
+(use `;` as the classpath separator on Windows). The standalone `:mcp_ecu:fatJar`
+does not automatically include `:custom-java-ui`. When combining multiple provider
+JARs into one archive, merge their service descriptors instead of discarding duplicate
+resource paths. A separate JAR on the classpath needs no resource merging.
+
+Handlers execute on the MCP request thread. They validate their own arguments;
+the declared JSON Schema describes the tool but is not automatically enforced.
+Return a JSON result body; the server adds `content`, `structuredContent` and
+`isError` as for built-in tools. Exceptions become tool error results. Optional
+definition fields such as MCP `annotations` are preserved. Log through the normal
+logging API or stderr, never stdout, which carries JSON-RPC.
+
+For board protocol operations, call `context.connect()` once and retain the
+returned `McpEcuConnection` throughout the operation. Verify `getSignature()`
+matches the intended board before sending board commands. Use
+`exchange(request, timeoutMs)` for a TS command byte followed by its payload; the
+returned CRC-checked bytes include the response code, which the handler checks.
+Each request runs through the server's communication queue, yielding to telemetry
+between chunks. Do not call `exchange` from that communication thread. The handle
+rejects disconnects, replacement connections and closed servers before dispatch
+and after the reply. It never silently switches a multi-chunk operation to another
+ECU. Queue wait is bounded to the wire timeout plus five seconds; cancellation
+does not interrupt an in-flight transaction, retry a command or prove a write
+did not happen. Keep handlers synchronous and do not retain connections or start
+background workers after a call returns.
+
+Board tools are available in standalone MCP mode, including a Console bundle
+launched in MCP mode. The in-process `ConsoleEcuSession` troubleshooting assistant
+keeps its explicit read-only catalog and does not discover board providers.
+
 ## Tools exposed over MCP
 
 Behavior common to all tools:
