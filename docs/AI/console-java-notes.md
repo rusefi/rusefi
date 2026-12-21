@@ -466,10 +466,14 @@ height; re-evaluate after ancestor resize/layout as well as local resize.
 
 ## ECU RAM write mode
 
-An `EventTriggers` page-1 refresh reads ECU RAM into the working image while retaining the
-last load/burn baseline: reading RAM does not prove the ECU persisted it. Use
-`TuningToolbarWidget.onEcuPageRefresh()` to clear stale undo/upload state and refresh marks;
-`onDisconnect()` also disables Burn and belongs only to a real disconnect (#10871).
+An `EventTriggers` page-1 refresh loads ECU RAM as the working image and its new comparison
+baseline, so controller-supplied changes (including base tunes) are not marked as local edits.
+`TuningToolbarWidget.onEcuPageRefresh()` clears stale undo/upload state and refreshes field/menu
+marks without disabling Burn (#10871). Discard returns to the reloaded page; other pages and the
+file-save baseline are retained. This is a loaded reference, not proof of flash persistence,
+just as on initial connection. Firmware `needBurn` reflects pending storage writes, not a
+comparison of all ECU RAM against flash, so it cannot establish that a reloaded tune is saved.
+`onDisconnect()` belongs only to a real disconnect.
 
 `[tag:ram_write_mode]` `TuneWriteSettings` (UIContext, saved under `tune_write`) holds Auto, the default, or
 Manual. Its switch (`TuneWriteSwitch`, Auto | Manual) sits right after Write in `TuningToolbarWidget.layOut`,

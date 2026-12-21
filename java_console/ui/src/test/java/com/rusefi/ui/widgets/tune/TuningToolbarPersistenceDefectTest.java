@@ -1711,6 +1711,46 @@ class TuningToolbarPersistenceDefectTest {
     }
 
     @Test
+    void controllerReloadStopsStaleUploadsAndDiscardReturnsToReloadedTune() throws Exception {
+        runOnEdt(() -> {
+            List<Runnable> submitted = new ArrayList<>();
+            try (Fixture current = new Fixture(realIni(), submitted::add)) {
+                current.editTo(current.c);
+                current.toolbar.flushBeforeNavigate();
+                assertTrue(button(current.toolbar, "Undo").isEnabled());
+                assertTrue(current.toolbar.isUploadTimerRunningForUnitTest());
+
+                // The controller has supplied a different tune while the old edit is debouncing.
+                System.arraycopy(current.b, 0, current.protocol.ram, 0, current.b.length);
+                current.protocol.setConfigurationImage(ConfigurationImageTestHelper.newLittleEndian(current.b));
+                current.session.set(ConfigurationImageTestHelper.newLittleEndian(current.b));
+                current.calibration.update((String) null, current.ini, current.session.get());
+                current.toolbar.onEcuPageRefresh();
+
+                assertFalse(current.toolbar.isUploadTimerRunningForUnitTest());
+                assertFalse(button(current.toolbar, "Undo").isEnabled());
+                assertFalse(button(current.toolbar, "Redo").isEnabled());
+                assertFalse(current.toolbar.hasUnsavedChanges(current.session.get()));
+                assertTrue(current.toolbar.hasUnsavedFileChanges(current.session.get()),
+                    "a controller reload must not pretend the tune file was saved");
+                assertTrue(submitted.isEmpty(), "reload must not upload or burn the replaced local tune");
+
+                current.editTo(current.c);
+                assertTrue(current.toolbar.hasUnsavedChanges(current.session.get()));
+                button(current.toolbar, "Discard changes").doClick();
+                assertArrayEquals(current.b, current.session.get().getContent());
+                assertFalse(current.toolbar.hasUnsavedChanges(current.session.get()));
+                assertEquals(1, submitted.size());
+                submitted.remove(0).run();
+                assertArrayEquals(current.b, current.protocol.ram,
+                    "Discard must restore the reloaded tune, not the pre-reload tune");
+                assertEquals(0, current.protocol.writeCount);
+                assertEquals(0, current.protocol.burnCount);
+            }
+        });
+    }
+
+    @Test
     void discardStopsPendingTimerAndDoesNotUploadObsoleteEdit() throws Exception {
         Fixture[] fixture = new Fixture[1];
         List<Runnable> submitted = new ArrayList<>();

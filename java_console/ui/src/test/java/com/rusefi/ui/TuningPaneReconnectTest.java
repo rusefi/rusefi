@@ -32,9 +32,8 @@ import static org.mockito.Mockito.*;
 
 class TuningPaneReconnectTest {
     @Test
-    void controllerReloadWithoutLocalEditsIsMarkedAsPendingChanges() throws Throwable {
-        // Coverage-first reproduction: a base-tune-style controller reload is shown as a local diff.
-        // These assertions describe the current bad behavior, pending a separate fix.
+    void controllerReloadWithoutLocalEditsBecomesTheNewBaseline() throws Throwable {
+        // A base-tune-style controller reload supplies the new reference for subsequent edits.
         IniFileModel ini = ini("[OutputChannels]\nochBlockSize = 1\n"
             + "controllerReloadRequested = scalar, U08, 0, \"\", 1, 0\n"
             + "[EventTriggers]\ntriggeredPageRefresh = 1, {controllerReloadRequested}\n");
@@ -81,14 +80,15 @@ class TuningPaneReconnectTest {
                 assertArrayEquals(refreshed.getContent(), tuning[0].getTuneImage().getContent());
                 assertEquals(ConnectionStatusValue.CONNECTED, status.getValue());
                 assertFalse(context.isOfflineMode());
-                assertNotNull(find(javax.swing.JLabel.class, tuning[0].getContent(),
-                    label -> "Pending changes not burned (1 value)".equals(label.getText())),
-                    "BUG: the controller-supplied value is counted as a pending tuner change");
-                assertEquals(java.util.Collections.singletonList("fuel"),
-                    tuning[0].getDialogForTests().getUnburnedFieldKeysForTests(),
-                    "BUG: the reloaded field is marked against the stale baseline");
-                assertEquals(java.util.Collections.singleton("fuelPage"), tuning[0].getUnburnedPageKeysForTests(),
-                    "BUG: the menu page is dotted even though no local edit was made");
+                assertNull(find(javax.swing.JLabel.class, tuning[0].getContent(),
+                    label -> label.getText().startsWith("Pending changes not burned")),
+                    "the controller-supplied tune is the new loaded baseline");
+                assertTrue(tuning[0].getDialogForTests().getUnburnedFieldKeysForTests().isEmpty(),
+                    "the reloaded field must not be marked as a local edit");
+                assertTrue(tuning[0].getUnburnedPageKeysForTests().isEmpty(),
+                    "the reloaded menu page must not be dotted");
+                assertTrue(find(JButton.class, tuning[0].getContent(),
+                    button -> "Burn to ECU".equals(button.getAccessibleContext().getAccessibleName())).isEnabled());
             });
             verify(ecu).readFullImageFromController(any());
             verify(ecu).setConfigurationImage(argThat(tune ->

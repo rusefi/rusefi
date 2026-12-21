@@ -1284,9 +1284,11 @@ public class TuningToolbarWidget {
 
     /** On the EDT, after replacing the working image with refreshed ECU RAM. */
     public void onEcuPageRefresh() {
-        // #10871: drop stale edits and uploads without disconnecting or changing the burn baseline.
+        // A controller-requested reload is a new load, so subsequent edits and Discard
+        // compare with that page rather than the tune it replaced. Keep other pages
+        // and the file-save baseline: reloading RAM does not save a tune file.
         clearEditHistory();
-        refreshState();
+        setBaselineImage(sessionImage.get());
         onRamChanged.run();
     }
 
