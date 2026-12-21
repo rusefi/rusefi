@@ -453,8 +453,25 @@ public class LuaScriptPanel {
             }
             try {
                 ConfigurationImage before = readSecondaryTunePage(bp, field);
-                log.info("Sending " + field + " page=" + field.getDisplayPage());
-                bp.writeInBlocks(paddedScript, 0, field.getOffset(), paddedScript.length, field.getPageIndex());
+                int first = 0;
+                int end = paddedScript.length;
+                if (before != null) {
+                    byte[] current = before.getContent();
+                    while (first < end && current[field.getOffset() + first] == paddedScript[first]) {
+                        first++;
+                    }
+                    while (end > first && current[field.getOffset() + end - 1] == paddedScript[end - 1]) {
+                        end--;
+                    }
+                }
+                // The full secondary-page read supplies a fresh comparison. Preserve
+                // the zero-filled field, including any old suffix, without blocking
+                // telemetry and queued commands on an unchanged 40 KB tail.
+                if (first < end) {
+                    log.info("Sending " + (end - first) + " changed Lua bytes at offset "
+                        + (field.getOffset() + first) + " page=" + field.getDisplayPage());
+                    bp.writeInBlocks(paddedScript, first, field.getOffset() + first, end - first, field.getPageIndex());
+                }
                 ConfigurationImage after = before == null ? null : before.clone();
                 if (after != null) {
                     System.arraycopy(paddedScript, 0, after.getContent(), field.getOffset(), paddedScript.length);

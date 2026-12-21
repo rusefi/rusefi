@@ -84,10 +84,16 @@ class LuaScriptPanelCharacterizationTest {
 
         org.mockito.ArgumentCaptor<byte[]> transmitted =
             org.mockito.ArgumentCaptor.forClass(byte[].class);
-        verify(testProtocol.protocol).writeInBlocks(transmitted.capture(), eq(0),
-            eq(testProtocol.field.getOffset()), eq(testProtocol.field.getSize()),
-            eq(testProtocol.field.getPageIndex()));
-        String sent = new String(transmitted.getValue(), StandardCharsets.US_ASCII);
+        org.mockito.ArgumentCaptor<Integer> source = org.mockito.ArgumentCaptor.forClass(Integer.class);
+        org.mockito.ArgumentCaptor<Integer> destination = org.mockito.ArgumentCaptor.forClass(Integer.class);
+        org.mockito.ArgumentCaptor<Integer> count = org.mockito.ArgumentCaptor.forClass(Integer.class);
+        verify(testProtocol.protocol).writeInBlocks(transmitted.capture(), source.capture(),
+            destination.capture(), count.capture(), eq(testProtocol.field.getPageIndex()));
+        byte[] updated = scriptBytes(ECU_SCRIPT, testProtocol.field.getSize());
+        System.arraycopy(transmitted.getValue(), source.getValue(), updated,
+            destination.getValue() - testProtocol.field.getOffset(), count.getValue());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(scriptBytes(DISK_SCRIPT, testProtocol.field.getSize()), updated);
+        String sent = new String(updated, StandardCharsets.US_ASCII);
         assertTrue(sent.startsWith(DISK_SCRIPT), "Reload transmits the same script displayed in the editor");
         assertFalse(sent.startsWith(ECU_SCRIPT));
     }

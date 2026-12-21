@@ -516,8 +516,24 @@ The status strip (`WarningPanel`) does not. `TuningToolbarWidget` follows it:
   keeps the edits. Losing the link (unplug, ECU reset) cannot ask.
 - Only Manual uploads refresh the state label when they finish. A refresh after every Auto upload would
   replace the Burn note before it could be read.
-- Wizards, Knock capture, Lua Write and Load Tune still send their whole image right away, unwritten
-  edits included.
+- Wizards, Knock capture and Load Tune send their whole image right away, unwritten edits included.
+  Lua Write sends its own page immediately, independently of main-page Manual mode.
+
+Lua Write reads a dedicated Lua page freshly before editing it. It compares the
+complete zero-padded field and writes only the span from the first changed byte
+through the last, with the proper source offset and ECU page offset. Shortening
+also clears the old suffix and any stale bytes after its terminator. An unchanged
+field sends no RAM writes but still restarts Lua. Without a secondary-page
+comparison, the existing full-field fallback remains. Legacy main-page Lua keeps
+its main-tune edit integration. Publishing secondary-page dirty
+state and marking editor text clean happen only after acknowledged writes; reset
+is queued afterward. See `LuaWriteTransferTest` and `LuaTuneEditTest`.
+
+Large page reads or writes hold the communication executor. A console command
+queued behind them can exceed `BinaryProtocol.doSend`'s queue-inclusive timeout
+before reaching the wire, even while the ECU remains healthy. Distinguish this
+from a missing CAN reply or closed adapter using the CAN trace and advancing ECU
+uptime. A queued-command timeout alone does not establish an ECU reset.
 
 ## Console theme files
 
