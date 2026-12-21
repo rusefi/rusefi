@@ -160,6 +160,7 @@ public class VariableRegistryValues {
 	public static final int BOOST_RPM_COUNT = 8;
 	public static final int boostType_e_CLOSED_LOOP = 1;
 	public static final int boostType_e_OPEN_LOOP = 0;
+	public static final int brain_pin_diag_e_PIN_DRIVER_NO_FEEDBACK = 0x40;
 	public static final int brain_pin_diag_e_PIN_DRIVER_OFF = 0x20;
 	public static final int brain_pin_diag_e_PIN_DRIVER_OVERTEMP = 0x10;
 	public static final int brain_pin_diag_e_PIN_OK = 0;

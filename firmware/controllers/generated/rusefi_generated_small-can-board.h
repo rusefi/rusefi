@@ -194,6 +194,7 @@
 #define boostType_e_OPEN_LOOP 0
 #define brain_input_pin_e_enum 0="NONE",9="C1 - Analog/Digital Input 6",38="C2 - Analog/Digital Input 7",3="C3 - Digital Input with 2.7K pull up",39="C4 - Analog/Digital Input 8"
 #define brain_input_pin_e_fullenum "NONE","INVALID","INVALID","C3 - Digital Input with 2.7K pull up","INVALID","INVALID","INVALID","INVALID","INVALID","C1 - Analog/Digital Input 6","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","C2 - Analog/Digital Input 7","C4 - Analog/Digital Input 8","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID"
+#define brain_pin_diag_e_PIN_DRIVER_NO_FEEDBACK 0x40
 #define brain_pin_diag_e_PIN_DRIVER_OFF 0x20
 #define brain_pin_diag_e_PIN_DRIVER_OVERTEMP 0x10
 #define brain_pin_diag_e_PIN_OK 0

@@ -1,6 +1,6 @@
 #include "global.h"
 #include "rusefi_enums.h"
-// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Fri Dec 18 19:27:33 UTC 2026
+// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Mon Dec 21 09:20:16 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -325,6 +325,8 @@ const char *getBoostType_e(boostType_e value) {
 }
 const char *getBrain_pin_diag_e(brain_pin_diag_e value) {
 	switch (value) {
+		case PIN_DRIVER_NO_FEEDBACK:
+			return "PIN_DRIVER_NO_FEEDBACK";
 		case PIN_DRIVER_OFF:
 			return "PIN_DRIVER_OFF";
 		case PIN_DRIVER_OVERTEMP:

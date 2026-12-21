@@ -195,6 +195,7 @@
 #define boostType_e_OPEN_LOOP 0
 #define brain_input_pin_e_enum 0="NONE",19="13 - Crank",8="14 - Cam Left",9="33 - Cam Right"
 #define brain_input_pin_e_fullenum "NONE","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","14 - Cam Left","33 - Cam Right","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","13 - Crank","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID","INVALID"
+#define brain_pin_diag_e_PIN_DRIVER_NO_FEEDBACK 0x40
 #define brain_pin_diag_e_PIN_DRIVER_OFF 0x20
 #define brain_pin_diag_e_PIN_DRIVER_OVERTEMP 0x10
 #define brain_pin_diag_e_PIN_OK 0
