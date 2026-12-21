@@ -131,6 +131,8 @@ public final class FirmwareRollbackController {
     private volatile boolean disposed;
     private volatile long discoveryRetryAfter;
     private volatile String discoveryRetryKey;
+    private volatile String catalogFailureKey;
+    private volatile String catalogFailureMessage;
     private volatile boolean downloadInProgress;
     private volatile FirmwareRollbackResolver.Build pendingInstalledBuild;
     private volatile @Nullable String sessionInstalledSha;
@@ -237,6 +239,9 @@ public final class FirmwareRollbackController {
             return releaseStatus(firmware.getBranchName(), true, true, false, false, false, false);
         }
         if (!key.equals(catalogKey) || builds.isEmpty()) {
+            if (key.equals(catalogFailureKey)) {
+                return catalogFailureMessage;
+            }
             return releaseStatus(firmware.getBranchName(), true, false, false, false, false, false);
         }
         Optional<String> observedSha = Optional.ofNullable(selectedPort).flatMap(PortResult::getFirmwareHash)
@@ -477,6 +482,8 @@ public final class FirmwareRollbackController {
             discoveryInProgress = false;
             discoveryRetryAfter = 0;
             discoveryRetryKey = null;
+            catalogFailureKey = null;
+            catalogFailureMessage = null;
             devLookupGeneration++;
             devLookupKey = null;
             devLookupInProgress = false;
@@ -581,22 +588,30 @@ public final class FirmwareRollbackController {
         final Thread discovery = new Thread(() -> {
             List<FirmwareRollbackResolver.Build> discovered = Collections.emptyList();
             boolean success = false;
+            String failureMessage = null;
             try {
                 discovered = catalogLoader.discover(board, branch);
                 success = true;
                 callbacks.logLine("Found " + discovered.size() + " LTS firmware builds for " + board);
             } catch (Exception e) {
                 log.warn("Failed to discover LTS firmware builds at " + key + ": " + e);
-                callbacks.logLine("LTS firmware history is unavailable: " + e.getMessage());
+                failureMessage = Autoupdate.firmwareCatalogFailureMessage(e,
+                    "No firmware history is available for this board and branch.",
+                    "Couldn't check available firmware versions. Please retry later.");
+                callbacks.logLine(failureMessage);
             }
             synchronized (FirmwareRollbackController.this) {
                 if (generation == discoveryGeneration && key.equals(catalogKey)) {
                     builds = discovered;
                     if (!success) {
                         catalogKey = null;
+                        catalogFailureKey = key;
+                        catalogFailureMessage = failureMessage;
                         discoveryRetryKey = key;
                         discoveryRetryAfter = System.currentTimeMillis() + 10_000;
                     } else {
+                        catalogFailureKey = null;
+                        catalogFailureMessage = null;
                         discoveryRetryKey = null;
                     }
                 }
@@ -850,7 +865,13 @@ public final class FirmwareRollbackController {
         if (failure == DevFirmwareMetadataFailure.INVALID_SERVER_RESPONSE) {
             return "Couldn't check for updates. Try again later.";
         }
-        return "Couldn't reach the update server. Check your network and try again.";
+        if (failure == DevFirmwareMetadataFailure.SERVER_UNAVAILABLE) {
+            return "The firmware download server is temporarily unavailable. Please retry later.";
+        }
+        if (failure == DevFirmwareMetadataFailure.ACCESS_DENIED) {
+            return "Access to firmware download was denied. Check your access and retry.";
+        }
+        return "Couldn't reach the firmware download server. Check your connection and retry.";
     }
 
     private void logDevIdentityMismatch(@Nullable DevStatusSnapshot snapshot, @Nullable String signature,
@@ -1004,6 +1025,7 @@ public final class FirmwareRollbackController {
         final Thread download = new Thread(() -> {
             AsyncJob selectedJob = null;
             FirmwareRollbackResolver.Build selectedBuild = null;
+            String failureMessage = null;
             try {
                 for (int i = 0; i < candidates.size(); i++) {
                     FirmwareRollbackResolver.Build candidate = candidates.get(i);
@@ -1014,6 +1036,18 @@ public final class FirmwareRollbackController {
                         percent -> publishDownloadProgress(candidateStart + candidateWidth * percent / 100, progress),
                         callbacks::logLine);
                     publishDownloadProgress(candidateStart + candidateWidth, progress);
+                    if (artifacts.isPresent() && artifacts.get().getFailureMessage() != null) {
+                        failureMessage = artifacts.get().getFailureMessage();
+                        if (!artifacts.get().isCandidateUnavailable()) {
+                            break;
+                        }
+                        callbacks.logLine("Skipping incomplete firmware build "
+                            + candidate.getSha().substring(0, 10));
+                        if (tryNextBuild) {
+                            continue;
+                        }
+                        break;
+                    }
                     selectedJob = artifacts.map(value ->
                         createFirmwareJob(port.get(), requestedSignature, value, policy, source, expectedProtocol)).orElse(null);
                     if (selectedJob != null || !tryNextBuild) {
@@ -1034,9 +1068,10 @@ public final class FirmwareRollbackController {
             }
             final AsyncJob job = selectedJob;
             final FirmwareRollbackResolver.Build build = selectedBuild;
+            final String downloadFailure = failureMessage;
             SwingUtilities.invokeLater(() -> acceptDownloadedJob(
-                port.get(), requestedSignature, requestedCatalogKey, requestedGeneration, job, build, source,
-                expectedProtocol, progress));
+                port.get(), requestedSignature, requestedCatalogKey, requestedGeneration, job, build,
+                downloadFailure, source, expectedProtocol, progress));
         }, "lts-firmware-download");
         download.setDaemon(true);
         download.start();
@@ -1049,6 +1084,7 @@ public final class FirmwareRollbackController {
         long requestedGeneration,
         @Nullable AsyncJob job,
         @Nullable FirmwareRollbackResolver.Build build,
+        @Nullable String downloadFailure,
         JComponent source,
         @Nullable BinaryProtocol expectedProtocol,
         @Nullable Consumer<FirmwareProgress> progress
@@ -1072,7 +1108,8 @@ public final class FirmwareRollbackController {
             return;
         }
         if (job == null || build == null) {
-            callbacks.logLine("Selected firmware build has no artifact for this bootloader.");
+            callbacks.logLine(downloadFailure == null
+                ? "Selected firmware build has no artifact for this bootloader." : downloadFailure);
             callbacks.error();
             failRemoteUpdate(progress);
             notifyStateChanged();

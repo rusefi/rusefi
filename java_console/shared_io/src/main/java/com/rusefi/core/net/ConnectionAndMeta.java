@@ -203,7 +203,9 @@ public class ConnectionAndMeta {
             log.info("Response code " + responseCode);
             if ("GET".equals(method) && responseCode == HttpURLConnection.HTTP_FORBIDDEN) {
                 InputStream errorStream = httpConnection.getErrorStream();
-                echoErrorStream(errorStream);
+                if (errorStream != null) {
+                    echoErrorStream(errorStream);
+                }
             }
             completeFileSize = httpConnection.getContentLength();
             lastModified = httpConnection.getLastModified();

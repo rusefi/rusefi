@@ -55,8 +55,11 @@ public final class FirmwareSelection {
             percent -> callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, percent),
             callbacks::logLine);
         if (artifacts == null || !sameIdentity(destination, artifacts.getBundleInfo())) {
-            callbacks.firmwareUpdateBlocked("Couldn't download firmware for " + destination.getTarget()
-                + " (branch: " + destination.getBranchName() + "). Please try again.");
+            String failure = artifacts == null ? null : artifacts.getFailureMessage();
+            callbacks.firmwareUpdateBlocked(failure == null
+                ? "Couldn't download firmware for " + destination.getTarget()
+                    + " (branch: " + destination.getBranchName() + "). Please try again."
+                : failure);
             return null;
         }
         callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, 100);
@@ -72,6 +75,10 @@ public final class FirmwareSelection {
 
     public static @Nullable FirmwareSelection fromArtifacts(String currentSignature, BundleInfo destination,
             Autoupdate.FirmwareArtifacts artifacts, boolean confirmedSwitch, UpdateOperationCallbacks callbacks) {
+        if (artifacts != null && artifacts.getFailureMessage() != null) {
+            callbacks.firmwareUpdateBlocked(artifacts.getFailureMessage());
+            return null;
+        }
         if (artifacts == null || destination == null) {
             callbacks.firmwareUpdateBlocked("Couldn't verify the board and branch for this firmware. Please choose another version.");
             return null;

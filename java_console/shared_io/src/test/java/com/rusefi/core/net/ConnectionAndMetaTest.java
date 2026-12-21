@@ -31,15 +31,33 @@ class ConnectionAndMetaTest {
         assertFalse(connection.getRequestMethod().equals("GET"));
     }
 
+    @Test
+    void errorResponsesWithoutBodyRemainAvailableForCallerClassification() throws Exception {
+        for (int responseCode : new int[]{403, 404, 503}) {
+            RecordingConnection connection = new RecordingConnection(new URL("https://updates.test/zip"), responseCode);
+
+            ConnectionAndMeta metadata = new ConnectionAndMeta("bundle.zip", ignored -> connection).invoke(
+                "https://updates.test/");
+
+            assertEquals(responseCode, metadata.getResponseCode());
+        }
+    }
+
     private static final class RecordingConnection extends HttpsURLConnection {
         private boolean disconnected;
         private int bodyReads;
+        private final int responseCode;
 
         private RecordingConnection(URL url) {
-            super(url);
+            this(url, HTTP_OK);
         }
 
-        @Override public int getResponseCode() { return HTTP_OK; }
+        private RecordingConnection(URL url, int responseCode) {
+            super(url);
+            this.responseCode = responseCode;
+        }
+
+        @Override public int getResponseCode() { return responseCode; }
         @Override public String getContentType() { return "application/zip"; }
         @Override public int getContentLength() { return 2048; }
         @Override public long getLastModified() { return 1_800_000_000_000L; }

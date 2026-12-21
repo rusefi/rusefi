@@ -1,5 +1,6 @@
 package com.rusefi.maintenance;
 
+import com.rusefi.autoupdate.Autoupdate;
 import com.rusefi.ConnectivityContext;
 import com.rusefi.PortResult;
 import com.rusefi.SerialPortType;
@@ -23,6 +24,17 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class FirmwareSelectionTest {
+    @Test
+    void downloadFailureIsReportedBeforeMissingDestinationValidation() {
+        String failure = "Couldn't reach the firmware download server. Check your connection and retry.";
+        Autoupdate.FirmwareArtifacts artifacts = Autoupdate.FirmwareArtifacts.failed(failure);
+        UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+
+        assertNull(FirmwareSelection.fromArtifacts(SOURCE, null, artifacts, false, callbacks));
+
+        verify(callbacks).firmwareUpdateBlocked(failure);
+    }
+
     private static final String SOURCE = "rusEFI development.2026.09.09.test_board.hash";
     private static final BundleInfo DESTINATION = new BundleInfo("development", null, "test_board");
 

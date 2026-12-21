@@ -8,11 +8,16 @@ import com.rusefi.ConnectivityContext;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.maintenance.ProgramSelector;
+import com.rusefi.maintenance.jobs.AsyncJob;
 import com.rusefi.ui.util.UiUtils;
+import com.rusefi.autoupdate.Autoupdate;
 import com.rusefi.autoupdate.FirmwareRollbackResolver;
 import com.rusefi.autoupdate.Autoupdate.DevFirmwareMetadataFailure;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Collections;
@@ -44,6 +49,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.*;
 
 class FirmwareRollbackControllerTest {
+    @TempDir
+    Path tempDir;
+
     @Test
     void acceptedLtsUpdateRevealsDownloadProgressBeforeDownloaderReportsProgress() throws Exception {
         String prior = System.getProperty("RE_FIRMWARE_ROLLBACK_ENABLED");
@@ -53,6 +61,7 @@ class FirmwareRollbackControllerTest {
         CountDownLatch releaseDownloader = new CountDownLatch(1);
         CountDownLatch downloadFinished = new CountDownLatch(1);
         CountDownLatch downloadSettled = new CountDownLatch(1);
+        AtomicInteger downloadCalls = new AtomicInteger();
         AtomicReference<FirmwareRollbackController> controllerRef = new AtomicReference<>();
         AtomicReference<StatusPanelWithProgressBar> callbacksRef = new AtomicReference<>();
         String oldSha = "1111111111111111111111111111111111111111";
@@ -86,7 +95,10 @@ class FirmwareRollbackControllerTest {
                 controller.setLinkManager(lm);
                 controller.setCatalogLoaderForTests((board, branch) ->
                     catalog(board, branch, oldSha, "2026-11-10 10:00", latestSha, "2026-11-13 10:00"));
+                Autoupdate.FirmwareArtifacts failedDownload = Autoupdate.FirmwareArtifacts.failed(
+                    "Couldn't reach the firmware download server. Check your connection and retry.");
                 controller.setFirmwareDownloaderForTests((build, progress, logger) -> {
+                    downloadCalls.incrementAndGet();
                     downloaderStarted.countDown();
                     try {
                         if (!releaseDownloader.await(5, TimeUnit.SECONDS)) {
@@ -98,7 +110,7 @@ class FirmwareRollbackControllerTest {
                     } finally {
                         downloadFinished.countDown();
                     }
-                    return Optional.empty();
+                    return Optional.of(failedDownload);
                 });
                 controller.refresh(port);
             });
@@ -115,12 +127,94 @@ class FirmwareRollbackControllerTest {
                     .updateFirmwarePhase(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD);
                 verify(callbacksRef.get()).updateProgress(0);
             });
+            releaseDownloader.countDown();
+            assertTrue(downloadSettled.await(5, TimeUnit.SECONDS), "failed download settles without retrying another build");
+            assertEquals(1, downloadCalls.get(), "terminal network failures must not try another build");
+            verify(callbacksRef.get()).logLine(
+                "Couldn't reach the firmware download server. Check your connection and retry.");
         } finally {
             releaseDownloader.countDown();
             if (downloaderStarted.getCount() == 0) {
                 assertTrue(downloadFinished.await(5, TimeUnit.SECONDS));
                 assertTrue(downloadSettled.await(5, TimeUnit.SECONDS));
             }
+            restoreRollbackEnabledProperty(prior);
+        }
+    }
+
+    @Test
+    void unavailableCandidateFallsThroughToUsableBuild() throws Exception {
+        String prior = System.getProperty("RE_FIRMWARE_ROLLBACK_ENABLED");
+        System.setProperty("RE_FIRMWARE_ROLLBACK_ENABLED", "true");
+        String firstSha = "1111111111111111111111111111111111111111";
+        String secondSha = "2222222222222222222222222222222222222222";
+        Path srec = Files.write(tempDir.resolve("firmware.srec"), new byte[]{1});
+        PortResult port = spy(new PortResult("TEST_PORT", SerialPortType.EcuWithOpenblt));
+        doReturn(Optional.of(firstSha)).when(port).getFirmwareHash();
+        LinkManager lm = mock(LinkManager.class);
+        BinaryProtocol bp = mock(BinaryProtocol.class);
+        bp.signature = "rusEFI lts-26lima.2026.11.10.test_board.live";
+        when(lm.getBinaryProtocol()).thenReturn(bp);
+        when(lm.getLastTriedPort()).thenReturn(port.port);
+
+        CountDownLatch catalogReady = new CountDownLatch(1);
+        CountDownLatch jobAccepted = new CountDownLatch(1);
+        AtomicInteger downloadCalls = new AtomicInteger();
+        AtomicInteger acceptedJobs = new AtomicInteger();
+        AtomicReference<FirmwareRollbackController> controllerRef = new AtomicReference<>();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+                SingleAsyncJobExecutor executor = new SingleAsyncJobExecutor(callbacks) {
+                    @Override
+                    public boolean startJobContinuingProgress(AsyncJob job, java.awt.Component parent,
+                            Runnable onAccepted) {
+                        acceptedJobs.incrementAndGet();
+                        onAccepted.run();
+                        jobAccepted.countDown();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean startFirmwareJob(AsyncJob job, java.awt.Component parent, Runnable onAccepted,
+                            boolean clearCallbacks,
+                            java.util.function.Consumer<UpdateOperationCallbacks.FirmwareProgress> progress) {
+                        acceptedJobs.incrementAndGet();
+                        onAccepted.run();
+                        jobAccepted.countDown();
+                        return true;
+                    }
+                };
+                FirmwareRollbackController controller = new FirmwareRollbackController(
+                    mock(ConnectivityContext.class), callbacks, executor, () -> Optional.of(port), () -> true,
+                    () -> {
+                        FirmwareRollbackController current = controllerRef.get();
+                        if (current != null && !current.isBusy() && downloadCalls.get() == 0) {
+                            catalogReady.countDown();
+                        }
+                    }, ignored -> {}, () -> {});
+                controllerRef.set(controller);
+                controller.setLinkManager(lm);
+                controller.setCatalogLoaderForTests((board, branch) -> catalog(
+                    board, branch, firstSha, "2026-11-10 10:00", secondSha, "2026-11-13 10:00"));
+                controller.setFirmwareDownloaderForTests((build, progress, logger) -> {
+                    if (downloadCalls.getAndIncrement() == 0) {
+                        return Optional.of(Autoupdate.FirmwareArtifacts.candidateUnavailable(
+                            "Firmware build " + build.getSha() + " is unavailable."));
+                    }
+                    return Optional.of(checkedArtifact(srec.toString(),
+                        new BundleInfo("lts-26lima", null, "test_board")));
+                });
+                controller.refresh(port);
+            });
+            assertTrue(catalogReady.await(5, TimeUnit.SECONDS), "catalog discovery settles");
+            SwingUtilities.invokeAndWait(() -> assertTrue(
+                controllerRef.get().startLatestUpdate(new JPanel(), port)));
+            assertTrue(jobAccepted.await(5, TimeUnit.SECONDS), "candidate fallback reaches the job executor");
+
+            assertEquals(2, downloadCalls.get());
+            assertEquals(1, acceptedJobs.get(), "the second, usable candidate reaches the job executor");
+        } finally {
             restoreRollbackEnabledProperty(prior);
         }
     }
@@ -760,9 +854,15 @@ class FirmwareRollbackControllerTest {
         assertEquals("Couldn't check for updates. Try again later.",
             FirmwareRollbackController.developmentMetadataFailureStatus(
                 DevFirmwareMetadataFailure.INVALID_SERVER_RESPONSE));
-        assertEquals("Couldn't reach the update server. Check your network and try again.",
+        assertEquals("Couldn't reach the firmware download server. Check your connection and retry.",
             FirmwareRollbackController.developmentMetadataFailureStatus(
                 DevFirmwareMetadataFailure.CONNECTION_FAILED));
+        assertEquals("The firmware download server is temporarily unavailable. Please retry later.",
+            FirmwareRollbackController.developmentMetadataFailureStatus(
+                DevFirmwareMetadataFailure.SERVER_UNAVAILABLE));
+        assertEquals("Access to firmware download was denied. Check your access and retry.",
+            FirmwareRollbackController.developmentMetadataFailureStatus(
+                DevFirmwareMetadataFailure.ACCESS_DENIED));
     }
 
     @Test
@@ -837,7 +937,7 @@ class FirmwareRollbackControllerTest {
         });
         SwingUtilities.invokeAndWait(() -> controller.refresh(port));
         awaitStatusSettled(controller);
-        assertEquals("Couldn't reach the update server. Check your network and try again.",
+        assertEquals("Couldn't reach the firmware download server. Check your connection and retry.",
             controller.getReleaseStatus());
     }
 
@@ -1141,10 +1241,11 @@ class FirmwareRollbackControllerTest {
             AtomicReference<CountDownLatch> firstCatalogStarted = new AtomicReference<>(new CountDownLatch(1));
             AtomicReference<CountDownLatch> releaseFirstCatalog = new AtomicReference<>(new CountDownLatch(1));
             AtomicReference<String> mode = new AtomicReference<>("late-lima");
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
             SwingUtilities.invokeAndWait(() -> {
                 FirmwareRollbackController controller = new FirmwareRollbackController(
-                    mock(ConnectivityContext.class), UpdateOperationCallbacks.DUMMY,
-                    new SingleAsyncJobExecutor(UpdateOperationCallbacks.DUMMY),
+                    mock(ConnectivityContext.class), callbacks,
+                    new SingleAsyncJobExecutor(callbacks),
                     () -> Optional.of(port), () -> true,
                     () -> {
                         FirmwareRollbackController current = controllerRef.get();
@@ -1171,6 +1272,18 @@ class FirmwareRollbackControllerTest {
                     }
                     if ("failure".equals(mode.get())) {
                         throw new java.io.IOException("offline");
+                    }
+                    if ("failure-404".equals(mode.get())) {
+                        throw new Autoupdate.FirmwareHttpException(404);
+                    }
+                    if ("failure-503".equals(mode.get())) {
+                        throw new Autoupdate.FirmwareHttpException(503);
+                    }
+                    if ("failure-403".equals(mode.get())) {
+                        throw new Autoupdate.FirmwareHttpException(403);
+                    }
+                    if ("failure-network".equals(mode.get())) {
+                        throw new java.net.UnknownHostException("updates.example.invalid");
                     }
                     if ("wrong-board".equals(mode.get())) {
                         return catalog("other_board", branch, oldSha, "2026-11-10 10:00");
@@ -1216,7 +1329,21 @@ class FirmwareRollbackControllerTest {
             assertEquals("Couldn't check for updates. Try again later.",
                 controllerRef.get().getReleaseStatus());
             resetAndDiscover(controllerRef.get(), port, idle, mode, "failure");
-            assertEquals("Firmware update information is unavailable.", controllerRef.get().getReleaseStatus());
+            assertEquals("Couldn't check available firmware versions. Please retry later.",
+                controllerRef.get().getReleaseStatus());
+            resetAndDiscover(controllerRef.get(), port, idle, mode, "failure-404");
+            assertEquals("No firmware history is available for this board and branch.",
+                controllerRef.get().getReleaseStatus());
+            resetAndDiscover(controllerRef.get(), port, idle, mode, "failure-503");
+            assertEquals("The firmware history server is temporarily unavailable. Please retry later.",
+                controllerRef.get().getReleaseStatus());
+            resetAndDiscover(controllerRef.get(), port, idle, mode, "failure-403");
+            assertEquals("Access to firmware history was denied. Check your access and retry.",
+                controllerRef.get().getReleaseStatus());
+            resetAndDiscover(controllerRef.get(), port, idle, mode, "failure-network");
+            String connectionFailure = "Couldn't reach the firmware download server. Check your connection and retry.";
+            assertEquals(connectionFailure, controllerRef.get().getReleaseStatus());
+            verify(callbacks).logLine(connectionFailure);
             resetAndDiscover(controllerRef.get(), port, idle, mode, "tie");
             ecuSha.set(oldSha);
             assertEquals("Couldn't compare firmware versions.", controllerRef.get().getReleaseStatus());

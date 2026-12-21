@@ -23,6 +23,10 @@ import org.jetbrains.annotations.NotNull;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.io.*;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URL;
 import java.net.UnknownHostException;
@@ -43,6 +47,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
@@ -857,20 +862,26 @@ public class Autoupdate {
                 zip = downloader.download(build, destination, true, progressRange(progress, 50, 50), logger);
             }
             if (zip == null) {
-                logger.accept("Firmware build " + build.getSha() + " is unavailable");
-                return FirmwareArtifacts.empty();
+                String message = "Firmware build " + build.getSha() + " is unavailable.";
+                logger.accept(message);
+                return FirmwareArtifacts.candidateUnavailable(message);
             }
 
             BundleInfo wanted = new BundleInfo(build.getBranch(), null, build.getBoard());
             FirmwareArtifacts artifacts = extractBranchFirmware(zip, destination, wanted);
             if (!artifacts.getSrecPath().isPresent() && !artifacts.getBinPath().isPresent()) {
-                logger.accept("Firmware build " + build.getSha() + " contains no SREC or BIN artifact");
+                String message = "Firmware build " + build.getSha()
+                    + " did not contain a usable firmware file. Please retry.";
+                logger.accept(message);
+                return FirmwareArtifacts.candidateUnavailable(message);
             }
             return artifacts;
         } catch (IOException e) {
             log.error("Firmware download failed for " + build.getSha() + ": " + e);
-            logger.accept("Firmware download failed: " + e.getMessage());
-            return FirmwareArtifacts.empty();
+            String message = firmwareFailureMessage(e, "The requested firmware build is not available.",
+                "The firmware download could not be read or saved. Check available disk space and retry.");
+            logger.accept(message);
+            return FirmwareArtifacts.failed(message);
         }
     }
 
@@ -903,13 +914,115 @@ public class Autoupdate {
                 zip = downloader.download(normalized, destination, true, progressRange(progress, 50, 50), logger);
             }
             if (zip == null) {
-                return FirmwareArtifacts.empty();
+                String message = "Firmware for " + wanted.getTarget() + " on branch " + branch
+                    + " is not available.";
+                logger.accept(message);
+                return FirmwareArtifacts.candidateUnavailable(message);
             }
-            return extractBranchFirmware(zip, destination, normalized);
+            FirmwareArtifacts artifacts = extractBranchFirmware(zip, destination, normalized);
+            if (!artifacts.getSrecPath().isPresent() && !artifacts.getBinPath().isPresent()) {
+                String message = "The firmware download did not contain a usable firmware file. Please retry.";
+                logger.accept(message);
+                return FirmwareArtifacts.candidateUnavailable(message);
+            }
+            return artifacts;
         } catch (Exception e) {
             log.error("Branch firmware download failed", e);
-            logger.accept("Branch firmware download failed: " + e.getMessage());
-            return FirmwareArtifacts.empty();
+            String message = firmwareFailureMessage(e,
+                "Firmware for " + wanted.getTarget() + " is not available.",
+                "The firmware download could not be read or saved. Check available disk space and retry.");
+            logger.accept(message);
+            return FirmwareArtifacts.failed(message);
+        }
+    }
+
+    private static String firmwareFailureMessage(Exception failure, String notFoundMessage, String fallbackMessage) {
+        return firmwareFailureMessage(failure, notFoundMessage, fallbackMessage, false);
+    }
+
+    public static String firmwareCatalogFailureMessage(Exception failure, String notFoundMessage, String fallbackMessage) {
+        return firmwareFailureMessage(failure, notFoundMessage, fallbackMessage, true);
+    }
+
+    private static String firmwareFailureMessage(Exception failure, String notFoundMessage, String fallbackMessage,
+                                                 boolean catalog) {
+        if (isNetworkFailure(failure)) {
+            return "Couldn't reach the firmware download server. Check your connection and retry.";
+        }
+        if (failure instanceof FirmwareHttpException) {
+            int status = ((FirmwareHttpException) failure).getStatusCode();
+            if (status == 404) {
+                return notFoundMessage;
+            }
+            String resource = catalog ? "history" : "download";
+            String server = "firmware " + resource + " server";
+            if (status >= 500) {
+                return "The " + server + " is temporarily unavailable. Please retry later.";
+            }
+            if (status == 401 || status == 403) {
+                return "Access to firmware " + resource + " was denied. Check your access and retry.";
+            }
+            return "The " + server + " returned HTTP " + status + ". Please retry.";
+        }
+        if (!catalog && hasCause(failure, ZipException.class)) {
+            return "The downloaded firmware archive is invalid or incomplete. Download it again.";
+        }
+        if (hasCause(failure, FirmwareArchiveValidationException.class)) {
+            return "The downloaded firmware archive failed validation. Download it again.";
+        }
+        return fallbackMessage;
+    }
+
+    private static boolean isNetworkFailure(Exception failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof UnknownHostException || cause instanceof SocketTimeoutException
+                || cause instanceof ConnectException || cause instanceof NoRouteToHostException
+                || cause instanceof SocketException || cause instanceof javax.net.ssl.SSLException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasCause(Exception failure, Class<? extends Throwable> type) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (type.isInstance(cause)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static final class FirmwareHttpException extends IOException {
+        private final int statusCode;
+
+        public FirmwareHttpException(int statusCode) {
+            super("Firmware server returned HTTP " + statusCode);
+            this.statusCode = statusCode;
+        }
+
+        public int getStatusCode() {
+            return statusCode;
+        }
+    }
+
+    static boolean checkFirmwareArchiveResponse(int responseCode) throws IOException {
+        if (responseCode == 404) {
+            return false;
+        }
+        if (responseCode < 200 || responseCode >= 300) {
+            throw new FirmwareHttpException(responseCode);
+        }
+        return true;
+    }
+
+    private static final class FirmwareArchiveValidationException extends IOException {
+        private FirmwareArchiveValidationException(String detail, Throwable cause) {
+            super(detail, cause);
+        }
+
+        private FirmwareArchiveValidationException(String detail) {
+            super(detail);
         }
     }
 
@@ -918,8 +1031,12 @@ public class Autoupdate {
         String branchUrl = getBranchFirmwareBaseUrl(wanted, PropertiesHolder.getBaseUrl());
         String name = getBranchFirmwareZipName(wanted, obfuscated);
         Path zip = destination.resolve(name);
+        ConnectionAndMeta metadata = null;
         try {
-            ConnectionAndMeta metadata = new ConnectionAndMeta(name).invoke(branchUrl);
+            metadata = new ConnectionAndMeta(name).invoke(branchUrl);
+            if (!checkFirmwareArchiveResponse(metadata.getResponseCode())) {
+                return null;
+            }
             if (!AutoupdateUtil.hasExistingFile(zip.toString(), metadata.getCompleteFileSize(), metadata.getLastModified())) {
                 logger.accept("Downloading firmware for " + wanted.getTarget());
                 Path temporary = zip.resolveSibling(zip.getFileName() + ".part-" + UUID.randomUUID());
@@ -936,8 +1053,12 @@ public class Autoupdate {
             }
             return zip;
         } catch (IOException e) {
-            log.info("Branch firmware variant unavailable: " + e);
-            return null;
+            log.info("Branch firmware download failed: " + e);
+            throw e;
+        } finally {
+            if (metadata != null && metadata.getHttpConnection() != null) {
+                metadata.getHttpConnection().disconnect();
+            }
         }
     }
 
@@ -962,7 +1083,9 @@ public class Autoupdate {
         DOWNLOAD_NOT_FOUND,
         NO_PUBLICATION_DATE,
         INVALID_SERVER_RESPONSE,
-        CONNECTION_FAILED
+        CONNECTION_FAILED,
+        SERVER_UNAVAILABLE,
+        ACCESS_DENIED
     }
 
     public static final class DevFirmwareMetadataException extends IOException {
@@ -1011,7 +1134,12 @@ public class Autoupdate {
                 break;
             }
             if (metadata.responseCode < 200 || metadata.responseCode >= 300) {
-                throw new DevFirmwareMetadataException(DevFirmwareMetadataFailure.INVALID_SERVER_RESPONSE,
+                DevFirmwareMetadataFailure failure = metadata.responseCode >= 500
+                    ? DevFirmwareMetadataFailure.SERVER_UNAVAILABLE
+                    : metadata.responseCode == 401 || metadata.responseCode == 403
+                        ? DevFirmwareMetadataFailure.ACCESS_DENIED
+                        : DevFirmwareMetadataFailure.INVALID_SERVER_RESPONSE;
+                throw new DevFirmwareMetadataException(failure,
                     "Dev firmware metadata unavailable (HTTP " + metadata.responseCode + ")");
             }
             if (!isFirmwareZipContentType(metadata.contentType)) {
@@ -1075,23 +1203,23 @@ public class Autoupdate {
                 try {
                     relative = Paths.get(name);
                 } catch (InvalidPathException e) {
-                    throw new IOException("Invalid ZIP entry path: " + name, e);
+                    throw new FirmwareArchiveValidationException("Invalid ZIP entry path: " + name, e);
                 }
                 if (relative.isAbsolute() || name.startsWith("/") || name.startsWith("\\")
                     || name.matches("^[A-Za-z]:.*") || name.contains("\\")
                     || relative.normalize().startsWith("..")) {
-                    throw new IOException("Unsafe ZIP entry: " + name);
+                    throw new FirmwareArchiveValidationException("Unsafe ZIP entry: " + name);
                 }
                 if ("console/release.txt".equals(name)) {
                     if (metadataSeen) {
-                        throw new IOException("Duplicate release metadata");
+                        throw new FirmwareArchiveValidationException("Duplicate release metadata");
                     }
                     metadataSeen = true;
                     Properties properties = new Properties();
                     try {
                         properties.load(input);
                     } catch (IllegalArgumentException e) {
-                        throw new IOException("Malformed release metadata", e);
+                        throw new FirmwareArchiveValidationException("Malformed release metadata", e);
                     }
                     release = properties.getProperty("release");
                     platform = properties.getProperty("platform");
@@ -1114,12 +1242,12 @@ public class Autoupdate {
                 String lower = name.toLowerCase();
                 if (lower.endsWith(".srec") && !lower.contains("openblt")) {
                     if (srec != null) {
-                        throw new IOException("Multiple SREC candidates");
+                        throw new FirmwareArchiveValidationException("Multiple SREC candidates");
                     }
                     srec = name;
                 } else if (isDfuBin(lower) && !lower.contains("openblt")) {
                     if (bin != null) {
-                        throw new IOException("Multiple BIN candidates");
+                        throw new FirmwareArchiveValidationException("Multiple BIN candidates");
                     }
                     bin = name;
                 }
@@ -1294,21 +1422,33 @@ public class Autoupdate {
             + "_bundle_" + build.getBoard() + suffix + "_autoupdate.zip";
         Path localZip = destination.resolve(fileName);
         String baseUrl = build.getDirectoryUrl() + "autoupdate/";
+        ConnectionAndMeta connectionAndMeta = null;
+        boolean downloadStarted = false;
         try {
-            ConnectionAndMeta connectionAndMeta = new ConnectionAndMeta(fileName).invoke(baseUrl);
+            connectionAndMeta = new ConnectionAndMeta(fileName).invoke(baseUrl);
+            if (!checkFirmwareArchiveResponse(connectionAndMeta.getResponseCode())) {
+                return null;
+            }
             if (AutoupdateUtil.hasExistingFile(localZip.toString(), connectionAndMeta.getCompleteFileSize(),
                 connectionAndMeta.getLastModified())) {
                 logger.accept("Using cached firmware build " + build.getSha());
             } else {
                 logger.accept("Downloading firmware build " + build.getSha()
                     + (obfuscated ? " (obfuscated)" : ""));
+                downloadStarted = true;
                 ConnectionAndMeta.downloadFile(localZip.toString(), connectionAndMeta, progress);
             }
             return localZip;
         } catch (IOException e) {
-            Files.deleteIfExists(localZip);
-            log.info("Firmware ZIP " + fileName + " is unavailable: " + e);
-            return null;
+            if (downloadStarted) {
+                Files.deleteIfExists(localZip);
+            }
+            log.info("Firmware ZIP download failed for " + fileName + ": " + e);
+            throw e;
+        } finally {
+            if (connectionAndMeta != null && connectionAndMeta.getHttpConnection() != null) {
+                connectionAndMeta.getHttpConnection().disconnect();
+            }
         }
     }
 
@@ -1322,20 +1462,37 @@ public class Autoupdate {
         private final Optional<String> binPath;
         private final BundleInfo bundleInfo;
         private final String firmwareSignature;
+        private final String failureMessage;
+        private final boolean candidateUnavailable;
 
         private FirmwareArtifacts(String srecPath, String binPath, BundleInfo bundleInfo) {
-            this(srecPath, binPath, bundleInfo, null);
+            this(srecPath, binPath, bundleInfo, null, null, false);
         }
 
         FirmwareArtifacts(String srecPath, String binPath, BundleInfo bundleInfo, String firmwareSignature) {
+            this(srecPath, binPath, bundleInfo, firmwareSignature, null, false);
+        }
+
+        private FirmwareArtifacts(String srecPath, String binPath, BundleInfo bundleInfo, String firmwareSignature,
+                                  String failureMessage, boolean candidateUnavailable) {
             this.srecPath = Optional.ofNullable(srecPath);
             this.binPath = Optional.ofNullable(binPath);
             this.bundleInfo = bundleInfo;
             this.firmwareSignature = firmwareSignature;
+            this.failureMessage = failureMessage;
+            this.candidateUnavailable = candidateUnavailable;
         }
 
         private static FirmwareArtifacts empty() {
             return new FirmwareArtifacts(null, null, null);
+        }
+
+        public static FirmwareArtifacts candidateUnavailable(String failureMessage) {
+            return new FirmwareArtifacts(null, null, null, null, failureMessage, true);
+        }
+
+        public static FirmwareArtifacts failed(String failureMessage) {
+            return new FirmwareArtifacts(null, null, null, null, failureMessage, false);
         }
 
         public Optional<String> getSrecPath() {
@@ -1352,6 +1509,14 @@ public class Autoupdate {
 
         public String getFirmwareSignature() {
             return firmwareSignature;
+        }
+
+        public String getFailureMessage() {
+            return failureMessage;
+        }
+
+        public boolean isCandidateUnavailable() {
+            return candidateUnavailable;
         }
     }
 

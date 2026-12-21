@@ -997,7 +997,7 @@ public class MainFrame {
             applyFirmwareUpdateCheckResult(FirmwareUpdateCheckResult.UNABLE_TO_CHECK);
             if (userInitiated) {
                 showFirmwareUpdateCheckOverlay();
-                showFirmwareUpdateCheckResult(FirmwareUpdateCheckResult.UNABLE_TO_CHECK);
+                showFirmwareUpdateCheckResult(FirmwareUpdateCheckResult.UNABLE_TO_CHECK, null);
             }
             return;
         }
@@ -1047,7 +1047,7 @@ public class MainFrame {
         checkedFirmwareListener.accept(result == FirmwareUpdateCheckResult.UNABLE_TO_CHECK ? null : artifacts);
         applyFirmwareUpdateCheckResult(result);
         if (userInitiated && firmwareUpdateCheckOverlay != null) {
-            showFirmwareUpdateCheckResult(result);
+            showFirmwareUpdateCheckResult(result, artifacts == null ? null : artifacts.getFailureMessage());
         }
     }
 
@@ -1491,7 +1491,7 @@ public class MainFrame {
         }
     }
 
-    private void showFirmwareUpdateCheckResult(FirmwareUpdateCheckResult result) {
+    private void showFirmwareUpdateCheckResult(FirmwareUpdateCheckResult result, String failureMessage) {
         switch (result) {
             case AVAILABLE:
                 firmwareUpdateCheckOverlay.setMessage("ECU firmware update available", FrameOverlay.good());
@@ -1502,7 +1502,8 @@ public class MainFrame {
                 firmwareUpdateCheckOverlay.setActionVisible(0, false);
                 break;
             default:
-                firmwareUpdateCheckOverlay.setMessage("Unable to check ECU firmware", FrameOverlay.bad());
+                firmwareUpdateCheckOverlay.setMessage(failureMessage == null
+                    ? "Unable to check ECU firmware" : failureMessage, FrameOverlay.bad());
                 firmwareUpdateCheckOverlay.setActionVisible(0, false);
                 break;
         }

@@ -48,7 +48,7 @@ public final class FirmwareRollbackResolver {
         try {
             int responseCode = connection.getResponseCode();
             if (responseCode < 200 || responseCode >= 300) {
-                throw new IOException("Firmware index returned HTTP " + responseCode + " for " + directoryUrl);
+                throw new Autoupdate.FirmwareHttpException(responseCode);
             }
             try (InputStream input = connection.getInputStream()) {
                 return parseIndex(readAll(input), board, ltsBranch, directoryUrl);
