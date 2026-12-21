@@ -221,6 +221,7 @@ Console.LogViewer.sectionDivider=#ffdfe3e9
 Console.LogViewer.sidebar.background=#ffffffff
 Console.Lua.background=#ffffffff
 Console.Lua.currentLine=#fff2f5fa
+Console.Lua.loadingBackground=#ffeef0f3
 Console.Messages.background=#ffffffff
 Console.Overlay.bad=#ffb20000
 Console.Overlay.foreground=#ff404040

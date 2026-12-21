@@ -527,6 +527,14 @@ The active protocol must be open, online and outside tune review. Read/write
 errors go to `MessagesCentral` even if the failed write closes its own stream;
 an old connection's result must not alter the current editor.
 
+Until a connection's first Lua read ends, the editor is read-only, tinted with
+`Console.Lua.loadingBackground` and shows `LuaTextEditor.WAITING_FOR_CONTENT`;
+Write and More… are disabled so an empty editor cannot overwrite the ECU's
+script. The wait starts only for a clean editor, and ends on a successful read,
+a failed read (editing is allowed again, the error is in Output) or a
+disconnect. Later refreshes of the same connection do not lock the editor.
+See `LuaScriptPanelCharacterizationTest.editorIsReadOnlyAndSaysSoUntilTheFirstScriptArrives`.
+
 Lua Write reads a dedicated Lua page freshly before editing it. It compares the
 complete zero-padded field and writes only the span from the first changed byte
 through the last, with the proper source offset and ECU page offset. Shortening

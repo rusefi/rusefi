@@ -137,6 +137,8 @@ public class ThemeParityTest {
             check(failures, "TextPane.foreground", "Console.Messages.background", TEXT);
             check(failures, "TextArea.foreground", "Console.Lua.background", TEXT);
             check(failures, "TextArea.foreground", "Console.Lua.currentLine", TEXT);
+            check(failures, "TextArea.foreground", "Console.Lua.loadingBackground", TEXT);
+            check(failures, "Label.foreground", "Console.Lua.loadingBackground", TEXT);
             for (String log : new String[]{"background", "successBackground", "warningBackground", "failureBackground"}) {
                 check(failures, "TextArea.foreground", "Console.Log." + log, TEXT);
             }

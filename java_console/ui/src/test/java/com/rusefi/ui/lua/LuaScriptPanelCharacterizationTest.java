@@ -193,6 +193,92 @@ class LuaScriptPanelCharacterizationTest {
     }
 
     @Test
+    void editorIsReadOnlyAndSaysSoUntilTheFirstScriptArrives() throws Exception {
+        TestProtocol testProtocol = new TestProtocol();
+        when(testProtocol.protocol.readFromPage(eq(testProtocol.field.getPageIndex()),
+            eq(testProtocol.field.getOffset()), eq(testProtocol.field.getSize())))
+            .thenReturn(scriptBytes(ECU_SCRIPT, testProtocol.field.getSize()),
+                scriptBytes(REFRESHED_SCRIPT, testProtocol.field.getSize()));
+
+        Harness harness = harness(testProtocol.protocol, new Node(), true);
+        AtomicReference<java.awt.Color> editable = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            RSyntaxTextArea editor = editor(harness.panel);
+            JLabel waiting = waitingLabel(harness.panel);
+            assertFalse(editor.isEditable(), "No typing into a script that has not arrived");
+            assertTrue(waiting.isVisible());
+            assertEquals(LuaTextEditor.WAITING_FOR_CONTENT, waiting.getText());
+            assertEquals(editor.getBackground(), waiting.getBackground());
+            assertFalse(button(harness.panel, LuaScriptPanel.WRITE).isEnabled(),
+                "An empty editor must not be written over the ECU's script");
+            assertFalse(button(harness.panel, LuaScriptPanel.MORE).isEnabled());
+            editable.set(editor.getBackground());
+            button(harness.panel, LuaScriptPanel.WRITE).doClick(0);
+        });
+        assertEquals(1, harness.communicationTasks.size(), "Only the read is queued");
+
+        harness.runPendingCommunicationTasks();
+        flushEdt();
+        SwingUtilities.invokeAndWait(() -> {
+            RSyntaxTextArea editor = editor(harness.panel);
+            assertEquals(ECU_SCRIPT, editor.getText());
+            assertTrue(editor.isEditable());
+            assertFalse(waitingLabel(harness.panel).isVisible());
+            assertFalse(editable.get().equals(editor.getBackground()), "Waiting has its own background");
+            assertTrue(button(harness.panel, LuaScriptPanel.WRITE).isEnabled());
+            assertTrue(button(harness.panel, LuaScriptPanel.MORE).isEnabled());
+
+            // a later refresh of the same connection does not lock the editor again
+            harness.panel.getTabSelectedListener().actionPerformed(null);
+            assertTrue(editor.isEditable());
+            assertFalse(waitingLabel(harness.panel).isVisible());
+        });
+    }
+
+    @Test
+    void failedFirstReadOrDisconnectEndsTheWait() throws Exception {
+        TestProtocol testProtocol = new TestProtocol();
+        when(testProtocol.protocol.readFromPage(eq(testProtocol.field.getPageIndex()),
+            eq(testProtocol.field.getOffset()), eq(testProtocol.field.getSize())))
+            .thenReturn((byte[]) null);
+
+        Harness harness = harness(testProtocol.protocol, new Node(), true);
+        SwingUtilities.invokeAndWait(() -> assertFalse(editor(harness.panel).isEditable()));
+        harness.runPendingCommunicationTasks();
+        flushEdt();
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(editor(harness.panel).isEditable(), "A failed read must not lock the editor");
+            assertFalse(waitingLabel(harness.panel).isVisible());
+
+            // still no content for this connection: the retry waits again, a disconnect ends it
+            harness.statusListener.onConnectionStatus(true);
+            assertFalse(editor(harness.panel).isEditable());
+            harness.statusListener.onConnectionStatus(false);
+            assertTrue(editor(harness.panel).isEditable());
+            assertTrue(button(harness.panel, LuaScriptPanel.WRITE).isEnabled());
+        });
+    }
+
+    private static JLabel waitingLabel(LuaScriptPanel panel) {
+        return findWaitingLabel(panel.getPanel());
+    }
+
+    private static JLabel findWaitingLabel(java.awt.Container parent) {
+        for (java.awt.Component child : parent.getComponents()) {
+            if (child instanceof JLabel && LuaTextEditor.WAITING_FOR_CONTENT.equals(((JLabel) child).getText())) {
+                return (JLabel) child;
+            }
+            if (child instanceof java.awt.Container) {
+                JLabel found = findWaitingLabel((java.awt.Container) child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    @Test
     void reselectingOpenLuaTabWithCleanEditorAfterExternalChange() throws Exception {
         TestProtocol testProtocol = new TestProtocol();
         when(testProtocol.protocol.readFromPage(eq(testProtocol.field.getPageIndex()),

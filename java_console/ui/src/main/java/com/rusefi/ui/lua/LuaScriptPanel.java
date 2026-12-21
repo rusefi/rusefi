@@ -53,6 +53,12 @@ public class LuaScriptPanel {
     private final MessagesPanel mp;
     private final Consumer<Runnable> submitCommunicationTask;
     private final Consumer<String> commandWriter;
+    private final JButton writeButton;
+    private final JButton moreButton;
+    /** EDT only: the connection whose script the editor has received. */
+    private BinaryProtocol contentLoadedFor;
+    /** EDT only: the connection whose first script read is pending, null when not waiting. */
+    private BinaryProtocol waitingFor;
 
     public LuaScriptPanel(UIContext context, Node config) {
         this(context, config, task -> context.getLinkManager().submit(task),
@@ -68,7 +74,7 @@ public class LuaScriptPanel {
         this.commandWriter = commandWriter;
         command = AnyCommand.createField(context, config, true, false);
 
-        JButton writeButton = TuneControlIcons.iconButton(WRITE, TuneControlIcons.pen(TuneControlIcons.TOOLBAR_SIZE),
+        writeButton = TuneControlIcons.iconButton(WRITE, TuneControlIcons.pen(TuneControlIcons.TOOLBAR_SIZE),
             "Send the script to the ECU and restart Lua; lost at power off until burned");
         writeButton.putClientProperty(FlatClientProperties.STYLE_CLASS, TuneControlIcons.WRITE_STYLE);
         writeButton.setPreferredSize(new Dimension(JoinedButtons.HEIGHT, JoinedButtons.HEIGHT));
@@ -124,7 +130,7 @@ public class LuaScriptPanel {
             });
         });
 
-        JButton moreButton = new JButton(MORE);
+        moreButton = new JButton(MORE);
         moreButton.setToolTipText("Format, reset Lua, reload the script from disk, working folder");
         moreButton.addActionListener(event -> createMoreMenu().show(moreButton, 0, moreButton.getHeight()));
 
@@ -176,6 +182,8 @@ public class LuaScriptPanel {
         // addAndFireListener: the first construction may happen after the ECU is already connected.
         connectionListenerRegistrar.accept(isConnected -> {
             if (!isConnected) {
+                // no reply will come from a closed connection
+                runOnEdt(() -> setWaitingFor(null));
                 return;
             }
             requestReadFromECU();
@@ -349,7 +357,41 @@ public class LuaScriptPanel {
             return;
         }
         long expectedRevision = scriptText.getTextRevision();
+        // queued before the read is submitted, so it always precedes the read's own EDT update
+        runOnEdt(() -> {
+            if (contentLoadedFor != bp && !scriptText.isModified()) {
+                setWaitingFor(bp);
+            }
+        });
         submitCommunicationTask.accept(() -> readFromECU(bp, expectedRevision));
+    }
+
+    /**
+     * The first read of a connection's script can take a while (lazily built tab, large Lua page):
+     * until it ends the editor is read-only and says so, and nothing can be written over the ECU's script.
+     */
+    private void setWaitingFor(BinaryProtocol bp) {
+        waitingFor = bp;
+        boolean waiting = bp != null;
+        scriptText.setWaitingForContent(waiting);
+        writeButton.setEnabled(!waiting);
+        moreButton.setEnabled(!waiting);
+    }
+
+    private void finishWaitingFor(BinaryProtocol bp) {
+        runOnEdt(() -> {
+            if (waitingFor == bp) {
+                setWaitingFor(null);
+            }
+        });
+    }
+
+    private static void runOnEdt(Runnable update) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            update.run();
+        } else {
+            SwingUtilities.invokeLater(update);
+        }
     }
 
     void readFromECU() {
@@ -358,6 +400,7 @@ public class LuaScriptPanel {
 
     private void readFromECU(BinaryProtocol bp, long expectedRevision) {
         if (!isLiveSession(bp)) {
+            finishWaitingFor(bp);
             return;
         }
         try {
@@ -372,12 +415,16 @@ public class LuaScriptPanel {
             SwingUtilities.invokeLater(() -> {
                 if (isLiveSession(bp)) {
                     scriptText.setTextIfUnmodified(script, expectedRevision);
+                    contentLoadedFor = bp;
                 }
+                finishWaitingFor(bp);
             });
         } catch (RuntimeException e) {
             if (context.getBinaryProtocol() == bp) {
                 postLuaError("Failed to read Lua: ", e);
             }
+            // editable again: the failure is in Output, and the next tab selection or connect retries
+            finishWaitingFor(bp);
         }
     }
 
@@ -438,6 +485,9 @@ public class LuaScriptPanel {
     private void writeScriptToEcu() {
         String script = getScript();
         BinaryProtocol bp = context.getBinaryProtocol();
+        if (scriptText.isWaitingForContent()) {
+            return;
+        }
         if (bp == null || context.isOfflineMode() || context.isTuneReviewInProgress()) {
             return;
         }

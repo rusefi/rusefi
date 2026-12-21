@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class LuaTextEditor {
     /** Share of the ECU's script space from which the size turns amber. */
     static final double NEAR_LIMIT = 0.9;
+    static final String WAITING_FOR_CONTENT = "Reading the Lua script from the ECU…";
     private final JPanel area = new JPanel(new BorderLayout());
     private final RSyntaxTextArea textArea = new RSyntaxTextArea();
     private final JLabel sizeLabel = new JLabel();
@@ -50,6 +51,9 @@ public class LuaTextEditor {
     private final UIContext context;
     private final DefaultCompletionProvider completionProvider = new DefaultCompletionProvider();
     private String cleanText = "";
+    private final JLabel waitingLabel = new JLabel(WAITING_FOR_CONTENT);
+    private boolean waitingForContent;
+    private Color editableBackground;
     private final AtomicLong textRevision = new AtomicLong();
 
     public LuaTextEditor(UIContext context) {
@@ -112,6 +116,12 @@ public class LuaTextEditor {
         gutter.setLineNumberColor(muted());
         gutter.setBorderColor(separator());
         area.add(textAreaScroll, BorderLayout.CENTER);
+
+        // shown only while the first script read from the ECU is pending
+        waitingLabel.setOpaque(true);
+        waitingLabel.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+        waitingLabel.setVisible(false);
+        area.add(waitingLabel, BorderLayout.NORTH);
 
         // status bar: caret position and script size, muted like the console's other status text
         JPanel bottomArea = new JPanel(new BorderLayout()) {
@@ -244,6 +254,41 @@ public class LuaTextEditor {
     public void setText(String text) {
         // note that text would be silently not-changed if it's too large to fit into control - see DocumentSizeFilter
         textArea.setText(text);
+    }
+
+    /**
+     * While the first script read from the ECU is pending the editor is read-only, tinted and says so:
+     * text typed now would be mistaken for an edit of a script that has not arrived yet.
+     */
+    void setWaitingForContent(boolean waiting) {
+        if (waitingForContent == waiting) {
+            return;
+        }
+        waitingForContent = waiting;
+        textArea.setEditable(!waiting);
+        textArea.setHighlightCurrentLine(!waiting);
+        if (waiting) {
+            editableBackground = textArea.getBackground();
+            Color background = themed("Console.Lua.loadingBackground", new Color(0xEEF0F3));
+            textArea.setBackground(background);
+            waitingLabel.setBackground(background);
+            // the muted label colour is too faint on this tint in the light theme
+            waitingLabel.setForeground(themed("Label.foreground", Color.DARK_GRAY));
+        } else {
+            textArea.setBackground(editableBackground);
+        }
+        waitingLabel.setVisible(waiting);
+        area.revalidate();
+        area.repaint();
+    }
+
+    boolean isWaitingForContent() {
+        return waitingForContent;
+    }
+
+    /** True when the text differs from the last accepted ECU read or acknowledged write. */
+    boolean isModified() {
+        return !cleanText.equals(textArea.getText());
     }
 
     long getTextRevision() {
