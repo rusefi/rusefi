@@ -1,2 +1,2 @@
 #pragma once
-#define VCS_DATE 20261220
+#define VCS_DATE 20261221
