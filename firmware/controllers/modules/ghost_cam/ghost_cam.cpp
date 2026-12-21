@@ -14,17 +14,17 @@ void GhostCam::setDefaultConfiguration() {
 	engineConfiguration->ghostCamActivatePin = Gpio::Unassigned;
 	engineConfiguration->ghostCamActivatePinMode = PI_DEFAULT;
 	engineConfiguration->ghostCamCltMin = 60;
-	engineConfiguration->ghostCamIdleBaseDuty = 20;
+	engineConfiguration->ghostCamIdleBaseDuty = 60;
 	engineConfiguration->ghostCamIdleRpm = 1100;
-	engineConfiguration->ghostCamTargetAfr = 12.5f;
-	engineConfiguration->ghostCamIntakeCamAngle = 20;
+	engineConfiguration->ghostCamTargetAfr = 17.0f;
+	engineConfiguration->ghostCamIntakeCamAngle = -5;
 	engineConfiguration->ghostCamExhaustCamAngle = 0;
-	engineConfiguration->ghostCamTimingPid.pFactor = 0.1f;
-	engineConfiguration->ghostCamTimingPid.iFactor = 0.01f;
-	engineConfiguration->ghostCamTimingPid.dFactor = 0;
+	engineConfiguration->ghostCamTimingPid.pFactor = 0.5f;
+	engineConfiguration->ghostCamTimingPid.iFactor = 0;
+	engineConfiguration->ghostCamTimingPid.dFactor = 0.0005f;
 	engineConfiguration->ghostCamTimingPid.offset = 0;
 	engineConfiguration->ghostCamTimingPid.periodMs = 0;
-	engineConfiguration->ghostCamTimingPid.minValue = -10;
+	engineConfiguration->ghostCamTimingPid.minValue = -16;
 	engineConfiguration->ghostCamTimingPid.maxValue = 10;
 }
 
