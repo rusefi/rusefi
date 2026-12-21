@@ -5541,10 +5541,10 @@
         <constant name="vvtBooleanForVerySpecialCases">"false"</constant>
         <constant digits="0" name="vvtControlMinClt" units="{bitStringValue(unitsLabels, useMetricOnInterface)}">0</constant>
         <constant digits="0" name="vvtControlMinRpm" units="RPM">600</constant>
-        <constant digits="0" name="vvtExhaust_iTermMax" units="%">1000</constant>
-        <constant digits="0" name="vvtExhaust_iTermMin" units="%">-1000</constant>
-        <constant digits="0" name="vvtIntake_iTermMax" units="%">1000</constant>
-        <constant digits="0" name="vvtIntake_iTermMin" units="%">-1000</constant>
+        <constant digits="0" name="vvtExhaust_iTermMax" units="%">50</constant>
+        <constant digits="0" name="vvtExhaust_iTermMin" units="%">-50</constant>
+        <constant digits="0" name="vvtIntake_iTermMax" units="%">50</constant>
+        <constant digits="0" name="vvtIntake_iTermMin" units="%">-50</constant>
         <constant name="vvtMode1">"Single Tooth"</constant>
         <constant name="vvtMode2">"Inactive"</constant>
         <constant digits="1" name="vvtOffsets1" units="value">450.0</constant>
