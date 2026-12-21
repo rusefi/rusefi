@@ -551,6 +551,12 @@ malformed or other rejected replies still fail the read without replay. Lua
 refresh tests cover tab selection, unsaved edits and obsolete read results;
 `BinaryProtocolTest` covers chunk retries and persistent busy replies.
 
+Full-image loading applies the same bounded busy retry to its current chunk and
+final configuration CRC check. A busy CRC reply retries the CRC request without
+reading the image again. A missing PCAN image chunk still closes the transport
+to discard a partial ISO-TP response before reconnecting. See
+`BinaryProtocolConnectionStatusTest` for both busy recovery and disconnect cases.
+
 `LuaService.applyLuaScript` already runs on the communication executor. After a
 successful burn it calls `BinaryProtocol.executeTextCommandOnLinkThread` inline
 to acknowledge `luareset`; it must not queue a command and wait for the same

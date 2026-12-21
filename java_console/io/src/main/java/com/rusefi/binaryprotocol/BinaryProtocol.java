@@ -761,7 +761,7 @@ public class BinaryProtocol {
 
             byte[] packet = smartPacketPrefix(offset, requestSize);
 
-            byte[] response = executeCommand(Integration.TS_READ_COMMAND, packet, "load image offset=" + offset);
+            byte[] response = executeWhenReady(Integration.TS_READ_COMMAND, packet, "load image offset=" + offset);
 
             if (!checkResponseCode(response) || response.length != requestSize + 1) {
                 if (extractCode(response) == TS_RESPONSE_OUT_OF_RANGE) {
@@ -991,7 +991,7 @@ public class BinaryProtocol {
     @Nullable
     Integer getValidatedCrcFromController(int configSize) {
         byte[] packet = createRequestCrcPayload(configSize);
-        byte[] response = executeCommand(Integration.TS_CRC_CHECK_COMMAND, packet, "get CRC32");
+        byte[] response = executeWhenReady(Integration.TS_CRC_CHECK_COMMAND, packet, "get CRC32");
 
         if (checkResponseCode(response) && response.length == 5) {
             ByteBuffer bb = ByteBuffer.wrap(response, 1, 4);
