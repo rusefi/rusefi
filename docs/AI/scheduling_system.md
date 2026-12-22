@@ -62,6 +62,8 @@ Once dispatched, the event keeps its targets through the final discharge, includ
 
 The watchdog stays armed until `fireSparkAndPrepareNextSchedule` discharges the coil. If the watchdog fires first, it cancels the queued angle event or its pending timer so the spark fires only once. The handoff between queues runs under one lock per event so cancellation can always find it. For example, with 2.04 ms requested, a tooth 2.929 ms after charge plus a 0.294 ms spark delay puts normal firing at 3.223 ms. The watchdog is due first at 3.060 ms. See `ignition.RunningLateFireAfterPromotion` and `ignition.RunningNormalFireAfterPromotion`.
 
+The MLG channel `Ign: Timing Cyl N` holds the signed advance selected when the last coil charge was scheduled for that cylinder. Preparing or refreshing a plan and skipping a charge leave the reading unchanged. The value represents a target. Actual firing angle can differ during cranking or a watchdog discharge.
+
 The `arctic.realStartFromFile` replay uses `flipOnRead` because the missing-tooth gaps are high in `arctic-cat.csv` and low in `configureArcticCat`. Reversing this polarity inflates the last full revolution's RPM range from 116 to 1585 RPM while leaving the final 2165 RPM reading unchanged. The capture alone cannot establish TDC or installed sensor polarity.
 
 A logging dropout can distort instantaneous RPM even with the correct polarity. In `triggerRenix44.renix44RealCrankingFromFile`, a gap near 6.28 s delays a charge timer past its corresponding fire callback. The out-of-order guard rejects the late charge (9012). A dwell ratio computed from the preceding charge in this case does not measure a physical pulse.

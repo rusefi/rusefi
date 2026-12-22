@@ -87,12 +87,11 @@ static int getIgnitionPinForIndex(int cylinderIndex, ignition_mode_e ignitionMod
 }
 
 static void updateIgnitionAngles(IgnitionEvent *event, angle_t advance, angle_t dwellDegrees, floatms_t dwellMs) {
-	// Convert wrapped retard (e.g. 710 degrees) for the per-cylinder display.
+	// Convert wrapped retard (e.g. 710 degrees) to signed advance.
 	if (advance > 360) {
 		advance -= 720;
 	}
 
-	engine->outputChannels.ignitionAdvanceCyl[event->cylinderIndex] = advance;
 	event->sparkAngle = wrapAngleMethod(event->firingOffset - advance, "sparkAngle", ObdCode::CUSTOM_ERR_6550);
 	event->dwellAngle = wrapAngleMethod(event->sparkAngle - dwellDegrees, "dwellAngle", ObdCode::CUSTOM_ERR_6550);
 	event->sparkDwell = dwellMs;
@@ -417,6 +416,12 @@ static void scheduleSparkEvent(bool limitedSpark, IgnitionEvent *event,
 	 * The start of charge is always within the current trigger event range, so just plain time-based scheduling
 	 */
 	if (!limitedSpark) {
+		// Log the committed plan before scheduling can run callbacks inline.
+		// The saved angle excludes the 360 degree shift of a wasted spark.
+		const angle_t advance = wrapAngleMethod(event->firingOffset - event->sparkAngle);
+		const angle_t cycle = engine->engineState.engineCycle;
+		engine->outputChannels.ignitionAdvanceCyl[event->cylinderIndex] = advance > cycle / 2 ? advance - cycle : advance;
+
 #if SPARK_EXTREME_LOGGING
 		efiPrintf("[%s] %d sparkUp scheduling revolution %d angle %.1f (+%.1f) later",
 			event->getOutputForLoggins()->getName(), event->sparkCounter,
