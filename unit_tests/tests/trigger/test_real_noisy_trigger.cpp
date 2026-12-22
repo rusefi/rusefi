@@ -1,7 +1,8 @@
 #include "pch.h"
 #include "logicdata_csv_reader.h"
 
-static void testNoOverdwell(const char* file, bool instantRpm, const int expectedBailedOnDwellCount) {
+static void testNoOverdwell(const char* file, bool instantRpm, const int expectedBailedOnDwellCount,
+		std::optional<int> expectedCancellations = {}) {
 	CsvReader reader(1, /* vvtCount */ 0);
 
 	reader.open(file);
@@ -45,6 +46,9 @@ static void testNoOverdwell(const char* file, bool instantRpm, const int expecte
 		reader.processLine(&eth);
 	}
 
+	if (expectedCancellations) {
+		EXPECT_EQ(*expectedCancellations, engine->engineState.overDwellCanceledCounter);
+	}
 	ASSERT_EQ(expectedBailedOnDwellCount, engine->getBailedOnDwellCount())
 		<< "Please check if our dwell algorithm have really got better.";
 }
@@ -60,9 +64,10 @@ TEST(RealNoisyTrigger, AvoidOverdwellMinWithInstant) {
 }
 
 TEST(RealNoisyTrigger, AvoidOverdwell1NoInstant) {
-	// With the spin-up pulse completed on its timer, coil 3 also charges
-	// in the 505° to 565° interval just before the long gap in this capture.
-	testNoOverdwell("tests/trigger/resources/noisy-trigger-1.csv", false, 25);
+	// At 642 RPM the running 3 ms dwell starts at 573.75 degrees. The
+	// 505-565 degree interval before the long gap must not start a second
+	// 6 ms spin-up pulse that would trip the watchdog.
+	testNoOverdwell("tests/trigger/resources/noisy-trigger-1.csv", false, 24, 0);
 }
 
 TEST(RealNoisyTrigger, AvoidOverdwell1WithInstant) {

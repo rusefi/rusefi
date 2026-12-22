@@ -40,11 +40,12 @@ static void prepareToScheduleOverdwellSparkDown(EngineTestHelper& eth) {
 
 	ASSERT_EQ(3000, Sensor::getOrZero(SensorType::Rpm));
 
-	// negative advance is rarely used but worth testing considering all out angleWrap.
+	eth.smartFireRise(20);
+
+	// Retard after the other wasted-spark partner has been scheduled.
+	// Only the next charge should need the missing-tooth watchdog.
 	setWholeTimingTable(-5);
 	eth.engine.periodicFastCallback();
-
-	eth.smartFireRise(20);
 }
 
 static void checkOverdwellProtection(bool requestStop) {
