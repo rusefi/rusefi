@@ -556,3 +556,84 @@ TEST(ignition, CrankingDwellMissingTooth) {
 TEST(ignition, CrankingDwellTransitionToRunning) {
 	checkCrankingDwell(3750, 400);
 }
+
+// Reproduce a short running pulse even when charge and fire share a tooth.
+// Keep dwell and advance constant so only the RPM changes between cycles.
+TEST(ignition, RunningAccelerationReproducesShortDwell) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cylindersCount = 1;
+	engineConfiguration->firingOrder = FO_1;
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->isInjectionEnabled = false;
+	engineConfiguration->cranking.rpm = 600;
+	setArrayValues(config->sparkDwellValues, 1.37f);
+	setArrayValues(config->dwellVoltageCorrValues, 1.0f);
+	engine->rpmCalculator.setRpmValue(680);
+	engine->ignitionState.updateDwell(680, false);
+	engine->engineState.timingAdvance[0] = 5;
+	initializeIgnitionActions();
+
+	// At 680 RPM the 1.37 ms dwell occupies 5.59 degrees. Both edges fall
+	// in the final 11.25 degrees before TDC on a 32-tooth wheel.
+	auto fireCycle = [&](float rpm) {
+		engine->rpmCalculator.setRpmValue(rpm);
+		engine->ignitionState.updateDwell(rpm, false);
+		ASSERT_EQ(RUNNING, engine->rpmCalculator.getState());
+		const auto start = getTimeNowNt();
+		onTriggerEventSparkLogic(rpm, start, 708.75f, 0);
+		ASSERT_EQ(2, engine->scheduler.size());
+		eth.setTimeAndInvokeEventsNt(start + US2NT(400));
+		ASSERT_TRUE(enginePins.coils[0].getLogicValue());
+		eth.setTimeAndInvokeEventsNt(start + US2NT(2500));
+		ASSERT_FALSE(enginePins.coils[0].getLogicValue());
+	};
+
+	fireCycle(680);
+	EXPECT_NEAR(1, engine->engineState.dwellActualRatio, 0.002f);
+	EXPECT_EQ(0, engine->engineState.dwellUnderChargeCounter);
+
+	// The first firing prepared the next dwell at 680 RPM. At 950 RPM
+	// the same angle lasts only 0.981 ms, below 80% of the saved 1.37 ms.
+	eth.setTimeAndInvokeEventsNt(getTimeNowNt() + MS2NT(125));
+	fireCycle(950);
+	EXPECT_NEAR(680.0f / 950, engine->engineState.dwellActualRatio, 0.002f);
+	EXPECT_EQ(1, engine->engineState.dwellUnderChargeCounter);
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+}
+
+static void setupRunningSpark(float advance, float dwellMs) {
+	engineConfiguration->cylindersCount = 1;
+	engineConfiguration->firingOrder = FO_1;
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->isInjectionEnabled = false;
+	engineConfiguration->cranking.rpm = 600;
+	engine->rpmCalculator.setRpmValue(1000);
+	engine->ignitionState.sparkDwell = dwellMs;
+	engine->ignitionState.dwellDurationAngle = dwellMs * 6;
+	engine->engineState.timingAdvance[0] = advance;
+	initializeIgnitionActions();
+}
+
+// [tag:overdwell] At 1000 RPM a spark 3 degrees after TDC needs a 500 us
+// timer on the TDC tooth. Slowing down can put that timer past the watchdog.
+TEST(ignition, RunningLateFireAfterPromotion) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupRunningSpark(-3, 2);
+	const auto start = getTimeNowNt();
+	onTriggerEventSparkLogic(1000, start, 708, 0);
+	// Charge at +500 us. Protection is due at +3500 us.
+	const auto tdc = start + US2NT(3200);
+	eth.setTimeAndInvokeEventsNt(tdc);
+	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
+	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(1000, tdc, 0, 12);
+
+	// Reproduce cancellation at promotion: the coil stays high until +3700 us.
+	eth.setTimeAndInvokeEventsNt(start + US2NT(3510));
+	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(3800));
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_NEAR(1.6f, engine->engineState.dwellActualRatio, 0.001f);
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+}
