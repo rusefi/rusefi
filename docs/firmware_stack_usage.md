@@ -12,7 +12,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | 184 | normal SPI sensor read | 24 | 24 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | bench test | 1600 | 148 | idle production worker | 1592 | 1592 | PROXY +0; partial proxy: 26 unknown, 5 indirect |
-| firmware | CAN RX | 768 | 440 | CAN serial receive | 868 | 856 | PROXY -12; partial proxy: 57 unknown, 35 indirect |
+| firmware | CAN RX | 768 | 440 | CAN serial receive | 868 | 856 | PROXY -12; partial proxy: 59 unknown, 35 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 752 | NOT REVIEWED: 30 unknown, 9 indirect |
 | firmware | electronic throttle | 512 | 304 | normal ETB update | 8 | 8 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
@@ -147,7 +147,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
 | firmware | bench test | 1600 | - | - | - | 1592 | NOT REVIEWED: 26 unknown, 5 indirect |
-| firmware | CAN RX | 768 | - | - | - | 840 | NOT REVIEWED: 61 unknown, 38 indirect |
+| firmware | CAN RX | 768 | - | - | - | 840 | NOT REVIEWED: 63 unknown, 38 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 752 | NOT REVIEWED: 31 unknown, 10 indirect |
 | firmware | electronic throttle | 512 | - | - | - | 8 | NOT REVIEWED: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
@@ -216,7 +216,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
 | firmware | bench test | 1600 | - | - | - | 1568 | NOT REVIEWED: 19 unknown, 5 indirect |
-| firmware | CAN RX | 768 | - | - | - | 864 | NOT REVIEWED: 52 unknown, 39 indirect |
+| firmware | CAN RX | 768 | - | - | - | 864 | NOT REVIEWED: 54 unknown, 39 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 764 | NOT REVIEWED: 24 unknown, 11 indirect |
 | firmware | electronic throttle | 512 | - | - | - | 8 | NOT REVIEWED: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
