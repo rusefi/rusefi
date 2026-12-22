@@ -81,6 +81,45 @@ class AutoupdateOutcomeTest {
     }
 
     @Test
+    void bundleIsUpToDateOnlyWhenDownloadMatchesServer(@TempDir Path directory) throws IOException {
+        Path installed = directory.resolve("rusefi_console.jar");
+        writeConsoleJar(installed, new byte[] {1, 2, 3});
+        File bundle = writeBundle(directory, installed);
+        long size = bundle.length();
+        long modified = bundle.lastModified();
+
+        assertTrue(Autoupdate.isBundleUpToDate(bundle.getPath(), size, modified, installed.toFile()));
+        assertFalse(Autoupdate.isBundleUpToDate(bundle.getPath(), size + 1, modified, installed.toFile()));
+        assertFalse(Autoupdate.isBundleUpToDate(bundle.getPath(), size, modified + 1000, installed.toFile()));
+        assertFalse(Autoupdate.isBundleUpToDate(directory.resolve("missing.zip").toString(), size, modified,
+            installed.toFile()));
+    }
+
+    /** The bundle was downloaded, but its console JAR did not replace the installed one. */
+    @Test
+    void issue10892StaleConsoleJarIsReportedUpToDate(@TempDir Path directory) throws IOException {
+        Path fresh = directory.resolve("fresh.jar");
+        Path installed = directory.resolve("rusefi_console.jar");
+        writeConsoleJar(fresh, new byte[] {1, 2, 3});
+        writeConsoleJar(installed, new byte[] {4, 5, 6});
+        File bundle = writeBundle(directory, fresh);
+
+        // TODO #10892: current bad behavior, should be false so that the update can be retried
+        assertTrue(Autoupdate.isBundleUpToDate(bundle.getPath(), bundle.length(), bundle.lastModified(),
+            installed.toFile()));
+    }
+
+    private static File writeBundle(Path directory, Path consoleJar) throws IOException {
+        Path bundle = directory.resolve("rusefi_bundle_universal_autoupdate.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(bundle))) {
+            zip.putNextEntry(new ZipEntry("console/rusefi_console.jar"));
+            zip.write(Files.readAllBytes(consoleJar));
+            zip.closeEntry();
+        }
+        return bundle.toFile();
+    }
+
+    @Test
     void checkingAndInstallingAreSeparateOperations() {
         assertEquals(Autoupdate.UpdateOutcome.AVAILABLE,
             Autoupdate.checkForUpdate(null, ignored -> true));

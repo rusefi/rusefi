@@ -521,6 +521,23 @@ public class Autoupdate {
         return null;
     }
 
+    private static File getInstalledConsoleJar() {
+        String jarPath = getCurrentJarPath();
+        File consoleDirectory = jarPath == null ? new File(new File(".."), "console") : new File(jarPath).getParentFile();
+        return new File(consoleDirectory, "rusefi_console.jar");
+    }
+
+    /**
+     * Shared by the availability check and the download, so both agree on whether there is work to do.
+     *
+     * @param installedConsoleJar not consulted yet: a downloaded bundle counts as installed even when
+     *                            its console JAR never replaced this one (#10892)
+     */
+    static boolean isBundleUpToDate(String localZipFileName, long serverSize, long serverLastModified,
+                                    File installedConsoleJar) {
+        return AutoupdateUtil.hasExistingFile(localZipFileName, serverSize, serverLastModified);
+    }
+
     private static boolean isNewerAvailable(BundleInfo bundleInfo) throws IOException {
         String branchUrl = BundleInfoStrategy.getDownloadUrl(bundleInfo, PropertiesHolder.getBaseUrl(), BundleInfo::getBranchName);
         boolean isObfuscated = FindFileHelper.isObfuscated();
@@ -535,7 +552,8 @@ public class Autoupdate {
         log.info("isNewerAvailable: server size=" + connectionAndMeta.getCompleteFileSize() + " modified=" + new Date(connectionAndMeta.getLastModified()));
         File localFile = new File(localZipFileName);
         log.info("isNewerAvailable: local  size=" + localFile.length() + " modified=" + new Date(localFile.lastModified()));
-        boolean upToDate = AutoupdateUtil.hasExistingFile(localZipFileName, connectionAndMeta.getCompleteFileSize(), connectionAndMeta.getLastModified());
+        boolean upToDate = isBundleUpToDate(localZipFileName, connectionAndMeta.getCompleteFileSize(),
+            connectionAndMeta.getLastModified(), getInstalledConsoleJar());
         if (upToDate) {
             log.info("isNewerAvailable: update NOT needed (already up to date)");
             return false;
@@ -1640,7 +1658,8 @@ public class Autoupdate {
             log.info("Remote file " + fileName);
             log.info("Server has " + connectionAndMeta.getCompleteFileSize() + " from " + new Date(connectionAndMeta.getLastModified()));
 
-            if (AutoupdateUtil.hasExistingFile(localZipFileName, connectionAndMeta.getCompleteFileSize(), connectionAndMeta.getLastModified())) {
+            if (isBundleUpToDate(localZipFileName, connectionAndMeta.getCompleteFileSize(),
+                connectionAndMeta.getLastModified(), getInstalledConsoleJar())) {
                 log.info("We already have latest update " + new Date(connectionAndMeta.getLastModified()));
                 return DownloadResult.of(UpdateOutcome.UP_TO_DATE);
             }
