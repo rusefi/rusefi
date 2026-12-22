@@ -7,8 +7,12 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.KeyEventDispatcher;
+import java.awt.KeyboardFocusManager;
+import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -18,6 +22,12 @@ import java.util.Locale;
  * Adds a search field to the top of a gauge popup. While the field is empty the
  * popup shows its normal items; typing replaces them with a flat list of the
  * matching gauges, labelled "Group / Gauge".
+ * <p>
+ * The field never takes keyboard focus: keys typed while the popup is open are forwarded to it
+ * from the window that opened the popup. A popup too large for its window gets a window of its
+ * own, which Swing makes focusable because of the field; on Windows that window then takes
+ * Java's focus without receiving native key events, so nothing typed would arrive. The popup's
+ * own window is therefore kept non-focusable.
  */
 public final class GaugeMenuSearch {
     /** Keeps a broad query from producing a popup taller than the screen. */
@@ -60,6 +70,7 @@ public final class GaugeMenuSearch {
         List<JMenuItem> results = new ArrayList<>();
 
         JTextField search = new JTextField(20);
+        search.setFocusable(false);
         search.putClientProperty("JTextField.placeholderText", "Group or gauge name");
         search.setToolTipText("Filter by any part of the full group / gauge name; Enter picks the first match");
         JLabel label = new JLabel("Search:");
@@ -71,11 +82,29 @@ public final class GaugeMenuSearch {
         popup.insert(searchPanel, 0);
         popup.insert(new JPopupMenu.Separator(), 1);
 
-        Runnable focusSearch = () -> SwingUtilities.invokeLater(() -> {
+        Runnable keepKeyboardInInvoker = () -> SwingUtilities.invokeLater(() -> {
             if (popup.isShowing()) {
-                search.requestFocusInWindow();
+                Window popupWindow = SwingUtilities.getWindowAncestor(popup);
+                Component invoker = popup.getInvoker();
+                Window invokerWindow = invoker == null ? null : SwingUtilities.getWindowAncestor(invoker);
+                if (popupWindow != null && popupWindow != invokerWindow && popupWindow.getFocusableWindowState()) {
+                    popupWindow.setFocusableWindowState(false);
+                }
+                // The caret normally only shows in a focused field.
+                search.getCaret().setVisible(true);
+                search.getCaret().setSelectionVisible(true);
             }
         });
+        KeyEventDispatcher forwardKeys = event -> {
+            if (!popup.isShowing() || event.getSource() == search || !routesToSearch(event)) {
+                return false;
+            }
+            KeyEvent forwarded = new KeyEvent(search, event.getID(), event.getWhen(), event.getModifiersEx(),
+                event.getKeyCode(), event.getKeyChar(), event.getKeyLocation());
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(search, forwarded);
+            event.consume();
+            return true;
+        };
         Runnable filter = () -> {
             String query = search.getText().trim().toLowerCase(Locale.ROOT);
             for (JMenuItem result : results) {
@@ -83,6 +112,10 @@ public final class GaugeMenuSearch {
             }
             results.clear();
             boolean searching = !query.isEmpty();
+            if (searching && popup.isShowing()) {
+                // A submenu left open would belong to a group that is about to be hidden.
+                MenuSelectionManager.defaultManager().setSelectedPath(new MenuElement[]{popup});
+            }
             for (Component item : normalItems) {
                 item.setVisible(!searching);
             }
@@ -108,12 +141,9 @@ public final class GaugeMenuSearch {
                 }
             }
             if (popup.isVisible()) {
-                boolean restoreFocus = search.isFocusOwner();
                 popup.pack();
-                // Some Swing themes recreate the popup window when its size changes.
-                if (restoreFocus) {
-                    focusSearch.run();
-                }
+                // Swing may give the resized popup a new window.
+                keepKeyboardInInvoker.run();
             }
             popup.revalidate();
             popup.repaint();
@@ -143,11 +173,16 @@ public final class GaugeMenuSearch {
         popup.addPopupMenuListener(new PopupMenuListener() {
             @Override
             public void popupMenuWillBecomeVisible(PopupMenuEvent event) {
-                focusSearch.run();
+                KeyboardFocusManager focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+                focusManager.removeKeyEventDispatcher(forwardKeys);
+                focusManager.addKeyEventDispatcher(forwardKeys);
+                keepKeyboardInInvoker.run();
             }
 
             @Override
             public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
+                KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(forwardKeys);
+                search.getCaret().setVisible(false);
             }
 
             @Override
@@ -155,6 +190,34 @@ public final class GaugeMenuSearch {
             }
         });
         filter.run();
+    }
+
+    /**
+     * Escape and the up/down arrows stay with the menu. While the mouse or arrow keys have picked a
+     * menu item, left/right and Enter also stay with the menu, to open submenus and run the item.
+     */
+    static boolean routesToSearch(KeyEvent event) {
+        if (event.getID() == KeyEvent.KEY_TYPED) {
+            return event.getKeyChar() != KeyEvent.VK_ESCAPE;
+        }
+        switch (event.getKeyCode()) {
+            case KeyEvent.VK_ESCAPE:
+            case KeyEvent.VK_UP:
+            case KeyEvent.VK_DOWN:
+                return false;
+            case KeyEvent.VK_LEFT:
+            case KeyEvent.VK_RIGHT:
+            case KeyEvent.VK_ENTER:
+                return !menuItemPicked();
+            default:
+                return true;
+        }
+    }
+
+    private static boolean menuItemPicked() {
+        MenuElement[] path = MenuSelectionManager.defaultManager().getSelectedPath();
+        // The popup alone is selected until an item, or a submenu under it, is picked.
+        return path.length > 1;
     }
 
     private static JMenuItem resultItem(JPopupMenu popup, Entry entry) {

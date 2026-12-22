@@ -74,6 +74,8 @@ class GaugeMenuSearchWindowTest {
                 point[0] = gauge[0].getLocationOnScreen();
                 point[0].translate(gauge[0].getWidth() / 2, gauge[0].getHeight() / 2);
             });
+            // Registered before the menu opens so it runs ahead of the menu's own key forwarding.
+            focusManager.addKeyEventDispatcher(keyDelivery);
             click(robot, point[0], InputEvent.BUTTON3_DOWN_MASK);
             awaitOnEdt(() -> {
                 MenuElement[] path = MenuSelectionManager.defaultManager().getSelectedPath();
@@ -93,7 +95,6 @@ class GaugeMenuSearchWindowTest {
                 point[0].translate(search[0].getWidth() / 2, search[0].getHeight() / 2);
             });
             click(robot, point[0], InputEvent.BUTTON1_DOWN_MASK);
-            focusManager.addKeyEventDispatcher(keyDelivery);
             robot.keyPress(KeyEvent.VK_R);
             robot.keyRelease(KeyEvent.VK_R);
             robot.keyPress(KeyEvent.VK_P);
@@ -104,7 +105,7 @@ class GaugeMenuSearchWindowTest {
             robot.waitForIdle();
             awaitOnEdt(() -> "rpm".equals(search[0].getText()), "The clicked search field receives the typed query");
             SwingUtilities.invokeAndWait(() -> {
-                assertTrue(search[0].isFocusOwner(), "The search retains focus as filtering resizes the popup");
+                assertTrue(search[0].getCaret().isVisible(), "The search shows its caret as filtering resizes the popup");
                 assertTrue(popup[0].isShowing(), "Clicking and typing keep the gauge menu open");
                 int matches = 0;
                 for (Component component : popup[0].getComponents()) {
