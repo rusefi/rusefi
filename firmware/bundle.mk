@@ -171,9 +171,16 @@ FOLDER_TARGETS = $(addprefix $(FOLDER)/,$(notdir $(FOLDER_SOURCES)))
 ROOT_FOLDER_TARGETS = $(addprefix $(FOLDER)/,$(notdir $(ROOT_FOLDER_SOURCES)))
 CONSOLE_FOLDER_TARGETS = $(addprefix $(CONSOLE_FOLDER)/,$(notdir $(CONSOLE_FOLDER_SOURCES)))
 
+# The complete bin/ folder, only for the regular bundle. Never add it to FULL_BUNDLE_CONTENT,
+# which also goes into the obfuscated bundle: bin/device has the OpenBLT bootloader, and a
+# secure bootloader has the firmware update password compiled in as plain text.
+# Boards with BOARD_IMAGE_SCRIPT do not ship the folder at all.
+ifeq ($(BOARD_IMAGE_SCRIPT),)
+BUNDLE_BIN_FOLDER = $(BIN_FOLDER)
+endif
+
 FULL_BUNDLE_CONTENT = \
   $(ST_DRIVERS) \
-  $(BIN_FOLDER) \
   $(ROOT_FOLDER_TARGETS) \
   $(CONSOLE_FOLDER_TARGETS) \
   $(BUNDLE_JRE)
@@ -205,6 +212,7 @@ $(CONSOLE_FOLDER)/.7za-sentinel: bin/prepare_windows_7za.sh .FORCE | $(CONSOLE_F
 
 BUNDLE_FILES = \
   $(UPDATE_BUNDLE_FILES) \
+  $(BUNDLE_BIN_FOLDER) \
   $(FULL_BUNDLE_CONTENT)
 
 $(SIMULATOR_EXE): $(CONFIG_FILES) $(DOCS_ENUMS) .FORCE
