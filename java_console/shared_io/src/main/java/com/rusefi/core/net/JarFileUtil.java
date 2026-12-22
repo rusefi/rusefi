@@ -14,17 +14,20 @@ public class JarFileUtil {
         if (codeSource == null)
             throw new IllegalStateException("No codeSource");
 //        try {
-            String jarFileName = getJarFileName(codeSource);
-            int startOfSuffix = jarFileName.lastIndexOf('_');
-            if (startOfSuffix == -1)
-                throw new IllegalStateException("Unexpected jar file name: " + jarFileName);
-            String jarFilePrefix = jarFileName.substring(0, startOfSuffix);
-            log.info("jarFilePrefix = " + jarFilePrefix);
-            return jarFilePrefix;
+            return getJarFileNamePrefix(getJarFileName(codeSource));
 //        } catch (NullPointerException e) {
 //            log.error("Unexpected " + e, e);
 //        }
 //        return "rusefi";
+    }
+
+    static String getJarFileNamePrefix(String jarFileName) {
+        int startOfSuffix = jarFileName.lastIndexOf('_');
+        if (startOfSuffix == -1)
+            throw new IllegalStateException("Unexpected jar file name: " + jarFileName);
+        String jarFilePrefix = jarFileName.substring(0, startOfSuffix);
+        log.info("jarFilePrefix = " + jarFilePrefix);
+        return jarFilePrefix;
     }
 
     private static @NotNull String getJarFileName(CodeSource codeSource) {

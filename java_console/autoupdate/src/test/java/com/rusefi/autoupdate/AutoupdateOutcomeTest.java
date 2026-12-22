@@ -127,6 +127,52 @@ class AutoupdateOutcomeTest {
             installed.toFile()));
     }
 
+    @Test
+    void stagesTheBundledConsoleJar(@TempDir Path directory) throws IOException {
+        Path fresh = directory.resolve("fresh.jar");
+        writeConsoleJar(fresh, new byte[] {1, 2, 3});
+        File bundle = writeBundle(directory, fresh);
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+
+        assertEquals(Autoupdate.UpdateOutcome.UPDATED, stage(bundle, "console/rusefi_console.jar", pending));
+        assertTrue(Autoupdate.hasSameContent(fresh.toFile(), pending));
+    }
+
+    @Test
+    void unwritableStagedJarIsReportedAsUpdated(@TempDir Path directory) throws IOException {
+        Path fresh = directory.resolve("fresh.jar");
+        writeConsoleJar(fresh, new byte[] {1, 2, 3});
+        File bundle = writeBundle(directory, fresh);
+        // A directory in place of the file makes the write fail on every platform.
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+        assertTrue(pending.mkdir());
+
+        // TODO: current bad behavior, should be FAILED because nothing was staged
+        assertEquals(Autoupdate.UpdateOutcome.UPDATED, stage(bundle, "console/rusefi_console.jar", pending));
+        assertFalse(pending.isFile());
+    }
+
+    @Test
+    void missingConsoleJarEntryIsReportedAsUpdated(@TempDir Path directory) throws IOException {
+        Path fresh = directory.resolve("fresh.jar");
+        writeConsoleJar(fresh, new byte[] {1, 2, 3});
+        File bundle = writeBundle(directory, fresh);
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+
+        // The entry name a console running from PENDING_CONSOLE_JAR looks for, see JarFileUtilTest.
+        // TODO: current bad behavior, should be FAILED because nothing was staged
+        assertEquals(Autoupdate.UpdateOutcome.UPDATED, stage(bundle, "console/rusefi_console_console.jar", pending));
+        assertFalse(pending.exists());
+    }
+
+    private static Autoupdate.UpdateOutcome stage(File bundle, String entryName, File pending) {
+        Autoupdate.DownloadedAutoupdateFileInfo file =
+            new Autoupdate.DownloadedAutoupdateFileInfo(bundle.getPath(), bundle.lastModified());
+        return Autoupdate.performUpdate(null,
+            ignored -> Autoupdate.DownloadResult.updated(file),
+            downloaded -> Autoupdate.extractConsoleJarAsPending(downloaded.zipFileName, entryName, pending));
+    }
+
     private static File writeBundle(Path directory, Path consoleJar) throws IOException {
         Path bundle = directory.resolve("rusefi_bundle_universal_autoupdate.zip");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(bundle))) {

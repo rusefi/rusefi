@@ -482,11 +482,15 @@ public class Autoupdate {
     private static void extractConsoleJarAsPending(String zipFileName) {
         // ../console/ relative to working dir (console/) is the console directory itself
         File pendingJar = new File(new File(".."), "console" + File.separator + PENDING_CONSOLE_JAR);
+        extractConsoleJarAsPending(zipFileName, consoleJarZipEntry, pendingJar);
+    }
+
+    static void extractConsoleJarAsPending(String zipFileName, String entryName, File pendingJar) {
         log.info("extractConsoleJarAsPending: " + pendingJar);
         try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(Paths.get(zipFileName)))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
-                if (isConsoleJar.test(entry)) {
+                if (entryName.equals(entry.getName())) {
                     pendingJar.getParentFile().mkdirs();
                     try (FileOutputStream fos = new FileOutputStream(pendingJar)) {
                         byte[] buffer = new byte[4096];
@@ -498,7 +502,7 @@ public class Autoupdate {
                     return;
                 }
             }
-            log.info("extractConsoleJarAsPending: entry " + consoleJarZipEntry + " not found in bundle");
+            log.info("extractConsoleJarAsPending: entry " + entryName + " not found in bundle");
         } catch (IOException e) {
             log.error("extractConsoleJarAsPending: " + e);
         }
