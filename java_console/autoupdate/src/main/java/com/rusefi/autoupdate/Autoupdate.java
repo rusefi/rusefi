@@ -351,9 +351,7 @@ public class Autoupdate {
     public static boolean startUpdatedConsole() {
         String jarPath = getCurrentJarPath();
         if (jarPath != null) {
-            // If a staged update exists, launch from it so the new code is picked up immediately.
-            File pendingJar = new File(new File(jarPath).getParentFile(), PENDING_CONSOLE_JAR);
-            String launchJar = pendingJar.exists() ? pendingJar.getAbsolutePath() : jarPath;
+            String launchJar = getUpdatedConsoleJar(new File(jarPath)).getAbsolutePath();
             String javaExe = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
             log.info("startUpdatedConsole: launching " + launchJar);
             try {
@@ -365,6 +363,27 @@ public class Autoupdate {
         }
         String consoleExeFileName = new ConsoleExeFileLocator().getConsoleExeFileName();
         return startConsoleAsANewProcess(consoleExeFileName, new String[0]);
+    }
+
+    /** The JAR a restart should run: the staged update, unless a newer one is already installed. */
+    static File getUpdatedConsoleJar(File runningJar) {
+        File consoleDirectory = runningJar.getParentFile();
+        File pendingJar = new File(consoleDirectory, PENDING_CONSOLE_JAR);
+        File installedJar = new File(consoleDirectory, "rusefi_console.jar");
+        if (isStagedJarSuperseded(pendingJar, installedJar)) {
+            return installedJar;
+        }
+        return pendingJar.exists() ? pendingJar : runningJar;
+    }
+
+    /**
+     * An update made while running from {@value PENDING_CONSOLE_JAR} goes straight to rusefi_console.jar and
+     * cannot delete the running file on Windows. That leftover is older than the installed JAR: running it
+     * would let {@link #finalizePendingUpdate} downgrade the console.
+     */
+    private static boolean isStagedJarSuperseded(File pendingJar, File installedJar) {
+        return pendingJar.isFile() && installedJar.isFile()
+            && installedJar.lastModified() > pendingJar.lastModified();
     }
 
     /**
@@ -445,8 +464,9 @@ public class Autoupdate {
         // finalizePendingUpdate() copies the pending JAR over rusefi_console.jar but cannot delete it
         // on Windows, where the process is still running from it. An identical leftover is already
         // applied: remove it now that nothing runs from it, and do not ask for another restart.
+        // The same goes for a leftover older than the installed JAR.
         File installedJar = new File(consoleDirectory, "rusefi_console.jar");
-        if (hasSameContent(pendingJar, installedJar)) {
+        if (isStagedJarSuperseded(pendingJar, installedJar) || hasSameContent(pendingJar, installedJar)) {
             if (!pendingJar.delete()) {
                 log.info("hasPendingUpdate: could not delete applied staged JAR " + pendingJar);
             }
@@ -476,35 +496,45 @@ public class Autoupdate {
     }
 
     /**
-     * Extracts the console JAR entry from the bundle ZIP to {@value PENDING_CONSOLE_JAR} in the
-     * same {@code ../console/} directory, so the running JAR is not touched.
+     * Writes the bundle's console JAR to where the next start picks it up, without touching the running JAR.
      */
-    private static void extractConsoleJarAsPending(String zipFileName) {
+    private static void extractConsoleJar(String zipFileName) throws IOException {
         // ../console/ relative to working dir (console/) is the console directory itself
-        File pendingJar = new File(new File(".."), "console" + File.separator + PENDING_CONSOLE_JAR);
-        extractConsoleJarAsPending(zipFileName, consoleJarZipEntry, pendingJar);
+        File consoleDirectory = new File(new File(".."), "console");
+        String jarPath = getCurrentJarPath();
+        String runningJarName = jarPath == null ? null : new File(jarPath).getName();
+        extractConsoleJar(zipFileName, consoleJarZipEntry, getConsoleJarUpdateTarget(consoleDirectory, runningJarName));
     }
 
-    static void extractConsoleJarAsPending(String zipFileName, String entryName, File pendingJar) {
-        log.info("extractConsoleJarAsPending: " + pendingJar);
-        try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(Paths.get(zipFileName)))) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                if (entryName.equals(entry.getName())) {
-                    pendingJar.getParentFile().mkdirs();
-                    try (FileOutputStream fos = new FileOutputStream(pendingJar)) {
-                        byte[] buffer = new byte[4096];
-                        int len;
-                        while ((len = zis.read(buffer)) > 0)
-                            fos.write(buffer, 0, len);
-                    }
-                    log.info("extractConsoleJarAsPending: done (" + pendingJar.length() + " bytes)");
-                    return;
-                }
+    /**
+     * Normally the update is staged as {@value PENDING_CONSOLE_JAR}. A console already running from that file
+     * leaves rusefi_console.jar unused, so the update is installed there; see {@link #isStagedJarSuperseded}.
+     */
+    static File getConsoleJarUpdateTarget(File consoleDirectory, String runningJarName) {
+        return new File(consoleDirectory,
+            PENDING_CONSOLE_JAR.equals(runningJarName) ? "rusefi_console.jar" : PENDING_CONSOLE_JAR);
+    }
+
+    /**
+     * @throws IOException when the JAR is not in the bundle or cannot be written: the update did not happen
+     */
+    static void extractConsoleJar(String zipFileName, String entryName, File targetJar) throws IOException {
+        log.info("extractConsoleJar: " + targetJar);
+        // An interrupted write must not leave a truncated JAR under the real name.
+        File temporaryJar = new File(targetJar.getPath() + ".tmp");
+        try (ZipFile zip = new ZipFile(zipFileName)) {
+            ZipEntry entry = zip.getEntry(entryName);
+            if (entry == null) {
+                throw new FileNotFoundException(entryName + " not found in " + zipFileName);
             }
-            log.info("extractConsoleJarAsPending: entry " + entryName + " not found in bundle");
-        } catch (IOException e) {
-            log.error("extractConsoleJarAsPending: " + e);
+            Files.createDirectories(targetJar.getAbsoluteFile().getParentFile().toPath());
+            try (InputStream in = zip.getInputStream(entry)) {
+                Files.copy(in, temporaryJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.move(temporaryJar.toPath(), targetJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            log.info("extractConsoleJar: done (" + targetJar.length() + " bytes)");
+        } finally {
+            Files.deleteIfExists(temporaryJar.toPath());
         }
     }
 
@@ -690,9 +720,8 @@ public class Autoupdate {
         final String firmwareFile = findFirmwareFile();
         new File(srecFile == null ? firmwareFile : srecFile).setLastModified(file.lastModified);
         tryInstallTsPlugin();
-        // Stage the new console JAR under a different name so startUpdatedConsole() can
-        // launch from it and finalizePendingUpdate() can swap it in on next startup.
-        extractConsoleJarAsPending(file.zipFileName);
+        // Last, and it throws: without the new console JAR the update must not be reported as done.
+        extractConsoleJar(file.zipFileName);
     }
 
     private static Optional<DownloadedAutoupdateFileInfo> downloadFreshZipFile(String firstArgument, BundleInfo bundleInfo) {

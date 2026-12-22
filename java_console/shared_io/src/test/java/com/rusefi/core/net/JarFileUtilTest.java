@@ -15,8 +15,7 @@ class JarFileUtilTest {
 
     /** After an update the console runs from Autoupdate.PENDING_CONSOLE_JAR until it is started again. */
     @Test
-    void stagedConsoleJarYieldsWrongPrefix() {
-        // TODO: current bad behavior, should be "rusefi": the updater then looks for rusefi_console_console.jar
-        assertEquals("rusefi_console", JarFileUtil.getJarFileNamePrefix("rusefi_console_pending.jar"));
+    void stagedConsoleJarKeepsThePrefix() {
+        assertEquals("rusefi", JarFileUtil.getJarFileNamePrefix("rusefi_console_pending.jar"));
     }
 }

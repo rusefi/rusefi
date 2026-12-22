@@ -45,6 +45,7 @@ class AutoupdateOutcomeTest {
         Path installed = consoleDirectory.resolve("rusefi_console.jar");
         writeConsoleJar(pending, new byte[] {1, 2, 3});
         writeConsoleJar(installed, new byte[] {4, 5, 6});
+        assertTrue(installed.toFile().setLastModified(pending.toFile().lastModified() - 10_000));
 
         assertTrue(Autoupdate.hasPendingUpdate(directory, "rusefi_console.jar"),
             "a different staged JAR still waits for a restart");
@@ -139,30 +140,64 @@ class AutoupdateOutcomeTest {
     }
 
     @Test
-    void unwritableStagedJarIsReportedAsUpdated(@TempDir Path directory) throws IOException {
+    void unwritableStagedJarFailsTheUpdate(@TempDir Path directory) throws IOException {
         Path fresh = directory.resolve("fresh.jar");
         writeConsoleJar(fresh, new byte[] {1, 2, 3});
         File bundle = writeBundle(directory, fresh);
-        // A directory in place of the file makes the write fail on every platform.
+        // A non-empty directory in place of the file cannot be replaced on any platform.
         File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
         assertTrue(pending.mkdir());
+        assertTrue(new File(pending, "file").createNewFile());
 
-        // TODO: current bad behavior, should be FAILED because nothing was staged
-        assertEquals(Autoupdate.UpdateOutcome.UPDATED, stage(bundle, "console/rusefi_console.jar", pending));
+        assertEquals(Autoupdate.UpdateOutcome.FAILED, stage(bundle, "console/rusefi_console.jar", pending));
         assertFalse(pending.isFile());
+        assertFalse(new File(pending.getPath() + ".tmp").exists());
     }
 
     @Test
-    void missingConsoleJarEntryIsReportedAsUpdated(@TempDir Path directory) throws IOException {
+    void missingConsoleJarEntryFailsTheUpdate(@TempDir Path directory) throws IOException {
         Path fresh = directory.resolve("fresh.jar");
         writeConsoleJar(fresh, new byte[] {1, 2, 3});
         File bundle = writeBundle(directory, fresh);
         File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
 
-        // The entry name a console running from PENDING_CONSOLE_JAR looks for, see JarFileUtilTest.
-        // TODO: current bad behavior, should be FAILED because nothing was staged
-        assertEquals(Autoupdate.UpdateOutcome.UPDATED, stage(bundle, "console/rusefi_console_console.jar", pending));
+        assertEquals(Autoupdate.UpdateOutcome.FAILED, stage(bundle, "console/other_console.jar", pending));
         assertFalse(pending.exists());
+    }
+
+    /** A second update in the session that was started from the staged JAR of the first one. */
+    @Test
+    void updateWhileRunningFromStagedJarIsNotDowngraded(@TempDir Path directory) throws IOException {
+        File console = directory.toFile();
+        Path pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR);
+        Path installed = directory.resolve("rusefi_console.jar");
+        Path fresh = directory.resolve("fresh.jar");
+        writeConsoleJar(pending, new byte[] {1, 2, 3});
+        assertTrue(pending.toFile().setLastModified(System.currentTimeMillis() - 10_000));
+        Files.copy(pending, installed, StandardCopyOption.COPY_ATTRIBUTES);
+        writeConsoleJar(fresh, new byte[] {4, 5, 6});
+
+        File target = Autoupdate.getConsoleJarUpdateTarget(console, Autoupdate.PENDING_CONSOLE_JAR);
+        assertEquals(installed.toFile(), target, "the running JAR is not overwritten");
+        assertEquals(Autoupdate.UpdateOutcome.UPDATED,
+            stage(writeBundle(directory, fresh), "console/rusefi_console.jar", target));
+
+        assertEquals(installed.toFile(), Autoupdate.getUpdatedConsoleJar(pending.toFile()));
+        assertFalse(Autoupdate.hasPendingUpdate(console, "rusefi_console.jar"), "the old staged JAR is not offered");
+        assertFalse(Files.exists(pending));
+        assertTrue(Autoupdate.hasSameContent(fresh.toFile(), installed.toFile()));
+    }
+
+    @Test
+    void restartRunsTheStagedJar(@TempDir Path directory) throws IOException {
+        File installed = directory.resolve("rusefi_console.jar").toFile();
+        File pending = Autoupdate.getConsoleJarUpdateTarget(directory.toFile(), installed.getName());
+        writeConsoleJar(installed.toPath(), new byte[] {1, 2, 3});
+        assertEquals(installed, Autoupdate.getUpdatedConsoleJar(installed));
+
+        writeConsoleJar(pending.toPath(), new byte[] {4, 5, 6});
+        assertTrue(installed.setLastModified(pending.lastModified() - 10_000));
+        assertEquals(pending, Autoupdate.getUpdatedConsoleJar(installed));
     }
 
     private static Autoupdate.UpdateOutcome stage(File bundle, String entryName, File pending) {
@@ -170,7 +205,7 @@ class AutoupdateOutcomeTest {
             new Autoupdate.DownloadedAutoupdateFileInfo(bundle.getPath(), bundle.lastModified());
         return Autoupdate.performUpdate(null,
             ignored -> Autoupdate.DownloadResult.updated(file),
-            downloaded -> Autoupdate.extractConsoleJarAsPending(downloaded.zipFileName, entryName, pending));
+            downloaded -> Autoupdate.extractConsoleJar(downloaded.zipFileName, entryName, pending));
     }
 
     private static File writeBundle(Path directory, Path consoleJar) throws IOException {

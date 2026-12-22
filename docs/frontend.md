@@ -69,8 +69,10 @@ Lifecycle after the user explicitly starts installation:
 
 1. **Stage** — `runManualUpdate` downloads the bundle ZIP and unzips everything
    *except* the console JAR (the running JAR cannot be replaced). The new console JAR is extracted
-   under the name `rusefi_console_pending.jar` by `extractConsoleJarAsPending(...)`, so the running
-   JAR is left untouched. `runManualUpdate` then reports an `UPDATED` outcome.
+   under the name `rusefi_console_pending.jar` by `extractConsoleJar(...)`, so the running
+   JAR is left untouched. `runManualUpdate` then reports an `UPDATED` outcome, or `FAILED` when the
+   JAR is missing from the bundle or cannot be written. A console already running from
+   `rusefi_console_pending.jar` writes the update to the unused `rusefi_console.jar` instead.
 2. **Relaunch** — when the user accepts the restart, the window closes through its normal guarded
    exit path (unsaved tune and log-edit prompts) and `Autoupdate.startUpdatedConsole()` starts a new
    `java -jar` process. If a `rusefi_console_pending.jar` exists it launches *from* it (so the new
@@ -82,7 +84,8 @@ Lifecycle after the user explicitly starts installation:
    `rusefi_console.jar` and deletes the pending file. This must run before any other code locks
    class files. On Windows the delete fails because the process is running from that file. The next
    launch's `hasPendingUpdate()` recognizes a pending JAR identical to `rusefi_console.jar` as already
-   applied, deletes it and does not ask for another restart.
+   applied, deletes it and does not ask for another restart. A pending JAR with an older modification
+   time than `rusefi_console.jar` is superseded: it is never launched, and is deleted the same way.
 
 The launch-time availability check runs whatever the auto-update setting. It reads server metadata
 but does not download or extract the update. When `AutoupdateProperty` and the
