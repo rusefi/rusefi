@@ -6,6 +6,7 @@ import com.rusefi.autoupdate.Autoupdate;
 import com.rusefi.core.rusEFIVersion;
 import com.rusefi.tools.ConsoleTools;
 import com.rusefi.ui.engine.EngineSnifferPanel;
+import com.rusefi.ui.plugins.ConsoleStartupHook;
 import com.rusefi.core.preferences.storage.PersistentConfiguration;
 
 import javax.swing.*;
@@ -63,6 +64,8 @@ public class Launcher implements rusEFIVersion {
         }
 
         ConsoleTools.printTools();
+
+        ConsoleStartupHook.runAll();
 
         CompletableFuture<Autoupdate.UpdateOutcome> updateOutcome = new CompletableFuture<>();
         Thread updateThread = new Thread(() -> updateOutcome.complete(Autoupdate.checkForUpdate()),
