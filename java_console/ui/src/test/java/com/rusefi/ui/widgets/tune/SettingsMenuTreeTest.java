@@ -121,12 +121,9 @@ class SettingsMenuTreeTest {
         });
     }
 
-    /**
-     * Defect, asserted as it behaves now: a page's command buttons are not searched, so "reboot" does not
-     * find the "Reboot ECU" button. Searching for the page by name still works.
-     */
+    /** A page's command buttons are searched like its settings: "reboot" finds the "Reboot ECU" button. */
     @Test
-    void commandButtonNamesAreNotSearched() throws Throwable {
+    void commandButtonNamesAreSearched() throws Throwable {
         String text = "[Constants]\npage = 1\n"
             + "idleMode = bits, U08, 0, [0:0], \"Open loop\", \"Closed loop\"\n"
             + "[ControllerCommands]\n"
@@ -155,9 +152,18 @@ class SettingsMenuTreeTest {
                 "the page is found by its name");
 
             menuTree.filter("reboot");
-            assertEquals(0, ((DefaultMutableTreeNode) tree.getModel().getRoot()).getChildCount(),
-                "defect: the Reboot ECU button is not found");
-            assertNull(menuTree.bestMatch("reboot"), "defect: nothing to open for the button's name");
+            DefaultMutableTreeNode filtered = (DefaultMutableTreeNode) tree.getModel().getRoot();
+            assertEquals(1, filtered.getChildCount(), "the menu holding the button's page");
+            DefaultMutableTreeNode page = (DefaultMutableTreeNode) filtered.getChildAt(0).getChildAt(0);
+            assertEquals("ecuTools", ((SubMenuModel) page.getUserObject()).getKey());
+            assertEquals(1, page.getChildCount());
+            SettingsMenuTree.SettingRow button = (SettingsMenuTree.SettingRow)
+                ((DefaultMutableTreeNode) page.getChildAt(0)).getUserObject();
+            assertEquals("Reboot ECU", button.getLabel());
+            assertNull(button.getFieldKey(), "a button opens its page, there is no setting to go to");
+            assertEquals("ecuTools", button.getPage().getKey());
+            assertSame(button, ((DefaultMutableTreeNode) menuTree.bestMatch("reboot").getLastPathComponent())
+                .getUserObject(), "Enter opens the page of the button");
         });
     }
 

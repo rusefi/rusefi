@@ -796,8 +796,8 @@ public class SettingsMenuTree {
     }
 
     /**
-     * A setting whose label matches the search, shown as a row under its page: choosing it opens the page
-     * at that setting.
+     * A setting or command button whose label matches the search, shown as a row under its page: choosing
+     * it opens the page, at that setting when it is one.
      */
     public static final class SettingRow {
         private final SubMenuModel page;
@@ -814,6 +814,7 @@ public class SettingsMenuTree {
             return page;
         }
 
+        /** The setting to show on the page; null for a command button, which only opens its page. */
         public String getFieldKey() {
             return fieldKey;
         }
@@ -828,7 +829,10 @@ public class SettingsMenuTree {
         }
     }
 
-    /** The labelled settings of a page, including those of panels inside it, each once, in page order. */
+    /**
+     * The labelled settings of a page and then its command buttons, including those of panels inside it,
+     * each once, in page order.
+     */
     private List<SettingRow> settingsOf(SubMenuModel page) {
         IniFileModel ini = iniSupplier.get();
         if (ini == null) {
@@ -859,6 +863,13 @@ public class SettingsMenuTree {
                 settings.putIfAbsent(field.getKey(), new SettingRow(page, field.getKey(), label));
             }
         }
+        for (DialogModel.Command command : dialog.getCommandsOfCurrentDialog()) {
+            String label = command.getUiName() == null ? "" : command.getUiName().trim();
+            if (!label.isEmpty()) {
+                // keyed apart from fields; one row for a button repeated on the page
+                settings.putIfAbsent("commandButton:" + label, new SettingRow(page, null, label));
+            }
+        }
         for (PanelModel panel : dialog.getPanels()) {
             collectSettings(page, panel.resolveDialog(ini), ini, settings, visited);
         }
@@ -871,7 +882,7 @@ public class SettingsMenuTree {
     /**
      * [search logic], shared by the Tuning tab and the Ctrl+K search: the query is split into words, ignoring
      * case. A row matches when every word appears, in any order, in its path: menu name, group names and its
-     * own name. A setting on a page matches when every word appears in its own label: it is shown as a
+     * own name. A setting or command button on a page matches when every word appears in its own label: it is shown as a
      * {@link SettingRow} under the page, which shows the page too. Matching rows are shown with their
      * parents, all expanded, and the matched letters of each row's own name in bold. A query without words
      * shows the whole tree.
