@@ -236,6 +236,22 @@ repeatedly until it holds rather than once. Windows may also open the test windo
 IDE, where the robot's mouse lands on the IDE instead; keep the test window always on top for
 the test. `CalibrationPanelWorkspaceTest` has `bringToFront` and `awaitOnEdt` for both.
 
+Gradle can report a native test as passed without running it again after a source change;
+pass `--rerun` when comparing a test with and without a fix.
+
+### Text fields inside popup menus
+
+A `JPopupMenu` that does not fit inside its window gets a heavyweight window of its own, and
+Swing makes that window focusable whenever the popup holds a component that is not a menu
+element (a search panel, a style picker). On Windows, clicking a text field in such a window
+moves Java's focus there, but the native key events never reach Java, so typing does nothing.
+Small popups that fit inside the frame are lightweight and work, which hides the problem on
+large windows. `GaugeMenuSearch` keeps its field non-focusable, makes the popup's own window
+non-focusable while showing, and forwards keys from the invoker window with a
+`KeyEventDispatcher`. Because that dispatcher consumes the keys, a test dispatcher that watches
+for native key delivery must be registered before the popup opens
+(`GaugeMenuSearchWindowTest`).
+
 ### Option-pane dialogs keep their first size
 
 `JOptionPane.showConfirmDialog` sizes its dialog once and does not grow it. If the content's
