@@ -56,6 +56,8 @@ While `isCranking()` is true, including spin-up with positive RPM, the dwell-sta
 
 Once running, `scheduleOrQueue` targets the spark angle. If the fire event stays queued, the watchdog fires at 1.5 times the saved dwell. A queued 6 ms plan retains a 9 ms timeout across a global dwell reduction to 3.25 ms. The next plan adopts the new dwell after this spark fires. A spark cut skips charging and retains the angle-based discharge path in both states.
 
+A plan prepared at low RPM can give short dwell even when both edges are scheduled from one tooth in running mode. The saved angle span reflects the RPM at preparation, while `scheduleByAngle` uses the RPM at dispatch. With both edges on one tooth, actual dwell divided by planned dwell is approximately preparation RPM divided by dispatch RPM. A rise from 680 to 950 RPM shortens 1.37 ms to 0.981 ms. See `ignition.RunningAccelerationReproducesShortDwell`. Interpret the logged dwell deviation against the cylinder's saved request. The global coil charge time can already reflect the next plan.
+
 ## Periodic Control Loops
 
 Rates are centralized in `firmware/controllers/core/main_loop.h`:
