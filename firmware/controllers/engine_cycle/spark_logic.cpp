@@ -86,12 +86,19 @@ static int getIgnitionPinForIndex(int cylinderIndex, ignition_mode_e ignitionMod
 	}
 }
 
+static void updateIgnitionAngles(IgnitionEvent *event, angle_t advance, angle_t dwellDegrees, floatms_t dwellMs) {
+	// Convert wrapped retard (e.g. 710 degrees) for the per-cylinder display.
+	if (advance > 360) {
+		advance -= 720;
+	}
+
+	engine->outputChannels.ignitionAdvanceCyl[event->cylinderIndex] = advance;
+	event->sparkAngle = wrapAngleMethod(event->firingOffset - advance, "sparkAngle", ObdCode::CUSTOM_ERR_6550);
+	event->dwellAngle = wrapAngleMethod(event->sparkAngle - dwellDegrees, "dwellAngle", ObdCode::CUSTOM_ERR_6550);
+	event->sparkDwell = dwellMs;
+}
+
 static void prepareCylinderIgnitionSchedule(angle_t dwellAngleDuration, floatms_t sparkDwell, IgnitionEvent *event) {
-	// todo: clean up this implementation? does not look too nice as is.
-
-	// let's save planned duration so that we can later compare it with reality
-	event->sparkDwell = sparkDwell;
-
 	auto ignitionMode = getCurrentIgnitionMode();
 
 	// On an odd cylinder (or odd fire) wasted spark engine, map outputs as if in sequential.
@@ -103,38 +110,11 @@ static void prepareCylinderIgnitionSchedule(angle_t dwellAngleDuration, floatms_
 
 	const int index = getIgnitionPinForIndex(event->cylinderIndex, ignitionMode);
 	const int coilIndex = getCylinderNumberAtIndex(index);
-	angle_t finalIgnitionTiming =	getEngineState()->timingAdvance[coilIndex];
-	// Stash which cylinder we're scheduling so that knock sensing knows which
-	// cylinder just fired
 	event->coilIndex = coilIndex;
 
-	// 10 ATDC ends up as 710, convert it to -10 so we can log and clamp correctly
-	if (finalIgnitionTiming > 360) {
-		finalIgnitionTiming -= 720;
-	}
-
-	// Clamp the final ignition timing to the configured limits
-	// finalIgnitionTiming is deg BTDC
-	// minimumIgnitionTiming limits maximum retard
-	// maximumIgnitionTiming limits maximum advance
-	/*
-	https://github.com/rusefi/rusefi/issues/5894 disabling feature for now
-	finalIgnitionTiming = clampF(engineConfiguration->minimumIgnitionTiming, finalIgnitionTiming, engineConfiguration->maximumIgnitionTiming);
-	*/
-
-    engine->outputChannels.ignitionAdvanceCyl[event->cylinderIndex] = finalIgnitionTiming;
-
-	angle_t sparkAngle =
-		// Negate because timing *before* TDC, and we schedule *after* TDC
-		- finalIgnitionTiming
-		// Offset by this cylinder's position in the cycle. The odd-fire adjustment belongs to the
-		// cylinder which is firing, not to the coil: with one or two coils, or wasted spark, a coil
-		// serves several cylinders
-		+ getPerCylinderFiringOrderOffset(event->cylinderIndex, getCylinderNumberAtIndex(event->cylinderIndex));
-
-	efiAssertVoid(ObdCode::CUSTOM_SPARK_ANGLE_1, !std::isnan(sparkAngle), "sparkAngle#1");
-	wrapAngle(sparkAngle, "findAngle#2", ObdCode::CUSTOM_ERR_6550);
-	event->sparkAngle = sparkAngle;
+	// The odd-fire offset belongs to the firing cylinder even when coils are shared.
+	event->firingOffset = getPerCylinderFiringOrderOffset(event->cylinderIndex, getCylinderNumberAtIndex(event->cylinderIndex));
+	updateIgnitionAngles(event, getEngineState()->timingAdvance[coilIndex], dwellAngleDuration, sparkDwell);
 
 	engine->outputChannels.currentIgnitionMode = static_cast<uint8_t>(ignitionMode);
 
@@ -159,17 +139,9 @@ static void prepareCylinderIgnitionSchedule(angle_t dwellAngleDuration, floatms_
 
 	event->outputs[1] = secondOutput;
 
-
-	angle_t dwellStartAngle = sparkAngle - dwellAngleDuration;
-	efiAssertVoid(ObdCode::CUSTOM_ERR_6590, !std::isnan(dwellStartAngle), "findAngle#5");
-
-	assertAngleRange(dwellStartAngle, "findAngle dwellStartAngle", ObdCode::CUSTOM_ERR_6550);
-	wrapAngle(dwellStartAngle, "findAngle#7", ObdCode::CUSTOM_ERR_6550);
-	event->dwellAngle = dwellStartAngle;
-
 #if FUEL_MATH_EXTREME_LOGGING
 	if (printFuelDebug) {
-		efiPrintf("addIgnitionEvent %s angle=%.1f", output->getName(), dwellStartAngle);
+		efiPrintf("addIgnitionEvent %s angle=%.1f", output->getName(), event->dwellAngle);
 	}
 	//	efiPrintf("addIgnitionEvent %s ind=%d", output->name, event->dwellPosition->eventIndex);
 #endif /* FUEL_MATH_EXTREME_LOGGING */
@@ -205,17 +177,17 @@ static void overFireSparkAndPrepareNextSchedule(IgnitionEvent *event) {
 			event->cylinderIndex + 1, event->outputs[0]->getName(), actualDwellMs);
 	}
 
-	// kill pending fire
+	// The firing tooth may already have moved the spark to the time queue.
 	engine->module<TriggerScheduler>()->cancel(&event->sparkEvent);
+	engine->scheduler.cancel(&event->sparkEvent.eventScheduling);
 
 	engine->engineState.overDwellCanceledCounter++;
 	event->wasSparkCanceled = true;
 	fireSparkAndPrepareNextSchedule(event);
 }
 
-/**
- * TL,DR: each IgnitionEvent is in charge of it's own scheduling forever, we plant next event while finishing handling of the current one
- */
+// Prepare a baseline for the next firing after the final discharge.
+// Running teeth can refine this plan until the next charge is scheduled.
 void fireSparkAndPrepareNextSchedule(IgnitionEvent *event) {
 #if EFI_UNIT_TEST
 	if (engine->onIgnitionEvent) {
@@ -238,6 +210,7 @@ void fireSparkAndPrepareNextSchedule(IgnitionEvent *event) {
 	}
 
 	efitick_t nowNt = getTimeNowNt();
+	engine->scheduler.cancel(&event->overDwellTimer);
 
 #if EFI_TOOTH_LOGGER
 	LogTriggerCoilState(nowNt, event->coilIndex, false);
@@ -266,6 +239,7 @@ void fireSparkAndPrepareNextSchedule(IgnitionEvent *event) {
 	floatms_t sparkDwell = engine->ignitionState.getDwell();
 	if (std::isnan(dwellAngleDuration) || std::isnan(sparkDwell)) {
 		// we are here if engine has just stopped
+		event->inFlight = false;
 		return;
 	}
 
@@ -305,6 +279,7 @@ void fireSparkAndPrepareNextSchedule(IgnitionEvent *event) {
 
 		// If all events have been scheduled, prepare for next time.
 		prepareCylinderIgnitionSchedule(dwellAngleDuration, sparkDwell, event);
+		event->inFlight = false;
 	}
 
 	engine->onSparkFireKnockSense(event->cylinderIndex, nowNt);
@@ -528,12 +503,10 @@ static void scheduleSparkEvent(bool limitedSpark, IgnitionEvent *event,
 				time2print(fireTime), time2print(fireTimeUs / (1000 * 1000)), time2print(fireTimeUs % (1000 * 1000)));
 #endif /* SPARK_EXTREME_LOGGING */
 
-			/**
-			* todo: can we please comprehend/document how this even works? we seem to be reusing 'sparkEvent.scheduling' instance
-			* and it looks like current (smart?) re-queuing is effectively cancelling out the overdwell? is that the way this was intended to work?
-			* [tag:overdwell]
-			*/
-			engine->scheduler.schedule("overdwell", &event->sparkEvent.eventScheduling, fireTime, action_s::make<overFireSparkAndPrepareNextSchedule>( event ));
+			// [tag:overdwell] A late tooth can schedule the spark beyond this deadline.
+			// Keep protection independent until the firing callback discharges the coil.
+			engine->scheduler.schedule("overdwell", &event->overDwellTimer, fireTime,
+				action_s::make<overFireSparkAndPrepareNextSchedule>(event));
 
 #if EFI_UNIT_TEST
 			engine->onScheduleOverFireSparkAndPrepareNextSchedule(*event, fireTime);
@@ -567,8 +540,12 @@ void initializeIgnitionActions() {
 	efiAssertVoid(ObdCode::CUSTOM_ERR_6592, engineConfiguration->cylindersCount > 0, "Number of cylinders must be greater than zero");
 
 	for (size_t cylinderIndex = 0; cylinderIndex < engineConfiguration->cylindersCount; cylinderIndex++) {
-		list->elements[cylinderIndex].cylinderIndex = cylinderIndex;
-		prepareCylinderIgnitionSchedule(dwellAngle, sparkDwell, &list->elements[cylinderIndex]);
+		auto& event = list->elements[cylinderIndex];
+		if (!event.inFlight) {
+			event.cylinderIndex = cylinderIndex;
+			event.rearmAngle = NAN;
+			prepareCylinderIgnitionSchedule(dwellAngle, sparkDwell, &event);
+		}
 	}
 	list->isReady = true;
 }
@@ -597,6 +574,25 @@ static void prepareIgnitionSchedule() {
 	initializeIgnitionActions();
 }
 
+// If a refresh advanced the start past this tooth, charge immediately while
+// the target spark is still ahead. Never wrap a late start into the next cycle.
+static bool dwellDue(angle_t& start, angle_t spark, angle_t current, angle_t next, bool allowLate, angle_t previousStart) {
+	if (isPhaseInRange(start, current, next)) {
+		return true;
+	}
+	if (allowLate && start != spark && isPhaseInRange(current, start, spark)) {
+		// After sync recovery both starts can already be behind this tooth.
+		// Only catch up if the old start was still ahead (or exactly due).
+		const angle_t previousDelay = wrapAngleMethod(previousStart - current);
+		if (previousDelay >= engine->engineState.engineCycle * 0.5f) {
+			return false;
+		}
+		start = current;
+		return true;
+	}
+	return false;
+}
+
 void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentPhase, float nextPhase) {
 	ScopePerf perf(PE::OnTriggerEventSparkLogic);
 
@@ -620,12 +616,12 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 		prepareIgnitionSchedule();
 	}
 
-
-	/**
-	 * Ignition schedule is defined once per revolution
-	 * See initializeIgnitionActions()
-	 */
-
+	const bool refresh = engine->rpmCalculator.isRunning();
+	// Match scheduleByAngle even if RPM changed since the fast callback.
+	const angle_t dwellDegrees = refresh ? MS2US(dwellMs) / engine->rpmCalculator.oneDegreeUs : 0;
+	if (!std::isfinite(dwellDegrees)) {
+		return;
+	}
 
 	// Only apply odd cylinder count wasted logic if:
 	// - odd cyl count
@@ -639,38 +635,58 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 		for (size_t i = 0; i < engineConfiguration->cylindersCount; i++) {
 			IgnitionEvent *event = &engine->ignitionEvents.elements[i];
 
-			angle_t dwellAngle = event->dwellAngle;
+			const angle_t rearm = event->rearmAngle;
+			if (!std::isnan(rearm)) {
+				if (!isPhaseInRange(rearm, currentPhase, nextPhase)) {
+					continue;
+				}
+				event->rearmAngle = NAN;
+			}
+			if (event->inFlight) {
+				continue;
+			}
 
+			const angle_t previousStart = event->dwellAngle;
+			if (refresh) {
+				const angle_t advance = getEngineState()->timingAdvance[event->coilIndex];
+				if (!std::isfinite(advance)) {
+					warning(ObdCode::CUSTOM_ADVANCE_SPARK, "Invalid advance");
+					continue;
+				}
+				updateIgnitionAngles(event, advance, dwellDegrees, dwellMs);
+			}
+
+			angle_t dwellAngle = event->dwellAngle;
 			angle_t sparkAngle = event->sparkAngle;
 			if (std::isnan(sparkAngle)) {
 				warning(ObdCode::CUSTOM_ADVANCE_SPARK, "NaN advance");
 				continue;
 			}
 
-			bool isOddCylWastedEvent = false;
-			if (enableOddCylinderWastedSpark) {
-				auto dwellAngleWastedEvent = dwellAngle + 360;
-				if (dwellAngleWastedEvent > 720) {
-					dwellAngleWastedEvent -= 720;
+			// Only consider starts after the rearm point, even when a sparse
+			// trigger spans half a cycle in one interval.
+			const angle_t first = std::isnan(rearm) ? currentPhase : rearm;
+			const bool allowLate = refresh && dwellAngle != previousStart && first == currentPhase;
+			if (!dwellDue(dwellAngle, sparkAngle, first, nextPhase, allowLate, previousStart)) {
+				if (!enableOddCylinderWastedSpark) {
+					continue;
 				}
 
-				// Check whether this event hits 360 degrees out from now (ie, wasted spark),
-				// and if so, twiddle the dwell and spark angles so it happens now instead
-				isOddCylWastedEvent = isPhaseInRange(dwellAngleWastedEvent, currentPhase, nextPhase);
-
-				if (isOddCylWastedEvent) {
-					dwellAngle = dwellAngleWastedEvent;
-
-					sparkAngle += 360;
-					if (sparkAngle > 720) {
-						sparkAngle -= 720;
-					}
+				// The same coil also fires 360 degrees out of phase.
+				dwellAngle = wrapAngleMethod(dwellAngle + 360);
+				sparkAngle = wrapAngleMethod(sparkAngle + 360);
+				if (!dwellDue(dwellAngle, sparkAngle, first, nextPhase, allowLate, previousStart + 360)) {
+					continue;
 				}
 			}
 
-			if (!isOddCylWastedEvent && !isPhaseInRange(dwellAngle, currentPhase, nextPhase)) {
-				continue;
-			}
+			// Consume this occurrence even when a limiter skips it. A later
+			// retard must not schedule it again. A single-tooth window can
+			// contain the rearm point itself.
+			const angle_t period = enableOddCylinderWastedSpark ? 360 : engine->engineState.engineCycle;
+			const angle_t opposite = wrapAngleMethod(dwellAngle + period * 0.5f);
+			const bool rearmed = currentPhase == nextPhase || isPhaseInRange(opposite, dwellAngle, nextPhase);
+			event->rearmAngle = rearmed ? NAN : opposite;
 
 			if (i == 0 && engineConfiguration->artificialTestMisfire && (getRevolutionCounter() % ((int)engineConfiguration->scriptSetting[5]) == 0)) {
 				// artificial misfire on cylinder #1 for testing purposes
@@ -711,8 +727,8 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 */
 #endif // EFI_ANTILAG_SYSTEM
 
-			// Both cranking and the running watchdog need the dwell saved with these
-			// angles. Global dwell can change while this cylinder's plan is pending.
+			// Scheduling can execute callbacks inline. Freeze the plan first.
+			event->inFlight = true;
 			scheduleSparkEvent(limitedSpark, event, rpm, event->sparkDwell, dwellAngle, sparkAngle, edgeTimestamp, currentPhase, nextPhase);
 		}
 	}

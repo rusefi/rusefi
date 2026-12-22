@@ -557,9 +557,9 @@ TEST(ignition, CrankingDwellTransitionToRunning) {
 	checkCrankingDwell(3750, 400);
 }
 
-// Reproduce a short running pulse even when charge and fire share a tooth.
+// Both edges originally shared a tooth. Acceleration moves the charge one tooth earlier.
 // Keep dwell and advance constant so only the RPM changes between cycles.
-TEST(ignition, RunningAccelerationReproducesShortDwell) {
+TEST(ignition, RunningAccelerationRefreshesDwell) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->cylindersCount = 1;
 	engineConfiguration->firingOrder = FO_1;
@@ -579,13 +579,18 @@ TEST(ignition, RunningAccelerationReproducesShortDwell) {
 	auto fireCycle = [&](float rpm) {
 		engine->rpmCalculator.setRpmValue(rpm);
 		engine->ignitionState.updateDwell(rpm, false);
+		engine->engineState.timingAdvance[0] = 5;
 		ASSERT_EQ(RUNNING, engine->rpmCalculator.getState());
 		const auto start = getTimeNowNt();
-		onTriggerEventSparkLogic(rpm, start, 708.75f, 0);
-		ASSERT_EQ(2, engine->scheduler.size());
-		eth.setTimeAndInvokeEventsNt(start + US2NT(400));
+		const auto tooth = sumTickAndFloat(start, USF2NT(11.25f * engine->rpmCalculator.oneDegreeUs));
+		onTriggerEventSparkLogic(rpm, start, 697.5f, 708.75f);
+		eth.setTimeAndInvokeEventsNt(tooth);
+		EXPECT_EQ(rpm == 950, enginePins.coils[0].getLogicValue());
+		engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(rpm, tooth, 708.75f, 0);
+		onTriggerEventSparkLogic(rpm, tooth, 708.75f, 0);
+		eth.setTimeAndInvokeEventsNt(tooth + US2NT(400));
 		ASSERT_TRUE(enginePins.coils[0].getLogicValue());
-		eth.setTimeAndInvokeEventsNt(start + US2NT(2500));
+		eth.setTimeAndInvokeEventsNt(tooth + US2NT(2500));
 		ASSERT_FALSE(enginePins.coils[0].getLogicValue());
 	};
 
@@ -593,12 +598,12 @@ TEST(ignition, RunningAccelerationReproducesShortDwell) {
 	EXPECT_NEAR(1, engine->engineState.dwellActualRatio, 0.002f);
 	EXPECT_EQ(0, engine->engineState.dwellUnderChargeCounter);
 
-	// The first firing prepared the next dwell at 680 RPM. At 950 RPM
-	// the same angle lasts only 0.981 ms, below 80% of the saved 1.37 ms.
+	// Reusing the 680 RPM angle at 950 RPM gives only 0.981 ms.
+	onTriggerEventSparkLogic(680, getTimeNowNt(), 330, 380);
 	eth.setTimeAndInvokeEventsNt(getTimeNowNt() + MS2NT(125));
 	fireCycle(950);
-	EXPECT_NEAR(680.0f / 950, engine->engineState.dwellActualRatio, 0.002f);
-	EXPECT_EQ(1, engine->engineState.dwellUnderChargeCounter);
+	EXPECT_NEAR(1, engine->engineState.dwellActualRatio, 0.002f);
+	EXPECT_EQ(0, engine->engineState.dwellUnderChargeCounter);
 	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
 }
 
@@ -618,22 +623,165 @@ static void setupRunningSpark(float advance, float dwellMs) {
 
 // [tag:overdwell] At 1000 RPM a spark 3 degrees after TDC needs a 500 us
 // timer on the TDC tooth. Slowing down can put that timer past the watchdog.
-TEST(ignition, RunningLateFireAfterPromotion) {
+static void checkRunningFireAfterPromotion(bool lateTooth) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setupRunningSpark(-3, 2);
+	int fireCount = 0;
+	engine->onIgnitionEvent = [&](IgnitionEvent*, bool charging) {
+		if (!charging) {
+			fireCount++;
+		}
+	};
+
 	const auto start = getTimeNowNt();
 	onTriggerEventSparkLogic(1000, start, 708, 0);
-	// Charge at +500 us. Protection is due at +3500 us.
-	const auto tdc = start + US2NT(3200);
+	// Charge at +500 us. TDC schedules spark at +2500 or +3700 us.
+	const auto tdc = start + US2NT(lateTooth ? 3200 : 2000);
 	eth.setTimeAndInvokeEventsNt(tdc);
 	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
 	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(1000, tdc, 0, 12);
 
-	// Reproduce cancellation at promotion: the coil stays high until +3700 us.
-	eth.setTimeAndInvokeEventsNt(start + US2NT(3510));
+	// The watchdog at +3500 us must remain armed until discharge.
+	EXPECT_EQ(2, engine->scheduler.size());
+	const int fireUs = lateTooth ? 3500 : 2500;
+	eth.setTimeAndInvokeEventsNt(start + US2NT(fireUs - 10));
 	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
-	eth.setTimeAndInvokeEventsNt(start + US2NT(3800));
+	eth.setTimeAndInvokeEventsNt(start + US2NT(fireUs + 10));
 	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
-	EXPECT_NEAR(1.6f, engine->engineState.dwellActualRatio, 0.001f);
+	EXPECT_EQ(0, engine->scheduler.size());
+
+	// The other timer must never fire, even after both deadlines have passed.
+	eth.setTimeAndInvokeEventsNt(start + US2NT(3800));
+	EXPECT_EQ(1, fireCount);
+	EXPECT_NEAR(lateTooth ? 1.5f : 1.0f, engine->engineState.dwellActualRatio, 0.001f);
+	EXPECT_EQ(lateTooth ? 1 : 0, engine->engineState.overDwellCanceledCounter);
+	EXPECT_EQ(lateTooth, hasRecentWarningCode(ObdCode::CUSTOM_Ignition_Coil_Overcharge_1));
+	EXPECT_EQ(lateTooth ? 1 : 0, eth.getWarningCounter());
+	engine->onIgnitionEvent = nullptr;
+}
+
+TEST(ignition, RunningLateFireAfterPromotion) {
+	checkRunningFireAfterPromotion(true);
+}
+
+TEST(ignition, RunningNormalFireAfterPromotion) {
+	checkRunningFireAfterPromotion(false);
+}
+
+TEST(ignition, RunningRefreshWithBothDwellStartsBehindTooth) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->alwaysInstantRpm = true;
+	setupRunningSpark(6, 1);
+	// Sync was regained after the 708 degree start. Moving it to 707
+	// must not create a partial charge on the 710 degree tooth.
+	engine->engineState.timingAdvance[0] = 7;
+	onTriggerEventSparkLogic(1000, getTimeNowNt(), 710, 716);
+	EXPECT_FLOAT_EQ(707, engine->ignitionEvents.elements[0].dwellAngle);
+	EXPECT_EQ(0, engine->scheduler.size());
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+}
+
+TEST(ignition, RunningAdvanceMovesDwellBehindCurrentTooth) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupRunningSpark(2, 1);
+	auto& event = engine->ignitionEvents.elements[0];
+	// Old start 712. Latest request moves start to 704 and spark to 716.
+	const auto start = getTimeNowNt();
+	onTriggerEventSparkLogic(1000, start, 700, 706);
+	ASSERT_EQ(0, engine->scheduler.size());
+	engine->ignitionState.sparkDwell = 2;
+	engine->engineState.timingAdvance[0] = 4;
+	const auto tooth = start + US2NT(1000);
+	eth.setTimeAndInvokeEventsNt(tooth);
+	onTriggerEventSparkLogic(1000, tooth, 706, 712);
+	eth.executeActions();
+	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	EXPECT_FLOAT_EQ(2, event.sparkDwell);
+	EXPECT_FLOAT_EQ(716, event.sparkAngle);
+	// A retard after scheduling cannot move this spark or repeat it after fire.
+	engine->engineState.timingAdvance[0] = -12;
+	engine->ignitionState.sparkDwell = 1;
+	eth.setTimeAndInvokeEventsNt(tooth + US2NT(1000));
+	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(1000, getTimeNowNt(), 712, 0);
+	onTriggerEventSparkLogic(1000, getTimeNowNt(), 712, 0);
+	EXPECT_FLOAT_EQ(716, event.sparkAngle);
+	eth.setTimeAndInvokeEventsNt(tooth + US2NT(1700));
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_NEAR(10.0f / 12, engine->engineState.dwellActualRatio, 0.002f);
+	onTriggerEventSparkLogic(1000, getTimeNowNt(), 0, 10);
+	EXPECT_EQ(0, engine->scheduler.size());
 	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+}
+
+TEST(ignition, RunningRetardMovesUnscheduledDwellToLaterTooth) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupRunningSpark(6, 1);
+	const auto start = getTimeNowNt();
+	// The new target crosses TDC. The old 708 degree start must be ignored.
+	engine->engineState.timingAdvance[0] = 718;
+	onTriggerEventSparkLogic(1000, start, 706, 712);
+	ASSERT_EQ(0, engine->scheduler.size());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(1000));
+	onTriggerEventSparkLogic(1000, getTimeNowNt(), 712, 0);
+	eth.setTimeAndInvokeEventsNt(start + US2NT(1800));
+	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(2333));
+	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(1000, getTimeNowNt(), 0, 6);
+	onTriggerEventSparkLogic(1000, getTimeNowNt(), 0, 6);
+	eth.setTimeAndInvokeEventsNt(start + US2NT(2700));
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_NEAR(1, engine->engineState.dwellActualRatio, 0.002f);
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+}
+
+TEST(ignition, RunningSameToothUsesCurrentRpmAndSurvivesRebuild) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupRunningSpark(2, 1.37f);
+	engine->rpmCalculator.setRpmValue(680);
+	engine->ignitionState.dwellDurationAngle = 1.37f * 0.006f * 680;
+	initializeIgnitionActions();
+
+	// Change speed between fast callbacks. Both edges still fit on this tooth.
+	engine->rpmCalculator.setRpmValue(950);
+	const auto start = getTimeNowNt();
+	onTriggerEventSparkLogic(950, start, 708.75f, 0);
+	ASSERT_EQ(2, engine->scheduler.size());
+	ASSERT_FALSE(enginePins.coils[0].getLogicValue());
+
+	// Rebuilding after dispatch, even before charge starts, must preserve
+	// the pulse and its saved duration for dwell diagnostics.
+	engine->engineState.timingAdvance[0] = 4;
+	engine->ignitionState.sparkDwell = 3;
+	engine->ignitionState.dwellDurationAngle = 17.1f;
+	initializeIgnitionActions();
+	auto& event = engine->ignitionEvents.elements[0];
+	EXPECT_FLOAT_EQ(718, event.sparkAngle);
+	EXPECT_FLOAT_EQ(1.37f, event.sparkDwell);
+
+	// Charge at +253 us and fire at +1623 us. The 680 RPM plan would
+	// only start at +642 us, leaving 0.981 ms for charge.
+	eth.setTimeAndInvokeEventsNt(start + US2NT(240));
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(270));
+	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(1610));
+	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(1640));
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_NEAR(1, engine->engineState.dwellActualRatio, 0.002f);
+	EXPECT_EQ(0, engine->engineState.dwellUnderChargeCounter);
+	EXPECT_FLOAT_EQ(3, event.sparkDwell);
+	EXPECT_FLOAT_EQ(716, event.sparkAngle);
+}
+
+TEST(ignition, RunningAdvancePastSparkDoesNotCharge) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupRunningSpark(2, 1);
+	// Old charge at 712, spark at 718. The new spark is already behind us.
+	engine->engineState.timingAdvance[0] = 15;
+	onTriggerEventSparkLogic(1000, getTimeNowNt(), 706, 714);
+	eth.executeActions();
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_EQ(0, engine->scheduler.size());
+	EXPECT_EQ(0, engine->getBailedOnDwellCount());
 }

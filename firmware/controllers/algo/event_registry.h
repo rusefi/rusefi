@@ -57,6 +57,7 @@ public:
 	IgnitionOutputPin *chargedOutputs[MAX_OUTPUTS_FOR_IGNITION] = {};
 	scheduling_s dwellStartTimer;
 	AngleBasedEvent sparkEvent;
+	scheduling_s overDwellTimer;
 
 	scheduling_s trailingSparkCharge;
 	scheduling_s trailingSparkFire;
@@ -73,6 +74,13 @@ public:
 
 	// Track whether coil charge was canceled due to overcharge
 	bool wasSparkCanceled = false;
+
+	// Own the event from dispatch through the last discharge, including restrikes.
+	bool inFlight = false;
+	// After dispatch, wait for the opposite part of the cycle before accepting
+	// another dwell start. A timing change can otherwise repeat the same spark.
+	angle_t rearmAngle = NAN;
+	angle_t firingOffset = 0;
 
 	/**
 	 * Desired timing advance

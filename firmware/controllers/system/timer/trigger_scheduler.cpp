@@ -146,18 +146,15 @@ void TriggerScheduler::scheduleEventsUntilNextTriggerTooth(float rpm,
 	// a time so that a cancel() arriving mid-loop still finds any event that has
 	// not been promoted yet
 	while (true) {
-		AngleBasedEvent *current;
-
-		{
-			chibios_rt::CriticalSectionLocker csl;
-
-			current = m_dueEventsHead;
-			if (!current) {
-				break;
-			}
-			m_dueEventsHead = current->nextToothEvent;
-			current->nextToothEvent = nullptr;
+		// [tag:overdwell] Keep the handoff atomic so a watchdog interrupt
+		// always finds the spark in either the angle queue or the time queue.
+		chibios_rt::CriticalSectionLocker csl;
+		AngleBasedEvent *current = m_dueEventsHead;
+		if (!current) {
+			break;
 		}
+		m_dueEventsHead = current->nextToothEvent;
+		current->nextToothEvent = nullptr;
 
 		scheduling_s * sDown = &current->eventScheduling;
 
@@ -166,9 +163,7 @@ void TriggerScheduler::scheduleEventsUntilNextTriggerTooth(float rpm,
 			  currentPhase, nextPhase, getRevolutionCounter(), time2print(getTimeNowUs()));
 #endif /* SPARK_EXTREME_LOGGING */
 
-		// In case this event was scheduled by overdwell protection, cancel it so
-		// we can re-schedule at the correct time
-		// [tag:overdwell]
+		// Replace any previous time scheduling of this same angle event.
 		engine->scheduler.cancel(sDown);
 
 		scheduleByAngle(
