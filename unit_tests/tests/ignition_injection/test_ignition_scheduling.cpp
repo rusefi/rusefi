@@ -40,15 +40,6 @@ static void checkColdStartDwellTransition(bool reduceDwell, bool missingTeeth = 
 	ASSERT_NEAR(15.6f, event.dwellAngle, 1e-4);
 	ASSERT_FLOAT_EQ(30, event.sparkAngle);
 
-	// The N52 log drops 6 -> 3.251616 ms while this cylinder's old plan is pending.
-	// The unchanged-dwell case is a control: identical teeth must fire normally.
-	setArrayValues(config->sparkDwellValues, reduceDwell ? 3.251616f : 6.0f);
-	// The tune stores dwell in 0.01 ms steps, so the next plan uses 3.25 ms.
-	const float runningDwell = config->sparkDwellValues[0];
-	engine->ignitionState.updateDwell(rpm, false);
-	ASSERT_FLOAT_EQ(runningDwell, engine->ignitionState.getDwell());
-	ASSERT_FLOAT_EQ(6, event.sparkDwell);
-
 	int chargeCount = 0;
 	int fireCount = 0;
 	efitick_t chargeTime = 0;
@@ -66,6 +57,15 @@ static void checkColdStartDwellTransition(bool reduceDwell, bool missingTeeth = 
 
 	const int startUs = getTimeNowUs();
 	onTriggerEventSparkLogic(rpm, getTimeNowNt(), 12, 18);
+	// The N52 log drops 6 -> 3.251616 ms after the timers are committed.
+	// The unchanged-dwell case is a control: identical teeth must fire normally.
+	setArrayValues(config->sparkDwellValues, reduceDwell ? 3.251616f : 6.0f);
+	// The tune stores dwell in 0.01 ms steps, so the next plan uses 3.25 ms.
+	const float runningDwell = config->sparkDwellValues[0];
+	engine->ignitionState.updateDwell(rpm, false);
+	ASSERT_FLOAT_EQ(runningDwell, engine->ignitionState.getDwell());
+	ASSERT_FLOAT_EQ(6, event.sparkDwell);
+
 	eth.setTimeAndInvokeEventsUs(startUs + 1600);
 	ASSERT_EQ(1, chargeCount);
 	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
@@ -125,6 +125,7 @@ static void checkColdStartDwellTransition(bool reduceDwell, bool missingTeeth = 
 	ASSERT_FLOAT_EQ(runningDwell, event.sparkDwell);
 	// One 720-degree cycle later at 400 RPM: +300000 us. Keep six-degree
 	// trigger steps and verify the next physical pulse uses the new request.
+	onTriggerEventSparkLogic(rpm, getTimeNowNt(), 360, 390);
 	for (int tooth = 0; tooth <= 3; tooth++) {
 		eth.setTimeAndInvokeEventsUs(startUs + 300000 + tooth * 2500);
 		const float phase = 12 + tooth * 6;
@@ -258,8 +259,8 @@ TEST(ignition, trailingSpark) {
 	EXPECT_EQ(enginePins.coils[0].getLogicValue(), true);
 	EXPECT_EQ(enginePins.trailingCoils[0].getLogicValue(), false);
 
-	// Should be a TDC callback + spark firing
-	EXPECT_EQ(engine->scheduler.size(), 2);
+	// TDC callback, spark firing and the watchdog retained until discharge.
+	EXPECT_EQ(3, engine->scheduler.size());
 
 	// execute all actions
 	eth.executeActions();
@@ -390,7 +391,7 @@ TEST(ignition, oddCylinderWastedSpark) {
 		// Spark 15 deg from now
 		efitick_t endTime = static_cast<efitick_t>(startTime + nt1deg * 10);
 		EXPECT_CALL(mockExec, schedule(testing::NotNull(), _, endTime, _));
-
+		EXPECT_CALL(mockExec, cancel(&engine->ignitionEvents.elements[0].overDwellTimer));
 
 		// Should schedule second dwell+fire pair, the out of phase copy
 		// Dwell 5 deg from now
@@ -411,6 +412,13 @@ TEST(ignition, oddCylinderWastedSpark) {
 
 	// expect to schedule the on-phase dwell and spark (not the wasted spark copy)
 	onTriggerEventSparkLogic(1200, nowNt1, 10, 30);
+
+	// The mock records timers but does not execute them. Complete this spark
+	// and advance through the opposite half of its 360 degree interval.
+	auto& event = engine->ignitionEvents.elements[0];
+	turnSparkPinHighStartCharging(&event);
+	fireSparkAndPrepareNextSchedule(&event);
+	onTriggerEventSparkLogic(1200, nowNt1, 180, 210);
 
 	// expect to schedule second events, the out-of-phase dwell and spark (the wasted spark copy)
 	onTriggerEventSparkLogic(1200, nowNt2, 360 + 10, 360 + 30);

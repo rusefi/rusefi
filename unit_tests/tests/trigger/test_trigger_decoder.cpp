@@ -1064,7 +1064,8 @@ TEST(big, testSparkReverseOrderBug319) {
 	ASSERT_EQ( 3000,  round(Sensor::getOrZero(SensorType::Rpm))) << "testSparkReverseOrderBug319: RPM";
 
 
-	ASSERT_EQ( 8,  engine->scheduler.size()) << "testSparkReverseOrderBug319: queue size";
+	// Four charges, three timed sparks and two watchdogs. One spark still awaits a tooth.
+	ASSERT_EQ(9, engine->scheduler.size()) << "testSparkReverseOrderBug319: queue size";
 	eth.executeActions();
 	printf("***************************************************\r\n");
 	ASSERT_EQ( 0,  engine->engineState.sparkOutOfOrderCounter) << "out-of-order #1";
