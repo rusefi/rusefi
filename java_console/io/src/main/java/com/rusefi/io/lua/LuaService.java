@@ -9,7 +9,6 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.LinkManager;
-import com.rusefi.io.commands.BurnCommand;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -141,7 +140,7 @@ public class LuaService {
                         + " page " + field.getPageIndex());
                 bp.writeInBlocks(padded, 0, field.getOffset(), padded.length, field.getPageIndex());
                 bytesWritten = scriptBytes.length;
-                burned = BurnCommand.execute(bp, field.getPageIndex());
+                burned = bp.burnPage(field.getPageIndex());
                 if (!burned) {
                     result.set(LuaApplyResult.failure("Burn failed", bytesWritten, fieldSize, false));
                 } else if (!bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET)) {

@@ -691,6 +691,9 @@ void TunerStudio::handlePendingBurnTimeout(TsChannelBase* tsChannel) {
 
 /**
  * 'Burn' command is a command to commit the changes
+ *
+ * Legacy track of [tag:legacy_burn_vs_tracked_save], sent by TunerStudio: saves the current RAM.
+ * The reply means accepted, not written to flash. See BinaryProtocol.savePage() for both tracks.
  */
 void TunerStudio::handleBurnCommand(TsChannelBase* tsChannel, uint16_t page) {
 	if (storageTuneSaveBusy()) {
@@ -763,6 +766,11 @@ static void replyTuneSave(TsChannelBase* channel, const TuneSaveStatus& status) 
 	channel->sendResponse(TS_CRC, reply, sizeof(reply));
 }
 
+/**
+ * Tracked track of [tag:legacy_burn_vs_tracked_save], sent by the rusEFI console: BEGIN rejects RAM
+ * which differs from the CRC the client expects, STATUS reports when the flash write finished.
+ * Wire format: docs/AI/configuration_storage.md
+ */
 void TunerStudio::handleTrackedSaveCommand(TsChannelBase* channel, char command, const uint8_t* data, size_t size) {
 #if !(EFI_CONFIGURATION_STORAGE) && !EFI_UNIT_TEST
 	channel->writeCrcResponse(TS_RESPONSE_UNRECOGNIZED_COMMAND);

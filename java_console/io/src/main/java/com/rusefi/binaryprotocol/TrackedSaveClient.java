@@ -7,7 +7,10 @@ import java.nio.ByteOrder;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.zip.CRC32;
 
-/** Optional persistence protocol. All methods run on the owning communication thread. */
+/**
+ * Tracked track of [tag:legacy_burn_vs_tracked_save], explained at BinaryProtocol.savePage(): the
+ * optional SAVE_BEGIN_V1 / SAVE_STATUS_V1 protocol. All methods run on the owning communication thread.
+ */
 public final class TrackedSaveClient {
     // firmware/integration/ts_protocol.txt; deliberately independent of the ECU's native ABI.
     public static final char BEGIN = 's';

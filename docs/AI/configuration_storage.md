@@ -165,6 +165,13 @@ revision's burned baseline after success; newer edits remain dirty. Corrected
 pages are reloaded and checked against the saved CRC before being adopted.
 Remote-support operators retain the legacy command path.
 
+[tag:legacy_burn_vs_tracked_save] Console saves (`BinaryProtocol.burn()`,
+`burnPage()`, `LuaService`) prefer the tracked protocol; `savePage()` is the only
+place that chooses. `BurnCommand.execute()` sends only legacy `B`, matching
+TunerStudio: it saves whatever is in ECU RAM. A tracked page-0 save sends the CRC
+of the console's cached image, so it is rejected with `CrcMismatch` when ECU RAM
+changed without the console, for example by a `set engine_type` command.
+
 ## Settings write and read (`flash_main.cpp`)
 
 `writeToFlashNowImpl()` (executed on the manager thread):

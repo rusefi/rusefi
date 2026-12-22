@@ -161,7 +161,7 @@ public class LuaServiceTest {
         StringIniField field = new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16);
         BinaryProtocol bp = mockBpWithField(field);
         when(bp.isSinglePageController()).thenReturn(true);
-        when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn")).thenReturn(null);
+        when(bp.burnPage(0)).thenReturn(false);
 
         LinkManager linkManager = linkManagerWith(bp);
 
@@ -185,8 +185,7 @@ public class LuaServiceTest {
             StringIniField field = new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16);
             BinaryProtocol bp = mockBpWithField(field);
             when(bp.isSinglePageController()).thenReturn(true);
-            when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn"))
-                    .thenReturn(new byte[] {(byte) Integration.TS_RESPONSE_BURN_OK});
+            when(bp.burnPage(0)).thenReturn(true);
             when(bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET)).thenReturn(true);
 
             LinkManager linkManager = mock(LinkManager.class);
@@ -212,8 +211,7 @@ public class LuaServiceTest {
     public void resetDispatchExceptionAfterBurn() throws Exception {
         BinaryProtocol bp = mockBpWithField(new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16));
         when(bp.isSinglePageController()).thenReturn(true);
-        when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn"))
-                .thenReturn(new byte[] {(byte) Integration.TS_RESPONSE_BURN_OK});
+        when(bp.burnPage(0)).thenReturn(true);
         when(bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET))
                 .thenThrow(new IllegalStateException("Connection changed"));
 
@@ -231,8 +229,7 @@ public class LuaServiceTest {
         StringIniField field = new StringIniField(LuaService.LUASCRIPT_FIELD, 0, 16);
         BinaryProtocol bp = mockBpWithField(field);
         when(bp.isSinglePageController()).thenReturn(true);
-        when(bp.executeCommand(Integration.TS_BURN_COMMAND, null, "burn"))
-                .thenReturn(new byte[] {(byte) Integration.TS_RESPONSE_BURN_OK});
+        when(bp.burnPage(0)).thenReturn(true);
         when(bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET)).thenReturn(false);
 
         LinkManager linkManager = linkManagerWith(bp);

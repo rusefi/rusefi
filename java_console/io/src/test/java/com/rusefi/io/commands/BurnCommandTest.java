@@ -13,8 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,6 +47,14 @@ public class BurnCommandTest {
         BinaryProtocol bp = mockBp(false, new byte[]{BURN_OK});
         assertTrue(BurnCommand.execute(bp));
         assertArrayEquals(new byte[]{0, 0}, capturePayload(bp));
+    }
+
+    /** [tag:legacy_burn_vs_tracked_save] TunerStudio-compatible Burn must stay independent. */
+    @Test
+    public void legacyBurnNeverStartsTrackedSave() {
+        BinaryProtocol bp = mockBp(false, new byte[]{BURN_OK});
+        assertTrue(BurnCommand.execute(bp));
+        verify(bp, never()).tryTrackedSave(anyInt());
     }
 
     @Test

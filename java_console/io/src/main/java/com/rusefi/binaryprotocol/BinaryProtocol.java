@@ -174,7 +174,13 @@ public class BinaryProtocol {
         };
     }
 
-    /** Local connections use confirmed saves when supported; remote operators retain legacy Burn. */
+    /**
+     * Tracked track only, see [tag:legacy_burn_vs_tracked_save] at {@link #savePage}.
+     *
+     * @return the confirmed save, or null if this connection must use legacy Burn: no INI, a remote
+     * support operator, or firmware without the extension. A rejected, failed or unconfirmed save
+     * throws instead; it must not be retried as a legacy Burn, which would skip the ECU's checks.
+     */
     public TrackedSaveClient.Status tryTrackedSave(int page) {
         if (iniFile == null || linkManager.isRemoteSupportOperator()) return null;
         return saveClient().save(saveTransport(), page);
@@ -1393,6 +1399,7 @@ public class BinaryProtocol {
             + ", ECU offset " + ecuOffset + ", size " + size);
     }
 
+    /** Saves page 0 if it has unsaved writes. Prefers the tracked save, see {@link #savePage}. */
     public void burn() {
         if (stream.isClosed()) {
             throw new IllegalStateException("ECU connection is closed; cannot burn configuration");
@@ -1403,7 +1410,7 @@ public class BinaryProtocol {
 
         long start = System.currentTimeMillis();
         while (!stream.isClosed() && (System.currentTimeMillis() - start < Timeouts.BINARY_IO_TIMEOUT)) {
-            if (BurnCommand.execute(this)) {
+            if (savePage(0)) {
                 log.info("BURN OK");
                 mainPageBurnPending = false;
                 return;
@@ -1420,8 +1427,29 @@ public class BinaryProtocol {
         throw new IllegalStateException("ECU burn failed");
     }
 
+    /**
+     * [tag:legacy_burn_vs_tracked_save] The ECU accepts two independent ways to save a page:
+     * <ul>
+     * <li>Legacy Burn, 'B' ({@link BurnCommand}): what TunerStudio sends. It saves the ECU's current
+     * RAM, whoever changed it. The reply means accepted, not written to flash.</li>
+     * <li>Tracked save, SAVE_BEGIN_V1 / SAVE_STATUS_V1 ({@link TrackedSaveClient}): used by the
+     * console. It names the RAM CRC the client expects, so the ECU rejects a tune the client has
+     * not seen, and it reports when the flash write finished.</li>
+     * </ul>
+     * This method is the only place that chooses between them. Keep BurnCommand free of tracked
+     * saves: its callers rely on TunerStudio-compatible behavior, including after the ECU changed
+     * its own RAM.
+     *
+     * @return true if saved (tracked) or accepted (legacy)
+     */
+    private boolean savePage(int page) {
+        boolean confirmed = tryTrackedSave(page) != null;
+        return confirmed || BurnCommand.execute(this, page);
+    }
+
+    /** Saves one page unconditionally. Prefers the tracked save, see {@link #savePage}. */
     public boolean burnPage(int pageIdentifier) {
-        boolean result = BurnCommand.execute(this, pageIdentifier);
+        boolean result = savePage(pageIdentifier);
         if (result && pageIdentifier == 0) {
             mainPageBurnPending = false;
         }
