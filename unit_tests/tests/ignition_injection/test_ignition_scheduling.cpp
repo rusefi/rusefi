@@ -422,6 +422,7 @@ TEST(ignition, oddCylinderWastedSpark) {
 
 	// expect to schedule second events, the out-of-phase dwell and spark (the wasted spark copy)
 	onTriggerEventSparkLogic(1200, nowNt2, 360 + 10, 360 + 30);
+	EXPECT_FLOAT_EQ(-25, engine->outputChannels.ignitionAdvanceCyl[0]);
 }
 
 TEST(ignition, hardwareLatencyCorrection) {
@@ -503,8 +504,9 @@ static void checkCrankingDwell(int nextToothUs, float nextRpm) {
 	engine->ignitionState.dwellDurationAngle = 6;
 	engine->engineState.timingAdvance[0] = -20;
 	initializeIgnitionActions();
-	// This pending plan must retain its 4 ms even if the global request changes.
+	// This pending plan retains both timing and dwell across background updates.
 	engine->ignitionState.sparkDwell = 3;
+	engine->engineState.timingAdvance[0] = 5;
 
 	int charges = 0;
 	int fires = 0;
@@ -524,6 +526,7 @@ static void checkCrankingDwell(int nextToothUs, float nextRpm) {
 	const auto counter = engine->engineState.globalSparkCounter;
 	onTriggerEventSparkLogic(250, start, 11, 20);
 	ASSERT_EQ(2, engine->scheduler.size());
+	EXPECT_FLOAT_EQ(-20, engine->outputChannels.ignitionAdvanceCyl[0]);
 	const auto& event = engine->ignitionEvents.elements[0];
 	EXPECT_EQ(event.dwellStartTimer.getMomentNt() + US2NT(4000), event.sparkEvent.eventScheduling.getMomentNt());
 	eth.setTimeAndInvokeEventsNt(start + US2NT(2100));
@@ -723,14 +726,20 @@ TEST(ignition, RunningAdvanceMovesDwellBehindCurrentTooth) {
 
 TEST(ignition, RunningRetardMovesUnscheduledDwellToLaterTooth) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& loggedAdvance = engine->outputChannels.ignitionAdvanceCyl[0];
+	loggedAdvance = 9.0f;
 	setupRunningSpark(6, 1);
+	EXPECT_FLOAT_EQ(9, loggedAdvance);
 	const auto start = getTimeNowNt();
 	// The new target crosses TDC. The old 708 degree start must be ignored.
 	engine->engineState.timingAdvance[0] = 718;
 	onTriggerEventSparkLogic(1000, start, 706, 712);
 	ASSERT_EQ(0, engine->scheduler.size());
+	EXPECT_FLOAT_EQ(9, loggedAdvance);
 	eth.setTimeAndInvokeEventsNt(start + US2NT(1000));
 	onTriggerEventSparkLogic(1000, getTimeNowNt(), 712, 0);
+	EXPECT_FLOAT_EQ(-2, loggedAdvance);
+	engine->engineState.timingAdvance[0] = 12;
 	eth.setTimeAndInvokeEventsNt(start + US2NT(1800));
 	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
 	eth.setTimeAndInvokeEventsNt(start + US2NT(2333));
@@ -738,8 +747,19 @@ TEST(ignition, RunningRetardMovesUnscheduledDwellToLaterTooth) {
 	onTriggerEventSparkLogic(1000, getTimeNowNt(), 0, 6);
 	eth.setTimeAndInvokeEventsNt(start + US2NT(2700));
 	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_FLOAT_EQ(-2, loggedAdvance);
 	EXPECT_NEAR(1, engine->engineState.dwellActualRatio, 0.002f);
 	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+}
+
+TEST(ignition, SparkCutPreservesLastScheduledAdvance) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupRunningSpark(2, 1);
+	engine->outputChannels.ignitionAdvanceCyl[0] = 9.0f;
+	getLimpManager()->fatalError();
+	onTriggerEventSparkLogic(1000, getTimeNowNt(), 710, 0);
+	ASSERT_TRUE(engine->ignitionEvents.elements[0].wasSparkLimited);
+	EXPECT_FLOAT_EQ(9, engine->outputChannels.ignitionAdvanceCyl[0]);
 }
 
 TEST(ignition, RunningSameToothUsesCurrentRpmAndSurvivesRebuild) {
@@ -780,6 +800,7 @@ TEST(ignition, RunningSameToothUsesCurrentRpmAndSurvivesRebuild) {
 	EXPECT_EQ(0, engine->engineState.dwellUnderChargeCounter);
 	EXPECT_FLOAT_EQ(3, event.sparkDwell);
 	EXPECT_FLOAT_EQ(716, event.sparkAngle);
+	EXPECT_FLOAT_EQ(2, engine->outputChannels.ignitionAdvanceCyl[0]);
 }
 
 TEST(ignition, RunningAdvancePastSparkDoesNotCharge) {
