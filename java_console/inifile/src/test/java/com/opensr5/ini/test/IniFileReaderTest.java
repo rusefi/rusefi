@@ -58,6 +58,30 @@ public class IniFileReaderTest {
         assertEquals(0.0, field.getValues()[1][0], EPS);
     }
 
+    /** Axis labels of the "Solenoids Active By Gear" table, as declared by the real template. */
+    @Test
+    public void solenoidAxisDefaultsDoNotMatchSolenoidCount() throws IOException {
+        Path template = FIRMWARE_TUNERSTUDIO.resolve("tunerstudio.template.ini");
+        Path config = FIRMWARE_TUNERSTUDIO.resolveSibling("integration").resolve("rusefi_config.txt");
+        String count = findLine(config, "#define TCU_SOLENOID_COUNT ").split("\\s+")[2];
+        String ini = "[PcVariables]\n"
+            + findLine(template, "solenoidCountArray = array").replace("@@TCU_SOLENOID_COUNT@@", count) + "\n"
+            + "[ConstantsExtensions]\n"
+            + findLine(template, "defaultValue = solenoidCountArray") + "\n";
+        PcVariableArrayIniField field =
+            (PcVariableArrayIniField) readLines(fromString(ini)).findIniField("solenoidCountArray").get();
+
+        assertEquals(Integer.parseInt(count), field.getRows() * field.getCols());
+        // TODO: current bad behavior. The template lists 8 defaults whatever the count is, so they are dropped
+        // and the solenoids are not numbered. Should be 1, 2, 3...
+        assertFalse(field.hasDefaultValues());
+    }
+
+    private static String findLine(Path file, String prefix) throws IOException {
+        return Files.readAllLines(file).stream().map(String::trim).filter(line -> line.startsWith(prefix))
+            .findFirst().orElseThrow(() -> new AssertionError(prefix + " not found in " + file));
+    }
+
     @Test
     public void testTotalPagesSize() {
         String string = "   nPages              = 3\n" +

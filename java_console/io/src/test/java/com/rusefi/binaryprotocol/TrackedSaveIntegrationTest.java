@@ -1,5 +1,6 @@
 package com.rusefi.binaryprotocol;
 
+import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileMetaInfo;
 import com.opensr5.ini.IniFileModel;
 import com.rusefi.config.generated.Integration;
@@ -39,6 +40,47 @@ class TrackedSaveIntegrationTest {
             assertThrows(IllegalStateException.class, () -> fixture.protocol.burnPage(LUA));
             assertEquals(0, fixture.begins.get());
             assertEquals(0, fixture.legacyBurns.get());
+        }
+    }
+
+    /** The ECU changed its own settings, e.g. by a console command, after the console read page 0. */
+    @Test void mainPageSaveStaysRejectedAfterEcuChangedItsRam() {
+        try (LinkManager link = new LinkManager()) {
+            IniFileModel ini = mock(IniFileModel.class);
+            IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+            when(ini.getMetaInfo()).thenReturn(meta);
+            when(meta.getnPages()).thenReturn(1);
+            when(meta.getPageSize(0)).thenReturn(8);
+            BinaryProtocol protocol = spy(new BinaryProtocol(link, mock(IoStream.class)));
+            protocol.setIniFileForUnitTest(ini);
+            byte[] ram = new byte[8];
+            protocol.setConfigurationImage(new ConfigurationImage(ram.length, ByteOrder.LITTLE_ENDIAN));
+            ram[3] = 1;
+            doAnswer(call -> ram.clone()).when(protocol).readFromPage(0, 0, ram.length);
+            AtomicInteger begins = new AtomicInteger();
+            doAnswer(call -> {
+                char command = call.getArgument(0);
+                if (command == TrackedSaveClient.STATUS) {
+                    return TrackedSaveClientTest.reply(123, 0, 0, 0, 0, 0, 0, false);
+                }
+                assertEquals(TrackedSaveClient.BEGIN, command);
+                begins.incrementAndGet();
+                ByteBuffer begin = ByteBuffer.wrap((byte[]) call.getArgument(1)).order(ByteOrder.BIG_ENDIAN);
+                boolean matches = begin.getInt(24) == TrackedSaveClient.crc(ram);
+                // 1 is TuneSaveResult::CrcMismatch in tracked_save.h
+                return TrackedSaveClientTest.reply(123, begin.getLong(8), matches ? 1 : 0, 0,
+                    TrackedSaveClient.crc(ram), matches ? TrackedSaveClient.SAVED : TrackedSaveClient.FAILED,
+                    matches ? 0 : 1, false);
+            }).when(protocol).executeCommand(anyChar(), any(), anyString());
+
+            // TODO: current bad behavior. The cached page is never read again, so every retry fails the same way
+            // until the user reconnects. The console should refresh its copy so that saving can succeed.
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                Exception e = assertThrows(TrackedSaveClient.SaveFailedException.class, () -> protocol.burnPage(0));
+                assertTrue(e.getMessage().contains("RAM CRC mismatch"), e.getMessage());
+                assertEquals(attempt, begins.get());
+            }
+            verify(protocol, never()).readFromPage(0, 0, ram.length);
         }
     }
 

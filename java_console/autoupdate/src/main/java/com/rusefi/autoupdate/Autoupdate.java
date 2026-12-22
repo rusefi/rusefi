@@ -777,17 +777,24 @@ public class Autoupdate {
     }
 
     private static void unzipFreshConsole(DownloadedAutoupdateFileInfo autoupdateFile) {
+        log.info("unzipFreshConsole " + autoupdateFile.zipFileName + " only " + consoleJarZipEntry);
+        unzipFreshConsole(autoupdateFile.zipFileName, new File(".."), isConsoleJar, message -> {
+            if (!AutoupdateUtil.runHeadless) {
+                ErrorMessageHelper.showErrorDialog(message, "Error");
+            }
+        });
+    }
+
+    static void unzipFreshConsole(String zipFileName, File installation, Predicate<ZipEntry> consoleJar,
+                                  Consumer<String> showError) {
         try {
-            log.info("unzipFreshConsole " + autoupdateFile.zipFileName + " only " + consoleJarZipEntry);
             // We cannot unzip rusefi_autoupdate.jar file because we need the old one to prepare class loader below
             // (otherwise we get `ZipFile invalid LOC header (bad signature)` exception, see #6777). So now we unzip
             // only rusefi_console.jar:
-            FileUtil.unzip(autoupdateFile.zipFileName, new File(".."), isConsoleJar);
+            FileUtil.unzip(zipFileName, installation, consoleJar);
         } catch (IOException e) {
             log.error("Error unzipping bundle without autoupdate: " + e);
-            if (!AutoupdateUtil.runHeadless) {
-                ErrorMessageHelper.showErrorDialog("Error unzipping bundle without autoupdate: " + e, "Error");
-            }
+            showError.accept("Error unzipping bundle without autoupdate: " + e);
         }
     }
 

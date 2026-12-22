@@ -8,13 +8,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AutoupdateOutcomeTest {
@@ -236,6 +243,65 @@ class AutoupdateOutcomeTest {
         writeConsoleJar(pending.toPath(), new byte[] {4, 5, 6});
         assertTrue(installed.setLastModified(pending.lastModified() - 10_000));
         assertEquals(pending, Autoupdate.getUpdatedConsoleJar(installed));
+    }
+
+    /** Autoupdate.main() path: the console JAR is unpacked over the installed one. */
+    @Test
+    void failedLegacyUnzipDamagesInstalledConsoleAndContinues(@TempDir Path directory) throws IOException {
+        Path fresh = directory.resolve("fresh.jar");
+        byte[] payload = new byte[200_000];
+        new Random(0).nextBytes(payload);
+        writeConsoleJar(fresh, payload);
+        File bundle = writeBundle(directory, fresh);
+        // Invalid compressed data in the middle, so that unpacking fails after a part was written.
+        byte[] damaged = Files.readAllBytes(bundle.toPath());
+        Arrays.fill(damaged, damaged.length / 4, damaged.length * 3 / 4, (byte) 0xFF);
+        Files.write(bundle.toPath(), damaged);
+
+        Path installed = directory.resolve("console").resolve("rusefi_console.jar");
+        Files.createDirectories(installed.getParent());
+        writeConsoleJar(installed, new byte[] {1, 2, 3});
+        byte[] oldJar = Files.readAllBytes(installed);
+        List<String> errors = new ArrayList<>();
+
+        // TODO: current bad behavior. A failure should stop the update and keep the old console usable;
+        // now the caller cannot tell, unpacks the other files and starts the damaged console.
+        Autoupdate.unzipFreshConsole(bundle.getPath(), directory.toFile(),
+            entry -> entry.getName().equals("console/rusefi_console.jar"), errors::add);
+
+        assertEquals(1, errors.size());
+        assertFalse(Arrays.equals(oldJar, Files.readAllBytes(installed)), "the old console is gone");
+        assertThrows(IOException.class, () -> new ZipFile(installed.toFile()).close());
+    }
+
+    /** A bundle damaged on disk or in transit, in a way that still unpacks. */
+    @Test
+    void consoleJarWithWrongChecksumIsStaged(@TempDir Path directory) throws IOException {
+        Path fresh = directory.resolve("fresh.jar");
+        writeConsoleJar(fresh, new byte[] {1, 2, 3});
+        byte[] jar = Files.readAllBytes(fresh);
+        CRC32 crc = new CRC32();
+        crc.update(jar);
+        Path bundle = directory.resolve("bundle.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(bundle))) {
+            ZipEntry entry = new ZipEntry("console/rusefi_console.jar");
+            entry.setMethod(ZipEntry.STORED);
+            entry.setSize(jar.length);
+            entry.setCrc(crc.getValue());
+            zip.putNextEntry(entry);
+            zip.write(jar);
+            zip.closeEntry();
+        }
+        byte[] damaged = Files.readAllBytes(bundle);
+        int jarOffset = 30 + "console/rusefi_console.jar".length(); // local file header, then the name
+        damaged[jarOffset + jar.length / 2] ^= 1;
+        Files.write(bundle, damaged);
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+
+        // TODO: current bad behavior, should be FAILED: the entry checksum is not verified
+        assertEquals(Autoupdate.UpdateOutcome.UPDATED,
+            stage(bundle.toFile(), "console/rusefi_console.jar", pending));
+        assertFalse(Autoupdate.hasSameContent(fresh.toFile(), pending));
     }
 
     private static Autoupdate.UpdateOutcome stage(File bundle, String entryName, File pending) {
