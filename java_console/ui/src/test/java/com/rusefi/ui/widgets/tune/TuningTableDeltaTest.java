@@ -60,6 +60,23 @@ class TuningTableDeltaTest {
         });
     }
 
+    /**
+     * #10873 current behavior: − past the table's minimum (0 for this UINT8 table) wraps the stored
+     * byte around, so the cell reads back as a large positive value.
+     */
+    @Test
+    void subtractPastTheMinimumWrapsAround() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = view(new Node(), "table");
+            JTable table = view.getTableForTests();
+            selectAll(table);
+            view.getDeltaFieldForTests().setText("3");
+            pressKey(table, "typed -");
+            // 1 - 3 = -2 and 2 - 3 = -1 are stored as the bytes 254 and 255
+            assertArrayEquals(new Double[][]{{254.0, 255.0}, {0.0, 1.0}}, stored(values));
+        });
+    }
+
     @Test
     void buttonsMatchTheKeys() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
