@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -186,6 +187,43 @@ class AutoupdateOutcomeTest {
         assertFalse(Autoupdate.hasPendingUpdate(console, "rusefi_console.jar"), "the old staged JAR is not offered");
         assertFalse(Files.exists(pending));
         assertTrue(Autoupdate.hasSameContent(fresh.toFile(), installed.toFile()));
+    }
+
+    /** The console was closed instead of using "Restart now", then opened again from rusefi_console.jar. */
+    @Test
+    void normalStartLeavesTheStagedUpdateWaiting(@TempDir Path directory) throws IOException {
+        File installed = directory.resolve("rusefi_console.jar").toFile();
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+        byte[] oldJar = writeInstalledAndStaged(installed, pending);
+
+        // TODO: current bad behavior, the old console keeps running on every normal start.
+        // Opening the console should be enough to finish the update.
+        for (int start = 1; start <= 2; start++) {
+            Autoupdate.finalizePendingUpdate(installed);
+            assertArrayEquals(oldJar, Files.readAllBytes(installed.toPath()), "start " + start);
+            assertTrue(Autoupdate.hasPendingUpdate(directory.toFile(), installed.getName()), "start " + start);
+        }
+    }
+
+    @Test
+    void startFromStagedJarInstallsIt(@TempDir Path directory) throws IOException {
+        File installed = directory.resolve("rusefi_console.jar").toFile();
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+        writeInstalledAndStaged(installed, pending);
+        byte[] newJar = Files.readAllBytes(pending.toPath());
+
+        Autoupdate.finalizePendingUpdate(pending);
+
+        assertArrayEquals(newJar, Files.readAllBytes(installed.toPath()));
+        assertFalse(Autoupdate.hasPendingUpdate(directory.toFile(), installed.getName()));
+    }
+
+    /** @return content of the installed JAR, which is older than the staged one */
+    private static byte[] writeInstalledAndStaged(File installed, File pending) throws IOException {
+        writeConsoleJar(installed.toPath(), new byte[] {1, 2, 3});
+        writeConsoleJar(pending.toPath(), new byte[] {4, 5, 6});
+        assertTrue(installed.setLastModified(pending.lastModified() - 10_000));
+        return Files.readAllBytes(installed.toPath());
     }
 
     @Test

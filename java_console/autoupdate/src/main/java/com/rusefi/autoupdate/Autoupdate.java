@@ -394,7 +394,10 @@ public class Autoupdate {
     public static void finalizePendingUpdate() {
         String jarPath = getCurrentJarPath();
         if (jarPath == null) return;
-        File runningJar = new File(jarPath);
+        finalizePendingUpdate(new File(jarPath));
+    }
+
+    static void finalizePendingUpdate(File runningJar) {
         if (!runningJar.getName().equals(PENDING_CONSOLE_JAR)) return;
 
         File targetJar = new File(runningJar.getParentFile(), "rusefi_console.jar");
