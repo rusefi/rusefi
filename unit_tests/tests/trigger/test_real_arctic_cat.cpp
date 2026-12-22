@@ -2,16 +2,17 @@
 #include "real_trigger_helper.h"
 
 TEST(arctic, realStartFromFile) {
-
 	RealTriggerHelper helper;
-	helper.runTest("tests/trigger/resources/arctic-cat.csv", trigger_type_e::TT_ARCTIC_CAT);
+	// The capture is high across missing teeth. TT_ARCTIC_CAT expects low gaps.
+	helper.runTest("tests/trigger/resources/arctic-cat.csv", trigger_type_e::TT_ARCTIC_CAT, /*flipOnRead*/ true);
 
-	// Tooth timing warnings remain, but the pending dwell plan no longer
-	// produces spurious coil-overcharge warnings as the global dwell changes.
-	ASSERT_EQ(2u, helper.eth.recentWarnings()->getCount()) << "warningCounter#arcticRealCranking";
-	EXPECT_TRUE(hasRecentWarningCode(ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY));
-	EXPECT_TRUE(hasRecentWarningCode(ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_LATE));
-	EXPECT_FALSE(hasRecentWarningCode(ObdCode::CUSTOM_Ignition_Coil_Overcharge_1));
-	EXPECT_FALSE(hasRecentWarningCode(ObdCode::CUSTOM_Ignition_Coil_Overcharge_4));
-	ASSERT_EQ(2165, round(Sensor::getOrZero(SensorType::Rpm)));
+	EXPECT_EQ(0, helper.eth.getWarningCounter());
+	EXPECT_EQ(2165, round(Sensor::getOrZero(SensorType::Rpm)));
+	// Final RPM alone cannot detect inverted polarity. The last complete
+	// revolution spans about 1585 RPM if the gaps are on the wrong edge.
+	EXPECT_NEAR(116.47f, engine->triggerCentral.instantRpm.getInstantRpmRange(), 0.1f);
+
+	EXPECT_EQ(11, engine->engineState.dwellUnderChargeCounter);
+	EXPECT_EQ(0, engine->engineState.dwellOverChargeCounter);
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
 }
