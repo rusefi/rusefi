@@ -591,7 +591,7 @@
          1050
 </constant>
         <constant digits="0" name="byFirmwareVersion" units="index">0</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261221</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20261222</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -1452,17 +1452,17 @@
         <constant digits="0" name="ghostCamCltMin" units="deg C">60</constant>
         <constant name="ghostCamEnabled">"disabled"</constant>
         <constant digits="1" name="ghostCamExhaustCamAngle" units="deg">0.0</constant>
-        <constant digits="1" name="ghostCamIdleBaseDuty" units="%">20.0</constant>
+        <constant digits="1" name="ghostCamIdleBaseDuty" units="%">60.0</constant>
         <constant digits="0" name="ghostCamIdleRpm" units="rpm">1100</constant>
-        <constant digits="1" name="ghostCamIntakeCamAngle" units="deg">20.0</constant>
-        <constant digits="1" name="ghostCamTargetAfr" units="AFR">12.5</constant>
-        <constant digits="4" name="ghostCamTimingPid_dFactor" units="">0.0</constant>
-        <constant digits="4" name="ghostCamTimingPid_iFactor" units="">0.01</constant>
+        <constant digits="1" name="ghostCamIntakeCamAngle" units="deg">-5.0</constant>
+        <constant digits="1" name="ghostCamTargetAfr" units="AFR">17.0</constant>
+        <constant digits="4" name="ghostCamTimingPid_dFactor" units="">5.0E-4</constant>
+        <constant digits="4" name="ghostCamTimingPid_iFactor" units="">0.0</constant>
         <constant digits="0" name="ghostCamTimingPid_maxValue" units="">10</constant>
-        <constant digits="0" name="ghostCamTimingPid_minValue" units="">-10</constant>
+        <constant digits="0" name="ghostCamTimingPid_minValue" units="">-16</constant>
         <constant digits="0" name="ghostCamTimingPid_offset" units="">0</constant>
         <constant digits="0" name="ghostCamTimingPid_periodMs" units="ms">0</constant>
-        <constant digits="4" name="ghostCamTimingPid_pFactor" units="">0.1</constant>
+        <constant digits="4" name="ghostCamTimingPid_pFactor" units="">0.5</constant>
         <constant digits="0" name="globalTriggerAngleOffset" units="deg btdc">80</constant>
         <constant digits="0" name="gppwm1_dutyIfError" units="%">0</constant>
         <constant name="gppwm1_loadAxis">"MAP"</constant>
@@ -5757,7 +5757,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261221" nPages="1" signature="rusEFI master.2026.12.21.f407-discovery.837927844" version="5.0"/>
+    <versionInfo firmwareInfo="20261221" nPages="1" signature="rusEFI master.2026.12.22.f407-discovery.837927844" version="5.0"/>
     <bibliography author="rusEFI 20261221" writeDate="date"/>
     <settings/>
     <userComments/>
