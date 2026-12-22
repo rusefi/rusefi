@@ -7,6 +7,7 @@ import com.rusefi.SerialPortType;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
+import com.rusefi.io.can.NativeCanPorts;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
@@ -213,7 +214,9 @@ abstract class AbstractAutoFlashJob extends AsyncJobWithContext<SerialPortWithPa
             String fallbackPort = null;
             for (final PortResult p : hw.getKnownPorts()) {
                 if (p.isEcu()) {
-                    if (p.port.equals(context.getPort().port)) {
+                    // Discovery's SocketCAN alias and an explicit interface can name the same ECU.
+                    // Return the discovered spelling so cachePort pins the scanner's actual entry.
+                    if (NativeCanPorts.isSameEndpoint(p.port, context.getPort().port)) {
                         return p.port;
                     }
                     if (fallbackPort == null) {

@@ -65,6 +65,11 @@ and flashing use the individual endpoint name, including its interface or channe
 suffix. The startup chooser counts responding endpoints just as it does for serial.
 `StartupFrame` schedules those listener updates on Swing's EDT.
 
+Post-flash recovery treats `SocketCAN` as an alias for `CAN_DEVICE_NAME` (default
+`can0`), using the same resolution as opening the connection. An explicit name
+matches that alias only for the same interface. Recovery caches the discovered
+spelling before reconnecting so the scanner does not reopen the active endpoint.
+
 On Windows, keep PCAN detection local to the PEAK backend. candleLight uses
 the firmware's WinUSB device interface GUID and interface 0, not a COM port.
 The device instance suffix keeps the probe, live connection and TCP proxy

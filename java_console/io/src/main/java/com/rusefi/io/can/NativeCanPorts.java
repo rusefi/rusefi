@@ -141,6 +141,15 @@ public final class NativeCanPorts {
         return PCanIoStream.createStream(log::info, rawPort(port));
     }
 
+    /** Compare endpoint identity, resolving the legacy SocketCAN name exactly as open() does. */
+    public static boolean isSameEndpoint(String first, String second) {
+        if (first == null || second == null) {
+            return false;
+        }
+        return first.equals(second) || (LinkManager.isSocketCan(first) && LinkManager.isSocketCan(second)
+            && socketDevice(first).equals(socketDevice(second)));
+    }
+
     static String socketDevice(String port) {
         return port.equals(LinkManager.SOCKET_CAN) ? SocketCANHelper.deviceName() :
             port.substring(LinkManager.SOCKET_CAN.length() + 1);

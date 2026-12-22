@@ -206,6 +206,110 @@ public class AbstractAutoFlashJobAwaitEcuPortTest {
     }
 
     @Test
+    public void socketCanRecoveryRecognizesDefaultInterfaceAlias() {
+        String previous = System.getProperty("CAN_DEVICE_NAME");
+        try {
+            System.clearProperty("CAN_DEVICE_NAME");
+            scanner.fireHardwareChange(hw(ecu(LinkManager.SOCKET_CAN)));
+            assertEquals(LinkManager.SOCKET_CAN, jobForPort("SocketCAN:can0").awaitEcuPort(1_000, clock));
+            scanner.fireHardwareChange(hw(ecu("SocketCAN:can0")));
+            assertEquals("SocketCAN:can0", jobForPort(LinkManager.SOCKET_CAN).awaitEcuPort(1_000, clock));
+            assertEquals(0, clock.sleepCalls);
+        } finally {
+            restoreCanDeviceProperty(previous);
+        }
+    }
+
+    @Test
+    public void socketCanRecoveryRecognizesConfiguredInterfaceAlias() {
+        String previous = System.getProperty("CAN_DEVICE_NAME");
+        try {
+            System.setProperty("CAN_DEVICE_NAME", "can1");
+            scanner.fireHardwareChange(hw(ecu(LinkManager.SOCKET_CAN)));
+            assertEquals(LinkManager.SOCKET_CAN, jobForPort("SocketCAN:can1").awaitEcuPort(1_000, clock));
+            scanner.fireHardwareChange(hw(ecu("SocketCAN:can1")));
+            assertEquals("SocketCAN:can1", jobForPort(LinkManager.SOCKET_CAN).awaitEcuPort(1_000, clock));
+            assertEquals(0, clock.sleepCalls);
+        } finally {
+            restoreCanDeviceProperty(previous);
+        }
+    }
+
+    @Test
+    public void socketCanRecoveryRejectsOtherInterfacesAndTransports() {
+        String previous = System.getProperty("CAN_DEVICE_NAME");
+        try {
+            System.setProperty("CAN_DEVICE_NAME", "can1");
+            scanner.fireHardwareChange(hw(ecu(LinkManager.SOCKET_CAN), ecu("SocketCAN:can2"),
+                ecu(LinkManager.PCAN), ecu("COM5")));
+            assertNull(jobForPort("SocketCAN:can0").awaitEcuPort(1_000, clock));
+            scanner.fireHardwareChange(hw(ecu("SocketCAN:can0"), ecu("SocketCAN:can2"),
+                ecu(LinkManager.PCAN), ecu("COM5")));
+            assertNull(jobForPort(LinkManager.SOCKET_CAN).awaitEcuPort(1_000, clock));
+        } finally {
+            restoreCanDeviceProperty(previous);
+        }
+    }
+
+    private AbstractAutoFlashJob jobForPort(String port) {
+        return new AbstractAutoFlashJob("test", ecu(port), null, new ConnectivityContext(scanner), null) {
+            @Override
+            protected boolean flash(LinkManager lm, BinaryProtocol bp, UpdateOperationCallbacks cb) {
+                throw new UnsupportedOperationException("not exercised");
+            }
+        };
+    }
+
+    private static void restoreCanDeviceProperty(String previous) {
+        if (previous == null) {
+            System.clearProperty("CAN_DEVICE_NAME");
+        } else {
+            System.setProperty("CAN_DEVICE_NAME", previous);
+        }
+    }
+
+    @Test
+    public void socketCanAliasIsCachedAndReconnectedBeforeReportingSuccess() {
+        String previous = System.getProperty("CAN_DEVICE_NAME");
+        try {
+            System.clearProperty("CAN_DEVICE_NAME");
+            PortResult discovered = new PortResult(LinkManager.SOCKET_CAN, SerialPortType.EcuWithOpenblt);
+            scanner.fireHardwareChange(hw(ecu("COM5"), discovered));
+            LinkManager link = mock(LinkManager.class);
+            when(link.getBinaryProtocol()).thenReturn(mock(BinaryProtocol.class));
+            when(link.getCommandQueue()).thenReturn(mock(CommandQueue.class));
+            UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
+            Runnable completion = mock(Runnable.class);
+            AbstractAutoFlashJob reconnectingJob = new AbstractAutoFlashJob("test", ecu("SocketCAN:can0"),
+                null, new ConnectivityContext(scanner), link) {
+                @Override
+                protected boolean flash(LinkManager lm, BinaryProtocol bp, UpdateOperationCallbacks cb) {
+                    return true;
+                }
+
+                @Override
+                String awaitEcuPort(long timeoutMs, Clock unused) {
+                    return super.awaitEcuPort(timeoutMs, clock);
+                }
+            };
+
+            reconnectingJob.doJob(callbacks, completion);
+
+            assertEquals(Collections.singletonList(discovered), scanner.cachedPorts);
+            assertEquals(0, clock.sleepCalls);
+            org.mockito.InOrder order = inOrder(link, callbacks, completion);
+            order.verify(link).reconnect(LinkManager.SOCKET_CAN);
+            order.verify(callbacks).done();
+            order.verify(link).allowAutomaticReconnect();
+            order.verify(completion).run();
+            verify(callbacks, never()).error();
+            verify(link, never()).reconnect("COM5");
+        } finally {
+            restoreCanDeviceProperty(previous);
+        }
+    }
+
+    @Test
     public void originalSocketCanTransportIsPreferredOverAnotherEcu() {
         AbstractAutoFlashJob socketCanJob = new AbstractAutoFlashJob(
             "test", ecu(LinkManager.SOCKET_CAN), null,
