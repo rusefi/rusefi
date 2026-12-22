@@ -94,3 +94,10 @@ if (customJavaUiDir) {
   include ':custom-java-ui'
   project(':custom-java-ui').projectDir = new File(customJavaUiDir)
 }
+
+// Console code shared by several custom boards, next to the per-board :custom-java-ui
+def privateJavaUiDir = System.getenv('RUSEFI_PRIVATE_JAVA_UI_DIR')
+if (privateJavaUiDir) {
+  include ':private-java-ui'
+  project(':private-java-ui').projectDir = new File(privateJavaUiDir)
+}

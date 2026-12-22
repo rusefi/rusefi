@@ -135,6 +135,7 @@ task writeScanAndUpdateArgs {
 }
 
 def customJavaUi = findProject(':custom-java-ui')
+def privateJavaUi = findProject(':private-java-ui')
 
 // Build-time Git only: installed clients read this resource without Git or Gradle.
 def clientRevision = providers.exec {
@@ -165,6 +166,10 @@ shadowJar {
     if (customJavaUi != null) {
         dependsOn ':custom-java-ui:classes'
         from { customJavaUi.sourceSets.main.output }
+    }
+    if (privateJavaUi != null) {
+        dependsOn ':private-java-ui:classes'
+        from { privateJavaUi.sourceSets.main.output }
     }
 
     base {
