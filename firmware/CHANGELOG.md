@@ -38,6 +38,7 @@ Release template (copy/paste this for new release):
 
 ### Added
  - Ghost Cam idle lope mode activated by a switch or the Lua 'setGhostCamTrigger' method. kudos AlphaX!
+ - Ghost Cam: random RPM target and ignition timing wander for a less regular lope
  - Optional engine state machine, clutch-based shift recognition and state-based STFT regions. kudos AlphaX!
  - Advanced VVT control with oil-pressure base duty, signed-error P-gain curves and configurable integral limits. kudos AlphaX!
  - State-aware DFCO with Overrun/Decel/Both modes, optional detected-gear gating and shift suppression. kudos AlphaX!
