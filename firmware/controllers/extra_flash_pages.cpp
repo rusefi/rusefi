@@ -54,23 +54,27 @@ void loadExtraPage(StorageItemId id) {
 	// if/else-if branch here dispatching to loadXxx()
 }
 
-void burnExtraFlashPages() {
+bool burnExtraFlashPages() {
+	bool success = true;
 #if EFI_CONFIGURATION_STORAGE
 	secondTablesPrepareForStorage();
-	storageWrite(EFI_SECOND_TABLES_RECORD_ID,
+	auto secondResult = storageWrite(EFI_SECOND_TABLES_RECORD_ID,
 		secondTablesGetStoragePtr(),
 		secondTablesGetStorageSize());
+	success = secondResult == StorageStatus::Ok || secondResult == StorageStatus::NotSupported;
 
 #if EFI_LUA
 	luaConfigPagePrepareForStorage();
-	storageWrite(EFI_LUA_PAGE_RECORD_ID,
+	auto luaResult = storageWrite(EFI_LUA_PAGE_RECORD_ID,
 		luaConfigPageGetStoragePtr(),
 		luaConfigPageGetStorageSize());
+	success = success && (luaResult == StorageStatus::Ok || luaResult == StorageStatus::NotSupported);
 #endif
 
 	// When extracting a new config page from the main config, add a
 	// storageWrite() call here
 #endif // EFI_CONFIGURATION_STORAGE
+	return success;
 }
 
 void* getExtraPageAddr(StorageItemId id) {
@@ -101,28 +105,28 @@ size_t getExtraPageSize(StorageItemId id) {
 	return 0;
 }
 
-void burnExtraFlashPage(StorageItemId id) {
-	if (getExtraPageSize(id) == 0) { return; }
+bool burnExtraFlashPage(StorageItemId id) {
+	if (getExtraPageSize(id) == 0) { return false; }
 #if EFI_CONFIGURATION_STORAGE
 #if (EFI_STORAGE_INT_FLASH == TRUE) && (EFI_STORAGE_MFS != TRUE) && !EFI_SIMULATOR
 	// INT_FLASH boards: extra pages share a flash sector with the main config.
 	// A full config burn erases the sector, then burnExtraFlashPages()
 	// writes all extra pages into the now-blank region in one pass.
 	(void)id;
-	writeToFlashNow();
+	return writeToFlashNowImpl();
 #else
 	// MFS/SD boards or simulator: write the specific page directly to all backends.
 	if (id == EFI_SECOND_TABLES_RECORD_ID) {
 		secondTablesPrepareForStorage();
-		storageWrite(EFI_SECOND_TABLES_RECORD_ID,
+		return storageWrite(EFI_SECOND_TABLES_RECORD_ID,
 			secondTablesGetStoragePtr(),
-			secondTablesGetStorageSize());
+			secondTablesGetStorageSize()) == StorageStatus::Ok;
 #if EFI_LUA
 	} else if (id == EFI_LUA_PAGE_RECORD_ID) {
 		luaConfigPagePrepareForStorage();
-		storageWrite(EFI_LUA_PAGE_RECORD_ID,
+		return storageWrite(EFI_LUA_PAGE_RECORD_ID,
 			luaConfigPageGetStoragePtr(),
-			luaConfigPageGetStorageSize());
+			luaConfigPageGetStorageSize()) == StorageStatus::Ok;
 #endif
 	}
 
@@ -132,6 +136,7 @@ void burnExtraFlashPage(StorageItemId id) {
 #else
 	(void)id;
 #endif // EFI_CONFIGURATION_STORAGE
+	return false;
 }
 
 size_t getExtraPageFlashOffset(StorageItemId id) {

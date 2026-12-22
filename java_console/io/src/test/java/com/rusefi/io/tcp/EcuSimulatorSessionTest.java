@@ -225,7 +225,8 @@ public class EcuSimulatorSessionTest {
 
             assertFalse(onCommunicationThread(linkManager, () -> PTraceHelper.requestWaitAndGetPTrace(bp)).isEmpty());
 
-            assertEquals(0, simulator.getUnknownCommandsCount());
+            assertEquals(1, simulator.getUnknownCommandsCount(),
+                "The legacy ECU rejects the optional save-status probe before the client falls back to Burn");
         } finally {
             linkManager.close();
         }

@@ -20,6 +20,7 @@ public class BurnCommand {
      * the page the data was written to is required for secondary pages to persist.
      */
     public static boolean execute(BinaryProtocol bp, int pageIndex) {
+        if (bp.tryTrackedSave(pageIndex) != null) return true;
         byte[] page = null;
         if (!bp.isSinglePageController()) {
             // same 16-bit wire encoding as ByteRange.packPageOffsetAndSize

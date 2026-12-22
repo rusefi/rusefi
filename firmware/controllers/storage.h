@@ -78,6 +78,7 @@ bool storageReqestReadID(StorageItemId id);
 // enqueueing a validated tune or invalidating it before a protocol edit.
 extern chibios_rt::Mutex tuneSaveMutex;
 bool storageRequestValidatedTuneWrite(StorageItemId id);
+bool storageRequestTrackedTuneWrite(StorageItemId id);
 void storageInvalidateValidatedTuneWrite(StorageItemId id);
 #endif
 

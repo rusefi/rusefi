@@ -1174,6 +1174,9 @@ public class TuningToolbarWidget {
                 boolean previousKept;
                 RuntimeException failure = null;
                 try {
+                    bp.setSaveProgressListener(message -> SwingUtilities.invokeLater(() -> {
+                        if (sameLiveConnection(bp, savedConnectionGeneration) && burnInProgress) showNote(message);
+                    }));
                     if (!sameLiveConnection(bp, savedConnectionGeneration)) {
                         throw new IllegalStateException("The ECU session changed.");
                     }
@@ -1192,6 +1195,13 @@ public class TuningToolbarWidget {
                 } catch (RuntimeException ex) {
                     previousKept = false;
                     failure = ex;
+                    if (ex instanceof BinaryProtocol.SavedTuneChangedException) {
+                        BinaryProtocol.SavedTuneChangedException corrected = (BinaryProtocol.SavedTuneChangedException) ex;
+                        acknowledged.add(corrected.page);
+                        target.put(corrected.page, corrected.image);
+                    }
+                } finally {
+                    bp.setSaveProgressListener(null);
                 }
                 boolean restorePointKept = previousKept;
                 RuntimeException operationFailure = failure;
@@ -1234,9 +1244,14 @@ public class TuningToolbarWidget {
             adoptAcknowledgedBurns(acknowledged, target);
         }
         if (operationFailure != null) {
+            if (operationFailure instanceof BinaryProtocol.SavedTuneChangedException && noNewEdits) {
+                publishLoadedPages(dialog, shownKey, uiContext.iniFileState.getIniFileModel(), target);
+            }
             refreshState();
-            errorHandler.accept("Failed to burn tune (some pages may already be persisted): "
-                + operationFailure.getMessage());
+            errorHandler.accept(operationFailure instanceof com.rusefi.binaryprotocol.TrackedSaveClient.UnconfirmedSaveException
+                || operationFailure instanceof BinaryProtocol.SavedTuneChangedException
+                ? operationFailure.getMessage()
+                : "Failed to burn tune (some pages may already be persisted): " + operationFailure.getMessage());
             return;
         }
         lastBurnAt = java.time.LocalDateTime.now().withNano(0);
@@ -1910,6 +1925,13 @@ public class TuningToolbarWidget {
                                                     burnReviewedPages(bp, devicePages, target, burnedPages, reviewedMain,
                                                         () -> requireCurrentReview(bp, originalIni, connection, edit));
                                                 } catch (RuntimeException ex) {
+                                                    if (ex instanceof BinaryProtocol.SavedTuneChangedException) {
+                                                        BinaryProtocol.SavedTuneChangedException corrected =
+                                                            (BinaryProtocol.SavedTuneChangedException) ex;
+                                                        burnedPages.add(corrected.page);
+                                                        burnTarget.get().put(corrected.page, corrected.image);
+                                                        replacement.put(corrected.page, corrected.image);
+                                                    }
                                                     // RAM accepted the whole selection. Publish it if this is still the
                                                     // same session, even if some of the requested burns were rejected.
                                                     SwingUtilities.invokeLater(() -> {

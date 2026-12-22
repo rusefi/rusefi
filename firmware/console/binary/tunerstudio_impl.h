@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
 
 class TsChannelBase;
 
@@ -37,6 +38,7 @@ public:
 	void handleWriteChunkFrame(TsChannelBase* tsChannel, char *data, int payloadSize);
 	void handleCrc32Check(TsChannelBase *tsChannel,  uint32_t page, uint32_t offset, uint32_t count);
 	void handleBurnCommand(TsChannelBase* tsChannel, uint16_t page);
+	void handleTrackedSaveCommand(TsChannelBase* tsChannel, char command, const uint8_t* data, size_t size);
 	void handlePendingBurnTimeout(TsChannelBase* tsChannel);
 	void handlePageReadCommand(TsChannelBase* tsChannel, uint32_t page, uint32_t offset, uint32_t count);
 	void handleScatteredReadCommand(TsChannelBase* tsChannel);

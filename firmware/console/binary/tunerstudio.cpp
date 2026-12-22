@@ -86,6 +86,7 @@
 #include "flash_main.h"
 #include "extra_flash_pages.h"
 #include "storage.h"
+#include "tracked_save.h"
 
 #include "tunerstudio_io.h"
 #include "malfunction_central.h"
@@ -295,6 +296,7 @@ void setSettingsFlashBusyForUnitTest(bool busy) {
 #endif
 
 bool shouldRejectTsCommandDuringSettingsFlash(char command, uint32_t page) {
+	if (command == TS_SAVE_BEGIN_V1 || command == TS_SAVE_STATUS_V1) return false;
 	if ((command == TS_READ_COMMAND || command == TS_READ32_COMMAND) &&
 		(page == TS_PAGE_SETTINGS || page == TS_PAGE_SCATTER_OFFSETS ||
 			page == TS_PAGE_LTFT_TRIMS || page == TS_PAGE_SECOND_TABLES || page == TS_PAGE_LUA)) {
@@ -381,6 +383,10 @@ bool isTouchingArea(uint16_t offset, uint16_t count, int areaStart, int areaSize
  */
 void TunerStudio::handleWriteChunkCommand(TsChannelBase* tsChannel, uint16_t page, uint16_t offset, uint16_t count,
 		void *content) {
+	if (storageTuneSaveBusy()) {
+		tsChannel->writeCrcResponse(TS_RESPONSE_OVERRUN);
+		return;
+	}
 	tsState.writeChunkCommandCounter++;
 
 	efiPrintf("TS -> Page %d write chunk offset %d count %d (output_count=%d)",
@@ -404,6 +410,11 @@ void TunerStudio::handleWriteChunkCommand(TsChannelBase* tsChannel, uint16_t pag
 #if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
 	chibios_rt::MutexLocker lock(tuneSaveMutex);
 #endif
+	// A save may have reserved the tune after the check before taking the mutex.
+	if (storageTuneSaveBusy()) {
+		tsChannel->writeCrcResponse(TS_RESPONSE_OVERRUN);
+		return;
+	}
 	// Special case
 	if (page == TS_PAGE_SETTINGS) {
 		if (isLockedFromUser()) {
@@ -629,6 +640,7 @@ void TunerStudio::finishPendingBurn(TsChannelBase* tsChannel) {
 		return;
 	}
 
+	if (storageTuneSaveBusy()) return;
 	tsChannel->settingsBurnPending = false;
 #if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
 	chibios_rt::MutexLocker lock(tuneSaveMutex);
@@ -681,6 +693,10 @@ void TunerStudio::handlePendingBurnTimeout(TsChannelBase* tsChannel) {
  * 'Burn' command is a command to commit the changes
  */
 void TunerStudio::handleBurnCommand(TsChannelBase* tsChannel, uint16_t page) {
+	if (storageTuneSaveBusy()) {
+		tsChannel->writeCrcResponse(TS_RESPONSE_OVERRUN);
+		return;
+	}
 	if (page == TS_PAGE_SETTINGS) {
 		tsState.burnCommandCounter++;
 		// Page 0 fixes must wait until after the client's CRC check (see #9938).
@@ -720,12 +736,134 @@ void TunerStudio::handleBurnCommand(TsChannelBase* tsChannel, uint16_t page) {
 	}
 }
 
+static uint64_t readSaveBe(const uint8_t* data, size_t size) {
+	uint64_t result = 0;
+	for (size_t i = 0; i < size; i++) result = (result << 8) | data[i];
+	return result;
+}
+
+static void writeSaveBe(uint8_t* data, uint64_t value, size_t size) {
+	for (size_t i = size; i > 0; i--) {
+		data[i - 1] = value;
+		value >>= 8;
+	}
+}
+
+static void replyTuneSave(TsChannelBase* channel, const TuneSaveStatus& status) {
+	uint8_t reply[32]{};
+	reply[0] = 1;
+	reply[1] = static_cast<uint8_t>(status.record.state);
+	reply[2] = static_cast<uint8_t>(status.record.result);
+	reply[3] = status.record.refreshRequired ? 1 : 0;
+	writeSaveBe(reply + 4, status.bootId, 8);
+	writeSaveBe(reply + 12, status.record.requestId, 8);
+	writeSaveBe(reply + 20, status.record.generation, 4);
+	writeSaveBe(reply + 24, status.record.page, 4);
+	writeSaveBe(reply + 28, status.record.savedCrc, 4);
+	channel->sendResponse(TS_CRC, reply, sizeof(reply));
+}
+
+void TunerStudio::handleTrackedSaveCommand(TsChannelBase* channel, char command, const uint8_t* data, size_t size) {
+#if !(EFI_CONFIGURATION_STORAGE) && !EFI_UNIT_TEST
+	channel->writeCrcResponse(TS_RESPONSE_UNRECOGNIZED_COMMAND);
+	return;
+#else
+	const bool begin = command == TS_SAVE_BEGIN_V1;
+	if (size != (begin ? 28u : 16u)) {
+		channel->writeCrcResponse(TS_RESPONSE_UNDERRUN);
+		return;
+	}
+	const uint64_t boot = readSaveBe(data, 8);
+	const uint64_t request = readSaveBe(data + 8, 8);
+	if (!begin) {
+		replyTuneSave(channel, storageTuneSaveStatus(boot, request));
+		return;
+	}
+	const auto previous = static_cast<uint32_t>(readSaveBe(data + 16, 4));
+	const auto page = static_cast<uint32_t>(readSaveBe(data + 20, 4));
+	const auto expectedCrc = static_cast<uint32_t>(readSaveBe(data + 24, 4));
+	auto status = storageBeginTuneSave(boot, request, previous, page, expectedCrc);
+	if (!status.record.created) {
+		replyTuneSave(channel, status);
+		return;
+	}
+	const auto generation = status.record.generation;
+	auto reject = [&](TuneSaveResult reason) {
+		storageUpdateTuneSave(generation, TuneSaveState::Failed, reason, expectedCrc);
+		replyTuneSave(channel, storageTuneSaveStatus(boot, request));
+	};
+	if (page != TS_PAGE_SETTINGS && page != TS_PAGE_SECOND_TABLES && page != TS_PAGE_LUA) {
+		reject(TuneSaveResult::UnsupportedPage);
+		return;
+	}
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+	// Do not wait on a legacy flash job's mutex just to acknowledge a new save.
+	if (storageIsBusy()) {
+		reject(TuneSaveResult::Busy);
+		return;
+	}
+	chibios_rt::MutexLocker lock(tuneSaveMutex);
+#endif
+	if (channel->settingsBurnPending) {
+		reject(TuneSaveResult::Busy);
+		return;
+	}
+	const auto sizeOfPage = getTunerStudioPageSize(page);
+	const auto addr = getWorkingPageAddr(channel, page, 0, false);
+	if (!addr || !sizeOfPage) {
+		reject(TuneSaveResult::UnsupportedPage);
+		return;
+	}
+	if (crc32(addr, sizeOfPage) != expectedCrc) {
+		reject(TuneSaveResult::CrcMismatch);
+		return;
+	}
+	if (isLockedFromUser() || needToTriggerTsRefresh() ||
+		!(page == TS_PAGE_SETTINGS ? validateConfigOnStartUpOrBurn(true) : validateConfigForSave())) {
+		reject(TuneSaveResult::ValidationRejected);
+		return;
+	}
+#if !EFI_UNIT_TEST
+	if (page == TS_PAGE_SETTINGS && !hasFirmwareError() && hasRememberedConfiguration) {
+		onBurnRequest();
+		if (hasFirmwareError()) {
+			reject(TuneSaveResult::ValidationRejected);
+			return;
+		}
+	}
+#endif
+	const uint32_t savedCrc = crc32(addr, sizeOfPage);
+	storageUpdateTuneSave(generation, TuneSaveState::Queued, TuneSaveResult::None,
+		savedCrc, savedCrc != expectedCrc);
+#if EFI_UNIT_TEST
+	setNeedToWriteConfiguration();
+#else
+	StorageItemId id = page == TS_PAGE_SETTINGS ? EFI_SETTINGS_RECORD_ID :
+		(page == TS_PAGE_LUA ? EFI_LUA_PAGE_RECORD_ID : EFI_SECOND_TABLES_RECORD_ID);
+#if (EFI_STORAGE_INT_FLASH == TRUE) && (EFI_STORAGE_MFS != TRUE) && !EFI_SIMULATOR
+	// Every page shares the main erase sector on these boards.
+	id = EFI_SETTINGS_RECORD_ID;
+#endif
+	if (!storageIsIdAvailableForId(id)) {
+		reject(TuneSaveResult::NoStorage);
+		return;
+	}
+	if (!storageRequestTrackedTuneWrite(id)) {
+		reject(TuneSaveResult::QueueFull);
+		return;
+	}
+#endif
+	replyTuneSave(channel, storageTuneSaveStatus(boot, request));
+#endif
+}
+
 #if EFI_PROD_CODE || EFI_SIMULATOR || EFI_UNIT_TEST
 
 #if EFI_PROD_CODE || EFI_SIMULATOR
 static bool isKnownCommand(char command) {
 	return command == TS_HELLO_COMMAND || command == TS_READ_COMMAND || command == TS_READ32_COMMAND || command == TS_OUTPUT_COMMAND
 			|| command == TS_OUTPUT_ALL_COMMAND || command == TS_BURN_COMMAND
+			|| command == TS_SAVE_BEGIN_V1 || command == TS_SAVE_STATUS_V1
 			|| command == TS_CHUNK_WRITE_COMMAND || command == TS_EXECUTE
 			|| command == TS_IO_TEST_COMMAND
 #if EFI_SIMULATOR
@@ -1025,7 +1163,7 @@ extern CommandHandler console_line_callback;
 // see also printVersionForConsole
 static void handleGetVersion(TsChannelBase* tsChannel) {
 	char versionBuffer[32];
-	chsnprintf(versionBuffer, sizeof(versionBuffer), "%s v%d@%u", FRONTEND_TITLE_BAR_NAME, getRusEfiVersion(), SIGNATURE_HASH);
+	chsnprintf(versionBuffer, sizeof(versionBuffer), "%s v%d@%u", FRONTEND_TITLE_BAR_NAME, getRusEfiVersion(), static_cast<uint32_t>(SIGNATURE_HASH));
 	tsChannel->sendResponse(TS_CRC, (const uint8_t *) versionBuffer, strlen(versionBuffer) + 1);
 }
 
@@ -1060,6 +1198,17 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, char *data, int inco
 
 	char command = data[0];
 	data++;
+	if (command == TS_SAVE_BEGIN_V1 || command == TS_SAVE_STATUS_V1) {
+		handleTrackedSaveCommand(tsChannel, command, reinterpret_cast<const uint8_t*>(data), incomingPacketSize - 1);
+		return true;
+	}
+	if (storageTuneSaveBusy() && shouldRejectTsCommandDuringSettingsFlash(command, UINT32_MAX)) {
+		// RAM reads are checked with their decoded page below.
+		if (command != TS_READ_COMMAND && command != TS_READ32_COMMAND) {
+			tsChannel->writeCrcResponse(TS_RESPONSE_OVERRUN);
+			return true;
+		}
+	}
 
 	// Use memcpy to safely read potentially unaligned data from the receive buffer.
 	// The scratchBuffer is only byte-aligned, and after data++ the pointer is
@@ -1078,11 +1227,12 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, char *data, int inco
 		}
 	}
 
-#if defined(EFI_FLASH_SERVICE) || EFI_UNIT_TEST
 #if EFI_UNIT_TEST
 	const bool flashBusy = settingsFlashBusyForUnitTest;
-#else
+#elif defined(EFI_FLASH_SERVICE)
 	const bool flashBusy = boardSettingsFlashBusy();
+#else
+	const bool flashBusy = false;
 #endif
 	uint32_t readPage = UINT32_MAX;
 	if (command == TS_READ_COMMAND && incomingPacketSize >= 7) {
@@ -1095,11 +1245,10 @@ int TunerStudio::handleCrcCommand(TsChannelBase* tsChannel, char *data, int inco
 
 	// Only known RAM-backed calibration reads and live telemetry may proceed.
 	// Storage reads and mutations must not wait on the flash worker's mutex.
-	if (flashBusy && shouldRejectTsCommandDuringSettingsFlash(command, readPage)) {
+	if ((flashBusy || storageTuneSaveBusy()) && shouldRejectTsCommandDuringSettingsFlash(command, readPage)) {
 		tsChannel->writeCrcResponse(TS_RESPONSE_OVERRUN);
 		return true;
 	}
-#endif
 
 	// only few commands have page argument, default page is 0
 	uint16_t page = 0;

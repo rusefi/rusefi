@@ -26,6 +26,7 @@ import com.rusefi.ui.basic.LoadTuneHelper;
 import javax.swing.*;
 import java.awt.*;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -1518,6 +1519,97 @@ class TuningToolbarPersistenceDefectTest {
         }
     }
 
+    @Test
+    void trackedSaveWaitsForStorageAndKeepsEditsMadeWhileSaving() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        AtomicBoolean succeeded = new AtomicBoolean();
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                Fixture current = fixture[0];
+                enableTrackedSave(current);
+                current.editToB();
+                current.protocol.onSavePoll = () -> {
+                    assertTrue(current.toolbar.isBurnInProgress());
+                    assertArrayEquals(current.a, current.toolbar.getBaselineImage().getContent());
+                    current.session.set(ConfigurationImageTestHelper.newLittleEndian(current.c));
+                    current.calibration.update((String) null, current.ini, current.session.get());
+                    current.toolbar.onEdit(ConfigurationImageTestHelper.newLittleEndian(current.b));
+                };
+                current.toolbar.burnToEcuAndThen(current.calibration, () -> succeeded.set(true));
+            });
+            runOnEdt(() -> { });
+            assertArrayEquals(fixture[0].b, fixture[0].protocol.flash);
+            assertArrayEquals(fixture[0].b, fixture[0].toolbar.getBaselineImage().getContent());
+            assertArrayEquals(fixture[0].c, fixture[0].session.get().getContent());
+            assertEquals(1, fixture[0].protocol.burnCount);
+            assertFalse(succeeded.get());
+        } finally {
+            if (fixture[0] != null) runOnEdt(fixture[0]::close);
+        }
+    }
+
+    @Test
+    void trackedSaveFailureKeepsTheBurnedBaseline() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        List<String> errors = new ArrayList<>();
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                Fixture current = fixture[0];
+                enableTrackedSave(current);
+                current.protocol.trackedFailure = true;
+                current.toolbar.setErrorHandler(errors::add);
+                current.editToB();
+                current.toolbar.burnToEcuAndThen(current.calibration, null);
+            });
+            runOnEdt(() -> { });
+            assertArrayEquals(fixture[0].a, fixture[0].toolbar.getBaselineImage().getContent());
+            assertArrayEquals(fixture[0].a, fixture[0].protocol.flash);
+            assertEquals(1, errors.size());
+            assertTrue(errors.get(0).contains("storage write failed"), errors.toString());
+            assertFalse(fixture[0].protocol.stream.isClosed());
+        } finally {
+            if (fixture[0] != null) runOnEdt(fixture[0]::close);
+        }
+    }
+
+    @Test
+    void trackedSaveRefreshesFirmwareCorrectionsBeforeAdoptingTheBaseline() throws Exception {
+        Fixture[] fixture = new Fixture[1];
+        List<String> errors = new ArrayList<>();
+        try {
+            runOnEdt(() -> {
+                fixture[0] = new Fixture();
+                Fixture current = fixture[0];
+                enableTrackedSave(current);
+                current.toolbar.setErrorHandler(errors::add);
+                current.editToB();
+                current.protocol.onSavePoll = () -> {
+                    current.protocol.ram[4] = 55;
+                    current.protocol.correctedSave = true;
+                };
+                current.toolbar.burnToEcuAndThen(current.calibration, null);
+            });
+            runOnEdt(() -> { });
+            assertArrayEquals(fixture[0].c, fixture[0].protocol.flash);
+            assertArrayEquals(fixture[0].c, fixture[0].toolbar.getBaselineImage().getContent());
+            assertArrayEquals(fixture[0].c, fixture[0].session.get().getContent());
+            assertEquals(1, errors.size());
+            assertTrue(errors.get(0).contains("saved corrected settings"), errors.toString());
+        } finally {
+            if (fixture[0] != null) runOnEdt(fixture[0]::close);
+        }
+    }
+
+    private static void enableTrackedSave(Fixture fixture) {
+        com.opensr5.ini.IniFileMetaInfo meta = org.mockito.Mockito.mock(com.opensr5.ini.IniFileMetaInfo.class);
+        when(fixture.ini.getMetaInfo()).thenReturn(meta);
+        when(meta.getnPages()).thenReturn(1);
+        when(meta.getPageSize(0)).thenReturn(8);
+        fixture.protocol.trackedSave = true;
+    }
+
     /** [tag:undo_boundary] Quick one-shot table operations, each ended as TuningPane does, undo one by one. */
     @Test
     void editsEndedByUndoBoundariesUndoOneByOne() throws Exception {
@@ -2119,6 +2211,10 @@ class TuningToolbarPersistenceDefectTest {
         private Runnable onLuaRead = () -> {};
         private int writeCount;
         private int burnCount;
+        private boolean trackedSave, trackedFailure, correctedSave;
+        private long saveRequest;
+        private int saveGeneration, savePage, saveState, savePolls;
+        private Runnable onSavePoll = () -> { };
 
         private FakeProtocol(LinkManager linkManager, byte[] initial) {
             this(linkManager, new FakeStream(), initial);
@@ -2137,6 +2233,28 @@ class TuningToolbarPersistenceDefectTest {
 
         @Override
         public byte[] executeCommand(char opcode, byte[] packet, String description, int timeoutMs) {
+            if (opcode == com.rusefi.binaryprotocol.TrackedSaveClient.STATUS) {
+                if (!trackedSave) return new byte[]{(byte) Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND};
+                if (ByteBuffer.wrap(packet).getLong(8) != 0) {
+                    onSavePoll.run();
+                    if (++savePolls >= 2) {
+                        saveState = trackedFailure ? 4 : 3;
+                        if (!trackedFailure) flash = ram.clone();
+                    } else {
+                        saveState = 2;
+                    }
+                }
+                return saveReply();
+            }
+            if (opcode == com.rusefi.binaryprotocol.TrackedSaveClient.BEGIN) {
+                ByteBuffer request = ByteBuffer.wrap(packet).order(ByteOrder.BIG_ENDIAN);
+                saveRequest = request.getLong(8);
+                saveGeneration++;
+                savePage = request.getInt(20);
+                saveState = 1;
+                burnCount++;
+                return saveReply();
+            }
             if (opcode == (char) Integration.TS_CHUNK_WRITE_COMMAND) {
                 if (failWrite) {
                     stream.close();
@@ -2172,8 +2290,17 @@ class TuningToolbarPersistenceDefectTest {
             return new byte[]{(byte) Integration.TS_RESPONSE_OK};
         }
 
+        private byte[] saveReply() {
+            int crc = com.rusefi.binaryprotocol.TrackedSaveClient.crc(ram);
+            return ByteBuffer.allocate(33).order(ByteOrder.BIG_ENDIAN)
+                .put((byte) 0).put((byte) 1).put((byte) saveState).put((byte) (saveState == 4 ? 7 : 0))
+                .put((byte) (correctedSave ? 1 : 0)).putLong(123).putLong(saveRequest)
+                .putInt(saveGeneration).putInt(savePage).putInt(crc).array();
+        }
+
         @Override
         public byte[] readFromPage(int page, int offset, int size) {
+            if (page == 0 && trackedSave) return java.util.Arrays.copyOfRange(ram, offset, offset + size);
             if (page == LUA_PAGE) {
                 onLuaRead.run();
                 return java.util.Arrays.copyOfRange(luaRam, offset, offset + size);

@@ -105,6 +105,66 @@ Reboot coordination: `storageIsBusy()` reports queued-or-in-flight work
 write plus MFS worst-case garbage collection. Builds without any storage get
 link-time stubs so reboot paths still work.
 
+## Tracked tune saves
+
+`SAVE_BEGIN_V1` (`s`) and `SAVE_STATUS_V1` (`v`) are optional CRC-framed
+binary commands. Legacy `B` and its subsequent settings-CRC handshake retain
+their existing behavior. A legacy Burn ACK and RAM CRC do not confirm storage
+completion. Builds without configuration storage reject the extension with
+`TS_RESPONSE_UNRECOGNIZED_COMMAND`.
+
+All integers below are unsigned and explicitly big-endian, independent of the
+controller ABI. Offsets exclude the command byte or response status byte.
+
+| Request | Fields in wire order |
+|---|---|
+| `SAVE_BEGIN_V1`, 28 bytes | boot token u64, request ID u64, expected previous generation u32, TS page ID u32, expected whole-page RAM CRC32 u32 |
+| `SAVE_STATUS_V1`, 16 bytes | boot token/discovery nonce u64, request ID u64 |
+
+A successful response starts with `TS_RESPONSE_OK` and has a 32-byte body:
+version u8 (`1`), state u8, result u8, flags u8, boot token u64, request ID u64,
+generation u32, page ID u32, saved-page CRC32 u32. Flag bit 0 requires a refresh
+because validation corrected the tune; other flag bits are reserved.
+
+States are unknown=0, queued=1, writing=2, saved=3, failed=4, cancelled=5.
+Result values are defined by `TuneSaveResult` in `tracked_save.h`. Queued with
+`Deferred` means the engine/board write gate postpones the write. A timeout in
+the client does not cancel queued or executing work.
+
+Discovery uses request ID zero and a fresh nonzero nonce. The first discovery
+seeds a boot-session token in RAM; subsequent discoveries return that immutable
+token and the latest generation. A fresh nonce on reconnect detects a reset
+without requiring board-specific RTC, RNG or backup registers. Queries for a
+nonzero request never initialize a missing boot session. Tokens identify
+operations; they provide no authentication.
+
+Acceptance reserves the operation before replying and blocks conflicting TS
+mutations through queued and writing states. BEGIN checks the RAM CRC before
+validation, applies main-page settings, captures the validated page CRC and
+queues the storage job without the legacy two-second CRC wait. RAM-backed
+reads, telemetry, text and save-status requests remain available. The worker
+rechecks the accepted tune before writing; intervening internal changes cancel
+it. It reports saved only after the write returns success. Each tracked job has
+one attempt; a failure is terminal, whereas engine-running deferral remains queued.
+Legacy tune writes defer behind a tracked operation.
+
+The manager retains the latest eight results. Repeating an identical BEGIN
+returns its existing result without validating or writing again. Different
+arguments with the same request ID are rejected. The expected previous
+generation also rejects retries whose detailed record was evicted, so stale
+requests cannot silently start another flash write. Generations do not wrap.
+Unknown/evicted requests and changed boot tokens cannot establish persistence.
+
+`TrackedSaveClient` is owned by `LinkManager`, so pending operation identity
+survives connection replacement. Only an explicit unrecognized-command reply
+enables legacy fallback. Supporting local connections poll at 250 ms intervals
+for up to 60 seconds, service telemetry/text on the communication thread, and
+hold subsequent mutations until the result is known. Reconnect recovery queries
+the original request and never replays BEGIN. The UI advances only the submitted
+revision's burned baseline after success; newer edits remain dirty. Corrected
+pages are reloaded and checked against the saved CRC before being adopted.
+Remote-support operators retain the legacy command path.
+
 ## Settings write and read (`flash_main.cpp`)
 
 `writeToFlashNowImpl()` (executed on the manager thread):

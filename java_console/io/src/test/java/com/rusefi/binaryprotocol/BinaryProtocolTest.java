@@ -544,6 +544,41 @@ public class BinaryProtocolTest {
     }
 
     @Test
+    public void burnWaitsForPersistenceCompletion() {
+        try (TestStream stream = new TestStream()) {
+            BinaryProtocol protocol = createProtocol(stream);
+            IniFileModel ini = mock(IniFileModel.class);
+            IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+            doReturn(meta).when(ini).getMetaInfo();
+            doReturn(1).when(meta).getnPages();
+            doReturn(4).when(meta).getPageSize(0);
+            protocol.setIniFileForUnitTest(ini);
+            protocol.setConfigurationImage(new com.opensr5.ConfigurationImage(4, ByteOrder.LITTLE_ENDIAN));
+            List<Character> commands = new ArrayList<>();
+            long[] request = {0};
+            int[] polls = {0};
+            doAnswer(invocation -> {
+                char command = invocation.getArgument(0);
+                commands.add(command);
+                ByteBuffer payload = ByteBuffer.wrap(invocation.getArgument(1)).order(ByteOrder.BIG_ENDIAN);
+                if (command == TrackedSaveClient.BEGIN) {
+                    request[0] = payload.getLong(8);
+                } else if (request[0] != 0) {
+                    polls[0]++;
+                }
+                return TrackedSaveClientTest.reply(123, request[0], request[0] == 0 ? 0 : 1, 0,
+                    TrackedSaveClient.crc(new byte[4]), request[0] == 0 ? 0
+                        : polls[0] < 2 ? TrackedSaveClient.QUEUED : TrackedSaveClient.SAVED, 0, false);
+            }).when(protocol).executeCommand(anyChar(), any(), anyString());
+
+            assertTrue(protocol.burnPage(0));
+            assertEquals(java.util.Arrays.asList(TrackedSaveClient.STATUS, TrackedSaveClient.BEGIN,
+                TrackedSaveClient.STATUS, TrackedSaveClient.STATUS), commands);
+            assertEquals(2, polls[0], "An acceptance ACK must not be reported as persistence completion");
+        }
+    }
+
+    @Test
     public void issue10170EmptyDemandStillReadsTheWholeBlock() throws ReflectiveOperationException {
         TestStream stream = new TestStream();
         BinaryProtocol protocol = createProtocol(stream);

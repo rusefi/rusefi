@@ -28,6 +28,9 @@
 
 ! 0x42 burnCommand
 #define TS_BURN_COMMAND 'B'
+! Optional tracked-save extension, explicit big-endian arguments, see docs/AI/configuration_storage.md
+#define TS_SAVE_BEGIN_V1 's'
+#define TS_SAVE_STATUS_V1 'v'
 ! 0x5A custom rusEFI command
 #define TS_IO_TEST_COMMAND 'Z'
 

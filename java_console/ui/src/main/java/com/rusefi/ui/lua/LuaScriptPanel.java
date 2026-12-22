@@ -108,6 +108,8 @@ public class LuaScriptPanel {
                     return;
                 }
                 try {
+                    bp.setSaveProgressListener(message -> MessagesCentral.getInstance().postMessage(
+                        LuaScriptPanel.class, message));
                     StringIniField field = getLuaScriptField(bp);
                     if (field == null) {
                         throw new IllegalStateException("The ECU's INI does not define a Lua page.");
@@ -125,7 +127,11 @@ public class LuaScriptPanel {
                     }
                 } catch (RuntimeException ex) {
                     MessagesCentral.getInstance().postMessage(LuaScriptPanel.class,
-                        "Failed to burn Lua: " + ex.getMessage());
+                        ex instanceof com.rusefi.binaryprotocol.TrackedSaveClient.UnconfirmedSaveException
+                            || ex instanceof BinaryProtocol.SavedTuneChangedException
+                            ? ex.getMessage() : "Failed to burn Lua: " + ex.getMessage());
+                } finally {
+                    bp.setSaveProgressListener(null);
                 }
             });
         });

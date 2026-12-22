@@ -46,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.BitSet;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
@@ -95,6 +96,124 @@ public class BinaryProtocol {
     private final Integer blockingFactorOverride;
     private final LongSupplier currentTimeMillis;
     private boolean mainPageBurnPending;
+    private DataListener saveTextListener;
+    private TrackedSaveClient fallbackSaveClient;
+    private final Map<Integer, SecondaryWrites> secondaryWrites = new java.util.HashMap<>();
+    private volatile String saveProgress;
+    private volatile java.util.function.Consumer<String> saveProgressListener = message -> { };
+
+    public String getSaveProgress() { return saveProgress; }
+
+    public void setSaveProgressListener(java.util.function.Consumer<String> listener) {
+        saveProgressListener = listener == null ? message -> { } : listener;
+    }
+
+    private TrackedSaveClient saveClient() {
+        TrackedSaveClient client = linkManager.getTrackedSaveClient();
+        if (client != null) return client;
+        if (fallbackSaveClient == null) fallbackSaveClient = new TrackedSaveClient();
+        return fallbackSaveClient;
+    }
+
+    private static class SecondaryWrites {
+        final byte[] bytes;
+        final BitSet written = new BitSet();
+        SecondaryWrites(int size) { bytes = new byte[size]; }
+    }
+
+    public static class SavedTuneChangedException extends IllegalStateException {
+        public final int page;
+        public final ConfigurationImage image;
+        SavedTuneChangedException(int page, ConfigurationImage image) {
+            super("The ECU saved corrected settings. Review the refreshed tune before saving further changes.");
+            this.page = page;
+            this.image = image;
+        }
+    }
+
+    private TrackedSaveClient.Transport saveTransport;
+
+    private TrackedSaveClient.Transport saveTransport() {
+        if (saveTransport == null) saveTransport = createSaveTransport();
+        return saveTransport;
+    }
+
+    private TrackedSaveClient.Transport createSaveTransport() {
+        return new TrackedSaveClient.Transport() {
+            @Override public byte[] exchange(char command, byte[] payload) {
+                return executeCommand(command, payload, "tracked save");
+            }
+            @Override public byte[] page(int page) { return expectedSavePage(page); }
+            @Override public long nowMillis() { return currentTimeMillis.getAsLong(); }
+            @Override public boolean isClosed() { return stream.isClosed(); }
+            @Override public void idle() {
+                if (saveTextListener != null && linkManager.getNeedPullData() && !stream.isClosed()) {
+                    // Stay on the communication thread: ordinary mutations remain queued while
+                    // telemetry and text are explicitly serviced between save-status queries.
+                    isGoodOutputChannels = requestOutputChannels(currentOutputDemand());
+                    pollPendingText(saveTextListener, System.nanoTime());
+                }
+                try {
+                    TimeUnit.MILLISECONDS.sleep(250);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new TrackedSaveClient.UnconfirmedSaveException("Save interrupted; completion unconfirmed.");
+                }
+            }
+            @Override public void progress(String message) {
+                if (!Objects.equals(saveProgress, message)) {
+                    saveProgress = message;
+                    saveProgressListener.accept(message);
+                }
+            }
+            @Override public void completed(TrackedSaveClient.Status status) {
+                if (status.page == 0) mainPageBurnPending = false;
+                secondaryWrites.remove(status.page);
+                refreshSavedTune(status);
+            }
+        };
+    }
+
+    /** Local connections use confirmed saves when supported; remote operators retain legacy Burn. */
+    public TrackedSaveClient.Status tryTrackedSave(int page) {
+        if (iniFile == null || linkManager.isRemoteSupportOperator()) return null;
+        return saveClient().save(saveTransport(), page);
+    }
+
+    private void refreshSavedTune(TrackedSaveClient.Status result) {
+        if (result == null || !result.refreshRequired) return;
+        byte[] bytes = readFromPage(result.page, 0, savePageSize(result.page));
+        if (bytes == null || TrackedSaveClient.crc(bytes) != result.crc) {
+            throw new TrackedSaveClient.UnconfirmedSaveException("Saved corrected tune could not be refreshed. Reload from the ECU.");
+        }
+        ConfigurationImage image = new ConfigurationImage(bytes.length, getWireByteOrder());
+        System.arraycopy(bytes, 0, image.getContent(), 0, bytes.length);
+        if (result.page == 0) state.setConfigurationImage(image);
+        throw new SavedTuneChangedException(result.page, image);
+    }
+
+    private int savePageSize(int page) {
+        if (iniFile.getMetaInfo() == null) throw new IllegalStateException("Missing tune page metadata");
+        for (int i = 0; i < iniFile.getMetaInfo().getnPages(); i++) {
+            if (iniFile.getMetaInfo().getPageIdentifier(i) == page) return iniFile.getMetaInfo().getPageSize(i);
+        }
+        throw new IllegalArgumentException("Unknown tune page " + page);
+    }
+
+    private byte[] expectedSavePage(int page) {
+        ConfigurationImage main = page == 0 ? getControllerConfiguration() : null;
+        if (main != null && main.getSize() == savePageSize(page)) return main.getContent();
+        byte[] bytes = readFromPage(page, 0, savePageSize(page));
+        SecondaryWrites writes = secondaryWrites.get(page);
+        if (bytes != null && writes != null) {
+            for (int bit = writes.written.nextSetBit(0); bit >= 0; bit = writes.written.nextSetBit(bit + 1)) {
+                if (bytes[bit] != writes.bytes[bit]) {
+                    throw new IllegalStateException("ECU RAM changed after upload. Reload before saving page " + page);
+                }
+            }
+        }
+        return bytes;
+    }
     private static final int SCATTER_PAGE = 0x0100;
     private static final int MAX_FRESH_SCATTER_PROBES = 3;
     private Boolean scatterSupported;
@@ -479,6 +598,7 @@ public class BinaryProtocol {
     }
 
     Thread startPullThread(final DataListener textListener) {
+        saveTextListener = textListener;
         if (!linkManager.COMMUNICATION_QUEUE.isEmpty()) {
             log.info("Current queue size: " + linkManager.COMMUNICATION_QUEUE.size());
         }
@@ -1035,6 +1155,9 @@ public class BinaryProtocol {
     }
 
     private byte[] exchangeCommand(char opcode, byte[] packet, String msg, int timeoutMs) {
+        if (!isReadOnlyOpcode(opcode) && opcode != TrackedSaveClient.BEGIN && saveClient().hasPending()) {
+            refreshSavedTune(saveClient().beforeMutation(saveTransport()));
+        }
         byte[] response = doExecute(opcode, packet, msg, stream, timeoutMs);
         if (response != null) {
             // A completed round trip keeps the watchdog from restarting a healthy link
@@ -1152,7 +1275,7 @@ public class BinaryProtocol {
      * opcodes require an explicit owner authorization while a lease is active.
      */
     public static boolean isReadOnlyOpcode(char opcode) {
-        return opcode == Integration.TS_HELLO_COMMAND
+        return opcode == TrackedSaveClient.STATUS || opcode == Integration.TS_HELLO_COMMAND
             || opcode == Integration.TS_GET_FIRMWARE_VERSION
             || opcode == Integration.TS_CRC_CHECK_COMMAND
             || opcode == Integration.TS_CRC32_CHECK_COMMAND
@@ -1250,6 +1373,18 @@ public class BinaryProtocol {
                 // The separately cached loaded baseline remains unchanged.
                 state.recordPage0Write(content, contentOffset, ecuOffset, size);
                 mainPageBurnPending = true;
+            } else if (iniFile != null) {
+                // Some legacy/test INIs omit page metadata. They cannot use tracked saves.
+                if (iniFile.getMetaInfo() != null) {
+                    for (int i = 0; i < iniFile.getMetaInfo().getnPages(); i++) {
+                        if (iniFile.getMetaInfo().getPageIdentifier(i) != page) continue;
+                        int pageSize = iniFile.getMetaInfo().getPageSize(i);
+                        SecondaryWrites writes = secondaryWrites.computeIfAbsent(page, key -> new SecondaryWrites(pageSize));
+                        System.arraycopy(content, contentOffset, writes.bytes, ecuOffset, size);
+                        writes.written.set(ecuOffset, ecuOffset + size);
+                        break;
+                    }
+                }
             }
             return;
         }
@@ -1715,7 +1850,7 @@ public class BinaryProtocol {
         reassemblyBuffer[0] = Integration.TS_RESPONSE_OK;
         BitSet validBytes = new BitSet(ochBlockSize);
 
-        boolean readPacked = batch == null && readScatter(plan, reassemblyBuffer, validBytes);
+        boolean readPacked = batch == null && !saveClient().isWaiting() && readScatter(plan, reassemblyBuffer, validBytes);
         if (readPacked) {
             markOutputPollPacked();
         }

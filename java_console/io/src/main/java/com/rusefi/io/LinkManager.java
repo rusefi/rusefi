@@ -7,6 +7,7 @@ import com.rusefi.Callable;
 import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.BinaryProtocolState;
+import com.rusefi.binaryprotocol.TrackedSaveClient;
 import com.rusefi.binaryprotocol.RemoteSupportOutputBatch;
 import com.rusefi.config.generated.Integration;
 import com.rusefi.core.EngineState;
@@ -73,6 +74,10 @@ public class LinkManager implements Closeable {
 
     public static final String LOG_VIEWER = "log viewer";
     private final CommandQueue commandQueue;
+    // Survives BinaryProtocol replacement so a lost save ACK can be queried after reconnect.
+    private final TrackedSaveClient trackedSaveClient = new TrackedSaveClient();
+
+    public TrackedSaveClient getTrackedSaveClient() { return trackedSaveClient; }
     private final OwnerMutationGate ownerMutationGate = new OwnerMutationGate();
     private volatile BooleanSupplier remoteTuningAllowed;
     private BooleanSupplier remoteOutputBatchSupported;

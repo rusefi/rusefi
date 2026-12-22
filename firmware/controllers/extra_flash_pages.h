@@ -76,7 +76,7 @@ void loadExtraPage(StorageItemId id);
  * To add a new extra page: add one storageWrite() call in extra_flash_pages.cpp.
  * flash_main.cpp never needs to change.
  */
-void burnExtraFlashPages();
+bool burnExtraFlashPages();
 
 /**
  * Burn a single extra page by storage record ID.
@@ -85,11 +85,12 @@ void burnExtraFlashPages();
  * (TunerStudio burn handler, storage thread) don't need to know about
  * storage backend details.
  *
- * On INT_FLASH boards: triggers a full config burn (writeToFlashNow), which
+ * Called by the storage worker. Returns the completed write's result.
+ * On INT_FLASH boards: performs a full config burn (writeToFlashNowImpl), which
  * erases the shared sector and piggybacks all extra pages via burnExtraFlashPages().
  * On MFS/SD boards: prepares and writes the page directly to all backends.
  */
-void burnExtraFlashPage(StorageItemId id);
+bool burnExtraFlashPage(StorageItemId id);
 
 /**
  * TunerStudio page interface — returns the raw page data pointer and size
