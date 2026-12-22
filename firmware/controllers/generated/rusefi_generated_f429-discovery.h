@@ -1698,7 +1698,7 @@
 #define show_default_engine_type false
 #define show_tcu_gauges false
 #define show_vvt_output_pin true
-#define SIGNATURE_HASH 3977962149
+#define SIGNATURE_HASH 1613831255
 #define SIMULATOR_TUNE_BIN_FILE_NAME "generated/simulator_tune_image.bin"
 #define SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX "generated/simulator_tune_image"
 #define SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX ".bin"
@@ -2099,6 +2099,10 @@
 #define TS_RESPONSE_OVERRUN 0x81
 #define TS_RESPONSE_UNDERRUN 0x80
 #define TS_RESPONSE_UNRECOGNIZED_COMMAND 0x83
+#define TS_SAVE_BEGIN_V1 's'
+#define TS_SAVE_BEGIN_V1_char s
+#define TS_SAVE_STATUS_V1 'v'
+#define TS_SAVE_STATUS_V1_char v
 #define TS_SCATTER_OFFSETS_COUNT 128
 #define TS_SET_LOGGER_SWITCH 'l'
 #define TS_SET_LOGGER_SWITCH_char l
@@ -2369,7 +2373,7 @@
 #define ts_show_wbo_canbus_set_index true
 #define ts_show_wbo_canbus_set_type false
 #define ts_show_wot_enrichment true
-#define TS_SIGNATURE "rusEFI master.2026.12.22.f429-discovery.3977962149"
+#define TS_SIGNATURE "rusEFI master.2026.12.22.f429-discovery.1613831255"
 #define TS_SIMULATE_CAN '>'
 #define TS_SIMULATE_CAN_char >
 #define TS_TEST_COMMAND 't'
