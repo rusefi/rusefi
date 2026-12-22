@@ -2368,7 +2368,7 @@
 #define ts_show_wbo_canbus_set_index true
 #define ts_show_wbo_canbus_set_type false
 #define ts_show_wot_enrichment true
-#define TS_SIGNATURE "rusEFI master.2026.12.21.hellenNA8_96.2169540835"
+#define TS_SIGNATURE "rusEFI master.2026.12.22.hellenNA8_96.2169540835"
 #define TS_SIMULATE_CAN '>'
 #define TS_SIMULATE_CAN_char >
 #define TS_TEST_COMMAND 't'
