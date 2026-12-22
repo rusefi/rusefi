@@ -523,19 +523,51 @@ public class Autoupdate {
 
     private static File getInstalledConsoleJar() {
         String jarPath = getCurrentJarPath();
-        File consoleDirectory = jarPath == null ? new File(new File(".."), "console") : new File(jarPath).getParentFile();
-        return new File(consoleDirectory, "rusefi_console.jar");
+        if (jarPath == null) {
+            return new File(new File(new File(".."), "console"), "rusefi_console.jar");
+        }
+        File runningJar = new File(jarPath);
+        // finalizePendingUpdate() installs the staged JAR under this name
+        return runningJar.getName().equals(PENDING_CONSOLE_JAR)
+            ? new File(runningJar.getParentFile(), "rusefi_console.jar") : runningJar;
     }
 
     /**
      * Shared by the availability check and the download, so both agree on whether there is work to do.
      *
-     * @param installedConsoleJar not consulted yet: a downloaded bundle counts as installed even when
-     *                            its console JAR never replaced this one (#10892)
+     * A downloaded bundle is not necessarily an installed one: replacing the console JAR can fail after
+     * the download. The bundle's JAR must also be installed, or staged and waiting for a restart;
+     * otherwise the update stays available so that it can be retried (#10892).
      */
     static boolean isBundleUpToDate(String localZipFileName, long serverSize, long serverLastModified,
                                     File installedConsoleJar) {
-        return AutoupdateUtil.hasExistingFile(localZipFileName, serverSize, serverLastModified);
+        return AutoupdateUtil.hasExistingFile(localZipFileName, serverSize, serverLastModified)
+            && isConsoleJarInstalledOrStaged(localZipFileName, installedConsoleJar);
+    }
+
+    private static boolean isConsoleJarInstalledOrStaged(String localZipFileName, File installedConsoleJar) {
+        if (!installedConsoleJar.isFile()) {
+            // Running from an IDE class directory: there is no installed console to compare.
+            return true;
+        }
+        try (ZipFile bundle = new ZipFile(localZipFileName)) {
+            // Not consoleJarZipEntry: that name is derived from the running JAR, which can be PENDING_CONSOLE_JAR.
+            String entryName = "console/" + installedConsoleJar.getName();
+            ZipEntry bundledJar = bundle.getEntry(entryName);
+            if (bundledJar == null) {
+                log.info("isBundleUpToDate: no " + entryName + " in " + localZipFileName);
+                return true;
+            }
+            File stagedJar = new File(installedConsoleJar.getParentFile(), PENDING_CONSOLE_JAR);
+            if (FileUtil.contentsEqual(bundle, bundledJar, installedConsoleJar)
+                || FileUtil.contentsEqual(bundle, bundledJar, stagedJar)) {
+                return true;
+            }
+            log.info("isBundleUpToDate: " + installedConsoleJar + " differs from the downloaded bundle, update is needed");
+        } catch (IOException e) {
+            log.error("isBundleUpToDate: cannot compare the installed console with the bundle: " + e);
+        }
+        return false;
     }
 
     private static boolean isNewerAvailable(BundleInfo bundleInfo) throws IOException {

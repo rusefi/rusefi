@@ -55,7 +55,7 @@ public class FileUtil {
         log.info("Unzip " + zipFileName + " to " + destDir + " worked!");
     }
 
-    private static boolean contentsEqual(ZipFile zipFile, ZipEntry zipEntry, File existingFile) throws IOException {
+    public static boolean contentsEqual(ZipFile zipFile, ZipEntry zipEntry, File existingFile) throws IOException {
         if (!existingFile.isFile()) {
             return false;
         }

@@ -97,15 +97,33 @@ class AutoupdateOutcomeTest {
 
     /** The bundle was downloaded, but its console JAR did not replace the installed one. */
     @Test
-    void issue10892StaleConsoleJarIsReportedUpToDate(@TempDir Path directory) throws IOException {
+    void issue10892StaleConsoleJarKeepsUpdateAvailable(@TempDir Path directory) throws IOException {
         Path fresh = directory.resolve("fresh.jar");
         Path installed = directory.resolve("rusefi_console.jar");
         writeConsoleJar(fresh, new byte[] {1, 2, 3});
         writeConsoleJar(installed, new byte[] {4, 5, 6});
         File bundle = writeBundle(directory, fresh);
 
-        // TODO #10892: current bad behavior, should be false so that the update can be retried
+        assertFalse(Autoupdate.isBundleUpToDate(bundle.getPath(), bundle.length(), bundle.lastModified(),
+            installed.toFile()), "the update can be retried");
+
+        // A staged JAR needs a restart, not another download.
+        Files.copy(fresh, directory.resolve(Autoupdate.PENDING_CONSOLE_JAR));
         assertTrue(Autoupdate.isBundleUpToDate(bundle.getPath(), bundle.length(), bundle.lastModified(),
+            installed.toFile()));
+    }
+
+    @Test
+    void bundleCheckWithoutAnythingToCompare(@TempDir Path directory) throws IOException {
+        Path installed = directory.resolve("rusefi_console.jar");
+        writeConsoleJar(installed, new byte[] {1, 2, 3});
+        File bundle = writeBundle(directory, installed);
+        assertTrue(Autoupdate.isBundleUpToDate(bundle.getPath(), bundle.length(), bundle.lastModified(),
+            directory.resolve("missing.jar").toFile()), "running from an IDE");
+
+        // A damaged download must be fetched again.
+        Files.write(bundle.toPath(), new byte[] {1, 2, 3});
+        assertFalse(Autoupdate.isBundleUpToDate(bundle.getPath(), bundle.length(), bundle.lastModified(),
             installed.toFile()));
     }
 
