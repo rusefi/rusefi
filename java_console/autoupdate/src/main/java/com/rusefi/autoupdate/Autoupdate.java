@@ -30,6 +30,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -37,6 +38,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.InvalidPathException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Locale;
@@ -46,6 +48,11 @@ import java.util.UUID;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.jar.Attributes;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
@@ -295,16 +302,15 @@ public class Autoupdate {
             downloadedAutoupdateFile = Optional.empty();
         } else {
             downloadedAutoupdateFile = downloadFreshZipFile(firstArgument, bundleInfo);
-            downloadedAutoupdateFile.ifPresent(downloadedFile -> ObsoleteFilesArchiver.INSTANCE.archiveObsoleteFiles());
         }
 
-        // Let's try to get console .exe-file name before we rewrite autoupdate .jar file:
+        // Load the launcher classes before extraction replaces the updater's own JAR.
         final String consoleExeFileName = new ConsoleExeFileLocator().getConsoleExeFileName();
 
-        // java lazy class-loader would get broken if we replace rusefi_autoupdate.jar file
-        // ATTENTION! To avoid `ClassNotFoundException` we need to load all necessary classes before unzipping
-        // autoupdate archive
-        unzipAutoUpdate(downloadedAutoupdateFile);
+        // Stop here if installation failed.
+        if (downloadedAutoupdateFile.isPresent() && !unzipAutoUpdate(downloadedAutoupdateFile.get())) {
+            return;
+        }
         prefetchLastConnectedBoardFirmware();
         startConsoleAsANewProcess(consoleExeFileName, args);
     }
@@ -334,28 +340,15 @@ public class Autoupdate {
     }
 
     /**
-     * Starts the console as a new process without exiting the current JVM.
-     * Call this after {@link #runManualUpdate} reports a completed update so the freshly
-     * downloaded rusefi_console.jar is picked up by the new process. UI callers start it before
-     * closing through their normal guarded exit path, so tune saving and connection cleanup
-     * still run, and keep their window open when this returns false.
-     * <p>
-     * Prefers a direct {@code java -jar} invocation (platform-independent) so that
-     * {@code -DSKIP_ONE_INSTANCE_CHECK=true} can be passed as a JVM arg, preventing
-     * the "already running" dialog that would otherwise appear before the old instance
-     * releases its server socket. Falls back to the platform exe launcher when the
-     * current JAR path cannot be resolved (e.g. running from an IDE class directory).
-     *
-     * @return true when a replacement process was started
+     * Start the updated console before closing the current window.
+     * If the JAR cannot be started directly, try the platform launcher.
+     * @return true if the new process started and the current window can close
      */
     public static boolean startUpdatedConsole() {
         String jarPath = getCurrentJarPath();
         if (jarPath != null) {
-            String launchJar = getUpdatedConsoleJar(new File(jarPath)).getAbsolutePath();
-            String javaExe = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
-            log.info("startUpdatedConsole: launching " + launchJar);
             try {
-                new ProcessBuilder(javaExe, "-DSKIP_ONE_INSTANCE_CHECK=true", "-jar", launchJar).start();
+                launchConsoleJar(getUpdatedConsoleJar(new File(jarPath)), true, new String[0]);
                 return true;
             } catch (IOException e) {
                 log.error("Direct relaunch failed, falling back to exe launcher: " + e);
@@ -365,73 +358,82 @@ public class Autoupdate {
         return startConsoleAsANewProcess(consoleExeFileName, new String[0]);
     }
 
-    /** The JAR a restart should run: the staged update, unless a newer one is already installed. */
-    static File getUpdatedConsoleJar(File runningJar) {
-        File consoleDirectory = runningJar.getParentFile();
-        File pendingJar = new File(consoleDirectory, PENDING_CONSOLE_JAR);
-        File installedJar = new File(consoleDirectory, "rusefi_console.jar");
-        if (isStagedJarSuperseded(pendingJar, installedJar)) {
-            return installedJar;
+    /** Start the chosen JAR with the same native library path and UI arguments. */
+    private static void launchConsoleJar(File jar, boolean restarting, String[] args) throws IOException {
+        String javaExe = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
+        ProcessBuilder process = new ProcessBuilder(javaExe, "-Djava.library.path=" + System.getProperty("java.library.path"));
+        // Only an in-app restart needs to bypass the old window's single-instance check.
+        if (restarting) {
+            process.command().add("-DSKIP_ONE_INSTANCE_CHECK=true");
         }
-        return pendingJar.exists() ? pendingJar : runningJar;
+        Collections.addAll(process.command(), "-jar", jar.getAbsolutePath());
+        Collections.addAll(process.command(), args);
+        log.info("Launching " + jar);
+        process.inheritIO().start();
     }
 
     /**
-     * An update made while running from {@value PENDING_CONSOLE_JAR} goes straight to rusefi_console.jar and
-     * cannot delete the running file on Windows. That leftover is older than the installed JAR: running it
-     * would let {@link #finalizePendingUpdate} downgrade the console.
+     * Launch the staged JAR when an update is waiting.
+     * If the staged JAR is already running, a second update goes into rusefi_console.jar.
      */
+    static File getUpdatedConsoleJar(File runningJar) {
+        File consoleDirectory = runningJar.getParentFile();
+        if (PENDING_CONSOLE_JAR.equals(runningJar.getName())) {
+            File installedJar = new File(consoleDirectory, "rusefi_console.jar");
+            return installedJar.isFile() ? installedJar : runningJar;
+        }
+        return hasPendingUpdate(consoleDirectory, runningJar.getName())
+            ? new File(consoleDirectory, PENDING_CONSOLE_JAR) : runningJar;
+    }
+
+    /** An older staged JAR left locked on Windows would undo the latest update. */
     private static boolean isStagedJarSuperseded(File pendingJar, File installedJar) {
         return pendingJar.isFile() && installedJar.isFile()
             && installedJar.lastModified() > pendingJar.lastModified();
     }
 
-    /**
-     * If the running JAR is {@value PENDING_CONSOLE_JAR}, copies it over {@code rusefi_console.jar}
-     * to complete the update staged during the previous session, then deletes the pending file.
-     * Call this early in startup, before any other code locks class files.
-     */
-    public static void finalizePendingUpdate() {
+    /** @return true if the staged console started and this JVM should exit */
+    public static boolean finalizePendingUpdate(String[] args) {
         String jarPath = getCurrentJarPath();
-        if (jarPath == null) return;
-        finalizePendingUpdate(new File(jarPath));
+        if (jarPath == null) {
+            return false;
+        }
+        File runningJar = new File(jarPath);
+        File launchJar = finalizePendingUpdate(runningJar);
+        if (launchJar.equals(runningJar)) {
+            return false;
+        }
+        try {
+            // The platform launcher would start this same JAR again.
+            launchConsoleJar(launchJar, false, args);
+            return true;
+        } catch (IOException e) {
+            log.error("Cannot start the staged console; keeping the restart prompt: " + e);
+            return false;
+        }
     }
 
-    static void finalizePendingUpdate(File runningJar) {
-        if (!runningJar.getName().equals(PENDING_CONSOLE_JAR)) return;
+    /** Only the staged console can safely replace the installed JAR. */
+    static File finalizePendingUpdate(File runningJar) {
+        if (!runningJar.getName().equals(PENDING_CONSOLE_JAR)) {
+            return getUpdatedConsoleJar(runningJar);
+        }
 
         File targetJar = new File(runningJar.getParentFile(), "rusefi_console.jar");
         log.info("finalizePendingUpdate: " + runningJar + " -> " + targetJar);
-        // startUpdatedConsole() starts this process and then the previous JVM exits, but that
-        // old JVM was running from rusefi_console.jar and may not have released its file lock yet
-        // (on Windows the copy fails with "being used by another process"). Retry to wait it out -
-        // giving up on the first failure leaves the pending JAR orphaned and old code running (#9727).
-        IOException lastError = null;
-        for (int attempt = 1; attempt <= 20; attempt++) {
-            try {
-                Files.copy(runningJar.toPath(), targetJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                log.info("finalizePendingUpdate: console JAR replaced successfully on attempt " + attempt);
-                lastError = null;
-                break;
-            } catch (IOException e) {
-                lastError = e;
-                try {
-                    Thread.sleep(250);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-            }
+        try (InputStream input = Files.newInputStream(runningJar.toPath())) {
+            replaceConsoleJar(input, targetJar, null);
+            log.info("finalizePendingUpdate: console JAR replaced successfully");
+        } catch (IOException e) {
+            // Keep the staged JAR for the next startup.
+            log.error("finalizePendingUpdate: failed to replace console JAR: " + e);
+            return runningJar;
         }
-        if (lastError != null) {
-            // Keep the pending JAR so a later startup can still finalize the swap.
-            log.error("finalizePendingUpdate: failed to replace console JAR: " + lastError);
-            return;
-        }
-        // On Linux the pending file can be deleted even while open; on Windows this may fail silently.
+        // Windows may keep the running JAR locked until exit.
         if (!runningJar.delete()) {
             log.info("finalizePendingUpdate: pending JAR will be cleaned up on next update");
         }
+        return runningJar;
     }
 
     /**
@@ -456,18 +458,13 @@ public class Autoupdate {
         if (!pendingJar.isFile() || pendingJar.length() == 0) {
             return false;
         }
-        try (ZipFile jar = new ZipFile(pendingJar)) {
-            if (jar.getEntry("com/rusefi/Launcher.class") == null) {
-                return false;
-            }
+        try {
+            verifyConsoleLauncher(pendingJar);
         } catch (IOException e) {
             log.info("hasPendingUpdate: ignoring invalid staged JAR " + pendingJar + ": " + e);
             return false;
         }
-        // finalizePendingUpdate() copies the pending JAR over rusefi_console.jar but cannot delete it
-        // on Windows, where the process is still running from it. An identical leftover is already
-        // applied: remove it now that nothing runs from it, and do not ask for another restart.
-        // The same goes for a leftover older than the installed JAR.
+        // Clean up identical or older copies without asking for another restart.
         File installedJar = new File(consoleDirectory, "rusefi_console.jar");
         if (isStagedJarSuperseded(pendingJar, installedJar) || hasSameContent(pendingJar, installedJar)) {
             if (!pendingJar.delete()) {
@@ -476,6 +473,16 @@ public class Autoupdate {
             return false;
         }
         return true;
+    }
+
+    private static void verifyConsoleLauncher(File file) throws IOException {
+        try (JarFile jar = new JarFile(file)) {
+            Manifest manifest = jar.getManifest();
+            String main = manifest == null ? null : manifest.getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
+            if (!"com.rusefi.Launcher".equals(main) || jar.getEntry("com/rusefi/Launcher.class") == null) {
+                throw new ZipException("Missing console launcher in " + file);
+            }
+        }
     }
 
     static boolean hasSameContent(File first, File second) {
@@ -523,21 +530,60 @@ public class Autoupdate {
      */
     static void extractConsoleJar(String zipFileName, String entryName, File targetJar) throws IOException {
         log.info("extractConsoleJar: " + targetJar);
-        // An interrupted write must not leave a truncated JAR under the real name.
-        File temporaryJar = new File(targetJar.getPath() + ".tmp");
         try (ZipFile zip = new ZipFile(zipFileName)) {
             ZipEntry entry = zip.getEntry(entryName);
             if (entry == null) {
                 throw new FileNotFoundException(entryName + " not found in " + zipFileName);
             }
-            Files.createDirectories(targetJar.getAbsoluteFile().getParentFile().toPath());
             try (InputStream in = zip.getInputStream(entry)) {
-                Files.copy(in, temporaryJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                replaceConsoleJar(in, targetJar, entry);
             }
-            Files.move(temporaryJar.toPath(), targetJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            log.info("extractConsoleJar: done (" + targetJar.length() + " bytes)");
+        }
+    }
+
+    /** Write beside the target so a failed extraction or copy never truncates the installed console. */
+    private static void replaceConsoleJar(InputStream input, File targetJar, ZipEntry entry) throws IOException {
+        Path target = targetJar.toPath().toAbsolutePath();
+        Files.createDirectories(target.getParent());
+        Path temporary = Files.createTempFile(target.getParent(), targetJar.getName(), ".tmp");
+        try {
+            // ZipFile.getInputStream doesn't verify the entry's checksum.
+            CRC32 crc = new CRC32();
+            long size = Files.copy(new CheckedInputStream(input, crc), temporary, StandardCopyOption.REPLACE_EXISTING);
+            if (entry != null && (size != entry.getSize() || crc.getValue() != entry.getCrc())) {
+                throw new ZipException("Size or CRC mismatch for " + entry.getName());
+            }
+            verifyConsoleLauncher(temporary.toFile());
+            // Retry the rename while Windows releases the old JVM's file lock (#9727).
+            moveConsoleJar(temporary, target, entry == null ? 20 : 1);
         } finally {
-            Files.deleteIfExists(temporaryJar.toPath());
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static void moveConsoleJar(Path temporary, Path target, int attempts) throws IOException {
+        boolean atomic = true;
+        while (true) {
+            try {
+                if (atomic) {
+                    Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } else {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            } catch (AtomicMoveNotSupportedException e) {
+                atomic = false;
+            } catch (IOException e) {
+                if (--attempts == 0) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
     }
 
@@ -548,7 +594,8 @@ public class Autoupdate {
         try {
             URI location = Autoupdate.class.getProtectionDomain().getCodeSource().getLocation().toURI();
             File file = new File(location);
-            if (file.isFile() && file.getName().endsWith(".jar")) {
+            // On Unix the staged JAR can still be running after deletion.
+            if (PENDING_CONSOLE_JAR.equals(file.getName()) || (file.isFile() && file.getName().endsWith(".jar"))) {
                 return file.getAbsolutePath();
             }
             log.info("getCurrentJarPath: not a JAR (" + file + ")");
@@ -564,9 +611,8 @@ public class Autoupdate {
             return new File(new File(new File(".."), "console"), "rusefi_console.jar");
         }
         File runningJar = new File(jarPath);
-        // finalizePendingUpdate() installs the staged JAR under this name
-        return runningJar.getName().equals(PENDING_CONSOLE_JAR)
-            ? new File(runningJar.getParentFile(), "rusefi_console.jar") : runningJar;
+        // Both the standalone updater and the staged console must compare the installed console.
+        return new File(runningJar.getParentFile(), new File(consoleJarZipEntry).getName());
     }
 
     /**
@@ -588,12 +634,11 @@ public class Autoupdate {
             return true;
         }
         try (ZipFile bundle = new ZipFile(localZipFileName)) {
-            // Not consoleJarZipEntry: that name is derived from the running JAR, which can be PENDING_CONSOLE_JAR.
             String entryName = "console/" + installedConsoleJar.getName();
             ZipEntry bundledJar = bundle.getEntry(entryName);
             if (bundledJar == null) {
                 log.info("isBundleUpToDate: no " + entryName + " in " + localZipFileName);
-                return true;
+                return false;
             }
             File stagedJar = new File(installedConsoleJar.getParentFile(), PENDING_CONSOLE_JAR);
             if (FileUtil.contentsEqual(bundle, bundledJar, installedConsoleJar)
@@ -715,6 +760,12 @@ public class Autoupdate {
     }
 
     private static void applyUpdate(DownloadedAutoupdateFileInfo file) throws IOException {
+        unpackOtherFiles(file);
+        // Stage the JAR last so a failed unpack cannot trigger a restart.
+        extractConsoleJar(file.zipFileName);
+    }
+
+    private static void unpackOtherFiles(DownloadedAutoupdateFileInfo file) throws IOException {
         ObsoleteFilesArchiver.INSTANCE.archiveObsoleteFiles();
         findSrecFile(false);
         // Unzip everything except the console JAR (cannot replace a running JAR).
@@ -723,8 +774,6 @@ public class Autoupdate {
         final String firmwareFile = findFirmwareFile();
         new File(srecFile == null ? firmwareFile : srecFile).setLastModified(file.lastModified);
         tryInstallTsPlugin();
-        // Last, and it throws: without the new console JAR the update must not be reported as done.
-        extractConsoleJar(file.zipFileName);
     }
 
     private static Optional<DownloadedAutoupdateFileInfo> downloadFreshZipFile(String firstArgument, BundleInfo bundleInfo) {
@@ -741,31 +790,25 @@ public class Autoupdate {
         return downloadedAutoupdateFile;
     }
 
-    private static void unzipAutoUpdate(Optional<DownloadedAutoupdateFileInfo> downloadedAutoupdateFile) {
-        log.info("unzipAutoUpdate " + downloadedAutoupdateFile);
-        // todo: we still have technical debt here! https://github.com/rusefi/rusefi/issues/7971
-        downloadedAutoupdateFile.ifPresent(Autoupdate::unzipFreshConsole);
-        downloadedAutoupdateFile.ifPresent(autoupdateFile -> {
-            findSrecFile(false); // move all current copies into older fw folder
-            try {
-                String pathname = "..";
-                log.info("unzipping everything else into " + pathname);
-                // We've already prepared class loader, so now we can unzip rusefi_autoupdate.jar and other files
-                // except already unzipped rusefi_console.jar (see #6777):
-                FileUtil.unzip(autoupdateFile.zipFileName, new File(pathname), isConsoleJar.negate());
-                final String srecFile = findSrecFile();
-                final String firmwareFile = findFirmwareFile();
-                new File(srecFile == null ? firmwareFile : srecFile)
-                    .setLastModified(autoupdateFile.lastModified);
-
-                tryInstallTsPlugin();
-            } catch (IOException e) {
-                log.error("Error unzipping autoupdate from bundle: " + e);
-                if (!AutoupdateUtil.runHeadless) {
-                    ErrorMessageHelper.showErrorDialog("Error unzipping autoupdate from bundle: " + e, "Error");
-                }
+    private static boolean unzipAutoUpdate(DownloadedAutoupdateFileInfo file) {
+        // Install the console before overwriting the standalone updater's own JAR (#6777).
+        if (!unzipFreshConsole(file.zipFileName, new File(".."), consoleJarZipEntry, message -> {
+            if (!AutoupdateUtil.runHeadless) {
+                ErrorMessageHelper.showErrorDialog(message, "Error");
             }
-        });
+        })) {
+            return false;
+        }
+        try {
+            unpackOtherFiles(file);
+            return true;
+        } catch (IOException e) {
+            log.error("Error unzipping autoupdate from bundle: " + e);
+            if (!AutoupdateUtil.runHeadless) {
+                ErrorMessageHelper.showErrorDialog("Error unzipping autoupdate from bundle: " + e, "Error");
+            }
+            return false;
+        }
     }
 
     private static void tryInstallTsPlugin() {
@@ -776,25 +819,15 @@ public class Autoupdate {
         }
     }
 
-    private static void unzipFreshConsole(DownloadedAutoupdateFileInfo autoupdateFile) {
-        log.info("unzipFreshConsole " + autoupdateFile.zipFileName + " only " + consoleJarZipEntry);
-        unzipFreshConsole(autoupdateFile.zipFileName, new File(".."), isConsoleJar, message -> {
-            if (!AutoupdateUtil.runHeadless) {
-                ErrorMessageHelper.showErrorDialog(message, "Error");
-            }
-        });
-    }
-
-    static void unzipFreshConsole(String zipFileName, File installation, Predicate<ZipEntry> consoleJar,
-                                  Consumer<String> showError) {
+    static boolean unzipFreshConsole(String zipFileName, File installation, String entryName,
+                                     Consumer<String> showError) {
         try {
-            // We cannot unzip rusefi_autoupdate.jar file because we need the old one to prepare class loader below
-            // (otherwise we get `ZipFile invalid LOC header (bad signature)` exception, see #6777). So now we unzip
-            // only rusefi_console.jar:
-            FileUtil.unzip(zipFileName, installation, consoleJar);
+            extractConsoleJar(zipFileName, entryName, new File(installation, entryName));
+            return true;
         } catch (IOException e) {
-            log.error("Error unzipping bundle without autoupdate: " + e);
-            showError.accept("Error unzipping bundle without autoupdate: " + e);
+            log.error("Error installing the console: " + e);
+            showError.accept("Error installing the console: " + e);
+            return false;
         }
     }
 

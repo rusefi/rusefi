@@ -13,15 +13,17 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.jar.Attributes;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AutoupdateOutcomeTest {
@@ -42,6 +44,10 @@ class AutoupdateOutcomeTest {
             zip.write(new byte[] {1, 2, 3});
             zip.closeEntry();
         }
+        // #10893: java -jar cannot start this archive without a Main-Class manifest.
+        assertFalse(Autoupdate.hasPendingUpdate(directory, "rusefi_console.jar"));
+
+        writeConsoleJar(pending.toPath(), new byte[] {1, 2, 3});
         assertTrue(Autoupdate.hasPendingUpdate(directory, "rusefi_console.jar"));
         assertFalse(Autoupdate.hasPendingUpdate(directory, Autoupdate.PENDING_CONSOLE_JAR));
     }
@@ -82,7 +88,10 @@ class AutoupdateOutcomeTest {
     }
 
     private static void writeConsoleJar(Path path, byte[] payload) throws IOException {
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path))) {
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, "com.rusefi.Launcher");
+        try (JarOutputStream zip = new JarOutputStream(Files.newOutputStream(path), manifest)) {
             zip.putNextEntry(new ZipEntry("com/rusefi/Launcher.class"));
             zip.write(payload);
             zip.closeEntry();
@@ -137,6 +146,21 @@ class AutoupdateOutcomeTest {
     }
 
     @Test
+    void cachedBundleMissingConsoleJar(@TempDir Path directory) throws IOException {
+        Path installed = directory.resolve("rusefi_console.jar");
+        writeConsoleJar(installed, new byte[] {1, 2, 3});
+        Path bundle = directory.resolve("bundle.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(bundle))) {
+            zip.putNextEntry(new ZipEntry("console/other.jar"));
+            zip.closeEntry();
+        }
+        File cached = bundle.toFile();
+        // #10893: a missing console must remain retryable even when the ZIP metadata matches.
+        assertFalse(Autoupdate.isBundleUpToDate(cached.getPath(), cached.length(), cached.lastModified(),
+            installed.toFile()));
+    }
+
+    @Test
     void stagesTheBundledConsoleJar(@TempDir Path directory) throws IOException {
         Path fresh = directory.resolve("fresh.jar");
         writeConsoleJar(fresh, new byte[] {1, 2, 3});
@@ -159,7 +183,7 @@ class AutoupdateOutcomeTest {
 
         assertEquals(Autoupdate.UpdateOutcome.FAILED, stage(bundle, "console/rusefi_console.jar", pending));
         assertFalse(pending.isFile());
-        assertFalse(new File(pending.getPath() + ".tmp").exists());
+        assertNoTemporaryJars(directory);
     }
 
     @Test
@@ -198,18 +222,18 @@ class AutoupdateOutcomeTest {
 
     /** The console was closed instead of using "Restart now", then opened again from rusefi_console.jar. */
     @Test
-    void normalStartLeavesTheStagedUpdateWaiting(@TempDir Path directory) throws IOException {
+    void normalStartHandsOffToStagedUpdateOnlyOnce(@TempDir Path directory) throws IOException {
         File installed = directory.resolve("rusefi_console.jar").toFile();
         File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
         byte[] oldJar = writeInstalledAndStaged(installed, pending);
 
-        // TODO: current bad behavior, the old console keeps running on every normal start.
-        // Opening the console should be enough to finish the update.
-        for (int start = 1; start <= 2; start++) {
-            Autoupdate.finalizePendingUpdate(installed);
-            assertArrayEquals(oldJar, Files.readAllBytes(installed.toPath()), "start " + start);
-            assertTrue(Autoupdate.hasPendingUpdate(directory.toFile(), installed.getName()), "start " + start);
-        }
+        byte[] newJar = Files.readAllBytes(pending.toPath());
+        assertEquals(pending, Autoupdate.finalizePendingUpdate(installed));
+        assertArrayEquals(oldJar, Files.readAllBytes(installed.toPath()), "the running JAR is untouched");
+        assertEquals(pending, Autoupdate.finalizePendingUpdate(pending), "the staged process continues");
+        assertEquals(installed, Autoupdate.finalizePendingUpdate(installed), "no second handoff");
+        assertArrayEquals(newJar, Files.readAllBytes(installed.toPath()));
+        assertFalse(Autoupdate.hasPendingUpdate(directory.toFile(), installed.getName()));
     }
 
     @Test
@@ -234,6 +258,26 @@ class AutoupdateOutcomeTest {
     }
 
     @Test
+    void restartAfterUnixDeletedTheRunningStagedJar(@TempDir Path directory) throws IOException {
+        File installed = directory.resolve("rusefi_console.jar").toFile();
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+        writeConsoleJar(installed.toPath(), new byte[] {1, 2, 3});
+        // #10893: on Unix the old staged file can already be gone when a second update finishes.
+        assertEquals(installed, Autoupdate.getUpdatedConsoleJar(pending));
+    }
+
+    @Test
+    void restartWithInvalidPendingJar(@TempDir Path directory) throws IOException {
+        File installed = directory.resolve("rusefi_console.jar").toFile();
+        File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
+        writeConsoleJar(installed.toPath(), new byte[] {1, 2, 3});
+        Files.write(pending.toPath(), new byte[] {1, 2, 3});
+        // #10893: the restart button should ignore an unreadable JAR just like a normal start.
+        assertEquals(installed, Autoupdate.getUpdatedConsoleJar(installed));
+        assertEquals(installed, Autoupdate.finalizePendingUpdate(installed));
+    }
+
+    @Test
     void restartRunsTheStagedJar(@TempDir Path directory) throws IOException {
         File installed = directory.resolve("rusefi_console.jar").toFile();
         File pending = Autoupdate.getConsoleJarUpdateTarget(directory.toFile(), installed.getName());
@@ -247,7 +291,24 @@ class AutoupdateOutcomeTest {
 
     /** Autoupdate.main() path: the console JAR is unpacked over the installed one. */
     @Test
-    void failedLegacyUnzipDamagesInstalledConsoleAndContinues(@TempDir Path directory) throws IOException {
+    void standaloneUpdaterInstallsTheVerifiedConsole(@TempDir Path directory) throws IOException {
+        Path fresh = directory.resolve("fresh.jar");
+        writeConsoleJar(fresh, new byte[] {1, 2, 3});
+        File bundle = writeBundle(directory, fresh);
+        Path installed = directory.resolve("console/rusefi_console.jar");
+        Files.createDirectories(installed.getParent());
+        writeConsoleJar(installed, new byte[] {4, 5, 6});
+        List<String> errors = new ArrayList<>();
+
+        assertTrue(Autoupdate.unzipFreshConsole(bundle.getPath(), directory.toFile(),
+            "console/rusefi_console.jar", errors::add));
+        assertTrue(errors.isEmpty());
+        assertArrayEquals(Files.readAllBytes(fresh), Files.readAllBytes(installed));
+        assertNoTemporaryJars(installed.getParent());
+    }
+
+    @Test
+    void failedLegacyUnzipPreservesInstalledConsoleAndStops(@TempDir Path directory) throws IOException {
         Path fresh = directory.resolve("fresh.jar");
         byte[] payload = new byte[200_000];
         new Random(0).nextBytes(payload);
@@ -264,19 +325,17 @@ class AutoupdateOutcomeTest {
         byte[] oldJar = Files.readAllBytes(installed);
         List<String> errors = new ArrayList<>();
 
-        // TODO: current bad behavior. A failure should stop the update and keep the old console usable;
-        // now the caller cannot tell, unpacks the other files and starts the damaged console.
-        Autoupdate.unzipFreshConsole(bundle.getPath(), directory.toFile(),
-            entry -> entry.getName().equals("console/rusefi_console.jar"), errors::add);
+        assertFalse(Autoupdate.unzipFreshConsole(bundle.getPath(), directory.toFile(),
+            "console/rusefi_console.jar", errors::add));
 
         assertEquals(1, errors.size());
-        assertFalse(Arrays.equals(oldJar, Files.readAllBytes(installed)), "the old console is gone");
-        assertThrows(IOException.class, () -> new ZipFile(installed.toFile()).close());
+        assertArrayEquals(oldJar, Files.readAllBytes(installed));
+        assertNoTemporaryJars(installed.getParent());
     }
 
     /** A bundle damaged on disk or in transit, in a way that still unpacks. */
     @Test
-    void consoleJarWithWrongChecksumIsStaged(@TempDir Path directory) throws IOException {
+    void consoleJarWithWrongChecksumIsRejected(@TempDir Path directory) throws IOException {
         Path fresh = directory.resolve("fresh.jar");
         writeConsoleJar(fresh, new byte[] {1, 2, 3});
         byte[] jar = Files.readAllBytes(fresh);
@@ -298,10 +357,16 @@ class AutoupdateOutcomeTest {
         Files.write(bundle, damaged);
         File pending = directory.resolve(Autoupdate.PENDING_CONSOLE_JAR).toFile();
 
-        // TODO: current bad behavior, should be FAILED: the entry checksum is not verified
-        assertEquals(Autoupdate.UpdateOutcome.UPDATED,
+        assertEquals(Autoupdate.UpdateOutcome.FAILED,
             stage(bundle.toFile(), "console/rusefi_console.jar", pending));
-        assertFalse(Autoupdate.hasSameContent(fresh.toFile(), pending));
+        assertFalse(pending.exists());
+        assertNoTemporaryJars(directory);
+    }
+
+    private static void assertNoTemporaryJars(Path directory) throws IOException {
+        try (Stream<Path> files = Files.list(directory)) {
+            assertFalse(files.anyMatch(file -> file.toString().endsWith(".tmp")));
+        }
     }
 
     private static Autoupdate.UpdateOutcome stage(File bundle, String entryName, File pending) {

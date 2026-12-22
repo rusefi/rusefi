@@ -53,8 +53,9 @@ logged; a failure while creating a tab does not prevent later providers from add
 
 1. Verifies Java 11+.
 2. Initializes logging (`FileLogger.init()`) and registers a persistence shutdown hook.
-3. Calls `Autoupdate.finalizePendingUpdate()` — see "rusefi_console_pending.jar" below.
-4. Runs any requested command-line `ConsoleTools` and returns if one handled the args.
+3. Runs any requested command-line `ConsoleTools` and returns if one handled the args.
+4. Calls `Autoupdate.finalizePendingUpdate(effectiveArgs)` before starting the UI. If a staged
+   console takes over, the original process exits here.
 5. Starts a daemon background thread running `Autoupdate.checkForUpdate()`.
 6. Calls `ConsoleUI.startUi(...)` to build the Swing UI on the AWT event thread.
 
@@ -70,22 +71,30 @@ Lifecycle after the user explicitly starts installation:
 1. **Stage** — `runManualUpdate` downloads the bundle ZIP and unzips everything
    *except* the console JAR (the running JAR cannot be replaced). The new console JAR is extracted
    under the name `rusefi_console_pending.jar` by `extractConsoleJar(...)`, so the running
-   JAR is left untouched. `runManualUpdate` then reports an `UPDATED` outcome, or `FAILED` when the
-   JAR is missing from the bundle or cannot be written. A console already running from
+   JAR is left untouched. The updater writes a temporary file and checks the ZIP entry size,
+   CRC, launcher class and `Main-Class` manifest entry before replacing the target. A missing or damaged
+   JAR or a failed write results in `FAILED`. A console already running from
    `rusefi_console_pending.jar` writes the update to the unused `rusefi_console.jar` instead.
 2. **Relaunch** — when the user accepts the restart, the window closes through its normal guarded
    exit path (unsaved tune and log-edit prompts) and `Autoupdate.startUpdatedConsole()` starts a new
-   `java -jar` process. If a `rusefi_console_pending.jar` exists it launches *from* it (so the new
+   `java -jar` process. If a valid update is staged it launches *from* it (so the new
    code runs immediately), passing `-DSKIP_ONE_INSTANCE_CHECK=true` so the new process does not trip
    the "already running" guard before the old instance releases its server socket. The old JVM exits
    only after the new process has started; otherwise the window stays open.
-3. **Finalize** — early in the new process, `Launcher#main` calls `Autoupdate.finalizePendingUpdate()`.
-   If the currently running JAR is `rusefi_console_pending.jar`, it copies itself over
-   `rusefi_console.jar` and deletes the pending file. This must run before any other code locks
-   class files. On Windows the delete fails because the process is running from that file. The next
+   If the user chooses **Later** and closes the tuner, the next normal launch starts the staged
+   console before checking for updates or opening a window. This works offline, forwards the UI
+   arguments and keeps the single-instance check enabled.
+3. **Finalize** — early in the new process, `Launcher#main` calls `Autoupdate.finalizePendingUpdate`.
+   If the currently running JAR is `rusefi_console_pending.jar`, it replaces
+   `rusefi_console.jar` with a verified copy, retrying the rename while the old JVM releases
+   its file lock. It then deletes the pending file. On Windows the running file can stay locked. The next
    launch's `hasPendingUpdate()` recognizes a pending JAR identical to `rusefi_console.jar` as already
    applied, deletes it and does not ask for another restart. A pending JAR with an older modification
    time than `rusefi_console.jar` is superseded: it is never launched, and is deleted the same way.
+
+The standalone updater also verifies the console JAR before replacing it. If extraction fails,
+it leaves the installed console intact and stops before unpacking other files or launching the
+console. A cached ZIP missing the expected console entry cannot satisfy the next update check.
 
 The launch-time availability check runs whatever the auto-update setting. It reads server metadata
 but does not download or extract the update. When `AutoupdateProperty` and the
@@ -99,8 +108,8 @@ the Help menu. Holding Caps Lock skips a download started through the manual ins
 This is the end-to-end window flow for the common case: a freshly installed bundle that
 auto-connects to a single attached ECU.
 
-1. **`rusefi_updater.exe` → `Launcher#main`** — no JFrame yet. `finalizePendingUpdate()` swaps in any
-   staged JAR, then a background `checkForUpdate` thread starts. This checks server metadata only;
+1. **`rusefi_updater.exe` → `Launcher#main`** — no JFrame yet. After any staged update handoff,
+   a background `checkForUpdate` thread starts. This checks server metadata only;
    it does not download, extract or restart the application.
 
 2. **`ConsoleUI.startUi` → `awtCode`** (on the AWT event thread):
@@ -165,8 +174,8 @@ auto-connects to a single attached ECU.
 
 On a later launch, `Autoupdate.hasPendingUpdate()` checks for a readable
 `rusefi_console_pending.jar` containing the console launcher class next to the normal console JAR
-before any network request. A valid pending artifact restores the same restart-required badge and window action on
-both the startup screen and the main console; empty, partial or invalid files are ignored. A process
+before any network request. If the JVM cannot start the staged process, the installed tuner stays
+open with the restart action available. Empty or unreadable staged files are ignored. A process
 already running from `rusefi_console_pending.jar` does not show the reminder: that process has
 already applied the staged update, even if Windows could not delete the file.
 

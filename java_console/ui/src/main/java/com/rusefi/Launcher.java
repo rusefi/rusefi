@@ -50,16 +50,17 @@ public class Launcher implements rusEFIVersion {
         PersistentConfiguration.registerShutdownHook();
         com.rusefi.maintenance.ManualIniFilePicker.register();
 
-        // If this process was launched from rusefi_console_pending.jar, copy it over
-        // rusefi_console.jar now that the previous instance has fully exited.
-        Autoupdate.finalizePendingUpdate();
-
         // Legacy rusefi_updater.exe launchers pass "basic-ui" — that mode is gone, fall through to the full UI.
         String[] effectiveArgs = (args.length > 0 && "basic-ui".equalsIgnoreCase(args[0]))
             ? Arrays.copyOfRange(args, 1, args.length) // we want the rest of the args
             : args; // or all the args if we don't have basic-ui as the first one
 
         if (ConsoleTools.runTool(effectiveArgs)) {
+            return;
+        }
+
+        // If the user chose "Later", let the staged console open the UI.
+        if (Autoupdate.finalizePendingUpdate(effectiveArgs)) {
             return;
         }
 
