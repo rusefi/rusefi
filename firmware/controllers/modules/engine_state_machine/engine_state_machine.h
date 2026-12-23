@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine_module.h"
+#include "rpm_calculator.h"
 #include "engine_state_machine_state_generated.h"
 #include <rusefi/timer.h>
 
@@ -34,15 +35,14 @@ public:
 	EngineStateMachineState getCurrentState() const;
 	bool isEnabled() const;
 	bool isTransmissionEngaged() const;
-	float getLastRpmRate() const { return m_lastRpmRate; }
+	float getLastRpmRate() const { return engineSmRpmRate; }
 
 private:
 	void reset();
 	EngineStateMachineState determineState(float rpm, float tps, float vss, bool vssValid);
 	void updateShiftDetection(float vss, bool vssValid, efitimems_t nowMs);
-	void updateShiftAccumulator(float rpm, float vss, bool vssValid, efitimems_t nowMs);
+	void updateShiftAccumulator(float vss, bool vssValid, efitimems_t nowMs);
 	bool evaluateShiftDirection(bool isUpshift, float currentVss);
-	float recordRpmSampleAndComputeRate(float rpm, efitimems_t nowMs);
 	void updateTempOverlay();
 
 	EngineStateMachineState m_currentState = EngineStateMachineState::Off;
@@ -61,12 +61,7 @@ private:
 	efitimems_t m_shiftLatchUntilMs = 0;
 	float m_shiftAccumulator = 0;
 	efitimems_t m_accumulatorLastMs = 0;
-	float m_accumulatorLastRpm = 0;
 	float m_accumulatorLastVss = 0;
 	bool m_accumulatorHasSample = false;
-	// Held between cadence updates; state classification reads the previous callback's rate.
-	float m_lastRpmRate = 0;
-	efitimems_t m_rpmRateAnchorMs = 0;
-	float m_rpmRateAnchorRpm = 0;
-	bool m_rpmRateHasAnchor = false;
+	RpmRateCalculator m_rpmRate;
 };

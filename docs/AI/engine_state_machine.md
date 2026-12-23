@@ -23,11 +23,21 @@ Coasting. Running with closed throttle above a nonzero `maxIdleVss` also maps to
 Coasting; the remaining case is Cruising. Without idle control, the phase
 fallback is Running.
 
-RPM rate is recomputed at `smRpmRateWindowMs`, floored to the 50 ms slow-callback
-period, using actual elapsed time. The value holds between updates and is read
-by classification on the next callback. Sampling runs independently of shift
-recognition, including with no clutch selection and during flat-shift torque
-reduction.
+`[tag:rpm_rate]` The state machine and instant RPM use `RpmRateCalculator`
+with separate histories. The state machine samples cached RPM at the slow
+callback and computes `engineSmRpmRate` over `smRpmRateWindowMs` (100 ms by
+default, 50 ms minimum). It holds the rate between updates. Classification
+uses the previous callback's value. Sampling continues without clutch switches
+and during flat-shift torque reduction.
+
+With `alwaysInstantRpm`, `RpmCalculator::onSlowCallback()` computes
+`rpmAcceleration` from the latest RPM and trigger timestamp on each callback,
+even with the state machine disabled. Using trigger timestamps accounts for
+uneven tooth spacing and callback delays. The first sample after a stop and
+callbacks without a new tooth report zero. Cycle RPM uses its own per-cycle
+calculation. Only the TunerStudio `rpmAcceleration` output is limited to the
+signed 16-bit range.
+
 Zero acceleration/deceleration thresholds disable those respective states.
 Acceleration can be held for `smAccelHoldMs`; a coasting phase breaks that hold.
 Decelerating requires valid vehicle speed and a valid neutral/unknown

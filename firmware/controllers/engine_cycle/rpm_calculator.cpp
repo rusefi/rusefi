@@ -24,6 +24,23 @@
 #define NO_RPM_EVENTS_TIMEOUT_SECS 2
 #endif /* NO_RPM_EVENTS_TIMEOUT_SECS */
 
+float RpmRateCalculator::update(float rpm, efitick_t sampleNt, uint16_t windowMs) {
+	if (rpm <= 0 || m_anchorRpm <= 0 || sampleNt < m_anchor.get()) {
+		m_rate = 0;
+	} else {
+		const auto elapsedNt = sampleNt - m_anchor.get();
+		if (elapsedNt < MS2NT(windowMs)) {
+			return m_rate;
+		}
+
+		m_rate = elapsedNt > 0 ? (rpm - m_anchorRpm) / m_anchor.getElapsedSeconds(sampleNt) : 0;
+	}
+
+	m_anchor.reset(sampleNt);
+	m_anchorRpm = rpm;
+	return m_rate;
+}
+
 float RpmCalculator::getRpmAcceleration() const {
 	return rpmRate;
 }
@@ -233,10 +250,30 @@ uint32_t RpmCalculator::getRevolutionCounterM(void) const {
 	return revolutionCounterSinceBoot;
 }
 
+void RpmCalculator::setInstantRpm(float value, efitick_t timestamp) {
+	setRpmValue(value);
+
+	chibios_rt::CriticalSectionLocker csl;
+	m_instantRpmTime = timestamp;
+	m_instantRpm = cachedRpmValue;
+}
+
 void RpmCalculator::onSlowCallback() {
 	// Stop the engine if it's been too long since we got a trigger event
 	if (!engine->triggerCentral.engineMovedRecently(getTimeNowNt())) {
 		setStopSpinning();
+		return;
+	}
+
+	// [tag:rpm_rate] Sample at the slow callback cadence, but use the actual
+	// interval between the two trigger edges, which can differ on sparse wheels.
+	// A loss of sync can reset the history from the trigger interrupt.
+	chibios_rt::CriticalSectionLocker csl;
+	if (engineConfiguration->alwaysInstantRpm) {
+		rpmRate = m_instantRate.update(m_instantRpm, m_instantRpmTime);
+	} else {
+		m_instantRpm = 0;
+		m_instantRate = {};
 	}
 }
 
@@ -258,6 +295,8 @@ void RpmCalculator::setStopSpinning() {
 	isSpinning = false;
 	revolutionCounterSinceStart = 0;
 	rpmRate = 0;
+	m_instantRpm = 0;
+	m_instantRate = {};
 	m_cyclePeriodDisturbed = false;
 
 	if (cachedRpmValue != 0) {
@@ -361,7 +400,7 @@ void rpmShaftPositionCallback(trigger_event_e ckpSignalType,
 
 	float instantRpm = engine->triggerCentral.instantRpm.getInstantRpm();
 	if (alwaysInstantRpm) {
-		rpmState->setRpmValue(instantRpm);
+		rpmState->setInstantRpm(instantRpm, nowNt);
 	} else if (rpmState->isSpinningUp()) {
 		rpmState->assignRpmValue(instantRpm);
 #if 0

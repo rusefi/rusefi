@@ -545,9 +545,8 @@ TEST(EngineStateMachine, noShiftBitsWithoutClutchSwitch) {
 
 // Reversing RPM direction takes ~3 callbacks to show up in the SM's classified state, due to the
 // deliberate one-callback lag documented on determineState() (it consumes the *previous* tick's
-// rate) stacked with recordRpmSampleAndComputeRate()'s own recompute-then-hold behavior. The ramp
-// lengths below give that entry lag plus a full smAccumulatorSnapTimeMs dwell (5 callbacks here)
-// room to elapse before asserting.
+// rate) stacked with the configured RPM rate window. The ramps allow time for that lag
+// plus a full smAccumulatorSnapTimeMs dwell (5 callbacks here).
 TEST(EngineStateMachine, accumulatorSnapsToZeroAfterSustainedAcceleration) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setupRpmRateModeConfig();
@@ -773,9 +772,8 @@ TEST(EngineStateMachine, acceleratingStateEnteredOnConfiguredRate) {
 
 // ---- Accelerating hold (smAccelHoldMs) ----
 //
-// determineState() consumes m_lastRpmRate one slow-callback tick after it's computed (see the
-// comment on m_lastRpmRate / recordRpmSampleAndComputeRate), so with smRpmRateWindowMs floored to
-// one tick, a single RPM step becomes visible to determineState() only on the *following* tick.
+// determineState() consumes engineSmRpmRate one slow callback after it is computed.
+// With a one-tick window, a single RPM step becomes visible on the following tick.
 // The helpers below spell out each tick's real time and rate explicitly to keep that lag honest.
 
 // Once the rate threshold is met, Accelerating must keep reporting for smAccelHoldMs after the
@@ -783,9 +781,6 @@ TEST(EngineStateMachine, acceleratingStateEnteredOnConfiguredRate) {
 TEST(EngineStateMachine, acceleratingHoldsAfterRateDrops) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setupSmConfig();
-	// m_lastRpmRate is only ever computed inside updateShiftAccumulator(), which
-	// updateShiftDetection() skips entirely unless a clutch switch is configured -- so a switch
-	// must be wired even though these tests don't exercise shift detection itself.
 	engineConfiguration->smUpshiftClutchSwitch = sm_clutch_switch_e::ClutchDown;
 	engineConfiguration->smAccelRateThreshold = 500; // RPM/s
 	engineConfiguration->smRpmRateWindowMs = 50;     // recompute every tick (one slow-callback tick)
@@ -822,9 +817,6 @@ TEST(EngineStateMachine, acceleratingHoldsAfterRateDrops) {
 TEST(EngineStateMachine, acceleratingHoldResetsOnReTrigger) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setupSmConfig();
-	// m_lastRpmRate is only ever computed inside updateShiftAccumulator(), which
-	// updateShiftDetection() skips entirely unless a clutch switch is configured -- so a switch
-	// must be wired even though these tests don't exercise shift detection itself.
 	engineConfiguration->smUpshiftClutchSwitch = sm_clutch_switch_e::ClutchDown;
 	engineConfiguration->smAccelRateThreshold = 500; // RPM/s
 	engineConfiguration->smRpmRateWindowMs = 50;
@@ -870,9 +862,6 @@ TEST(EngineStateMachine, acceleratingHoldResetsOnReTrigger) {
 TEST(EngineStateMachine, overrunBreaksAcceleratingHoldImmediately) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	setupSmConfig();
-	// m_lastRpmRate is only ever computed inside updateShiftAccumulator(), which
-	// updateShiftDetection() skips entirely unless a clutch switch is configured -- so a switch
-	// must be wired even though these tests don't exercise shift detection itself.
 	engineConfiguration->smUpshiftClutchSwitch = sm_clutch_switch_e::ClutchDown;
 	engineConfiguration->smAccelRateThreshold = 500; // RPM/s
 	engineConfiguration->smRpmRateWindowMs = 50;

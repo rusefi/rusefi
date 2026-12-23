@@ -694,7 +694,8 @@ void updateTunerStudioState() {
 	tsOutputChannels->instantRpm = static_cast<uint16_t>(engine->triggerCentral.instantRpm.getInstantRpm());
 	tsOutputChannels->instantRpmRange = static_cast<uint16_t>(engine->triggerCentral.instantRpm.getInstantRpmRange());
 	tsOutputChannels->totalTriggerErrorCounter = engine->triggerCentral.triggerState.totalTriggerErrorCounter;
-	tsOutputChannels->rpmAcceleration = static_cast<int16_t>(engine->rpmCalculator.getRpmAcceleration());
+	// A short interval between instant RPM samples can exceed the signed channel range.
+	tsOutputChannels->rpmAcceleration = static_cast<int16_t>(clampF(INT16_MIN, engine->rpmCalculator.getRpmAcceleration(), INT16_MAX));
 
 	tsOutputChannels->orderingErrorCounter = engine->triggerCentral.triggerState.orderingErrorCounter;
 #endif // EFI_SHAFT_POSITION_INPUT
