@@ -279,7 +279,8 @@ scheduling chain without an engine:
 - **TPS autocal** (`etbAutocal(function)`, TS `TS_ETB_AUTOCAL_*`, `TS_EWG_AUTOCAL_*`, console
   `etbautocal`): refuses while RPM > 0; drives the throttle fully open (+50% duty, 1 s),
   records primary/secondary raw voltages, then fully closed (-50%, 1 s), records minimums.
-  Sanity check: < 0.5 V travel -> `firmwareError` "check your wiring". The `_FAST` variants
+  Sanity check: < 0.5 V travel -> `warningTsReport` "check your wiring" (recoverable: nothing
+  is learned or transmitted, the user fixes wiring and retries). The `_FAST` variants
   write `tpsMin/tpsMax/...` directly into config; the normal variants report values to
   TunerStudio's calibration channel for user confirmation. Works for Throttle1, Throttle2 and
   Wastegate.

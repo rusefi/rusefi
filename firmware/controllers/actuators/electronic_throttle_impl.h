@@ -275,7 +275,8 @@ public:
 
 				// Check that the calibrate actually moved the throttle
 				if (std::abs(m_primaryMax - m_primaryMin) < 0.5f) {
-					firmwareError(ObdCode::OBD_TPS_Configuration, "Auto calibrate failed, check your wiring!\r\nClosed voltage: %.1fv Open voltage: %.1fv", m_primaryMin, m_primaryMax);
+					// Recoverable: the motor is already disabled and nothing is learned, the user can fix wiring and retry
+					warningTsReport(ObdCode::OBD_TPS_Configuration, "Auto calibrate failed, check your wiring! Closed voltage: %.1fv Open voltage: %.1fv", m_primaryMin, m_primaryMax);
 					return ACPhase::Stopped;
 				}
 
