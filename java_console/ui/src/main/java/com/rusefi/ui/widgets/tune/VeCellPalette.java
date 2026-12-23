@@ -53,7 +53,6 @@ final class VeCellPalette {
         switch (view) {
             case CHANGE:
             case ERROR:
-            case TODO:
                 // AFR error: lean needs more fuel, so it takes the more-fuel colour, at the same strength.
                 if (!(Math.abs(value) >= 0.05)) {
                     return CalibrationColorPalette.middle();

@@ -123,6 +123,17 @@ final class VeCalmAim {
         return !before.stateText().equals(words.stateText()) || !offsetsBefore.equals(offsets);
     }
 
+    /** The crosshair glides or the picture slides at this time. */
+    boolean moving(double now) {
+        if (drawn == null || cell == null) {
+            return false;
+        }
+        double fade = fade(now);
+        return sliding(now) || !drawn.settled(now - delay)
+            || Math.abs(catchX * fade) >= VeSteadyAim.Drawn.SETTLED_BINS
+            || Math.abs(catchY * fade) >= VeSteadyAim.Drawn.SETTLED_BINS;
+    }
+
     /** The aim whose words, and whose colour, the box shows. */
     VeCellAim words() {
         return words;
@@ -178,8 +189,7 @@ final class VeCalmAim {
         offsets = VeCellTarget.offsetsLine(aim);
     }
 
-    /** The field's picture slides to a neighbouring cell at this time. */
-    boolean sliding(double now) {
+    private boolean sliding(double now) {
         return !Double.isNaN(slideAt) && now - slideAt < SLIDE_SECONDS;
     }
 

@@ -8,22 +8,22 @@ import java.util.Iterator;
 import java.util.Objects;
 
 /**
- * The steadied operating point the cell target box shows: its cell, its words and the engine's
+ * The steadied operating point the cell target box shows ({@link VeCellTarget}): its cell, its words and the engine's
  * recent wander around it, and the point its crosshair is drawn at ({@link Drawn}). Display only: nothing that decides
- * a write reads it; the table's own tracer and dashed outline follow the raw point.
+ * a write reads it; the table's own tracer and dashed outline follow the raw point ({@link VeCellGrid#aim}).
  * <p>
  * At a real idle the point jumps a quarter of an RPM bin from one frame to the next and wanders a whole bin over a
  * minute, so the raw aim changed its words and its cell several times a second. Here, per frame on the frames' own
  * clock:
  * <ul>
  * <li>an exponential average of the point with {@link #DISPLAY_SECONDS}, restarted after a pause longer than
- * {@link #MAX_GAP} or a frame whose time goes back. It is the box's own: the averaged point that tells
- * a held idle ([tag:ve_hold_average]) decides writes and is never read here, so
+ * {@link VeAutotuneEngine#MAX_GAP} or a frame whose time goes back. It is the box's own: the averaged point that tells
+ * a held idle ({@link VeAutotune#AVERAGE_SECONDS}, [tag:ve_hold_average]) decides writes and is never read here, so
  * nothing on the screen can change a write;</li>
  * <li>the points since the engine settled, at most {@link #REGION_SECONDS}: a move of the average away from their
  * median by more than {@link #MOVE_WANDER} times their wander (at least {@link #MOVE_MIN}, at most {@link #MOVE_MAX}
  * of a bin) starts them afresh from the last {@link #MOVE_KEEP_SECONDS};</li>
- * <li>for {@link #HOLD_SECONDS} after a move the box follows the average, with bands widened by half the
+ * <li>for {@link VeAutotune#HOLD_SECONDS} after a move the box follows the average, with bands widened by half the
  * wander before the move, so a deliberate move of one cell shows within about half a second, also from a wandering
  * idle; otherwise (and from the first point on) it shows the points' median, and the cell, the state and the named
  * neighbours keep their place against bands widened by the whole wander
@@ -38,8 +38,6 @@ import java.util.Objects;
  * it showing an old place.
  */
 final class VeSteadyAim {
-    static final double MAX_GAP = 0.25;
-    private static final double HOLD_SECONDS = 1;
     /** Longest stretch of settled points the median, the wander and the words come from. */
     static final double REGION_SECONDS = 10;
     /** The share of the settled points below the wander's low and high edge: its middle 80 %. */
@@ -52,7 +50,7 @@ final class VeSteadyAim {
     static final double MOVE_MAX = 0.55;
     /**
      * Time constant of the box's own average of the point, display only. Shorter than the averaged point that tells a
-     * held idle ([tag:ve_hold_average]): the box must show a deliberate move of one
+     * held idle ({@link VeAutotune#AVERAGE_SECONDS}, [tag:ve_hold_average]): the box must show a deliberate move of one
      * cell within about half a second even from a wandering idle, and its median and bands keep it steady at the idle.
      */
     static final double DISPLAY_SECONDS = 0.3;
@@ -85,7 +83,7 @@ final class VeSteadyAim {
     private double settledAt = Double.NaN;
     /**
      * The wander before the newest move, in bins: half of it widens the bands of the first
-     * {@link #HOLD_SECONDS} after the move, so that the engine's own jitter does not flip the box while the
+     * {@link VeAutotune#HOLD_SECONDS} after the move, so that the engine's own jitter does not flip the box while the
      * new place settles; 0 at a start.
      */
     private double settledWander;
@@ -151,7 +149,7 @@ final class VeSteadyAim {
             return aim;
         }
         double since = time - lastTime;
-        if (!(since >= 0 && since <= MAX_GAP) || !rpmAxis.equals(this.rpmAxis)
+        if (!(since >= 0 && since <= VeAutotuneEngine.MAX_GAP) || !rpmAxis.equals(this.rpmAxis)
                 || !loadAxis.equals(this.loadAxis)) {
             clear();
             this.rpmAxis = rpmAxis;
@@ -186,7 +184,7 @@ final class VeSteadyAim {
         if (ax != null && ay != null && (Math.abs(ax - region.median(3)) > moveLimit(region.wander(3))
                 || Math.abs(ay - region.median(4)) > moveLimit(region.wander(4)))) {
             moves++;
-            if (time - settledAt >= HOLD_SECONDS) {
+            if (time - settledAt >= VeAutotune.HOLD_SECONDS) {
                 settledWander = Math.max(region.wander(3), region.wander(4));
             }
             settledAt = time;
@@ -197,9 +195,9 @@ final class VeSteadyAim {
 
         // After a start there is no old place to leave: the points' median from the first frame on, with the plain
         // bands for the first second.
-        boolean young = afterMove && time - settledAt < HOLD_SECONDS;
+        boolean young = afterMove && time - settledAt < VeAutotune.HOLD_SECONDS;
         // The first second after a start has too few points for their wander to widen the bands: the plain ones.
-        double wander = !afterMove && time - settledAt < HOLD_SECONDS ? 0
+        double wander = !afterMove && time - settledAt < VeAutotune.HOLD_SECONDS ? 0
             : Math.max(region.wander(3), region.wander(4));
         VeCellAim previous = aim.hasPoint() ? aim : null;
         VeCellAim base = young
@@ -297,6 +295,8 @@ final class VeSteadyAim {
      * median: the crosshair does not swap between two places when the engine moves. Immutable.
      */
     static final class Drawn {
+        /** Bins from the newest reading at which the drawn point counts as there: nothing moves any more. */
+        static final double SETTLED_BINS = 0.003;
         /** Counts the fresh starts of the aim: another run is no place to glide from. */
         final int run;
         /** The newest frame's time, on the frames' clock. */
@@ -333,6 +333,15 @@ final class VeSteadyAim {
             Double x = rpmAxis.position(values[0]);
             Double y = loadAxis.position(values[1]);
             return x == null || y == null ? null : new double[]{x, y};
+        }
+
+        /** The drawn point has reached the newest reading by this time. */
+        boolean settled(double at) {
+            double[] now = at(at);
+            Double x = rpmAxis.position(heldRpm);
+            Double y = loadAxis.position(heldLoad);
+            return now == null || x == null || y == null
+                || Math.abs(now[0] - x) < SETTLED_BINS && Math.abs(now[1] - y) < SETTLED_BINS;
         }
 
         @Override

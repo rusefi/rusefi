@@ -10,7 +10,7 @@ import java.util.Random;
  * fixed for a seed, sampled every {@link #STEP} and read between samples linearly, so every frame rate sees the same
  * engine.
  */
-final class VeIdleTrace {
+final class VeIdleTrace implements VeLiveDyno.Scenario {
     static final double RPM = 1036;
     static final double LOAD = 50;
     static final double STEP = 0.005;
@@ -48,6 +48,19 @@ final class VeIdleTrace {
         return new VeIdleTrace(seed, seconds, RPM, LOAD, 1, 0);
     }
 
+    /**
+     * An idle that hunts: the frame-to-frame part of the wander with the RPM swinging {@code amplitude} around the
+     * mean at {@code hz}, as an idle controller that overshoots does.
+     */
+    static VeLiveDyno.Scenario hunting(long seed, double seconds, double amplitude, double hz) {
+        VeIdleTrace jitter = jitter(seed, seconds);
+        return t -> {
+            double[] point = jitter.at(t);
+            point[0] += amplitude * Math.sin(2 * Math.PI * hz * t);
+            return point;
+        };
+    }
+
     private VeIdleTrace(long seed, double seconds, double meanRpm, double meanLoad, double fastScale,
                         double slowScale) {
         Random random = new Random(seed);
@@ -79,6 +92,7 @@ final class VeIdleTrace {
         return read(load, time);
     }
 
+    @Override
     public double[] at(double time) {
         return new double[]{rpm(time), load(time), TPS, 0};
     }

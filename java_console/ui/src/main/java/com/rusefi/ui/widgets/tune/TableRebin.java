@@ -86,7 +86,7 @@ final class TableRebin {
         return bins;
     }
 
-    private static final class Bin {
+    static final class Bin {
         final int index;
         final double fraction;
 
@@ -97,7 +97,7 @@ final class TableRebin {
     }
 
     /** [tag:rebin_firmware_lookup] {@code priv::getBin}; a single bin is always that bin. */
-    private static Bin bin(double value, Double[] bins) {
+    static Bin bin(double value, Double[] bins) {
         int size = bins.length;
         if (size < 2 || Double.isNaN(value) || value <= number(bins[0])) {
             return new Bin(0, 0);

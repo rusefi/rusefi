@@ -163,6 +163,11 @@ public class SensorLogger {
         return sensorLog != null;
     }
 
+    /** A data log of every recordable channel records now, not one of a profile's signals: every poll reads all. */
+    public synchronized boolean isLoggingEveryChannel() {
+        return sensorLog != null && profileFields == null;
+    }
+
     /**
      * Seconds from the first to the last row of the recording stopped last, as a log viewer reads it from the
      * rows' timestamps; NaN when no recording has stopped or it has no rows.

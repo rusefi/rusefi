@@ -77,6 +77,16 @@ final class VeCellMarks {
     private static final int[] CORNER_Y = new int[3];
     private static final Polygon CORNER = new Polygon();
 
+    static Color done() {
+        return VeCellPalette.done();
+    }
+
+    static void paint(Graphics2D g, VeTableCells.Table table, int row, int col, boolean changed, double written,
+                      int width, int height, Ink ink, Color text, Color background, float unit) {
+        paint(g, table.marks[row][col], table.fill[row][col], table.builds[row][col], table.leaner[row][col],
+            changed, written, width, height, ink, text, background, unit);
+    }
+
     private static boolean has(int marks, VeTableCells.Mark mark) {
         return (marks & (1 << mark.ordinal())) != 0;
     }

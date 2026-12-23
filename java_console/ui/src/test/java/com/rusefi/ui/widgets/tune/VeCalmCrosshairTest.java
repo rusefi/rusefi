@@ -1,5 +1,7 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.opensr5.ini.IniFileModel;
+import com.rusefi.ini.reader.IniParsingException;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
@@ -10,6 +12,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.regex.Pattern;
 
+import static com.rusefi.ui.widgets.tune.VeAutotuneTestModel.frame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -21,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * clock, painted off screen; the cell the box shows is the steadied aim's, unchanged.
  */
 public class VeCalmCrosshairTest {
+    private static final boolean METRIC = true;
     /** Load rows 2 kPa apart in the middle, as on the owner's table between 34 and 50 kPa. */
     private static final VeCellAim.Axis RPM = VeCellAim.Axis.rpm(new Double[]{1000.0, 1500.0, 2000.0, 2500.0, 3000.0},
         5);
@@ -43,9 +47,6 @@ public class VeCalmCrosshairTest {
         String caption;
         String words;
         String offsets;
-        /** The box's accessible description and tooltip at this paint. */
-        String description;
-        String tip;
         /** The steadied aim at this paint: the cell logic as it was. */
         VeCellAim aim;
         /** The averaged point of the readings at this paint, computed here, as stored positions. */
@@ -99,8 +100,6 @@ public class VeCalmCrosshairTest {
             paint.caption = box.captionsForUnitTest().isEmpty() ? "" : box.captionsForUnitTest().get(0);
             paint.words = box.stateWordsForUnitTest().isEmpty() ? "" : box.stateWordsForUnitTest().get(0);
             paint.offsets = box.offsetsForUnitTest().isEmpty() ? "" : box.offsetsForUnitTest().get(0);
-            paint.description = box.getAccessibleContext().getAccessibleDescription();
-            paint.tip = box.getToolTipText();
             paint.aim = steady.aim();
             double share = 1 - Math.exp(-(t - heldAt) / VeSteadyAim.CROSSHAIR_SECONDS);
             paint.averaged = new double[]{RPM.position(average[0] + share * (held[0] - average[0])),
@@ -298,35 +297,6 @@ public class VeCalmCrosshairTest {
         });
     }
 
-    /**
-     * The accessible text carries the offsets line the box shows, rounded and calmed, not the newest reading's own
-     * offsets; the tooltip is the box's fixed explanation and carries no offsets.
-     */
-    @Test
-    public void theAccessibleTextSaysTheOffsetsTheBoxShows() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            for (double rate : new double[]{9.2, 25}) {
-                for (Signal signal : new Signal[]{WOBBLE, STEP, RAMP}) {
-                    int differ = 0;
-                    for (Paint paint : play(signal, rate, 9)) {
-                        String at = rate + "/s at " + paint.time + ": " + paint.description;
-                        assertEquals(VeMessageArea.tooltipHtml(VeCellTarget.TIP), paint.tip, at);
-                        if (paint.offsets.isEmpty()) {
-                            continue;
-                        }
-                        assertTrue(paint.description.contains(". " + paint.offsets + "."), paint.offsets + " in " + at);
-                        String raw = VeCellTarget.offsetsLine(paint.aim);
-                        if (!raw.equals(paint.offsets)) {
-                            differ++;
-                            assertFalse(paint.description.contains(". " + raw + "."), raw + " in " + at);
-                        }
-                    }
-                    assertTrue(differ > 0, rate + "/s: the newest reading's offsets differ from the box's");
-                }
-            }
-        });
-    }
-
     /** Point 4: a small offset never reads "+0" or "-0". */
     @Test
     public void theOffsetsHaveNoSignedZero() throws Exception {
@@ -407,144 +377,72 @@ public class VeCalmCrosshairTest {
     }
 
     /**
-     * A point that only jitters, away from the cell's edges, where the ring is free to follow it (2 rpm, 0.05 kPa, 20 readings a second, batches every 0.1 s) for two minutes: the
-     * timer rests when nothing visible moves, under a tenth of the time, and the box repaints no more often than
-     * readings arrive. Every repaint the box asks for is painted, as Swing would. A real move then still glides.
+     * Point 2: in the pane no glide timer runs while the tab is hidden, without live data, after Stop, after a lost
+     * link or once the console's window closed; it runs while the tab collects and the point moves.
      */
     @Test
-    public void aJitteringPointLetsTheTimerRest() throws Exception {
+    public void noGlideTimerRunsWhenThePaneIsIdle() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
         SwingUtilities.invokeAndWait(() -> {
-            VeSteadyAim steady = new VeSteadyAim();
-            VeCellTarget box = new VeCellTarget();
-            box.setSize(240, 300);
-            double[] now = {0};
-            box.clock = () -> now[0];
-            Random noise = new Random(11);
-            double rate = 20;
-            double[] rpm = {2600};
+            VeAutotuneLivePaneTest.Rig rig = new VeAutotuneLivePaneTest.Rig(ini, VeAutotuneTestModel.image(METRIC),
+                null);
+            rig.pane.timer.setInitialDelay(Integer.MAX_VALUE);
+            rig.pane.timer.setDelay(Integer.MAX_VALUE);
+            VeCellTarget box = rig.pane.cockpit.target;
             try {
-                box.setGliding(true);
-                double nextFrame = 0;
-                double nextBatch = 0;
-                int painted = box.repaintsForUnitTest();
-                int start = painted;
-                int inJitter = -1;
-                long running = 0;
-                long ticks = 0;
-                double seconds = 120;
-                List<Point> markers = new ArrayList<>();
-                for (long i = 0; i <= (long) ((seconds + 3) * PAINTS); i++) {
-                    double t = i / PAINTS;
-                    now[0] = t;
-                    if (t >= seconds && rpm[0] == 2600) {
-                        // A real move inside the cell, a fifth of it: no slide, the crosshair alone moves.
-                        rpm[0] = 2500;
-                        markers.clear();
-                    }
-                    if (t + 1e-9 >= nextBatch) {
-                        while (nextFrame <= t + 1e-9) {
-                            boolean jitter = nextFrame < seconds;
-                            steady.add(nextFrame, RPM, LOAD, rpm[0] + (jitter ? noise.nextGaussian() * 2 : 0),
-                                40.6 + (jitter ? noise.nextGaussian() * 0.05 : 0));
-                            nextFrame += 1 / rate;
-                        }
-                        box.show(new VeCellTarget.Target("", steady.aim(), "84.2", null, "Collecting",
-                            VeStatus.Level.WAITING).withDrawn(steady.drawn()));
-                        nextBatch += BATCH;
-                    }
-                    if (box.repaintsForUnitTest() != painted) {
-                        paint(box);
-                        painted = box.repaintsForUnitTest();
-                        markers.add(new Point(box.markersForUnitTest().get(0)));
-                    }
-                    if (t < seconds) {
-                        ticks++;
-                        if (box.glidesForUnitTest()) {
-                            running++;
-                        }
-                    } else if (inJitter < 0) {
-                        inJitter = box.repaintsForUnitTest() - start;
-                    }
-                    if (box.glidesForUnitTest()) {
-                        box.glideTickForUnitTest();
-                        if (box.repaintsForUnitTest() != painted) {
-                            paint(box);
-                            painted = box.repaintsForUnitTest();
-                            markers.add(new Point(box.markersForUnitTest().get(0)));
-                        }
-                    }
-                }
-                double share = running / (double) ticks;
-                double perSecond = inJitter / seconds;
-                assertTrue(share < 0.1, "the timer ran " + share * 100 + " % of the time");
-                assertTrue(perSecond <= rate, perSecond + " repaints a second");
-                // The move glides: the marker passes through several places, none of them a jump.
-                java.util.Set<Point> places = new java.util.LinkedHashSet<>(markers);
-                assertTrue(places.size() >= 5, "the move glides through " + places);
-                for (int k = 1; k < markers.size(); k++) {
-                    assertTrue(markers.get(k).distance(markers.get(k - 1)) < 15, "no jump: " + markers);
-                }
-                assertFalse(box.glidesForUnitTest(), "the crosshair arrived");
+                moving(rig);
+                assertFalse(box.glidesForUnitTest(), "the tab neither collects nor tunes live");
+                rig.pane.start.doClick();
+                assertTrue(rig.pane.liveActive());
+                moving(rig);
+                assertTrue(box.glidesForUnitTest(), "live tuning, the point moves");
+
+                rig.pane.showingChanged(false);
+                assertFalse(box.glidesForUnitTest(), "the tab is hidden");
+                moving(rig);
+                assertFalse(box.glidesForUnitTest(), "hidden, live tuning goes on, the box does not glide");
+                rig.pane.showingChanged(true);
+                moving(rig);
+                assertTrue(box.glidesForUnitTest(), "shown again");
+
+                rig.pane.showFrame(java.util.Collections.emptyMap());
+                assertFalse(box.glidesForUnitTest(), "no live data");
+                moving(rig);
+                assertTrue(box.glidesForUnitTest(), "the data came back");
+
+                rig.pane.start.doClick();
+                assertFalse(rig.pane.liveActive());
+                moving(rig);
+                assertFalse(box.glidesForUnitTest(), "after Stop");
+
+                rig.pane.preview.doClick();
+                moving(rig);
+                assertTrue(box.glidesForUnitTest(), "collecting again");
+                rig.disconnect();
+                rig.pane.showFrame(java.util.Collections.emptyMap());
+                assertFalse(box.glidesForUnitTest(), "the link was lost");
+                rig.link();
+                moving(rig);
+                assertTrue(box.glidesForUnitTest(), "linked again, collecting");
+
+                rig.pane.displayabilityLost(false);
+                assertFalse(box.glidesForUnitTest(), "the console's window closed");
+                moving(rig);
+                assertFalse(box.glidesForUnitTest(), "closed, frames still come in a test");
             } finally {
                 box.setGliding(false);
+                rig.pane.timer.stop();
             }
         });
     }
 
-    /**
-     * No timer while the box cannot be seen: hidden by the layout (Settings open on a low screen) or its window
-     * minimised; it starts again once the box shows and the point still moves.
-     */
-    @Test
-    public void noGlideTimerRunsWhileTheBoxCannotBeSeen() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            VeSteadyAim steady = new VeSteadyAim();
-            VeCellTarget box = new VeCellTarget();
-            box.setSize(240, 300);
-            double[] now = {0};
-            box.clock = () -> now[0];
-            boolean[] minimised = {false};
-            box.minimised = () -> minimised[0];
-            double[] t = {0};
-            Runnable move = () -> {
-                for (int i = 0; i < 3; i++) {
-                    t[0] += BATCH;
-                    now[0] = t[0];
-                    steady.add(t[0], RPM, LOAD, i % 2 == 0 ? 2000 : 2400, 40);
-                    box.show(new VeCellTarget.Target("", steady.aim(), "1", null, "", null)
-                        .withDrawn(steady.drawn()));
-                    paint(box);
-                }
-            };
-            try {
-                box.setGliding(true);
-                move.run();
-                assertTrue(box.glidesForUnitTest(), "shown, the point moves");
-                box.setVisible(false);
-                assertFalse(box.glidesForUnitTest(), "hidden by the layout");
-                move.run();
-                assertFalse(box.glidesForUnitTest(), "hidden, the frames go on");
-                box.setVisible(true);
-                assertTrue(box.glidesForUnitTest(), "shown again");
-                minimised[0] = true;
-                move.run();
-                assertFalse(box.glidesForUnitTest(), "the window is minimised");
-                minimised[0] = false;
-                move.run();
-                assertTrue(box.glidesForUnitTest(), "the window is back");
-                JPanel parent = new JPanel();
-                parent.add(box);
-                box.setSize(240, 300);
-                parent.setVisible(false);
-                move.run();
-                assertFalse(box.glidesForUnitTest(), "a parent is hidden");
-                parent.setVisible(true);
-                move.run();
-                assertTrue(box.glidesForUnitTest(), "the parent shows again");
-            } finally {
-                box.setGliding(false);
-            }
-        });
+    /** Frames that move the point by a cell and back, so the crosshair never settles. */
+    private static void moving(VeAutotuneLivePaneTest.Rig rig) {
+        for (int i = 0; i < 3; i++) {
+            rig.frames(frame(METRIC, 2000, 50, 1.0, 1.0), 0.1);
+            rig.frames(frame(METRIC, 2600, 50, 1.0, 1.0), 0.1);
+        }
+        rig.pane.showStatus();
     }
 
     /**
@@ -554,7 +452,7 @@ public class VeCalmCrosshairTest {
     @Test
     public void theCellColourFillsOnlyTheValueBand() throws Exception {
         for (boolean dark : new boolean[]{false, true}) {
-            VeCellTargetTest.withTheme(dark, () -> {
+            VeCellGridLookTest.withTheme(dark, () -> {
                 Color neutral = CalibrationColorPalette.middle();
                 Color[] fills = {CalibrationColorPalette.high(), CalibrationColorPalette.change(5, 0.05),
                     CalibrationColorPalette.change(-5, 0.05), new Color(0x20, 0x30, 0x90), new Color(0xF0, 0xE0, 0x40)};

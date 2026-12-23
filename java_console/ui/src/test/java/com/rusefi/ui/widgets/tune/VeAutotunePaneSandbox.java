@@ -36,12 +36,15 @@ import java.util.concurrent.TimeUnit;
  * The engine has its own "true" VE surface while the tune's VE table starts up to 12% off. The
  * operating point walks the table one cell at a time, and measured lambda follows the remaining VE
  * error with a closed-loop correction taking up half of it, so Start collects real corrections and
- * each Apply (±5% per pass) moves the table toward the true surface.
+ * each Apply (within the step limits in force) moves the table toward the true surface.
  */
 public class VeAutotunePaneSandbox {
     private static final int BINS = 16;
     private static final int TICK_MILLIS = 50;
-    /** The pane takes one sample per 100 ms, so each cell gets about 15 before the walk moves on. */
+    /**
+     * The pane judges every frame (20 per second here). After each step to a new cell the first
+     * VeAutotuneEngine.STEADY_AFTER is not steady, so each cell gets about 1.1 s, over 20 samples.
+     */
     private static final int DWELL_MILLIS = 1500;
 
     private static final int VE_RPM_BINS_OFFSET = 4;

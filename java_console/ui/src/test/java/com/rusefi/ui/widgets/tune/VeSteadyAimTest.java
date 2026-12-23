@@ -429,7 +429,7 @@ public class VeSteadyAimTest {
         for (int i = 0; i < 250; i++) {
             steady.add(11 + i / 25.0, RPM, LOAD, 1000, 50);
         }
-        VeCellAim after = steady.add(21 + VeSteadyAim.MAX_GAP + 0.01, RPM, LOAD, 1250, 55);
+        VeCellAim after = steady.add(21 + VeAutotuneEngine.MAX_GAP + 0.01, RPM, LOAD, 1250, 55);
         assertEquals(4, after.column());
         assertEquals(5, after.row());
         assertEquals("ON CELL", after.stateText());

@@ -209,6 +209,9 @@ public class VeCellAimTest {
         assertEquals(VeCellAim.NO_LOAD, VeCellAim.of(RPM, VeCellAim.Axis.load(new Double[]{30.0, Double.NaN, 50.0}, 3,
             "kPa", 1), 2000, Double.NaN).stateText(), "a missing reading is named before a broken load axis");
         assertEquals(VeCellAim.NO_AXIS, VeCellAim.of(VeCellAim.Axis.rpm(null, 4), LOAD, 1000, 40).stateText());
+        // The box says it in words too.
+        VeCellTarget.Target target = new VeCellTarget.Target("", aim(2000, Double.NaN), "", null, "", null);
+        assertEquals(VeCellAim.NO_LOAD, target.text());
     }
 
     @Test

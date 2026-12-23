@@ -871,6 +871,14 @@ public class TuningPane {
      * @return false when there is no tune to edit (not connected and no tune loaded)
      */
     public boolean applyEdit(Consumer<ConfigurationImage> edit) {
+        return applyEdit(edit, null);
+    }
+
+    /**
+     * Like {@link #applyEdit(Consumer)}; an edit of the same group as the newest undo step joins that step
+     * ([tag:grouped_tune_edit]).
+     */
+    public boolean applyEdit(Consumer<ConfigurationImage> edit, Object group) {
         if (toolbar.isReviewInProgress() || !uiContext.getLinkManager().canEditRemoteTune()) {
             return false;
         }
@@ -887,8 +895,11 @@ public class TuningPane {
         // an edit still being typed becomes its own undo step, then this one
         toolbar.flushBeforeNavigate();
         sessionImage.set(edited);
-        toolbar.onEdit(current);
-        toolbar.flushBeforeNavigate();
+        if (!toolbar.joinGroupedStep(group)) {
+            toolbar.onEdit(current);
+            toolbar.flushBeforeNavigate();
+            toolbar.startGroupedStep(group);
+        }
         IniFileModel ini = uiContext.iniFileState.getIniFileModel();
         right.update(currentKey.get(), ini, edited);
         left.refreshExpressions(edited);

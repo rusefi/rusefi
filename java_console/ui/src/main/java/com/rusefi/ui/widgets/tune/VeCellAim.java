@@ -9,18 +9,17 @@ import java.util.Objects;
  * Where the engine runs against the nearest VE cell: the cell, how far from its centre and how much of each sample
  * it gets. The ECU interpolates between the four cells around the operating point, and VE Autotune spreads each sample
  * over them with the same weights, so a cell learns fastest when the engine runs on its own RPM and load. Pure and
- * immutable. The target widget paints it.
+ * immutable; {@link VeCellTarget} paints it.
  * <p>
  * Offsets are in bins from the cell's centre in the direction of the values: plus is higher RPM or higher load, also
  * on an axis whose values run downwards. Positions come from {@link LiveOperatingPoint#axisPosition}, so a value
  * beyond the axis sits on the edge cell and is reported as outside the table.
  * <p>
- * An aim of the steadied point also carries the engine's recent {@link Wander}: how far it
+ * An aim of the steadied point ({@link VeSteadyAim}) also carries the engine's recent {@link Wander}: how far it
  * reached over the cell, which neighbour it reaches into ("touching") and when it covers the cell and a neighbour
  * about equally ("BETWEEN 1000 and 1125 rpm"). A raw aim has none and reads as it always did.
  */
 final class VeCellAim {
-    private static final int MIN_RPM = 600;
     enum State {
         /** No running point. */
         NONE,
@@ -122,8 +121,7 @@ final class VeCellAim {
 
         /** "1500" or "40" or "1.25". */
         String number(double value) {
-            double scale = Double.isNaN(ratio) ? 1 : Math.abs(ratio - 1) < 1e-9 ? 10 : 100;
-            return java.math.BigDecimal.valueOf(Math.rint(value * scale) / scale).stripTrailingZeros().toPlainString();
+            return Double.isNaN(ratio) ? VeLimits.number(Math.rint(value)) : VeLimits.number(value, ratio);
         }
 
         /** "1500 rpm" or "40 kPa". */
@@ -132,7 +130,7 @@ final class VeCellAim {
         }
 
         /**
-         * The step the cell target box rounds its offsets line to (rounded): 10 rpm, 0.5 of a load
+         * The step the cell target box rounds its offsets line to ({@link VeCalmAim#rounded}): 10 rpm, 0.5 of a load
          * shown with one decimal (kPa), 0.05 of one shown with two.
          */
         double offsetStep() {
@@ -222,7 +220,7 @@ final class VeCellAim {
 
     /**
      * Where the engine went over the last seconds against the aim's cell, per axis in bins from the cell's centre
-     * toward higher values: the central range of its
+     * toward higher values: the middle {@link VeSteadyAim#WANDER_LOW} to {@link VeSteadyAim#WANDER_HIGH} of its
      * points. Immutable.
      */
     static final class Wander {
@@ -294,7 +292,7 @@ final class VeCellAim {
      * [tag:ve_engine_stopped] The engine turns below the lowest RPM learned (cranking, or an idle that dips): no cell
      * to aim at, and the number is the tool's own limit (words-5).
      */
-    static final String BELOW_MIN_RPM = "RPM below " + MIN_RPM;
+    static final String BELOW_MIN_RPM = "RPM below " + VeLimits.number(VeSampleGates.MIN_RPM);
     static final VeCellAim BELOW_RPM = new VeCellAim(State.NONE, null, null, null, null, 0, BELOW_MIN_RPM);
 
     /**
@@ -303,7 +301,7 @@ final class VeCellAim {
      */
     @Nullable
     static VeCellAim notRunning(double rpm) {
-        if (!(rpm < MIN_RPM)) {
+        if (!(rpm < VeSampleGates.MIN_RPM)) {
             return null;
         }
         return rpm > 0 ? BELOW_RPM : STOPPED;
@@ -368,7 +366,7 @@ final class VeCellAim {
     static final double MAX_LEAN_HYSTERESIS = 0.12;
 
     /**
-     * {@link #next} with wider bands, for the steadied point.
+     * {@link #next} with wider bands, for the steadied point ({@link VeSteadyAim}).
      * @param hysteresis share the nearest cell and the state keep against the next one; {@link #HYSTERESIS} for a
      *                   raw point
      * @param leanHysteresis bins past {@link #LEAN_OFFSET} at which a neighbour is named, and below it at which one

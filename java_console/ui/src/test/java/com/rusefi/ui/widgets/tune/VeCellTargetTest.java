@@ -226,9 +226,7 @@ public class VeCellTargetTest {
             assertEquals(Math.round(VeCellTarget.HEIGHT * unit), normal.height);
             Font font = UIManager.getFont("Label.font");
             Font base = font != null ? font : new JLabel().getFont();
-            // Null when the font was the look and feel's own: that value put back would stay over every later theme.
-            Object own = UIManager.put("Label.font",
-                new javax.swing.plaf.FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
+            UIManager.put("Label.font", new javax.swing.plaf.FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
             try {
                 Dimension large = box.getPreferredSize();
                 assertTrue(large.width >= normal.width * 1.4 && large.height >= normal.height * 1.4,
@@ -236,7 +234,7 @@ public class VeCellTargetTest {
                 box.setSize(large);
                 paint(box, 1);
             } finally {
-                UIManager.put("Label.font", own);
+                UIManager.put("Label.font", font);
             }
         });
     }
@@ -264,7 +262,7 @@ public class VeCellTargetTest {
     @Test
     public void nothingRunsOverTheBoxWhereTheHeightIsShort() throws Exception {
         for (boolean dark : new boolean[]{false, true}) {
-            withTheme(dark, () -> {
+            VeCellGridLookTest.withTheme(dark, () -> {
                 for (String status : new String[]{"Done - move on", ""}) {
                     for (double[] at : new double[][]{{1500, 40}, {1720, 46}}) {
                         VeCellTarget box = new VeCellTarget();
@@ -404,7 +402,7 @@ public class VeCellTargetTest {
     @Test
     public void theTightCaptionKeepsTheCellBeforeTheLongWords() throws Exception {
         for (boolean dark : new boolean[]{false, true}) {
-            withTheme(dark, () -> {
+            VeCellGridLookTest.withTheme(dark, () -> {
                 for (VeCellAim aim : new VeCellAim[]{wandering(915, 1085, 50), wandering(1000, 1125, 50)}) {
                     VeCellTarget box = new VeCellTarget();
                     box.setCompact(true);
@@ -435,211 +433,6 @@ public class VeCellTargetTest {
         }
     }
 
-    private static final String AVERAGE = "Average 1.3 % lean · band ± 2 %";
-    private static final String WANTS = "Wants +3.0 % · data 40 %";
-
-    /** [tag:ve_both_done] A done cell's own target. */
-    private static VeCellTarget.Target done(String name) {
-        return new VeCellTarget.Target(name, VeCellAim.of(RPM, LOAD, 1650, 37), "84.2",
-            CalibrationColorPalette.high(), "Done - move on", VeStatus.Level.WORKING, AVERAGE);
-    }
-
-    private static VeBothCells.Words words(String band, String shortBand, VeStatus.Level level, String line) {
-        return new VeBothCells.Words(band, shortBand, level, line);
-    }
-
-    private static VeBothCells.Words hold(String line) {
-        return words("Rear done - hold for Front", "Hold for Front", VeStatus.Level.WAITING, line);
-    }
-
-    @Test
-    public void aTargetForBothSaysTheOthersLineAndTheBand() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            VeCellTarget.Target own = done("Rear");
-            VeCellTarget.Target both = own.forBoth(hold(WANTS), "Front");
-            assertTrue(both.text().endsWith("\nFront: Wants +3.0 % · data 40 %\nRear done - hold for Front"),
-                both.text());
-            assertEquals(VeStatus.Level.WAITING, both.statusLevel);
-            assertEquals("Hold for Front", both.shortStatus);
-            assertEquals("Front", both.otherName);
-            assertEquals("", own.shortStatus);
-            assertEquals("", own.otherName);
-            // Without a line the cell keeps its own.
-            VeCellTarget.Target noLine = own.forBoth(hold(""), "Front");
-            assertEquals(AVERAGE, noLine.detail);
-            assertEquals("", noLine.otherName);
-
-            assertEquals(both, own.forBoth(hold(WANTS), "Front"));
-            assertEquals(both.hashCode(), own.forBoth(hold(WANTS), "Front").hashCode());
-            assertNotEquals(both, own.forBoth(words(both.status, "Hold", VeStatus.Level.WAITING, WANTS), "Front"),
-                "another short band");
-            // The same words on screen, once as another cylinder's line and once as the cell's own.
-            VeCellTarget.Target sameWords = new VeCellTarget.Target("Rear", own.aim, "84.2", own.fill, "Done - move on",
-                VeStatus.Level.WORKING, both.detail).forBoth(hold(""), "Front");
-            assertEquals(both.detail, sameWords.detail);
-            assertNotEquals(both, sameWords, "the other's name");
-            VeCellTarget.Target drawn = both.withDrawn(null);
-            assertEquals("Hold for Front", drawn.shortStatus);
-            assertEquals("Front", drawn.otherName);
-        });
-    }
-
-    /** The rectangles of the last paint that the other cylinder's line must not move. */
-    private static String places(VeCellTarget box) {
-        return box.boxesForUnitTest() + " " + box.markersForUnitTest() + " " + box.ringsForUnitTest() + " "
-            + box.bandsForUnitTest() + " " + box.statusesForUnitTest();
-    }
-
-    @Test
-    public void theOthersLineMovesNothing() throws Exception {
-        for (boolean dark : new boolean[]{false, true}) {
-            withTheme(dark, () -> {
-                java.util.List<Dimension> sizes = new java.util.ArrayList<>();
-                sizes.add(new Dimension(240, 220));
-                sizes.add(new Dimension(150, 140));
-                for (int height = 80; height <= 220; height += 10) {
-                    sizes.add(new Dimension(300, height));
-                }
-                for (Dimension size : sizes) {
-                    VeCellTarget box = new VeCellTarget();
-                    box.setCompact(size.width == 300);
-                    box.setSize(size);
-                    box.show(done("Rear"));
-                    paint(box, 1);
-                    String before = places(box);
-                    assertEquals(1, box.statusesForUnitTest().size(), size.toString());
-                    box.show(done("Rear").forBoth(hold(WANTS), "Front"));
-                    paint(box, 1);
-                    assertEquals(before, places(box), size.toString());
-                }
-            });
-        }
-    }
-
-    /** Every band of the two names, full and short. */
-    private static java.util.List<VeBothCells.Words> bands() {
-        java.util.List<VeBothCells.Words> bands = new java.util.ArrayList<>();
-        bands.add(words(VeBothCells.BOTH_DONE, VeBothCells.BOTH_DONE_SHORT, VeStatus.Level.WORKING, ""));
-        for (String[] names : new String[][]{{"Rear", "Front"}, {"Front", "Rear"}}) {
-            bands.add(words(String.format(VeBothCells.HOLD, names[0], names[1]),
-                String.format(VeBothCells.HOLD_SHORT, names[1]), VeStatus.Level.WAITING, WANTS));
-            bands.add(words(String.format(VeBothCells.MOVE_ON, names[0]), VeBothCells.MOVE_ON_SHORT,
-                VeStatus.Level.WORKING, "wideband not ready"));
-            bands.add(words(String.format(VeBothCells.NOT_DONE, names[0], names[1]),
-                String.format(VeBothCells.NOT_DONE_SHORT, names[1]), VeStatus.Level.IDLE, "Locked"));
-        }
-        return bands;
-    }
-
-    @Test
-    public void aNarrowBoxTakesTheShortBandAndCutsNothing() throws Exception {
-        for (boolean dark : new boolean[]{false, true}) {
-            withTheme(dark, () -> {
-                VeCellTarget box = new VeCellTarget();
-                boolean shortened = false;
-                float unit = VeCellTarget.unit();
-                Font base = UIManager.getFont("Label.font");
-                Font large = base.deriveFont(Font.BOLD, base.getSize2D() * VeCellTarget.STATUS_SCALE);
-                FontMetrics smaller = box.getFontMetrics(large.deriveFont(large.getSize2D()
-                    * VeCellTarget.STATUS_SMALLER));
-                // The band's margins and its icon, as high as the larger font.
-                int around = 3 * Math.round(4 * unit) + box.getFontMetrics(large).getAscent();
-                for (VeBothCells.Words words : bands()) {
-                    box.show(done("Rear").forBoth(words, "Front"));
-                    int whole = smaller.stringWidth(words.band) + around;
-                    if ("Segoe UI".equals(base.getFamily())) {
-                        assertTrue(whole <= 240, "the console's font on Windows: whole from 240, not " + whole);
-                    }
-                    for (int width = Math.round(150 * unit); width <= Math.round(316 * unit); width++) {
-                        box.setSize(width, 220);
-                        paint(box, 1);
-                        assertEquals(1, box.statusTextsForUnitTest().size());
-                        String drawn = box.statusTextsForUnitTest().get(0);
-                        assertTrue(drawn.equals(words.band) || drawn.equals(words.shortBand), width + ": " + drawn);
-                        shortened |= drawn.equals(words.shortBand);
-                        // Whatever the font: the whole band in the smaller font comes before the short band in the
-                        // larger one, and the short one only where the whole does not fit.
-                        assertEquals(width >= whole ? words.band : words.shortBand, drawn, whole + " whole, at " + width);
-                    }
-                }
-                assertTrue(shortened, "some width needs the short band");
-            });
-        }
-    }
-
-    @Test
-    public void theNameOfTheOtherIsNeverDropped() throws Exception {
-        String limit = "Session limit, still 12 % lean - Stop, then Start";
-        String lug = "Not learned: lugging, to 2000 rpm, from 60 kPa";
-        String[] lines = {WANTS, "Collecting · data 60 %", "Inside the band · no change", "Changed · checking",
-            "Measured +2.4 % · more data first", "No more fuel taken out", limit, "Limit reached",
-            "Trim -8 % holds it", "Trim -8 % holds it - Move trims", "Held by correction", "Held", "Locked",
-            "No data yet", "Trims not read - fuel only added", "Trims do not fit - fuel only added", lug,
-            "no wideband reading: check the sensor", "load reading and table use different units",
-            "not tuned in this session"};
-        for (boolean dark : new boolean[]{false, true}) {
-            withTheme(dark, () -> {
-                VeCellTarget box = new VeCellTarget();
-                java.util.Set<String> drawn = new java.util.HashSet<>();
-                for (String line : lines) {
-                    box.show(done("Rear").forBoth(hold(line), "Front"));
-                    // The column's least width, or where this font is wider, the line's own width with its margins.
-                    int whole = Math.max(316, box.getFontMetrics(UIManager.getFont("Label.font").deriveFont(Font.PLAIN))
-                        .stringWidth("Front: " + line) + box.getInsets().left + box.getInsets().right + 8);
-                    if ("Segoe UI".equals(UIManager.getFont("Label.font").getFamily())) {
-                        assertEquals(316, whole, "the console's font on Windows: no line needs more: " + line);
-                    }
-                    for (int width = 150; width <= whole; width++) {
-                        box.setSize(width, 220);
-                        paint(box, 1);
-                        assertEquals(1, box.detailTextsForUnitTest().size());
-                        String text = box.detailTextsForUnitTest().get(0);
-                        assertTrue(text.startsWith("Front: "), width + ": " + text);
-                        assertTrue(!text.contains("Stop") || text.contains("then Start"), width + ": " + text);
-                        if (line.equals(lug)) {
-                            assertTrue(text.equals("Front: " + lug) || text.endsWith("..."), width + ": " + text);
-                        }
-                        drawn.add(text);
-                    }
-                    assertEquals("Front: " + line, box.detailTextsForUnitTest().get(0), "whole at " + whole);
-                }
-                assertTrue(drawn.contains("Front: Session limit, still 12 % lean"), drawn.toString());
-            });
-        }
-        SwingUtilities.invokeAndWait(() -> {
-            FontMetrics metrics = new JLabel().getFontMetrics(new Font(Font.DIALOG, Font.PLAIN, 12));
-            for (String[] fit : new String[][]{
-                {WANTS, "Front: Wants +3.0 % · data 40 %"}, {WANTS, "Front: +3.0 % · data 40 %"},
-                {WANTS, "Front: data 40 %"}, {limit, "Front: Session limit, still 12 % lean"},
-                {"Measured +2.4 % · more data first", "Front: Measured +2.4 %"},
-                {"Inside the band · no change", "Front: Inside the band"},
-                {"Trims do not fit - fuel only added", "Front: Trims do not fit"},
-                {"Trim -8 % holds it - Move trims", "Front: Trim -8 % holds it"}}) {
-                assertEquals(fit[1], VeCellTarget.fittedOther("Front", "Front: " + fit[0], metrics,
-                    metrics.stringWidth(fit[1])));
-            }
-            // Nothing to leave out: given whole, to be cut where it is drawn.
-            assertEquals("Front: " + lug, VeCellTarget.fittedOther("Front", "Front: " + lug, metrics, 100));
-        });
-    }
-
-    @Test
-    public void aBandWithoutAShortTextIsPaintedAsBefore() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            VeCellTarget box = new VeCellTarget();
-            box.setSize(150, 220);
-            box.show(target("Rear", 1650, 37, "Trims do not fit - fuel only added", VeStatus.Level.ACTION));
-            paint(box, 1);
-            String drawn = box.statusTextsForUnitTest().get(0);
-            assertTrue(drawn.endsWith("..."), drawn);
-            String kept = drawn.substring(0, drawn.length() - 3);
-            assertTrue(kept.length() > 5 && "Trims do not fit - fuel only added".startsWith(kept), drawn);
-            box.show(done("Rear"));
-            paint(box, 1);
-            assertEquals(java.util.Collections.singletonList("Done - move on"), box.statusTextsForUnitTest());
-        });
-    }
-
     private static void paint(VeCellTarget box, float scale) {
         BufferedImage image = new BufferedImage(Math.max(1, (int) Math.ceil(box.getWidth() * scale)),
             Math.max(1, (int) Math.ceil(box.getHeight() * scale)), BufferedImage.TYPE_INT_ARGB);
@@ -652,7 +445,7 @@ public class VeCellTargetTest {
         }
     }
 
-    static void withTheme(boolean dark, Runnable check) throws Exception {
+    private static void withTheme(boolean dark, Runnable check) throws Exception {
         LookAndFeel previous = UIManager.getLookAndFeel();
         boolean previousFrameDecorated = JFrame.isDefaultLookAndFeelDecorated();
         boolean previousDialogDecorated = JDialog.isDefaultLookAndFeelDecorated();

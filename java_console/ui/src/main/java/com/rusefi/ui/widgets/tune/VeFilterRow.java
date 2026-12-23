@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -45,13 +46,13 @@ final class VeFilterRow {
             now.setText("");
             mark.setText(BLOCKED);
             mark.setIcon(new VeStatusStrip.LevelIcon(VeStatus.Level.ACTION, 14));
-            mark.setToolTipText(VeMessageArea.tooltipHtml("This filter of the INI is not supported by the console, so nothing "
+            mark.setToolTipText(VeLiveWindow.html("This filter of the INI is not supported by the console, so nothing "
                 + "is learned while the INI names it."));
             return;
         }
         units = units(ini, rule.getOutputChannel());
         name.setText(plain + " " + condition(rule.getOperator()));
-        name.setToolTipText(VeMessageArea.tooltipHtml(String.format(Locale.ROOT, "A sample is not learned while %s %s the "
+        name.setToolTipText(VeLiveWindow.html(String.format(Locale.ROOT, "A sample is not learned while %s %s the "
             + "limit. Channel %s, INI filter \"%s\".", plain.toLowerCase(Locale.ROOT), breaks(rule.getOperator()),
             rule.getOutputChannel(), rule.getDisplayName())));
         unit.setText(units);
@@ -62,7 +63,7 @@ final class VeFilterRow {
         if (rule.isUserAdjustable()) {
             // A missing or damaged saved value is the INI's default.
             String key = KEY + rule.getName();
-            double saved = savedNumber(settings.getProperty(key, null));
+            double saved = VeAutotunePane.savedNumber(settings.getProperty(key, null));
             if (!Double.isNaN(saved)) {
                 limit.setValue(saved);
             }
@@ -156,19 +157,20 @@ final class VeFilterRow {
         return limit == null ? Double.NaN : ((Number) limit.getValue()).doubleValue();
     }
 
-    private static double savedNumber(@Nullable String text) {
-        if (text == null) {
-            return Double.NaN;
+    boolean passes(Map<String, Double> frame) {
+        if (limit == null) {
+            return hidden(rule);
         }
-        try {
-            double value = Double.parseDouble(text);
-            return Double.isFinite(value) ? value : Double.NaN;
-        } catch (NumberFormatException e) {
-            return Double.NaN;
-        }
+        return VeAutotune.passes(rule, frame.getOrDefault(rule.getOutputChannel(), Double.NaN), limit());
     }
 
-    /** Display the caller's filter result without evaluating the sample here. */
+    /** Shows the value now and whether it passes; returns that. */
+    boolean update(Map<String, Double> frame) {
+        boolean pass = passes(frame);
+        update(frame.getOrDefault(rule.getOutputChannel(), Double.NaN), pass);
+        return pass;
+    }
+
     void update(double value, boolean pass) {
         if (limit != null) {
             now.setText(Double.isFinite(value) ? "now " + number(value) : "no reading");

@@ -42,6 +42,11 @@ public class StartupCardTest {
     @Test
     public void helpToolsGetTheWidthTheirWholeLabelNeeds() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
+            // The console theme is installed for this check only: the look and feel and the window decoration flags
+            // go back to what they were, so later tests in the same JVM do not run in it.
+            LookAndFeel previous = UIManager.getLookAndFeel();
+            boolean frameDecorated = JFrame.isDefaultLookAndFeelDecorated();
+            boolean dialogDecorated = JDialog.isDefaultLookAndFeelDecorated();
             try {
                 UiHelper.configureLaf(false);
                 JButton deviceManager = new JButton("Open Device Manager");
@@ -58,6 +63,13 @@ public class StartupCardTest {
                 assertTrue(deviceManager.getX() + deviceManager.getWidth() < quickAssist.getX(), "kept in order, with a gap");
             } finally {
                 UiHelper.unregisterThemeForUnitTest();
+                JFrame.setDefaultLookAndFeelDecorated(frameDecorated);
+                JDialog.setDefaultLookAndFeelDecorated(dialogDecorated);
+                try {
+                    UIManager.setLookAndFeel(previous);
+                } catch (UnsupportedLookAndFeelException e) {
+                    throw new AssertionError(e);
+                }
             }
         });
     }
