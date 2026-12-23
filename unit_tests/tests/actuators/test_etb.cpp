@@ -913,6 +913,37 @@ TEST(etb, dcWastegateDisabledWithInvalidOutput) {
 	EXPECT_EQ((uint8_t)EtbState::NoOutput, etb.state);
 }
 
+TEST(etb, wastegateEngineStoppedCutoffIsOptional) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	StrictMock<MockMotor> motor;
+	pid_s pid = {};
+	pid.pFactor = 1;
+	pid.minValue = -100;
+	pid.maxValue = 100;
+	setLinearCurve(config->dcWastegateBiasValues, 0, 0);
+	Sensor::setMockValue(SensorType::WastegatePosition, 40);
+	Sensor::setMockValue(SensorType::Rpm, 0);
+	setTimeNowUs(2'000'000);
+
+	EtbController etb;
+	etb.init(DC_Wastegate, &motor, &pid, nullptr);
+	etb.setWastegatePosition(70);
+
+	::testing::InSequence sequence;
+	EXPECT_CALL(motor, enable());
+	EXPECT_CALL(motor, set(::testing::FloatEq(0.3f)));
+	etb.update();
+
+	engineConfiguration->disableEwgWhenEngineStopped = true;
+	EXPECT_CALL(motor, disable(_));
+	etb.update();
+
+	Sensor::setMockValue(SensorType::Rpm, 1000);
+	EXPECT_CALL(motor, enable());
+	EXPECT_CALL(motor, set(::testing::FloatEq(0.3f)));
+	etb.update();
+}
+
 // Time spent not commanding the throttle (paused, disabled with the engine stopped, autotune)
 // is not jam time: once control resumes, a jam needs the position error to last for the timeout.
 TEST(etb, jamTimerRestartsAfterThrottleWasNotCommanded) {

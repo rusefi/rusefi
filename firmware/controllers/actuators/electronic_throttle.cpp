@@ -610,6 +610,18 @@ bool EtbController::checkStatus() {
 	}
 #endif /* EFI_TUNER_STUDIO */
 
+	if (m_function == DC_Wastegate && engineConfiguration->disableEwgWhenEngineStopped) {
+		bool engineStopped = Sensor::getOrZero(SensorType::Rpm) == 0;
+#if EFI_SHAFT_POSITION_INPUT
+		engineStopped = engineStopped && !engine->triggerCentral.engineMovedRecently();
+#endif
+		if (engineStopped) {
+			m_shouldResetPid = true;
+			m_cycleTimer.reset();
+			return false;
+		}
+	}
+
 	if (!isEtbMode()) {
 		// no validation for h-bridge or idle mode
 		return true;
@@ -684,8 +696,7 @@ void EtbController::update() {
 	bool isOk = checkStatus();
 
 	if (!isOk) {
-		// If engine is stopped and so configured, skip the ETB update entirely
-		// This is quieter and pulls less power than leaving it on all the time
+		// Skip closed-loop control and de-energize the motor.
 		m_motor->disable("etb status");
 		reportDutyCycle(0);
 		resetJamTimer();
