@@ -285,6 +285,7 @@ public class UIContext {
     private volatile boolean tuneReviewInProgress;
     private java.util.function.BiConsumer<Integer, ConfigurationImage> secondaryEditListener = (page, before) -> {};
     private Consumer<Integer> secondaryBurnListener = page -> {};
+    private final List<Consumer<ConfigurationImage>> tuneBurnListeners = new CopyOnWriteArrayList<>();
     private Function<Consumer<ConfigurationImage>, Boolean> tuneEditor = edit -> false;
 
     /** Edits from auxiliary tabs share Tuning's working image, undo history and upload queue. */
@@ -295,6 +296,20 @@ public class UIContext {
     /** On the EDT; false when a tune cannot currently be edited. */
     public boolean applyTuneEdit(Consumer<ConfigurationImage> edit) {
         return tuneEditor.apply(edit);
+    }
+
+    private java.util.function.BiFunction<Consumer<ConfigurationImage>, Object, Boolean> groupedTuneEditor;
+
+    public void setGroupedTuneEditor(java.util.function.BiFunction<Consumer<ConfigurationImage>, Object, Boolean> editor) {
+        groupedTuneEditor = editor;
+    }
+
+    /**
+     * On the EDT: like {@link #applyTuneEdit(Consumer)}, but edits of the same group that follow each other share
+     * one undo step ([tag:grouped_tune_edit]).
+     */
+    public boolean applyTuneEdit(Consumer<ConfigurationImage> edit, Object group) {
+        return groupedTuneEditor != null ? groupedTuneEditor.apply(edit, group) : tuneEditor.apply(edit);
     }
 
     public void addConfigImageListener(Consumer<ConfigurationImage> listener) {
@@ -355,5 +370,16 @@ public class UIContext {
 
     public void publishSecondaryTuneBurn(int page) {
         secondaryBurnListener.accept(page);
+    }
+
+    /** On the EDT: called with the main-page image after the ECU acknowledged burning it. */
+    public void addTuneBurnListener(Consumer<ConfigurationImage> listener) {
+        tuneBurnListeners.add(listener);
+    }
+
+    public void publishTuneBurn(ConfigurationImage burned) {
+        for (Consumer<ConfigurationImage> listener : tuneBurnListeners) {
+            listener.accept(burned);
+        }
     }
 }

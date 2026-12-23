@@ -132,6 +132,7 @@ public class ConsoleUI {
     private final JTextField settingsSearchBox = SettingsSearchPopup.createSearchBox();
     private Component gaugesTab;
     private Component tuningTab;
+    private Component veAutotuneTab;
     private JComponent messagesTab;
     private JComponent luaTab;
     private SensorCentral.FullOutputLease unclassifiedTabLease;
@@ -740,7 +741,9 @@ console live data tab is broken #8402
                 }
             }.getContent();
             tabbedPane.insertTab("Tuning", tuningTab, tuningIndex);
-            tabbedPane.insertTab("VE Autotune", new VeAutotunePane(uiContext), tuningIndex + 1);
+            veAutotuneTab = new VeAutotunePane(uiContext,
+                getConfig().getRoot().getChild(VeAutotunePane.SETTINGS_NODE), () -> getConfig().save());
+            tabbedPane.insertTab("VE Autotune", veAutotuneTab, tuningIndex + 1);
             // Until Tuning is built, the menu actions build it on first click then delegate; once
             // built, buildTuning re-points the menu at the real actions.
             mainFrame.setTuneActions(
@@ -928,6 +931,13 @@ console live data tab is broken #8402
                 }
                 buildTuning.run();
                 return tuningHolder[0].applyEdit(edit);
+            });
+            uiContext.setGroupedTuneEditor((edit, group) -> {
+                if (deviceSessionManager.getState() == SessionState.FLASHING) {
+                    return false;
+                }
+                buildTuning.run();
+                return tuningHolder[0].applyEdit(edit, group);
             });
             pinoutPane.setTuneEditor(uiContext::applyTuneEdit);
 
@@ -1211,7 +1221,7 @@ console live data tab is broken #8402
             tuningPane.setActive(tuningActive);
         }
 
-        if (gaugesActive || tuningActive) {
+        if (!holdsEveryChannel(nonTabContentActive, selected, gaugesTab, tuningTab, veAutotuneTab)) {
             if (unclassifiedTabLease != null) {
                 unclassifiedTabLease.close();
                 unclassifiedTabLease = null;
@@ -1219,6 +1229,19 @@ console live data tab is broken #8402
         } else if (unclassifiedTabLease == null) {
             unclassifiedTabLease = SensorCentral.getInstance().acquireFullOutput();
         }
+    }
+
+    /**
+     * The main window asks for every live channel while the tab on screen is not one that subscribes its own:
+     * Gauges, Tuning and VE Autotune poll only the channels they show; every other tab, and content that is no tab,
+     * gets every channel. Package-private for tests.
+     */
+    static boolean holdsEveryChannel(boolean nonTabContentActive, @Nullable Component selected,
+                                     @Nullable Component gaugesTab, @Nullable Component tuningTab,
+                                     @Nullable Component veAutotuneTab) {
+        boolean byName = !nonTabContentActive && selected != null
+            && (selected == gaugesTab || selected == tuningTab || selected == veAutotuneTab);
+        return !byName;
     }
 
     private void setNonTabContentActive(boolean active) {
