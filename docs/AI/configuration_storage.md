@@ -75,8 +75,8 @@ the SD backend registers/unregisters at runtime as the card comes and goes
 (`sdCardGetCurrentMode() == SD_MODE_ECU` gates `isReady()`).
 
 `storageWrite(id, ...)` / `storageRead(id, ...)` iterate **all** registered,
-ready backends that claim the id (`isIdSupported`). Writes go to every such
-backend (mirroring); the call reports `Ok` if at least one backend succeeded.
+ready backends that claim the id (`isIdSupported`). Writes go to every
+eligible backend; the call reports `Ok` if at least one backend succeeded.
 Reads also iterate all backends - a later backend's successful read overwrites
 the buffer, so with both INT_FLASH and MFS holding a copy the MFS copy
 (higher `StorageType` index) effectively wins.
@@ -84,7 +84,7 @@ the buffer, so with both INT_FLASH and MFS holding a copy the MFS copy
 Asynchronous operation goes through a dedicated low-priority thread
 ("storage manger", `PRIO_STORAGE_MANAGER`, larger stack when MFS/SD is in)
 fed by a 16-entry mailbox. Commands: `WRITE`, `WRITE_NOW`, `READ`, `PING`,
-`REG`, `UNREG`. Requests set bits in `pendingWrites`/`pendingReads` bitmaps
+`REG`, `UNREG`, `WRITE_TUNE`. Requests set bits in `pendingWrites`/`pendingReads` bitmaps
 (bit index = record id); every 100 ms poll the thread retries any pending id
 whose backend is available, so a write requested before a backend is ready
 (e.g. SD not yet mounted) completes later without the caller caring.
@@ -156,8 +156,8 @@ Consequences of sharing the sector:
 - An extra page can only be written **immediately after a main-config burn
   has erased the sector** (`SettingStorageFlash::store()` skips erase for
   extra-page ids and fails if the area is not blank). Hence
-  `burnExtraFlashPage(id)` on INT_FLASH-only boards simply triggers a full
-  `writeToFlashNow()`, which piggybacks all extra pages via
+  TunerStudio queues a settings burn on INT_FLASH-only boards. The worker
+  checks write permission and piggybacks all extra pages via
   `burnExtraFlashPages()`.
 - Reading a blank extra-page area returns `NotFound` -> defaults are used.
 - Exception: STM32F7 DualBank-2MB without `EFI_FLASH_USE_1500_OF_2MB` places
@@ -166,8 +166,14 @@ Consequences of sharing the sector:
   `getExtraPageFlashAddr()` returns 0 (unsupported) and those boards persist
   extra pages on their SD card instead.
 
-On MFS/SD boards (and the simulator), `burnExtraFlashPage(id)` writes just
-that record directly to all backends.
+When external MFS is registered before `initStorage()` starts the worker,
+standalone extra-page burns skip the shared internal slots. A boot without
+MFS can only recover the last full burn from those slots. Deferred mounts
+retain the previous mirroring behavior.
+
+TunerStudio edits and worker writes share `tuneSaveMutex`. A changed page
+invalidates its pending tune burn and any settings burn that includes it.
+`BURN_OK` acknowledges queuing; check completion before rebooting.
 
 `resetExtraPages()` is called from `resetConfigurationExt()` so every config
 reset (preset apply, version mismatch, CRC failure) regenerates extra pages
