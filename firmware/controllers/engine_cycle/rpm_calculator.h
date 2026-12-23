@@ -36,6 +36,18 @@ typedef enum {
 	RUNNING,
 } spinning_state_e;
 
+// [tag:rpm_rate] Each consumer owns its sampling window. A zero window processes
+// every sample, including repeated timestamps when no new tooth has arrived.
+class RpmRateCalculator {
+public:
+	float update(float rpm, efitick_t sampleNt, uint16_t windowMs = 0);
+
+private:
+	Timer m_anchor;
+	float m_anchorRpm = 0;
+	float m_rate = 0;
+};
+
 /**
  * Most consumers should access value via Sensor framework by SensorType::Rpm key
  */
@@ -106,6 +118,7 @@ public:
 	bool consumeCyclePeriodDisturbed();
 	uint32_t getRevolutionCounterM(void) const;
 	void setRpmValue(float value);
+	void setInstantRpm(float value, efitick_t timestamp);
 	/**
 	 * The same as setRpmValue() but without state change.
 	 * We need this to be public because of calling rpmState->assignRpmValue() from rpmShaftPositionCallback()
@@ -113,7 +126,7 @@ public:
 	void assignRpmValue(float value);
 	uint32_t getRevolutionCounterSinceStart(void) const;
 	/**
-	 * RPM rate of change between current RPM and RPM measured during previous engine cycle
+	 * RPM/s from cycle periods or timestamped instant RPM samples.
 	 * see also SC_RPM_ACCEL
 	 */
 	float getRpmAcceleration() const;
@@ -180,6 +193,11 @@ private:
 	bool m_cyclePeriodDisturbed = false;
 
 	Timer engineStartTimer;
+
+	// [tag:rpm_rate] The trigger interrupt publishes the value and time together.
+	efitick_t m_instantRpmTime = 0;
+	float m_instantRpm = 0;
+	RpmRateCalculator m_instantRate;
 };
 
 void rpmShaftPositionCallback(trigger_event_e ckpSignalType, uint32_t trgEventIndex, efitick_t edgeTimestamp);

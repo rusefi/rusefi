@@ -46,13 +46,9 @@ void EngineStateMachine::reset() {
 	m_shiftLatchUntilMs = 0;
 	m_shiftAccumulator = 0;
 	m_accumulatorLastMs = 0;
-	m_accumulatorLastRpm = 0;
 	m_accumulatorLastVss = 0;
 	m_accumulatorHasSample = false;
-	m_lastRpmRate = 0;
-	m_rpmRateAnchorMs = 0;
-	m_rpmRateAnchorRpm = 0;
-	m_rpmRateHasAnchor = false;
+	m_rpmRate = {};
 }
 
 void EngineStateMachine::onEngineStop() {
@@ -132,8 +128,11 @@ void EngineStateMachine::onSlowCallback() {
 	bool flatShiftActive = false;
 #endif
 
-	// RPM classification must continue without shift switches and during a flat shift.
-	updateShiftAccumulator(rpm, vss, vssValid, nowMs);
+	// [tag:rpm_rate] Classification uses the preceding callback's rate. Update
+	// here for DFCO and shift detection, even without clutch switches or during a flat shift.
+	const auto windowMs = std::max(engineConfiguration->smRpmRateWindowMs, static_cast<uint16_t>(SLOW_CALLBACK_PERIOD_MS));
+	engineSmRpmRate = m_rpmRate.update(rpm, MS2NT(static_cast<efitick_t>(nowMs)), windowMs);
+	updateShiftAccumulator(vss, vssValid, nowMs);
 	if (flatShiftActive) {
 		engineSmIsUpshifting   = true;
 		engineSmIsDownshifting = false;
@@ -209,8 +208,7 @@ EngineStateMachineState EngineStateMachine::determineState(float rpm, float tps,
 #endif
 
 	// Sustained acceleration/deceleration — based on the previous tick's RPM rate of change
-	// (m_lastRpmRate, updated by updateShiftAccumulator later this callback; one slow-callback
-	// lag is negligible at ~100 ms). Thresholds of 0 disable the respective state.
+	// (engineSmRpmRate). Thresholds of 0 disable the respective state.
 	// Skipped while the IdleController considers us in closed-loop idle territory: RPM rate
 	// noise from idle hunting or AC/load compensation must not be misread as a driver-initiated
 	// tip-in/tip-out.
@@ -218,7 +216,7 @@ EngineStateMachineState EngineStateMachine::determineState(float rpm, float tps,
 		int16_t accelThr = engineConfiguration->smAccelRateThreshold;
 		int16_t decelThr = engineConfiguration->smDecelRateThreshold;
 
-		if (accelThr > 0 && m_lastRpmRate > static_cast<float>(accelThr)) {
+		if (accelThr > 0 && engineSmRpmRate > static_cast<float>(accelThr)) {
 			m_accelHoldTimer.reset();
 			return EngineStateMachineState::Accelerating;
 		}
@@ -238,7 +236,7 @@ EngineStateMachineState EngineStateMachine::determineState(float rpm, float tps,
 		// Decelerating requires VSS to confirm the clutch is out (gear == 0).
 		// Without VSS we cannot distinguish clutch-out decel from engine braking in gear,
 		// so we fall through to let the idle-controller path classify it as Coasting/Overrun.
-		if (decelThr > 0 && m_lastRpmRate < -static_cast<float>(decelThr)) {
+		if (decelThr > 0 && engineSmRpmRate < -static_cast<float>(decelThr)) {
 			auto gearResult = Sensor::get(SensorType::DetectedGear);
 			if (vssValid && gearResult.Valid && gearResult.Value == 0) {
 				return EngineStateMachineState::Decelerating;
@@ -310,49 +308,12 @@ bool EngineStateMachine::isTransmissionEngaged() const {
 	return true;
 }
 
-float EngineStateMachine::recordRpmSampleAndComputeRate(float rpm, efitimems_t nowMs) {
-	if (!m_rpmRateHasAnchor) {
-		m_rpmRateAnchorMs  = nowMs;
-		m_rpmRateAnchorRpm = rpm;
-		m_rpmRateHasAnchor = true;
-		return 0; // just started, no reference sample yet
-	}
-
-	// Floor the window to one slow-callback tick: a window shorter than the sampling cadence
-	// carries no additional information, and this also makes a fresh/reset smRpmRateWindowMs
-	// == 0 (e.g. from an older tune with no saved value) behave identically to the
-	// pre-existing raw-tick calculation.
-	uint16_t windowMs = engineConfiguration->smRpmRateWindowMs;
-	if (windowMs < SLOW_CALLBACK_PERIOD_MS) {
-		windowMs = static_cast<uint16_t>(SLOW_CALLBACK_PERIOD_MS);
-	}
-
-	efitimems_t elapsedMs = nowMs - m_rpmRateAnchorMs;
-	if (elapsedMs < static_cast<efitimems_t>(windowMs)) {
-		// Window hasn't elapsed yet -- hold the last computed rate rather than recomputing
-		// against a partial window, so the value only actually changes at the cadence the user
-		// configured.
-		return m_lastRpmRate;
-	}
-
-	float rate = (rpm - m_rpmRateAnchorRpm) / (elapsedMs / 1000.0f);
-	m_rpmRateAnchorMs  = nowMs;
-	m_rpmRateAnchorRpm = rpm;
-	return rate;
-}
-
-void EngineStateMachine::updateShiftAccumulator(float rpm, float vss, bool vssValid, efitimems_t nowMs) {
+void EngineStateMachine::updateShiftAccumulator(float vss, bool vssValid, efitimems_t nowMs) {
 	efitimems_t dtMs = m_accumulatorHasSample ? nowMs - m_accumulatorLastMs : 0;
 	m_accumulatorHasSample = true;
 	float prevVss = m_accumulatorLastVss;
 	m_accumulatorLastMs  = nowMs;
-	m_accumulatorLastRpm = rpm;
 	m_accumulatorLastVss = vss;
-
-	// Always compute RPM rate for state detection (used by determineState next tick), over the
-	// user-configurable window (smRpmRateWindowMs, "RPM/t") rather than a raw single tick.
-	m_lastRpmRate = recordRpmSampleAndComputeRate(rpm, nowMs);
-	engineSmRpmRate = m_lastRpmRate; // live-data visibility
 
 	// Missing VSS is not a sudden stop. The first recovered sample starts a new interval.
 	bool missingVss = engineConfiguration->smShiftDetectionMode == sm_shift_detection_mode_e::VssRate && !vssValid;
@@ -427,7 +388,7 @@ void EngineStateMachine::updateShiftAccumulator(float rpm, float vss, bool vssVa
 
 	// Accumulator integrates only in Accelerating (positive) and Overrun (negative).
 	// The accumulator signal source for shift detection follows smShiftDetectionMode;
-	// m_lastRpmRate above is always RPM-based regardless of mode.
+	// engineSmRpmRate above is always RPM-based regardless of mode.
 	sm_shift_detection_mode_e mode = engineConfiguration->smShiftDetectionMode;
 	float signal;
 	if (mode == sm_shift_detection_mode_e::VssRate) {
@@ -438,7 +399,7 @@ void EngineStateMachine::updateShiftAccumulator(float rpm, float vss, bool vssVa
 		}
 		signal = (vss - prevVss) / dt;
 	} else {
-		signal = m_lastRpmRate;
+		signal = engineSmRpmRate;
 	}
 
 	float accelThr = (float)engineConfiguration->smAccelRateThreshold;
