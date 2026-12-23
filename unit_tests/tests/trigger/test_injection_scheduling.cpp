@@ -11,6 +11,63 @@ using ::testing::Not;
 using ::testing::Property;
 using ::testing::Truly;
 
+// #9540: at 1200 rpm the 3.92 -> 1.74 ms step in the capture shifts the
+// End-timed opening by 15.696 degrees. Both starts fit before the same 320° end.
+static void checkShortPulse9540(bool recoverBeforeClose) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engine->rpmCalculator.setRpmValue(1200);
+	ASSERT_EQ(InjectionTimingMode::End, engineConfiguration->injectionTimingMode);
+	auto& state = engine->engineState;
+	ASSERT_FLOAT_EQ(320, state.injectionOffset);
+	auto& event = engine->injectionEvents.elements[0];
+	state.injectionDuration = 3.92f;
+	ASSERT_TRUE(event.update());
+	ASSERT_NEAR(291.776f, event.injectionStartAngle, 0.001f);
+
+	// Fuel demand drops after the opening angle was calculated. Use the real
+	// injector model with zero deadtime to isolate the scheduler from sensors.
+	setTable(engineConfiguration->injector.battLagCorrTable, 0.0f);
+	auto& injector = engine->module<InjectorModelPrimary>().unmock();
+	injector.prepare();
+	auto requestPulse = [&](float durationMs) {
+		state.injectionMass[0] = injector.getFuelMassForDuration(durationMs);
+		state.injectionDuration = injector.getInjectionDuration(state.injectionMass[0]);
+	};
+	requestPulse(1.74f);
+
+	// Regular 60-2 teeth are 833.33 us apart. Run the actual open/close
+	// callbacks between teeth, all within one 5 ms fast-callback interval.
+	event.onTriggerTooth(getTimeNowNt(), 288, 294);
+	eth.setTimeAndInvokeEventsUs(833);
+	ASSERT_TRUE(enginePins.injectors[0].getLogicValue());
+	event.onTriggerTooth(getTimeNowNt(), 294, 300);
+	eth.setTimeAndInvokeEventsUs(1667);
+	event.onTriggerTooth(getTimeNowNt(), 300, 306);
+	if (recoverBeforeClose) {
+		// The close is already queued. Only the next angle uses the new width.
+		requestPulse(3.92f);
+	}
+	eth.setTimeAndInvokeEventsUs(2500);
+	ASSERT_FALSE(enginePins.injectors[0].getLogicValue());
+	ASSERT_NEAR(recoverBeforeClose ? 291.776f : 307.472f, event.injectionStartAngle, 0.001f);
+
+	// Known bug: if the shorter request persists, the same event opens again.
+	event.onTriggerTooth(getTimeNowNt(), 306, 312);
+	eth.setTimeAndInvokeEventsUs(3333);
+	EXPECT_EQ(!recoverBeforeClose, enginePins.injectors[0].getLogicValue());
+	eth.setTimeAndInvokeEventsUs(4500);
+	EXPECT_FALSE(enginePins.injectors[0].getLogicValue());
+	EXPECT_EQ(0, engine->scheduler.size());
+}
+
+TEST(injectionScheduling, shortPulseReschedulesSameEvent9540) {
+	checkShortPulse9540(false);
+}
+
+TEST(injectionScheduling, singleShortPulseIfDemandRecovers9540) {
+	checkShortPulse9540(true);
+}
+
 TEST(injectionScheduling, InjectionIsScheduled) {
 	StrictMock<MockExecutor> mockExec;
 
