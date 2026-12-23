@@ -1600,7 +1600,7 @@ public class CalibrationDialogWidgetTest {
     }
 
     @Test
-    public void entitlementPcStringRendersLabelOnlyAndApplySendsLiteralTemplate() throws Throwable {
+    public void entitlementPcStringHasAnEditorAndApplySendsItsValue() throws Throwable {
         String text = "[PcVariables]\n"
             + "entitlementCode = string, ASCII, 40, 40, noMsqSave\n"
             + "[ControllerCommands]\n"
@@ -1612,6 +1612,9 @@ public class CalibrationDialogWidgetTest {
         IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
             new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))),
             "entitlements.ini", mock(IniFileMetaInfo.class));
+        assertEquals(40, ini.getPcStringVariables().get("entitlementCode"));
+        assertTrue(ini.getPcVariableNames().contains("entitlementCode"));
+        assertTrue(ini.findIniField("entitlementCode").isEmpty());
         BinaryProtocol protocol = mock(BinaryProtocol.class);
         LinkManager link = mock(LinkManager.class);
         doAnswer(call -> {
@@ -1626,20 +1629,28 @@ public class CalibrationDialogWidgetTest {
             context.iniFileState.setIniFileModelForTest(ini);
             CalibrationDialogWidget widget = new CalibrationDialogWidget(context);
             try {
-                widget.update("entitlements", ini, ConfigurationImageTestHelper.newLittleEndian(1));
+                ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[]{42});
+                widget.update("entitlements", ini, image);
                 JPanel content = widget.getContentPane();
-                assertNotNull(findLabel(content, "Unlock code"));
-                assertFalse(UiUtils.getAllComponents(content).stream().anyMatch(JTextField.class::isInstance),
-                    "The PC string currently has no editor");
+                JLabel label = findLabel(content, "Unlock code");
+                assertNotNull(label);
+                assertInstanceOf(JTextField.class, label.getLabelFor());
+                JTextField editor = (JTextField) label.getLabelFor();
 
                 JButton apply = UiUtils.getAllComponents(content).stream()
                     .filter(JButton.class::isInstance).map(JButton.class::cast)
                     .filter(button -> "Apply Code".equals(button.getText()))
                     .findFirst().orElseThrow();
                 apply.doClick();
+                verifyNoInteractions(protocol);
+
+                String code = "bench\\x41";
+                editor.setText(code);
+                apply.doClick();
                 verify(protocol).executeCommand('E',
-                    "applyentitlement \\$entitlementCode".getBytes(StandardCharsets.US_ASCII),
+                    ("applyentitlement " + code).getBytes(StandardCharsets.US_ASCII),
                     "cmd_apply_entitlement");
+                assertArrayEquals(image.getContent(), widget.getWorkingImage().getContent());
             } finally {
                 widget.destroy();
             }

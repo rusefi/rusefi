@@ -46,6 +46,7 @@ public class ImmutableIniFileModel implements IniFileModel {
     private final Map<String, Double> pcVariableDefaults;
     private final Set<String> pcScalarVariables;
     private final Set<String> pcVariableNames;
+    private final Map<String, Integer> pcStringVariables;
 
     private static <V> Map<String, V> copyWithCaseInsensitiveKeys(Map<String, V> source) {
         LowercaseHashMap<V> result = new LowercaseHashMap<>(source.size() * 2);
@@ -98,7 +99,8 @@ public class ImmutableIniFileModel implements IniFileModel {
                                   Map<String, String> maintainedConstantExpressions,
                                   Map<String, Double> pcVariableDefaults,
                                   Collection<String> pcScalarVariables,
-                                  Collection<String> pcVariableNames) {
+                                  Collection<String> pcVariableNames,
+                                  Map<String, Integer> pcStringVariables) {
         this.signature = signature;
         this.blockingFactor = blockingFactor;
         this.defines = Collections.unmodifiableMap(new TreeMap<>(defines));
@@ -158,7 +160,9 @@ public class ImmutableIniFileModel implements IniFileModel {
         TreeSet<String> pcNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         pcNames.addAll(pcVariableNames);
         pcNames.addAll(pcScalars);
+        pcNames.addAll(pcStringVariables.keySet());
         this.pcVariableNames = Collections.unmodifiableSet(pcNames);
+        this.pcStringVariables = copyWithCaseInsensitiveKeys(pcStringVariables);
     }
 
     /**
@@ -484,5 +488,10 @@ public class ImmutableIniFileModel implements IniFileModel {
     @Override
     public Set<String> getPcVariableNames() {
         return pcVariableNames;
+    }
+
+    @Override
+    public Map<String, Integer> getPcStringVariables() {
+        return pcStringVariables;
     }
 }

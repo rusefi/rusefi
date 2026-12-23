@@ -470,6 +470,24 @@ public class CalibrationFieldFactory {
         return row;
     }
 
+    static JPanel createPcStringRow(DialogModel.Field field, JTextField editor, int maximumLength) {
+        JLabel label = new JLabel(field.getUiName());
+        label.setLabelFor(editor);
+        applyStyle(label);
+        applyStyle(editor);
+        ((AbstractDocument) editor.getDocument()).setDocumentFilter(new StringLengthFilter(maximumLength));
+        editor.setMaximumSize(editor.getPreferredSize());
+
+        JPanel row = createRowPanel();
+        row.setLayout(new SettingRowLayout(row));
+        row.add(Box.createHorizontalStrut(ROW_INDENT));
+        row.add(label);
+        SettingRowLayout.markWrapAfter(label);
+        row.add(Box.createHorizontalStrut(16));
+        row.add(editor);
+        return row;
+    }
+
     /**
      * Creates a button row for a dialog command. {@code onExecute} is called on the EDT when
      * the button is clicked; it is responsible for dispatching the command to the ECU on the

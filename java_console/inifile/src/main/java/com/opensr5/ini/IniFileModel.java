@@ -114,6 +114,11 @@ public interface IniFileModel {
         return Collections.emptySet();
     }
 
+    /** ASCII string variables declared in [PcVariables], keyed by name with their maximum lengths. */
+    default Map<String, Integer> getPcStringVariables() {
+        return Collections.emptyMap();
+    }
+
     @Nullable
     TableModel getTable(String name);
 

@@ -53,7 +53,8 @@ public class IniFileReader {
                 maintainedConstantExpressions,
                 pcVariableDefaults,
                 pcScalarVariables,
-                pcVariableNames);
+                pcVariableNames,
+                pcStringVariables);
     }
     private static final Logging log = Logging.getLogging(IniFileReader.class);
     public static final String RUSEFI_INI_PREFIX = "rusefi";
@@ -74,6 +75,7 @@ public class IniFileReader {
     private final Map<String, Double> pcVariableDefaults = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> pcScalarVariables = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> pcVariableNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    private final Map<String, Integer> pcStringVariables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     private String dialogId;
     private String dialogUiName;
@@ -487,6 +489,19 @@ public class IniFileReader {
             return;
         if (FIELD_TYPE_ARRAY.equals(list.get(1))) {
             handlePcVariableArray(list);
+            return;
+        }
+        if (FIELD_TYPE_STRING.equals(list.get(1))) {
+            if (list.size() >= 5 && "ASCII".equalsIgnoreCase(list.get(2))) {
+                try {
+                    int length = Integer.parseInt(list.get(4));
+                    if (length > 0) {
+                        pcStringVariables.put(list.getFirst(), length);
+                    }
+                } catch (NumberFormatException e) {
+                    log.warn("Skipping PC string with invalid length: " + list.getFirst());
+                }
+            }
             return;
         }
         if (FIELD_TYPE_SCALAR.equals(list.get(1))) {

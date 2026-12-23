@@ -33,7 +33,9 @@ import com.rusefi.ui.util.WrapLayout;
 import com.rusefi.trigger.TriggerImage;
 import com.rusefi.trigger.TriggerWheelInfo;
 import com.opensr5.ConfigurationImageGetterSetter;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 
 import com.devexperts.logging.Logging;
@@ -52,6 +54,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static com.devexperts.logging.Logging.getLogging;
 
@@ -85,6 +89,7 @@ public class CalibrationDialogWidget {
     private IniFileModel currentIniFileModel;
     private int fieldRowVerticalMargin = 3;
     private final List<ExpressionRow> expressionRows = new ArrayList<>();
+    private final Map<String, JTextField> pcStringEditors = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     /** Output channels that the shown rows' conditions depend on. */
     private final Set<String> liveExpressionChannels = new LinkedHashSet<>();
     /** [tag:maintained_ecu_constant] Output channels that maintained settings are computed from. */
@@ -1229,6 +1234,20 @@ public class CalibrationDialogWidget {
 
     private void renderField(JPanel container, DialogModel.Field field, IniFileModel iniFileModel,
                               ConfigurationImage ci, int fieldLabelWidth, int fieldEditorWidth) {
+        Integer pcStringLength = iniFileModel.getPcStringVariables().get(field.getKey());
+        if (pcStringLength != null) {
+            JTextField editor = new JTextField(Math.min(pcStringLength, 32));
+            JTextField previous = pcStringEditors.putIfAbsent(field.getKey(), editor);
+            if (previous != null) {
+                editor.setDocument(previous.getDocument());
+            }
+            JPanel row = CalibrationFieldFactory.createPcStringRow(field, editor, pcStringLength);
+            registerFieldExpressions(row, field, iniFileModel, ci);
+            row.putClientProperty(FIELD_KEY, field.getKey());
+            container.add(row);
+            return;
+        }
+
         String uiName = field.getUiName();
         if (headerLinkBorder != null && CalibrationFieldFactory.isLinkOnly(uiName)
             && !iniFileModel.findIniField(field.getKey()).isPresent()) {
@@ -1482,6 +1501,7 @@ public class CalibrationDialogWidget {
     }
 
     private void clearLiveComponents() {
+        pcStringEditors.clear();
         for (IndicatorPanel indicatorPanel : indicatorPanels) {
             indicatorPanel.destroy();
         }
@@ -1997,10 +2017,12 @@ public class CalibrationDialogWidget {
         }
     }
 
+    private static final Pattern COMMAND_VARIABLE = Pattern.compile(Pattern.quote("\\$") + "([A-Za-z_][A-Za-z0-9_]*)");
+
     /**
      * Returns a Runnable that, when invoked on the EDT, looks up the command's binary payload in
-     * {@code [ControllerCommands]}, decodes {@code \xNN} escapes, and submits it to the ECU on the
-     * IO thread. Falls back to TS_EXECUTE text if the command is not found in the table.
+     * {@code [ControllerCommands]}, resolves PC strings, decodes binary escapes in the template,
+     * and submits it to the ECU on the IO thread.
      */
     private Runnable buildCommandExecutor(String commandName) {
         return () -> {
@@ -2011,7 +2033,10 @@ public class CalibrationDialogWidget {
             IniFileModel ini = uiContext.iniFileState.getIniFileModel();
             String payloadStr = ini != null ? ini.getControllerCommands().get(commandName) : null;
             if (payloadStr != null) {
-                byte[] raw = decodeIniCommandBytes(payloadStr);
+                byte[] raw = resolveCommandBytes(payloadStr, ini);
+                if (raw == null) {
+                    return;
+                }
                 if (raw.length < 1) {
                     log.warn("Empty payload for command: " + commandName);
                     return;
@@ -2026,6 +2051,35 @@ public class CalibrationDialogWidget {
                 log.warn("Command not found in [ControllerCommands]: " + commandName);
             }
         };
+    }
+
+    private byte[] resolveCommandBytes(String template, IniFileModel ini) {
+        Matcher matcher = COMMAND_VARIABLE.matcher(template);
+        ByteArrayOutputStream command = new ByteArrayOutputStream(template.length());
+        int start = 0;
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            if (!ini.getPcStringVariables().containsKey(name)) {
+                continue;
+            }
+            JTextField editor = pcStringEditors.get(name);
+            if (editor == null) {
+                log.warn("PC string editor is unavailable for controller command: " + name);
+                return null;
+            }
+            String value = editor.getText();
+            if (value.isBlank() || !value.chars().allMatch(character -> character >= 32 && character <= 126)) {
+                editor.putClientProperty("JComponent.outline", "error");
+                editor.requestFocusInWindow();
+                return null;
+            }
+            editor.putClientProperty("JComponent.outline", null);
+            command.writeBytes(decodeIniCommandBytes(template.substring(start, matcher.start())));
+            command.writeBytes(value.getBytes(StandardCharsets.US_ASCII));
+            start = matcher.end();
+        }
+        command.writeBytes(decodeIniCommandBytes(template.substring(start)));
+        return command.toByteArray();
     }
 
     /**
