@@ -13,9 +13,11 @@ import com.opensr5.ini.ReadoutModel;
 import com.opensr5.ini.TableModel;
 import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.EnumIniField;
+import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.config.FieldType;
 import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.core.SensorCentral;
+import com.rusefi.io.LinkManager;
 import com.rusefi.ui.UIContext;
 import com.rusefi.ui.laf.GradientTitleBorder;
 import com.rusefi.ui.util.UiUtils;
@@ -1595,6 +1597,53 @@ public class CalibrationDialogWidgetTest {
             }
         }
         return null;
+    }
+
+    @Test
+    public void entitlementPcStringRendersLabelOnlyAndApplySendsLiteralTemplate() throws Throwable {
+        String text = "[PcVariables]\n"
+            + "entitlementCode = string, ASCII, 40, 40, noMsqSave\n"
+            + "[ControllerCommands]\n"
+            + "cmd_apply_entitlement = \"Eapplyentitlement\\x20\\$entitlementCode\"\n"
+            + "[UserDefined]\n"
+            + "dialog = entitlements, \"Entitlements\"\n"
+            + "field = \"Unlock code\", entitlementCode\n"
+            + "commandButton = \"Apply Code\", cmd_apply_entitlement\n";
+        IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))),
+            "entitlements.ini", mock(IniFileMetaInfo.class));
+        BinaryProtocol protocol = mock(BinaryProtocol.class);
+        LinkManager link = mock(LinkManager.class);
+        doAnswer(call -> {
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(link).submit(any(Runnable.class));
+
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = spy(new UIContext());
+            doReturn(protocol).when(context).getBinaryProtocol();
+            doReturn(link).when(context).getLinkManager();
+            context.iniFileState.setIniFileModelForTest(ini);
+            CalibrationDialogWidget widget = new CalibrationDialogWidget(context);
+            try {
+                widget.update("entitlements", ini, ConfigurationImageTestHelper.newLittleEndian(1));
+                JPanel content = widget.getContentPane();
+                assertNotNull(findLabel(content, "Unlock code"));
+                assertFalse(UiUtils.getAllComponents(content).stream().anyMatch(JTextField.class::isInstance),
+                    "The PC string currently has no editor");
+
+                JButton apply = UiUtils.getAllComponents(content).stream()
+                    .filter(JButton.class::isInstance).map(JButton.class::cast)
+                    .filter(button -> "Apply Code".equals(button.getText()))
+                    .findFirst().orElseThrow();
+                apply.doClick();
+                verify(protocol).executeCommand('E',
+                    "applyentitlement \\$entitlementCode".getBytes(StandardCharsets.US_ASCII),
+                    "cmd_apply_entitlement");
+            } finally {
+                widget.destroy();
+            }
+        });
     }
 
     @Test
