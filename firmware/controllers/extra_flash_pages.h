@@ -85,11 +85,11 @@ void burnExtraFlashPages();
  * (TunerStudio burn handler, storage thread) don't need to know about
  * storage backend details.
  *
- * On INT_FLASH boards: triggers a full config burn (writeToFlashNow), which
+ * On INT_FLASH-only boards: performs a full config burn in the storage worker, which
  * erases the shared sector and piggybacks all extra pages via burnExtraFlashPages().
- * On MFS/SD boards: prepares and writes the page directly to all backends.
+ * With early MFS: writes only to MFS.
  */
-void burnExtraFlashPage(StorageItemId id);
+bool burnExtraFlashPage(StorageItemId id);
 
 /**
  * TunerStudio page interface — returns the raw page data pointer and size

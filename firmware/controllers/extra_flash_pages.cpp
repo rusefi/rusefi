@@ -53,12 +53,12 @@ void burnExtraFlashPages() {
 	secondTablesPrepareForStorage();
 	storageWrite(EFI_SECOND_TABLES_RECORD_ID,
 		secondTablesGetStoragePtr(),
-		secondTablesGetStorageSize());
+		secondTablesGetStorageSize(), StorageAccess::FullBurn);
 
 	luaConfigPagePrepareForStorage();
 	storageWrite(EFI_LUA_PAGE_RECORD_ID,
 		luaConfigPageGetStoragePtr(),
-		luaConfigPageGetStorageSize());
+		luaConfigPageGetStorageSize(), StorageAccess::FullBurn);
 
 	// When extracting a new config page from the main config, add a
 	// storageWrite() call here
@@ -89,26 +89,26 @@ size_t getExtraPageSize(StorageItemId id) {
 	return 0;
 }
 
-void burnExtraFlashPage(StorageItemId id) {
+bool burnExtraFlashPage(StorageItemId id) {
 #if EFI_CONFIGURATION_STORAGE
 #if (EFI_STORAGE_INT_FLASH == TRUE) && (EFI_STORAGE_MFS != TRUE) && !EFI_SIMULATOR
 	// INT_FLASH boards: extra pages share a flash sector with the main config.
 	// A full config burn erases the sector, then burnExtraFlashPages()
 	// writes all extra pages into the now-blank region in one pass.
 	(void)id;
-	writeToFlashNow();
+	return writeToFlashNowImpl();
 #else
-	// MFS/SD boards or simulator: write the specific page directly to all backends.
+	// Early MFS boards leave the internal fallback untouched.
 	if (id == EFI_SECOND_TABLES_RECORD_ID) {
 		secondTablesPrepareForStorage();
-		storageWrite(EFI_SECOND_TABLES_RECORD_ID,
+		return storageWrite(EFI_SECOND_TABLES_RECORD_ID,
 			secondTablesGetStoragePtr(),
-			secondTablesGetStorageSize());
+			secondTablesGetStorageSize()) == StorageStatus::Ok;
 	} else if (id == EFI_LUA_PAGE_RECORD_ID) {
 		luaConfigPagePrepareForStorage();
-		storageWrite(EFI_LUA_PAGE_RECORD_ID,
+		return storageWrite(EFI_LUA_PAGE_RECORD_ID,
 			luaConfigPageGetStoragePtr(),
-			luaConfigPageGetStorageSize());
+			luaConfigPageGetStorageSize()) == StorageStatus::Ok;
 	}
 
 	// When extracting a new config page from the main config, add an
@@ -117,6 +117,7 @@ void burnExtraFlashPage(StorageItemId id) {
 #else
 	(void)id;
 #endif // EFI_CONFIGURATION_STORAGE
+	return false;
 }
 
 size_t getExtraPageFlashOffset(StorageItemId id) {

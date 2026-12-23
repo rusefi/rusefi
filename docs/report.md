@@ -495,3 +495,14 @@ Validation: 4144 headless Java tests passed, 65 skipped, zero failures.
 Both shadow JARs built. The packaged console passed 168 synthetic VE checks
 across 42 checked-in board INIs (AFR/Lambda and metric/imperial). Interactive
 display and hardware behavior were not exercised.
+
+## 2026-12-23 - Serialize tune burns on Lima
+
+Queue extra-page burns and serialize writes with TunerStudio edits.
+Keep full burns on internal-only targets. With early external MFS, skip
+the shared internal slots on standalone writes. Test with
+`python3 unit_tests/test_storage_routing.py` (GCC and Clang passed).
+
+All 1135 unit tests passed with -Wno-error=maybe-uninitialized for a
+warning in mocks.cpp. On uaEFI PRO F7, verified Lua and table persistence,
+three overlapping requests and baseline restoration after reboot.
