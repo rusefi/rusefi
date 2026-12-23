@@ -1,8 +1,62 @@
 #include "pch.h"
+#include "adc_inputs.h"
+#include "adc_subscription.h"
+#include "init.h"
 #include "injector_model.h"
 
 using ::testing::_;
 using ::testing::StrictMock;
+
+#if (VBAT_INJECTOR_CURVE_PRESSURE_SIZE == 2) && (VBAT_INJECTOR_CURVE_SIZE == 8)
+// #9540: one possible source of the width step on a USB-powered bench.
+// Feed only nonnegative samples through the real VBatt filter and converter.
+TEST(InjectorModel, nearZeroBatteryChangesDeadtime9540) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->vbattAdcChannel = EFI_ADC_4;
+	engineConfiguration->vbattDividerCoeff = (33.0f + 6.8f) / 6.8f;
+	initVbatt();
+
+	// uaEFI fixed rail pressure and a 0 V MPX4250 MAP input (10 kPa).
+	engineConfiguration->injectorCompensationMode = ICM_FixedRailPressure;
+	Sensor::setMockValue(SensorType::Map, 10);
+	Sensor::setMockValue(SensorType::BarometricPressure, 101.325f);
+	auto& injector = engine->module<InjectorModelPrimary>().unmock();
+	injector.updateState();
+
+	// Start at one ADC count, then drop to zero.
+	constexpr float oneCount = 3.3f / 4095;
+	setMockAdcVoltage(EFI_ADC_4, oneCount);
+	AdcSubscription::UpdateSubscribers(getTimeNowNt());
+	ASSERT_TRUE(Sensor::get(SensorType::BatteryVoltage).Valid);
+	injector.prepare();
+	ASSERT_NEAR(3.21f, injector.getDeadtime(), 0.005f);
+	// Pick the fuel mass for the observed 3.92 ms pulse and hold it fixed.
+	const float mass = injector.getFuelMassForDuration(3.92f - injector.getDeadtime());
+	ASSERT_NEAR(3.92f, injector.getInjectionDuration(mass), 0.001f);
+
+	setMockAdcVoltage(EFI_ADC_4, 0);
+	for (int i = 0; i < 50; i++) {
+		eth.moveTimeForwardUs(1000000 / SLOW_ADC_RATE);
+		AdcSubscription::UpdateSubscribers(getTimeNowNt());
+		if (!Sensor::get(SensorType::BatteryVoltage).Valid) {
+			break;
+		}
+	}
+	// A slight filter undershoot invalidates the reading, selecting 12 V.
+	ASSERT_LT(Sensor::getRaw(SensorType::BatteryVoltage), 0);
+	ASSERT_EQ(UnexpectedCode::Low, Sensor::get(SensorType::BatteryVoltage).Code);
+	injector.prepare();
+	EXPECT_NEAR(1.025f, injector.getDeadtime(), 0.005f);
+	EXPECT_NEAR(1.74f, injector.getInjectionDuration(mass), 0.005f);
+
+	setMockAdcVoltage(EFI_ADC_4, oneCount);
+	eth.moveTimeForwardUs(1000000 / SLOW_ADC_RATE);
+	AdcSubscription::UpdateSubscribers(getTimeNowNt());
+	ASSERT_TRUE(Sensor::get(SensorType::BatteryVoltage).Valid);
+	injector.prepare();
+	EXPECT_NEAR(3.92f, injector.getInjectionDuration(mass), 0.001f);
+}
+#endif
 
 class MockInjectorModel : public InjectorModelBase {
 public:
