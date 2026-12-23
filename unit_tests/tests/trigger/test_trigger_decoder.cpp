@@ -1001,21 +1001,28 @@ TEST(big, testFuelSchedulerBug299smallAndLarge) {
 
 	eth.firePrimaryTriggerRise();
 
-	//todoASSERT_EQ( 5,  engine->scheduler.size()) << "Lqs#05";
-	//todo	assertInjectorUpEvent("L016@0", 0, MS2US(8), 0);
-	//todo	assertInjectorDownEvent("L016@1", 1, MS2US(10), 0);
-	//todo	assertInjectorDownEvent("L016@2", 2, MS2US(10), 0);
-
-
 	eth.moveTimeForwardUs(MS2US(20));
-	eth.executeActions(); // issue here
+	eth.executeActions();
 	eth.firePrimaryTriggerFall();
 
+	// [tag:injection_occurrence] Event 2 still has the old 17.5 ms opening
+	// advance for an end 30 ms from here. It delivers the new 2 ms pulse now.
+	ASSERT_EQ(4, engine->scheduler.size());
+	eth.assertInjectorUpEvent("early open", 2, 12500, 2);
+	eth.assertInjectorDownEvent("early close", 3, 14500, 2);
 
 	eth.moveTimeForwardUs(MS2US(20));
 	eth.executeActions();
 	eth.firePrimaryTriggerRise();
 
+	// A second event 2 at +8 ms would target the same end. Event 3 is due.
+	ASSERT_EQ(2, engine->scheduler.size());
+	eth.assertInjectorUpEvent("other batch open", 0, MS2US(18), 3);
+	eth.assertInjectorDownEvent("other batch close", 1, MS2US(20), 3);
+
+	// Both pairs fire normally in the next cycle.
+	eth.smartFireFall(20);
+	eth.smartFireRise(20);
 	ASSERT_EQ( 4,  engine->scheduler.size()) << "Lqs#5";
 	eth.assertInjectorUpEvent("L05@0", 0, MS2US(8), 2);
 	eth.assertInjectorDownEvent("L05@1", 1, MS2US(10), 2);

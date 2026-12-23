@@ -46,7 +46,7 @@ Access the scheduler via `engine->scheduler` or `getScheduler()`.
 
 - `scheduleByAngle(timer, nowNt, angle, action)` (`firmware/controllers/engine_cycle/rpm_calculator.cpp`) converts an angle delta to time using `rpmCalculator.oneDegreeUs` (recomputed on each RPM update) and calls the plain time scheduler. So "angle" scheduling is really "time as of the most recent tooth" - accuracy depends on how recently RPM/phase was refreshed.
 - `TriggerScheduler` (`firmware/controllers/system/timer/trigger_scheduler.{h,cpp}`, an `EngineModule`) adds a tooth-synchronized layer for events far in the future (e.g. a spark many teeth away). `scheduleOrQueue()`: if the target angle falls before the next expected tooth, it time-schedules immediately via `scheduleByAngle`; otherwise the `AngleBasedEvent` is parked on a linked list and `scheduleEventsUntilNextTriggerTooth()` (called on every decoded tooth from `mainTriggerCallback`) converts it to a time-based schedule once its angle window arrives. This keeps long-range events phase-accurate under RPM change instead of extrapolating stale RPM over many degrees.
-- In `main_trigger_callback.cpp`, `scheduleByAngle` schedules injector opening and `getScheduler()->schedule` schedules closing at the opening time plus the injection duration.
+- In `main_trigger_callback.cpp`, `InjectionEvent::onTriggerTooth()` computes the opening time with `getTimeAfterAngle()` and queues the open and all corresponding closes together with `scheduleTogether()`. The primary close refreshes the opening angle. See [Injection Timing Reference](fueling_system.md#injection-timing-reference) for how the scheduler prevents a second pulse when duration changes.
 
 ### Spark scheduling across startup
 

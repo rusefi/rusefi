@@ -51,6 +51,42 @@ has the same phase as `-320`. Exhaust/intake TDC is at `360` (or `-360`).
 Per-cylinder phasing assumes synchronized sequential operation; batch and
 simultaneous operation group or repeat pulses.
 
+The port-injection defaults use End timing (enum value zero) and
+`PORT_INJECTION_OFFSET` (-400°). The Center setting at -200° in
+`setGDIFueling()` applies to direct injection.
+
+**One pulse per timing reference ([#9540](https://github.com/rusefi/rusefi/issues/9540)).**
+`[tag:injection_occurrence]` At primary close, `endInjection()` refreshes the
+opening angle. At 1200 RPM with End timing, a drop from 3.92 to 1.74 ms moves
+the opening 15.696° later, into another tooth window for the same end.
+`InjectionEvent::onTriggerTooth()` rejects that repeat before wall wetting
+and fuel accounting. The shorter first pulse still closes on time.
+
+Each firing-order event tracks its own Start, Center or End reference. The
+midpoint between successive nominal references separates the two cycles.
+This allows a table advance of up to half a cycle. A change in pulse width
+alone can move the opening by more than half a cycle without changing the
+reference. Count crank degrees through wraparound and cuts, including a full
+cycle when tooth phases are equal. Schedule invalidation clears this history.
+See the `injectionScheduling` tests matching `9540` and
+`big.testFuelSchedulerBug299smallAndLarge`.
+
+At 90% duty or higher, an event holds its opening angle and the corresponding
+reference offset together. At 6000 RPM, 99% duty leaves 200 µs between
+sequential pulses or 100 µs between two batch pulses per four-stroke cycle.
+The default `LimpManager` protection cuts fuel after 0.5 s above 96% duty
+and clears the cut below 20%.
+
+On a bench with VBatt near zero, check `m_deadtime` alongside fuel mass.
+The 20 Hz VBatt filter can undershoot zero after the ADC drops from one
+count to zero. A valid low reading uses the 6 V end of the injector lag
+table, while a negative reading fails conversion and selects the 12 V
+fallback. Both can display as zero on `VBatt`. With uaEFI fixed rail pressure
+and 10 kPa MAP, this changes lag by about 2.18 ms at constant fuel mass
+(`InjectorModel.nearZeroBatteryChangesDeadtime9540`). For an isolated bench
+comparison, `set_sensor_mock BatteryVoltage 6` holds the low-voltage lookup
+constant. `reset_sensor_mocks` clears all sensor mocks.
+
 `getCurrentInjectionMode()` (`engine.cpp`) returns the cranking or running mode
 from the tune, with one override: Sequential becomes Batch while the primary
 decoder has no synchronized phase and phase is expected to arrive

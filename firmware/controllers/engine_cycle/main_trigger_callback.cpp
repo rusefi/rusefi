@@ -46,11 +46,32 @@
 
 #include "backup_ram.h"
 
-void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase) {
-	auto eventAngle = injectionStartAngle;
+void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase, bool allowInjection) {
+	const angle_t cycle = getEngineState()->engineCycle;
+	// Advance through cuts too. Equal phases represent one full cycle on a single-tooth trigger.
+	const angle_t window = nextPhase > currentPhase ? nextPhase - currentPhase : nextPhase - currentPhase + cycle;
+	const angle_t minReferenceDelay = m_minReferenceDelay;
+	if (minReferenceDelay > 0) {
+		m_minReferenceDelay = minReferenceDelay - window;
+	}
 
-	// Determine whether our angle is going to happen before (or near) the next tooth
-	if (!isPhaseInRange(eventAngle, currentPhase, nextPhase)) {
+	const angle_t eventAngle = injectionStartAngle;
+	if (!allowInjection || !isPhaseInRange(eventAngle, currentPhase, nextPhase)) {
+		return;
+	}
+
+	angle_t angleFromNow = eventAngle - currentPhase;
+	if (angleFromNow < 0) {
+		angleFromNow += cycle;
+	}
+
+	// [tag:injection_occurrence] After close, a shorter pulse can move the opening
+	// into another tooth window for the same target (#9540). Match occurrences by
+	// the timing table's reference, so even large duration changes and crossing
+	// zero do not change which cycle owns the pulse. Each firing-order event
+	// tracks its own reference, even when batch events share an output.
+	const angle_t referenceDelay = angleFromNow + m_referenceOffset;
+	if (referenceDelay < minReferenceDelay) {
 		return;
 	}
 
@@ -157,12 +178,6 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 	}
 #endif /*EFI_PRINTF_FUEL_DETAILS */
 
-	// Correctly wrap injection start angle
-	float angleFromNow = eventAngle - currentPhase;
-	if (angleFromNow < 0) {
-		angleFromNow += getEngineState()->engineCycle;
-	}
-
 	// Opening (stage 1 + stage 2 open together), closing stage 1, and closing stage 2 if applicable.
 	// These are scheduled all together or not at all: an opening without its closing would leave the
 	// injector open. [tag:scheduling_pool_exhaustion]
@@ -181,6 +196,10 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 	if (!getScheduler()->scheduleTogether("inj", actions, actionCount)) {
 		return;
 	}
+
+	// The midpoint between successive references separates this occurrence
+	// from the next. Express it relative to the next tooth, not the current one.
+	m_minReferenceDelay = referenceDelay + cycle * 0.5f - window;
 
 #if EFI_DETAILED_LOGGING
 	printf("scheduling injection angle=%.2f/delay=%d injectionDuration=%d %d\r\n", angleFromNow, (int)NT2US(startTime - nowNt), (int)durationUsStage1, (int)durationUsStage2);
@@ -204,15 +223,11 @@ static void handleFuel(efitick_t nowNt, float currentPhase, float nextPhase) {
 
 	// todo: eliminate state copy logic by giving limpManager it's owm limp_manager.txt and leveraging LiveData
 	engine->outputChannels.fuelCutReason = (int8_t)limitedFuelState.reason;
-	bool limitedFuel = !limitedFuelState.value;
-	if (limitedFuel) {
-		return;
-	}
 
 	// This is called in the fast callback already, but since we may have just achieved engine sync (and RPM)
 	// for the first time, force update the schedule so that we can inject immediately if necessary
 	FuelSchedule *fs = getFuelSchedule();
-	if (!fs->isReady) {
+	if (limitedFuelState.value && !fs->isReady) {
 		fs->addFuelEvents();
 	}
 
@@ -222,7 +237,7 @@ static void handleFuel(efitick_t nowNt, float currentPhase, float nextPhase) {
 	}
 #endif /* FUEL_MATH_EXTREME_LOGGING */
 
-	fs->onTriggerTooth(nowNt, currentPhase, nextPhase);
+	fs->onTriggerTooth(nowNt, currentPhase, nextPhase, limitedFuelState.value);
 }
 
 /**
@@ -251,7 +266,7 @@ void mainTriggerCallback(uint32_t trgEventIndex, efitick_t edgeTimestamp, angle_
 
 		if (getTriggerCentral()->checkIfTriggerConfigChanged()) {
 			getIgnitionEvents()->isReady = false; // we need to rebuild complete ignition schedule
-			getFuelSchedule()->isReady = false;
+			getFuelSchedule()->invalidate();
 			// moved 'triggerIndexByAngle' into trigger initialization (why was it invoked from here if it's only about trigger shape & optimization?)
 			// see updateTriggerConfiguration() -> prepareOutputSignals()
 

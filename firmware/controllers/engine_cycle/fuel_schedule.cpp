@@ -111,7 +111,7 @@ static float getInjectionAngleCorrection(float fuelMs, float oneDegreeUs) {
 
 // Returns the start angle of this injector in engine coordinates (0-720 for a 4 stroke),
 // or unexpected if unable to calculate the start angle due to missing information.
-expected<float> InjectionEvent::computeInjectionAngle() const {
+expected<float> InjectionEvent::computeInjectionAngle(angle_t& referenceOffset) const {
 	floatus_t oneDegreeUs = getEngineRotationState()->getOneDegreeUs(); // local copy
 	if (std::isnan(oneDegreeUs)) {
 		// in order to have fuel schedule we need to have current RPM
@@ -126,7 +126,7 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 
 	// injection phase may be scheduled by injection end, so we need to step the angle back
 	// for the duration of the injection
-	angle_t injectionDurationAngle = getInjectionAngleCorrection(fuelMs, oneDegreeUs);
+	referenceOffset = getInjectionAngleCorrection(fuelMs, oneDegreeUs);
 
 	// The table sets Start/Center/End of the nominal
 	// pulse in crank degrees after this cylinder's compression TDC. Negative table
@@ -138,7 +138,7 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 		return unexpected;
 	}
 
-	angle_t openingAngle = injectionOffset - injectionDurationAngle;
+	angle_t openingAngle = injectionOffset - referenceOffset;
 	assertAngleRange(openingAngle, "openingAngle_r", ObdCode::CUSTOM_ERR_6554);
 	wrapAngle(openingAngle, "addFuel#1", ObdCode::CUSTOM_ERR_6555);
 	// TODO: should we log per-cylinder injection timing? #76
@@ -160,7 +160,8 @@ expected<float> InjectionEvent::computeInjectionAngle() const {
 }
 
 bool InjectionEvent::updateInjectionAngle() {
-	auto result = computeInjectionAngle();
+	angle_t referenceOffset = 0;
+	auto result = computeInjectionAngle(referenceOffset);
 
 	if (result) {
 		// If injector duty cycle is high, lock injection SOI so that we
@@ -174,6 +175,9 @@ bool InjectionEvent::updateInjectionAngle() {
 
 		if (!m_hasStartAngle || !(lockForHighDuty || noFuel)) {
 			injectionStartAngle = result.Value;
+			// [tag:injection_occurrence] Freeze the correction with its opening angle,
+			// including when high duty or fuel cut holds the previous plan.
+			m_referenceOffset = referenceOffset;
 			m_hasStartAngle = true;
 		}
 
@@ -238,14 +242,14 @@ void FuelSchedule::addFuelEvents() {
 	isReady = true;
 }
 
-void FuelSchedule::onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase) {
+void FuelSchedule::onTriggerTooth(efitick_t nowNt, float currentPhase, float nextPhase, bool allowInjection) {
 	// Wait for schedule to be built - this happens the first time we get RPM
 	if (!isReady) {
 		return;
 	}
 
 	for (size_t i = 0; i < engineConfiguration->cylindersCount; i++) {
-		elements[i].onTriggerTooth(nowNt, currentPhase, nextPhase);
+		elements[i].onTriggerTooth(nowNt, currentPhase, nextPhase, allowInjection);
 	}
 }
 
