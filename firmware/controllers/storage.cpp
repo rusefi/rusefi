@@ -242,9 +242,13 @@ static const char *storageTypeToName(StorageType type) {
 	for (size_t i = 0; i < storagesCount; i++) \
 		if ((storage = storages[i]) != nullptr)
 
-bool storageIsIdAvailableForId(StorageItemId id) {
+// Set before the manager starts. A later asynchronous mount doesn't guarantee
+// that loadExtraPages() will see MFS on the next boot.
+static bool earlyMfs;
+
+bool storageIsIdAvailableForId(StorageItemId id, StorageAccess access) {
 	for_all_storages {
-		if ((storage->isReady()) && (storage->isIdSupported(id))) {
+		if (storageSupportsAccess(i, id, access, earlyMfs) && storage->isReady() && storage->isIdSupported(id)) {
 			return true;
 		}
 	}
@@ -252,12 +256,12 @@ bool storageIsIdAvailableForId(StorageItemId id) {
 	return false;
 }
 
-StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size) {
+StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size, StorageAccess access) {
 	bool success = false;
 	StorageStatus status = StorageStatus::NotSupported;
 
 	for_all_storages {
-		if ((!storage->isReady()) || (!storage->isIdSupported(id))) {
+		if (!storageSupportsAccess(i, id, access, earlyMfs) || !storage->isReady() || !storage->isIdSupported(id)) {
 			continue;
 		}
 
@@ -563,7 +567,7 @@ static void storageManagerThread(void*) {
 
 			StorageItemId id = (StorageItemId)i;
 			if (pendingTrackedWrites & BIT(id)) {
-				if (!storageIsIdAvailableForId(id)) {
+				if (!storageIsIdAvailableForId(id, StorageAccess::StandaloneWrite)) {
 					const auto record = storageTuneSaveStatus(0, 0).record;
 					storageUpdateTuneSave(record.generation, TuneSaveState::Failed, TuneSaveResult::NoStorage,
 						record.savedCrc, record.refreshRequired);
@@ -575,7 +579,7 @@ static void storageManagerThread(void*) {
 				pendingTuneValidation &= ~BIT(id);
 				continue;
 			}
-			if (!storageIsIdAvailableForId(id)) {
+			if (!storageIsIdAvailableForId(id, StorageAccess::StandaloneWrite)) {
 				continue;
 			}
 
@@ -640,9 +644,13 @@ void initStorage() {
 
 #if EFI_STORAGE_MFS == TRUE
 	if (settingsStorageReady) {
-		// Skip MFS if internal storage is used for persistentState
-		// Init of MFS may take significant time, lets postpone it until storage manager thread
-		storagRequestRegisterStorage(STORAGE_MFS_EXT_FLASH);
+#if EFI_STORAGE_INT_FLASH && !EFI_SIMULATOR
+		earlyMfs = storageIsStorageRegistered(STORAGE_MFS_EXT_FLASH);
+#endif
+		if (!earlyMfs) {
+			// Defer slow mounts unless the board already mounted MFS synchronously.
+			storagRequestRegisterStorage(STORAGE_MFS_EXT_FLASH);
+		}
 	} else {
 		// Set long timeout to watchdog as this code is called before any thread is started
 		// and no one is feeding watchdog

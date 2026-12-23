@@ -86,9 +86,9 @@ bool burnExtraFlashPages();
  * storage backend details.
  *
  * Called by the storage worker. Returns the completed write's result.
- * On INT_FLASH boards: performs a full config burn (writeToFlashNowImpl), which
+ * On INT_FLASH-only boards: performs a full config burn (writeToFlashNowImpl), which
  * erases the shared sector and piggybacks all extra pages via burnExtraFlashPages().
- * On MFS/SD boards: prepares and writes the page directly to all backends.
+ * With early MFS: writes the page to MFS, preserving the internal fallback.
  */
 bool burnExtraFlashPage(StorageItemId id);
 

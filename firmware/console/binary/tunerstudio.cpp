@@ -852,7 +852,7 @@ void TunerStudio::handleTrackedSaveCommand(TsChannelBase* channel, char command,
 	// Every page shares the main erase sector on these boards.
 	id = EFI_SETTINGS_RECORD_ID;
 #endif
-	if (!storageIsIdAvailableForId(id)) {
+	if (!storageIsIdAvailableForId(id, StorageAccess::StandaloneWrite)) {
 		reject(TuneSaveResult::NoStorage);
 		return;
 	}

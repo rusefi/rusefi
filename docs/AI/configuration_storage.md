@@ -74,9 +74,11 @@ build (e.g. microrusefi with external W25Q flash). In hybrids the split is:
 the SD backend registers/unregisters at runtime as the card comes and goes
 (`sdCardGetCurrentMode() == SD_MODE_ECU` gates `isReady()`).
 
-`storageWrite(id, ...)` / `storageRead(id, ...)` iterate **all** registered,
-ready backends that claim the id (`isIdSupported`). Writes go to every such
-backend (mirroring); the call reports `Ok` if at least one backend succeeded.
+`storageWrite(id, ...)` / `storageRead(id, ...)` iterate registered,
+ready backends that claim the id (`isIdSupported`). Writes go to every
+eligible backend; the call reports `Ok` if at least one backend succeeded.
+Standalone extra-page writes skip raw internal flash when the board has
+already registered external MFS before `initStorage()` starts the manager.
 Reads also iterate all backends - a later backend's successful read overwrites
 the buffer, so with both INT_FLASH and MFS holding a copy the MFS copy
 (higher `StorageType` index) effectively wins.
@@ -264,8 +266,12 @@ Consequences of sharing the sector:
   need another enabled and ready backend, normally SD; without one, extra
   pages revert to defaults after reboot.
 
-On MFS/SD boards (and the simulator), `burnExtraFlashPage(id)` writes just
-that record directly to all backends.
+On hybrid hardware with early MFS, `burnExtraFlashPage(id)` writes only the requested
+record to MFS. If MFS is unavailable, tracked saves report `NoStorage`
+and legacy requests wait for storage. A full settings burn still refreshes
+the internal slots. Booting without MFS can therefore load the last full
+burn's data. Deferred registration retains the original mirroring policy:
+MFS may still be unavailable at `loadExtraPages()` on the next boot.
 
 `resetExtraPages()` is called from `resetConfigurationExt()` so every config
 reset (preset apply, version mismatch, CRC failure) regenerates extra pages
