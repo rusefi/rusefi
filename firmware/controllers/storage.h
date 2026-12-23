@@ -62,12 +62,21 @@ enum StorageItemId {
 // exported for unit tests only
 bool storageAllowWriteID(StorageItemId id);
 
-// read and write storate item. executed in caller context
-StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size);
+enum class StorageAccess { Read, StandaloneWrite, FullBurn };
+
+// Only boards with synchronous MFS startup can rely on it for standalone saves.
+constexpr bool storageSupportsAccess(size_t backend, StorageItemId id, StorageAccess access, bool earlyMfs) {
+	return !earlyMfs || backend != STORAGE_INT_FLASH || access != StorageAccess::StandaloneWrite ||
+		(id != EFI_SECOND_TABLES_RECORD_ID && id != EFI_LUA_PAGE_RECORD_ID);
+}
+
+// Read and write in the caller's context.
+StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size,
+	StorageAccess access = StorageAccess::StandaloneWrite);
 StorageStatus storageRead(StorageItemId id, uint8_t *ptr, size_t size);
 
 // true if at least one registered storage is ready (e.g. SD card mounted) and supports given ID
-bool storageIsIdAvailableForId(StorageItemId id);
+bool storageIsIdAvailableForId(StorageItemId id, StorageAccess access = StorageAccess::Read);
 
 // request storage manager to read or write given ID from its own context when storage is ready
 bool storageRequestWriteID(StorageItemId id, bool forced);

@@ -41,6 +41,9 @@ class FlashDriverTest(unittest.TestCase):
     def test_openblt(self):
         self.compile_and_run("test_openblt.cpp", "STM32H743xx")
 
+    def test_extra_page_storage(self):
+        self.compile_and_run("test_extra_page_storage.cpp", "STM32F7XX")
+
 
 if __name__ == "__main__":
     unittest.main()

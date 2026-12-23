@@ -60,14 +60,14 @@ bool burnExtraFlashPages() {
 	secondTablesPrepareForStorage();
 	auto secondResult = storageWrite(EFI_SECOND_TABLES_RECORD_ID,
 		secondTablesGetStoragePtr(),
-		secondTablesGetStorageSize());
+		secondTablesGetStorageSize(), StorageAccess::FullBurn);
 	success = secondResult == StorageStatus::Ok || secondResult == StorageStatus::NotSupported;
 
 #if EFI_LUA
 	luaConfigPagePrepareForStorage();
 	auto luaResult = storageWrite(EFI_LUA_PAGE_RECORD_ID,
 		luaConfigPageGetStoragePtr(),
-		luaConfigPageGetStorageSize());
+		luaConfigPageGetStorageSize(), StorageAccess::FullBurn);
 	success = success && (luaResult == StorageStatus::Ok || luaResult == StorageStatus::NotSupported);
 #endif
 
@@ -115,7 +115,7 @@ bool burnExtraFlashPage(StorageItemId id) {
 	(void)id;
 	return writeToFlashNowImpl();
 #else
-	// MFS/SD boards or simulator: write the specific page directly to all backends.
+	// Boards with early MFS leave the shared internal sector untouched here.
 	if (id == EFI_SECOND_TABLES_RECORD_ID) {
 		secondTablesPrepareForStorage();
 		return storageWrite(EFI_SECOND_TABLES_RECORD_ID,
