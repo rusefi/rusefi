@@ -262,6 +262,10 @@ void RpmCalculator::setStopSpinning() {
 
 	if (cachedRpmValue != 0) {
 		assignRpmValue(0);
+#if EFI_ENGINE_CONTROL
+		// [tag:injection_occurrence] The next start has no phase continuity with this run.
+		engine->injectionEvents.invalidate();
+#endif
 		// Reset trigger-decoder noise filter accumulators - otherwise stale per-tooth statistics
 		// from the previous run would bias the noiseless trigger decoder on the next start.
 		// needed by 'useNoiselessTriggerDecoder'

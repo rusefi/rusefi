@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "fuel_math.h"
 #include "main_trigger_callback.h"
 #include "injector_model.h"
 
@@ -51,21 +52,134 @@ static void checkShortPulse9540(bool recoverBeforeClose) {
 	ASSERT_FALSE(enginePins.injectors[0].getLogicValue());
 	ASSERT_NEAR(recoverBeforeClose ? 291.776f : 307.472f, event.injectionStartAngle, 0.001f);
 
-	// Known bug: if the shorter request persists, the same event opens again.
+	// [tag:injection_occurrence] Both openings would target the same 320° end.
 	event.onTriggerTooth(getTimeNowNt(), 306, 312);
-	eth.setTimeAndInvokeEventsUs(3333);
-	EXPECT_EQ(!recoverBeforeClose, enginePins.injectors[0].getLogicValue());
-	eth.setTimeAndInvokeEventsUs(4500);
-	EXPECT_FALSE(enginePins.injectors[0].getLogicValue());
 	EXPECT_EQ(0, engine->scheduler.size());
+	EXPECT_EQ(1, event.getWallFuel().invocationCounter);
+	eth.setTimeAndInvokeEventsUs(3333);
+	EXPECT_FALSE(enginePins.injectors[0].getLogicValue());
+
+	// The next cycle must use the refreshed angle, including after a fuel cut.
+	event.onTriggerTooth(getTimeNowNt(), 312, 288, false);
+	eth.moveTimeForwardUs(96667);
+	event.onTriggerTooth(getTimeNowNt(), 288, 312);
+	ASSERT_EQ(2, engine->scheduler.size());
+	EXPECT_NEAR(recoverBeforeClose ? 100524 : 102704, engine->scheduler.getHead()->getMomentUs(), 1);
+	eth.setTimeAndInvokeEventsUs(104500);
+	EXPECT_EQ(2, event.getWallFuel().invocationCounter);
+	EXPECT_FALSE(enginePins.injectors[0].getLogicValue());
 }
 
-TEST(injectionScheduling, shortPulseReschedulesSameEvent9540) {
+TEST(injectionScheduling, shortPulseDoesNotRepeat9540) {
 	checkShortPulse9540(false);
 }
 
 TEST(injectionScheduling, singleShortPulseIfDemandRecovers9540) {
 	checkShortPulse9540(true);
+}
+
+TEST(injectionScheduling, endTimingAcrossZero9540) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engine->rpmCalculator.setRpmValue(1200);
+	MockInjectorModel2 injector;
+	EXPECT_CALL(injector, getInjectionDuration(_)).Times(2).WillRepeatedly(Return(1.0f));
+	engine->module<InjectorModelPrimary>().set(&injector);
+
+	// A 60 ms plan ends at 12°, so it opens at 300° in the previous engine cycle.
+	// The new 1 ms plan opens at 4.8°, over half a cycle later, for the same end.
+	auto& state = engine->engineState;
+	state.injectionOffset = 12;
+	state.injectionDuration = 60;
+	auto& event = engine->injectionEvents.elements[0];
+	ASSERT_TRUE(event.update());
+	ASSERT_NEAR(300, event.injectionStartAngle, 0.001f);
+	state.injectionDuration = 1;
+	event.onTriggerTooth(getTimeNowNt(), 300, 360);
+	eth.setTimeAndInvokeEventsUs(1100);
+	ASSERT_NEAR(4.8f, event.injectionStartAngle, 0.001f);
+	eth.moveTimeForwardUs(7233);
+	event.onTriggerTooth(getTimeNowNt(), 360, 714);
+	eth.moveTimeForwardUs(49167);
+	event.onTriggerTooth(getTimeNowNt(), 714, 6);
+	EXPECT_EQ(0, engine->scheduler.size());
+
+	// A sparse tooth can span the rearm point and the next valid opening.
+	eth.moveTimeForwardUs(1667);
+	event.onTriggerTooth(getTimeNowNt(), 6, 6);
+	EXPECT_EQ(2, engine->scheduler.size());
+}
+
+TEST(injectionScheduling, longPulseCanStartEarlyForNextEnd9540) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engine->rpmCalculator.setRpmValue(1200);
+	MockInjectorModel2 injector;
+	EXPECT_CALL(injector, getInjectionDuration(_)).WillOnce(Return(1.0f)).WillOnce(Return(60.0f));
+	engine->module<InjectorModelPrimary>().set(&injector);
+	auto& event = engine->injectionEvents.elements[0];
+	auto& state = engine->engineState;
+	state.injectionOffset = 12;
+	state.injectionDuration = 1;
+	ASSERT_TRUE(event.update());
+	event.onTriggerTooth(getTimeNowNt(), 0, 18);
+	state.injectionDuration = 60;
+	eth.setTimeAndInvokeEventsUs(2500);
+	ASSERT_NEAR(300, event.injectionStartAngle, 0.001f);
+
+	// Only 295.2° between openings, but the two ends are a full 720° apart.
+	event.onTriggerTooth(getTimeNowNt(), 18, 294);
+	eth.moveTimeForwardUs(38333);
+	event.onTriggerTooth(getTimeNowNt(), 294, 306);
+	EXPECT_EQ(2, engine->scheduler.size());
+}
+
+// [tag:injection_occurrence] At 6000 RPM a four-stroke cycle takes 20 ms.
+// Check the gap on a shared output as well as on a sequential injector.
+static void check99PercentDuty(injection_mode_e mode) {
+	testing::NiceMock<MockInjectorModel2> injector;
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->injectionMode = mode;
+	setTable(config->injectionPhase, 0.0f);
+	const int pulsesPerCycle = mode == IM_BATCH ? 2 : 1;
+	const int intervalUs = 20000 / pulsesPerCycle;
+	const int gapUs = intervalUs / 100;
+
+	// Begin below the sustained duty limit so its timer starts normally.
+	engine->rpmCalculator.setRpmValue(6000);
+	ON_CALL(injector, getInjectionDuration(_)).WillByDefault(Return(19.8f / pulsesPerCycle));
+	engine->module<InjectorModelPrimary>().set(&injector);
+	engine->periodicFastCallback();
+	ASSERT_NEAR(99, getInjectorDutyCycle(6000), 0.01f);
+	ASSERT_FALSE(engine->engineState.shouldUpdateInjectionTiming);
+	auto& schedule = engine->injectionEvents;
+	schedule.invalidate();
+	schedule.addFuelEvents();
+	ASSERT_TRUE(schedule.isReady);
+
+	// Each 36° tooth window takes 1 ms. The next pulse must open just
+	// after the 200 us sequential or 100 us batch gap, every time.
+	auto& pin = enginePins.injectors[0];
+	for (int us = 0; us < 60000; us += 1000) {
+		eth.setTimeAndInvokeEventsUs(us);
+		const int phase = (us / 1000 % 20) * 36;
+		schedule.onTriggerTooth(getTimeNowNt(), phase, (phase + 36) % 720, getLimpManager()->allowInjection().value);
+		if (us % intervalUs == 0) {
+			eth.setTimeAndInvokeEventsUs(us + gapUs - 10);
+			ASSERT_FALSE(pin.getLogicValue()) << us;
+		}
+		eth.setTimeAndInvokeEventsUs(us + gapUs + 10);
+		ASSERT_TRUE(pin.getLogicValue()) << us;
+	}
+	eth.setTimeAndInvokeEventsUs(60010);
+	EXPECT_FALSE(pin.getLogicValue());
+	EXPECT_EQ(3, schedule.elements[0].getWallFuel().invocationCounter);
+}
+
+TEST(injectionScheduling, sequential99PercentDuty9540) {
+	check99PercentDuty(IM_SEQUENTIAL);
+}
+
+TEST(injectionScheduling, batch99PercentDuty9540) {
+	check99PercentDuty(IM_BATCH);
 }
 
 TEST(injectionScheduling, InjectionIsScheduled) {
