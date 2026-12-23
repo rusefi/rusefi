@@ -544,6 +544,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x3BA8D7F8, // dynoCarWheelTireWidthMm
 		[]() -> float { return config->dynoCarWheelTireWidthMm; },
 		[](float value) { config->dynoCarWheelTireWidthMm = static_cast<int16_t>(value); } },
+	{ 0x3C058383, // disableEwgWhenEngineStopped
+		[]() -> float { return engineConfiguration->disableEwgWhenEngineStopped; },
+		[](float value) { engineConfiguration->disableEwgWhenEngineStopped = value != 0; } },
 	{ 0x3C0BA76A, // speedometerPulsePerKm
 		[]() -> float { return engineConfiguration->speedometerPulsePerKm; },
 		[](float value) { engineConfiguration->speedometerPulsePerKm = static_cast<uint16_t>(value); } },

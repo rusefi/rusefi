@@ -664,6 +664,9 @@ float getConfigValueByHash(const int hash) {
 // verboseCan2
 		case -1056203297:
 			return engineConfiguration->verboseCan2;
+// disableEwgWhenEngineStopped
+		case 1006994307:
+			return engineConfiguration->disableEwgWhenEngineStopped;
 // mainRelayDisableTime
 		case 2053998026:
 			return engineConfiguration->mainRelayDisableTime;
@@ -3587,6 +3590,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case -1056203297:
 	{
 		engineConfiguration->verboseCan2 = (int)value;
+		return 1;
+	}
+		case 1006994307:
+	{
+		engineConfiguration->disableEwgWhenEngineStopped = (int)value;
 		return 1;
 	}
 		case 2053998026:

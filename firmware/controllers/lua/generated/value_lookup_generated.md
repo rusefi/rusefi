@@ -658,6 +658,9 @@ If enabled we use four Push-Pull outputs to directly drive stepper idle air valv
 ### verboseCan2
 Print incoming and outgoing second bus CAN messages in rusEFI console
 
+### disableEwgWhenEngineStopped
+De-energize the @#WG_IN_SENTENCE#@ motor when the engine stops. Position calibration can still drive the motor with the engine stopped.
+
 ### mainRelayDisableTime
 Time after ignition turn-off before the main relay is disabled.
 

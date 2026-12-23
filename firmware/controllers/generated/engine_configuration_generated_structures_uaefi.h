@@ -3234,26 +3234,27 @@ struct engine_configuration_s {
 	offset 860 bit 24 */
 	bool verboseCan2 : 1 {};
 	/**
+	 * De-energize the @#WG_IN_SENTENCE#@ motor when the engine stops. Position calibration can still drive the motor with the engine stopped.
 	offset 860 bit 25 */
-	bool unusedBit_365_25 : 1 {};
+	bool disableEwgWhenEngineStopped : 1 {};
 	/**
 	offset 860 bit 26 */
-	bool unusedBit_365_26 : 1 {};
+	bool unusedBit_366_26 : 1 {};
 	/**
 	offset 860 bit 27 */
-	bool unusedBit_365_27 : 1 {};
+	bool unusedBit_366_27 : 1 {};
 	/**
 	offset 860 bit 28 */
-	bool unusedBit_365_28 : 1 {};
+	bool unusedBit_366_28 : 1 {};
 	/**
 	offset 860 bit 29 */
-	bool unusedBit_365_29 : 1 {};
+	bool unusedBit_366_29 : 1 {};
 	/**
 	offset 860 bit 30 */
-	bool unusedBit_365_30 : 1 {};
+	bool unusedBit_366_30 : 1 {};
 	/**
 	offset 860 bit 31 */
-	bool unusedBit_365_31 : 1 {};
+	bool unusedBit_366_31 : 1 {};
 	/**
 	 * offset 864
 	 */
