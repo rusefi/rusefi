@@ -91,8 +91,12 @@ chibios_rt::Mailbox<msg_t, 16> storageManagerMb;
 #define MSG_CMD_PING		(3)
 #define MSG_CMD_REG			(4)
 #define MSG_CMD_UNREG		(5)
+#define MSG_CMD_WRITE_TUNE	(6)
 
 #define MSG_ID_MASK		0x1f
+
+chibios_rt::Mutex tuneSaveMutex;
+static uint32_t requestedTuneWrites;
 
 static bool storageWriteID(uint32_t id) {
 	// Do the actual flash write operation for given ID
@@ -103,12 +107,8 @@ static bool storageWriteID(uint32_t id) {
 		engine->module<LongTermFuelTrim>()->store();
 		return true;
 #endif
-	} else if (id == EFI_SECOND_TABLES_RECORD_ID) {
-		burnExtraFlashPage(EFI_SECOND_TABLES_RECORD_ID);
-		return true;
-	} else if (id == EFI_LUA_PAGE_RECORD_ID) {
-		burnExtraFlashPage(EFI_LUA_PAGE_RECORD_ID);
-		return true;
+	} else if (id == EFI_SECOND_TABLES_RECORD_ID || id == EFI_LUA_PAGE_RECORD_ID) {
+		return burnExtraFlashPage(static_cast<StorageItemId>(id));
 	} else {
 		efiPrintf("Requested to write unknown record id %ld", id);
 		// to clear pending bit
@@ -163,9 +163,17 @@ static const char *storageTypeToName(StorageType type) {
 	for (size_t i = 0; i < storagesCount; i++) \
 		if ((storage = storages[i]) != nullptr)
 
-static bool storageIsIdAvailableForId(StorageItemId id) {
+// A deferred mount may miss loadExtraPages() on the next boot.
+static bool earlyMfs;
+
+static bool storageSupportsAccess(size_t backend, StorageItemId id, StorageAccess access) {
+	return !earlyMfs || backend != STORAGE_INT_FLASH || access != StorageAccess::StandaloneWrite ||
+		(id != EFI_SECOND_TABLES_RECORD_ID && id != EFI_LUA_PAGE_RECORD_ID);
+}
+
+static bool storageIsIdAvailableForId(StorageItemId id, StorageAccess access = StorageAccess::Read) {
 	for_all_storages {
-		if ((storage->isReady()) && (storage->isIdSupported(id))) {
+		if (storageSupportsAccess(i, id, access) && storage->isReady() && storage->isIdSupported(id)) {
 			return true;
 		}
 	}
@@ -173,12 +181,12 @@ static bool storageIsIdAvailableForId(StorageItemId id) {
 	return false;
 }
 
-StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size) {
+StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size, StorageAccess access) {
 	bool success = false;
 	StorageStatus status = StorageStatus::NotSupported;
 
 	for_all_storages {
-		if ((!storage->isReady()) || (!storage->isIdSupported(id))) {
+		if (!storageSupportsAccess(i, id, access) || !storage->isReady() || !storage->isIdSupported(id)) {
 			continue;
 		}
 
@@ -219,6 +227,22 @@ static bool storageManagerSendCmd(uint32_t cmd, uint32_t arg)
 
 bool storageRequestWriteID(StorageItemId id, bool forced) {
 	return storageManagerSendCmd(forced ? MSG_CMD_WRITE_NOW : MSG_CMD_WRITE, (uint32_t)id);
+}
+
+bool storageRequestTuneWrite(StorageItemId id) {
+	if (!storageManagerSendCmd(MSG_CMD_WRITE_TUNE, id)) {
+		return false;
+	}
+	requestedTuneWrites |= BIT(id);
+	return true;
+}
+
+void storageInvalidateTuneWrite(StorageItemId id) {
+	requestedTuneWrites &= ~BIT(id);
+#if EFI_STORAGE_INT_FLASH
+	// A settings burn also writes the extra pages.
+	requestedTuneWrites &= ~BIT(EFI_SETTINGS_RECORD_ID);
+#endif
 }
 
 bool storageReqestReadID(StorageItemId id) {
@@ -282,6 +306,20 @@ bool storagRequestUnregisterStorage(StorageType id)
 // bitmap of flags per pageId. Reminder that page numbers start from 1, see StorageItemId
 static uint32_t pendingWrites = 0;
 static uint32_t pendingReads = 0;
+static uint32_t pendingTuneWrites = 0;
+
+static bool tryWrite(StorageItemId id, bool forced = false) {
+	if (id == EFI_LTFT_RECORD_ID) {
+		return storageWriteID(id);
+	}
+	chibios_rt::MutexLocker lock(tuneSaveMutex);
+	if ((pendingTuneWrites & BIT(id)) && !(requestedTuneWrites & BIT(id))) {
+		efiPrintf("Tune edited after Burn; burn again to save.");
+		return true;
+	}
+	// The engine may have started while waiting for the lock.
+	return (forced || storageAllowWriteID(id)) && storageWriteID(id);
+}
 
 #if (EFI_STORAGE_MFS == TRUE) || (EFI_STORAGE_SD == TRUE)
 /* in case of MFS or SD card we need more stack */
@@ -308,12 +346,18 @@ static void storageManagerThread(void*) {
 				pendingReads |= BIT(id);
 				break;
 			case MSG_CMD_WRITE:
+				pendingTuneWrites &= ~BIT(id);
+				pendingWrites |= BIT(id);
+				break;
+			case MSG_CMD_WRITE_TUNE:
+				pendingTuneWrites |= BIT(id);
 				pendingWrites |= BIT(id);
 				break;
 			case MSG_CMD_WRITE_NOW:
+				pendingTuneWrites &= ~BIT(id);
 				pendingWrites |= BIT(id);
 				// skip storageAllowWriteID() check
-				if (storageWriteID(id)) {
+				if (tryWrite(static_cast<StorageItemId>(id), true)) {
 					pendingWrites &= ~BIT(id);
 				}
 				break;
@@ -370,7 +414,7 @@ static void storageManagerThread(void*) {
 			}
 
 			StorageItemId id = (StorageItemId)i;
-			if (!storageIsIdAvailableForId(id)) {
+			if (!storageIsIdAvailableForId(id, StorageAccess::StandaloneWrite)) {
 				continue;
 			}
 
@@ -378,8 +422,9 @@ static void storageManagerThread(void*) {
 				continue;
 			}
 
-			if (storageWriteID(id)) {
+			if (tryWrite(id)) {
 				pendingWrites &= ~BIT(id);
+				pendingTuneWrites &= ~BIT(id);
 			}
 		}
 	}
@@ -387,7 +432,7 @@ static void storageManagerThread(void*) {
 
 /* misc helpers */
 bool getNeedToWriteConfiguration() {
-	return (pendingWrites & BIT(EFI_SETTINGS_RECORD_ID)) != 0;
+	return (pendingWrites & (BIT(EFI_SETTINGS_RECORD_ID) | BIT(EFI_SECOND_TABLES_RECORD_ID) | BIT(EFI_LUA_PAGE_RECORD_ID))) != 0;
 }
 
 bool storageIsBusy() {
@@ -426,9 +471,12 @@ void initStorage() {
 
 #if EFI_STORAGE_MFS == TRUE
 	if (settingsStorageReady) {
-		// Skip MFS if internal storage is used for persistentState
-		// Init of MFS may take significant time, lets postpone it until storage manager thread
-		storagRequestRegisterStorage(STORAGE_MFS_EXT_FLASH);
+#if EFI_STORAGE_INT_FLASH && !EFI_SIMULATOR
+		earlyMfs = storageIsStorageRegistered(STORAGE_MFS_EXT_FLASH);
+#endif
+		if (!earlyMfs) {
+			storagRequestRegisterStorage(STORAGE_MFS_EXT_FLASH);
+		}
 	} else {
 		// Set long timeout to watchdog as this code is called before any thread is started
 		// and no one is feeding watchdog
