@@ -10,6 +10,8 @@ void configureRusefiLuaHooksLazyForTests(lua_State*);
 void configureRusefiLuaClassHooks(lua_State*);
 void configureRusefiLuaHooksExt(lua_State*);
 void luaDeInitPins();
+// Makes the next getOutput() refresh the output channels
+void luaInvalidateOutputs();
 SensorType findLuaSensorByName(lua_State*, const char* name);
 
 struct AirmassModelBase;

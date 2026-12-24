@@ -106,6 +106,8 @@ static int initializeLuaState(lua_State* ls) {
 }
 
 static LuaHandle setupLuaState(lua_Alloc alloc, void* userdata = nullptr) {
+	luaInvalidateOutputs();
+
 	// lua_newstate protects its own bootstrap and frees a partial state before
 	// returning null. Our library/hook registration needs a separate boundary.
 	LuaHandle ls = lua_newstate(alloc, userdata);
@@ -304,6 +306,7 @@ static bool runOneLua(lua_Alloc alloc, const char* script) {
 
 	while (!needsReset && !chThdShouldTerminateX()) {
 		efitick_t beforeNt = getTimeNowNt();
+		luaInvalidateOutputs();
 #if EFI_CAN_SUPPORT
 		// First, process any pending can RX messages
 		totalRxCount += recentRxCount;

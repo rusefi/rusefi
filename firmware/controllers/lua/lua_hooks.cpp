@@ -599,6 +599,13 @@ static void enumerateRusefiLuaHooks(LuaHookRegistry& hooks) {
 }
 #endif
 
+// Output channels are refreshed at most once per Lua loop iteration: a refresh is expensive
+static bool luaOutputsFresh = false;
+
+void luaInvalidateOutputs() {
+	luaOutputsFresh = false;
+}
+
 void configureRusefiLuaHooks(lua_State* lState) {
 	boardConfigureLuaHooks(lState);
 	configureRusefiLuaHooksExt(lState);
@@ -1026,16 +1033,19 @@ extern int luaCommandCounters[LUA_BUTTON_COUNT];
 		return 1;
 	});
 
-#if EFI_TUNER_STUDIO && (EFI_PROD_CODE || EFI_SIMULATOR)
+#if EFI_TUNER_STUDIO
 	hooks.add( "getOutput", [](lua_State* l) {
 		auto propertyName = luaL_checklstring(l, 1, nullptr);
 		 // fresh values need to be requested explicitly, there is no periodic invocation of that method
-        updateTunerStudioState();
+		if (!luaOutputsFresh) {
+			updateTunerStudioState();
+			luaOutputsFresh = true;
+		}
 		auto result = getOutputValueByName(propertyName);
 		lua_pushnumber(l, result);
 		return 1;
 	});
-#endif // EFI_PROD_CODE || EFI_SIMULATOR
+#endif // EFI_TUNER_STUDIO
 
 #if EFI_SHAFT_POSITION_INPUT
 	hooks.add( "getEngineState", [](lua_State* l) {
