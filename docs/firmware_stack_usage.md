@@ -22,12 +22,12 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 784 | NOT REVIEWED: 69 unknown, 35 indirect |
 | firmware | MAX3185x | 400 | 192 | normal sensor read | 216 | 192 | PROXY -24; partial proxy: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
-| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 52 unknown, 20 indirect, recursion |
+| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 51 unknown, 20 indirect, recursion |
 | firmware | software knock | 400 | 144 | normal RMS processing | 260 | 260 | PROXY +0; partial proxy: 16 unknown, 1 indirect |
 | firmware | stepper | 400 | 280 | dual H-bridge stepping | 228 | 228 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 17 unknown, 5 indirect |
-| firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 344 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
+| firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 424 | REVIEW PROXY +80, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 104 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 896 | PROXY -12; partial proxy: 65 unknown, 43 indirect |
+| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 976 | REVIEW PROXY +68; partial proxy: 64 unknown, 44 indirect |
 | firmware | USB mass storage | 256 | 240 | SD block read | 216 | 216 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -65,7 +65,7 @@ Calls into these functions are not followed in the table above: they are entered
 | bootloader | 56 | XcpPacketReceived | ../ext/openblt/Target/Source/xcp.c:205:6 |
 | bootloader | 56 | main | bootloader_main.cpp:192:5 |
 | bootloader | 48 | ComTransmitPacket | ../ext/openblt/Target/Source/com.c:166:6 |
-| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:781:1 |
+| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:791:1 |
 | bootloader | 48 | chSchGoSleepTimeoutS | ../ChibiOS/os/rt/src/chschd.c:358:7 |
 | bootloader | 48 | intFlashWrite(unsigned int, char const*, unsigned int) | ../hw_layer/ports/stm32/flash_int.cpp:472:5 |
 
@@ -92,9 +92,9 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 760 | NOT REVIEWED: 55 unknown, 35 indirect |
 | firmware | PCA9685 | 816 | - | - | - | 124 | NOT REVIEWED: 6 unknown, 2 indirect |
 | firmware | stepper | 400 | 220 | normal startup positioning | 212 | 212 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 9 unknown, 5 indirect |
-| firmware | storage manager | 400 | 308 | internal-flash tune burn | 320 | 320 | PROXY +0; partial proxy: 16 unknown, 4 indirect |
+| firmware | storage manager | 400 | 308 | internal-flash tune burn | 320 | 400 | REVIEW PROXY +80; partial proxy: 16 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 112 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 888 | PROXY -16; partial proxy: 52 unknown, 41 indirect |
+| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 960 | REVIEW PROXY +56; partial proxy: 51 unknown, 42 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
@@ -118,12 +118,12 @@ Calls into these functions are not followed in the table above: they are entered
 | firmware | 248 | CanWrite::ThreadTask() | controllers/can/can_tx.cpp:34:6 |
 | firmware | 248 | luaO_pushvfstring | ext/lua/lobject.c:480:13 |
 | firmware | 240 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:642:6 |
+| firmware | 240 | TunerstudioThread::ThreadTask() | console/binary/tunerstudio.cpp:1135:6 |
 | firmware | 240 | luaO_str2num | ext/lua/lobject.c:308:8 |
+| firmware | 216 | handleShaftSignal(int, bool, long long) | controllers/trigger/trigger_central.cpp:587:6 |
 | firmware | 200 | luaD_rawrunprotected | ext/lua/ldo.c:135:5 |
 | firmware | 192 | f_parser | ext/lua/ldo.c:999:13 |
-| firmware | 192 | handleShaftSignal(int, bool, long long) | controllers/trigger/trigger_central.cpp:587:6 |
 | firmware | 192 | luaH_newkey | ext/lua/ltable.c:665:13 |
-| firmware | 176 | i2cScan(int) | hw_layer/drivers/i2c/i2c.cpp:281:13 |
 | bootloader | 256 | XcpPacketReceivedHook | ../hw_layer/openblt/hooks.c:366:32 |
 | bootloader | 128 | HardFault_Handler_C | ../hw_layer/main_hardfault.c:49:6 |
 | bootloader | 128 | MemManage_Handler_C | ../hw_layer/main_hardfault.c:120:6 |
@@ -131,7 +131,7 @@ Calls into these functions are not followed in the table above: they are entered
 | bootloader | 64 | main | bootloader_main.cpp:192:5 |
 | bootloader | 56 | XcpPacketReceived | ../ext/openblt/Target/Source/xcp.c:205:6 |
 | bootloader | 48 | ComTransmitPacket | ../ext/openblt/Target/Source/com.c:166:6 |
-| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:781:1 |
+| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:791:1 |
 | bootloader | 48 | chSchGoSleepTimeoutS | ../ChibiOS/os/rt/src/chschd.c:358:7 |
 | bootloader | 48 | intFlashWrite(unsigned int, char const*, unsigned int) | ../hw_layer/ports/stm32/flash_int.cpp:472:5 |
 
@@ -157,12 +157,12 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 760 | NOT REVIEWED: 70 unknown, 38 indirect |
 | firmware | MAX3185x | 400 | - | - | - | 192 | NOT REVIEWED: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
-| firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 51 unknown, 22 indirect, recursion |
+| firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 52 unknown, 22 indirect, recursion |
 | firmware | software knock | 400 | - | - | - | 260 | NOT REVIEWED: 16 unknown, 1 indirect |
 | firmware | stepper | 400 | - | - | - | 228 | NOT REVIEWED: 17 unknown, 5 indirect |
-| firmware | storage manager | 1200 | - | - | - | 344 | NOT REVIEWED: 26 unknown, 4 indirect |
+| firmware | storage manager | 1200 | - | - | - | 424 | NOT REVIEWED: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
-| firmware | TunerStudio | 1200 | - | - | - | 880 | NOT REVIEWED: 64 unknown, 44 indirect |
+| firmware | TunerStudio | 1200 | - | - | - | 960 | NOT REVIEWED: 65 unknown, 45 indirect |
 | firmware | USB mass storage | 256 | - | - | - | 216 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -200,7 +200,7 @@ Calls into these functions are not followed in the table above: they are entered
 | bootloader | 56 | XcpPacketReceived | ../ext/openblt/Target/Source/xcp.c:205:6 |
 | bootloader | 56 | main | bootloader_main.cpp:192:5 |
 | bootloader | 48 | ComTransmitPacket | ../ext/openblt/Target/Source/com.c:166:6 |
-| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:781:1 |
+| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:791:1 |
 | bootloader | 48 | chSchGoSleepTimeoutS | ../ChibiOS/os/rt/src/chschd.c:358:7 |
 | bootloader | 48 | intFlashWrite(unsigned int, char const*, unsigned int) | ../hw_layer/ports/stm32/flash_int.cpp:472:5 |
 
@@ -229,9 +229,9 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 43 unknown, 22 indirect, recursion |
 | firmware | software knock | 400 | - | - | - | 252 | NOT REVIEWED: 10 unknown, 1 indirect |
 | firmware | stepper | 400 | - | - | - | 212 | NOT REVIEWED: 9 unknown, 5 indirect |
-| firmware | storage manager | 1200 | - | - | - | 320 | NOT REVIEWED: 18 unknown, 4 indirect |
+| firmware | storage manager | 1200 | - | - | - | 400 | NOT REVIEWED: 18 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
-| firmware | TunerStudio | 1200 | - | - | - | 888 | NOT REVIEWED: 55 unknown, 44 indirect |
+| firmware | TunerStudio | 1200 | - | - | - | 960 | NOT REVIEWED: 55 unknown, 45 indirect |
 | firmware | USB mass storage | 2048 | - | - | - | 220 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -269,7 +269,7 @@ Calls into these functions are not followed in the table above: they are entered
 | bootloader | 64 | main | bootloader_main.cpp:192:5 |
 | bootloader | 56 | XcpPacketReceived | ../ext/openblt/Target/Source/xcp.c:205:6 |
 | bootloader | 48 | ComTransmitPacket | ../ext/openblt/Target/Source/com.c:166:6 |
-| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:781:1 |
+| bootloader | 48 | Vector14C | ../ChibiOS/os/hal/ports/STM32/LLD/OTGv1/hal_usb_lld.c:791:1 |
 | bootloader | 48 | chSchGoSleepTimeoutS | ../ChibiOS/os/rt/src/chschd.c:358:7 |
 | bootloader | 48 | intFlashWrite(unsigned int, char const*, unsigned int) | ../hw_layer/ports/stm32/flash_int.cpp:472:5 |
 
