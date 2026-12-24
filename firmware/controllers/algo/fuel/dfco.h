@@ -14,6 +14,9 @@ class DfcoController : public EngineModule {
 public:
 	void update();
 
+	// Includes the entry delay so transmission coordination can precede fuel cut.
+	bool fuelCutRequested() const { return m_isDfco; }
+
 	// true if fuel should be cut, false during normal running
 	bool cutFuel() const;
 	// Degrees of timing to retard due to DFCO, positive removes timing
