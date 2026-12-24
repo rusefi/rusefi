@@ -1,4 +1,22 @@
-// file second_tables.cpp
+/**
+ * @file second_tables.cpp
+ * @brief Alternative VE and ignition tables: RAM copy, defaults and storage for TunerStudio page 4.
+ *
+ * An engine sometimes needs a second fuel/spark calibration next to the primary one, for example
+ * another fuel, flex fuel, or a "race" map. For VE and for ignition timing, independently, this page has
+ * a full second table with its own load/RPM axes and two ways to bring it in:
+ *  - hard switch: while the configured input pin is active, the second table replaces the primary one
+ *  - blend: otherwise a selected input channel drives a curve giving the 0-100% weight of the second table
+ *
+ * This file only owns the data. The switch/blend logic is in AirmassVeModelBase::getVe() (airmass.cpp)
+ * and in ignition_state.cpp.
+ *
+ * Despite the file name, page4_s also holds the engine torque table, see torque_estimator.cpp.
+ *
+ * Fields are defined in integration/config_page_4.txt. They live outside the main configuration page, in a
+ * separate version + CRC protected record. If that record is missing or invalid, defaults are used: the
+ * second tables start as copies of the primary ones. See extra_flash_pages.h for page storage.
+ */
 
 #include "pch.h"
 #include "second_tables.h"
