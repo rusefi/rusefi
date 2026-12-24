@@ -60,12 +60,20 @@ enum StorageItemId {
 // exported for unit tests only
 bool storageAllowWriteID(StorageItemId id);
 
-// read and write storate item. executed in caller context
-StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size);
+enum class StorageAccess { Read, StandaloneWrite, FullBurn };
+
+StorageStatus storageWrite(StorageItemId id, const uint8_t *ptr, size_t size,
+	StorageAccess access = StorageAccess::StandaloneWrite);
 StorageStatus storageRead(StorageItemId id, uint8_t *ptr, size_t size);
 
 // request storage manager to read or write given ID from its own context when storage is ready
 bool storageRequestWriteID(StorageItemId id, bool forced);
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+// Hold this lock when editing or queuing tune pages.
+extern chibios_rt::Mutex tuneSaveMutex;
+bool storageRequestTuneWrite(StorageItemId id);
+void storageInvalidateTuneWrite(StorageItemId id);
+#endif
 bool storageReqestReadID(StorageItemId id);
 
 bool storageRegisterStorage(StorageType type, SettingStorageBase *storage);

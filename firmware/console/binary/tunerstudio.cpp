@@ -376,6 +376,9 @@ void TunerStudio::handleWriteChunkCommand(TsChannelBase* tsChannel, uint16_t pag
 		return;
 	}
 
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+	chibios_rt::MutexLocker lock(tuneSaveMutex);
+#endif
 	onCalibrationWrite(page, offset, count);
 
 	// Special case
@@ -388,6 +391,11 @@ void TunerStudio::handleWriteChunkCommand(TsChannelBase* tsChannel, uint16_t pag
 		// Skip the write if a preset was just loaded - we don't want to overwrite it
 		// [tag:popular_vehicle]
 		if (!needToTriggerTsRefresh()) {
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+			if (memcmp(addr, content, count) != 0) {
+				storageInvalidateTuneWrite(EFI_SETTINGS_RECORD_ID);
+			}
+#endif
 			memcpy(addr, content, count);
 		} else {
 			efiPrintf("Ignoring TS -> Page %d write chunk offset %d count %d (output_count=%d)",
@@ -401,6 +409,11 @@ void TunerStudio::handleWriteChunkCommand(TsChannelBase* tsChannel, uint16_t pag
 		// huh, why is this NOT within above 'needToTriggerTsRefresh()' condition?
 		call_board_override(custom_board_ConfigOverrides);
 	} else {
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+		if ((page == TS_PAGE_SECOND_TABLES || page == TS_PAGE_LUA) && memcmp(addr, content, count) != 0) {
+			storageInvalidateTuneWrite(page == TS_PAGE_LUA ? EFI_LUA_PAGE_RECORD_ID : EFI_SECOND_TABLES_RECORD_ID);
+		}
+#endif
 		memcpy(addr, content, count);
 	}
 
@@ -538,21 +551,37 @@ void TunerStudio::finishPendingBurn(TsChannelBase* tsChannel) {
 	}
 
 	tsChannel->settingsBurnPending = false;
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+	chibios_rt::MutexLocker lock(tuneSaveMutex);
+#endif
 	const uint32_t crcBefore = crc32(engineConfiguration, sizeof(persistent_config_s));
 	Timer t;
 	t.reset();
 
 	efiPrintf("Finishing pending TS burn");
-	validateConfigOnStartUpOrBurn(true);
+	const bool valid = validateConfigOnStartUpOrBurn(true);
 
 		// problem: 'popular vehicles' dialog has 'Burn' which is very NOT helpful on that dialog
 		// since users often click both buttons producing a conflict between ECU desire to change settings
 		// and TS desire to send TS calibration snapshot into ECU
 		// Skip the burn if a preset was just loaded - we don't want to overwrite it
 		// [tag:popular_vehicle]
-  if (!needToTriggerTsRefresh()) {
-    efiPrintf("TS -> Burn, we are allowed to burn");
+	if (valid && !needToTriggerTsRefresh()) {
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+		if (!hasFirmwareError()) {
+			onBurnRequest();
+			if (hasFirmwareError()) {
+				return;
+			}
+		}
+		if (!storageRequestTuneWrite(EFI_SETTINGS_RECORD_ID)) {
+			efiPrintf("TS -> Burn not queued: storage mailbox full");
+		}
+#else
 		requestBurn();
+#endif
+	} else if (!valid) {
+		efiPrintf("TS -> Burn rejected by tune validation");
 	}
 
 	if (crcBefore != crc32(engineConfiguration, sizeof(persistent_config_s))) {
@@ -576,18 +605,26 @@ void TunerStudio::handleBurnCommand(TsChannelBase* tsChannel, uint16_t page) {
 	if (page == TS_PAGE_SETTINGS) {
 		tsState.burnCommandCounter++;
 		// Only page 0 needs deferral (see #9938)
-		// Extra-page and lua are wrote normally
 		efiPrintf("TS -> Burn, waiting for CRC");
 		tsChannel->settingsBurnPending = true;
 	} else if (page == TS_PAGE_SCATTER_OFFSETS) {
 		/* do nothing */
-	} else if (page == TS_PAGE_SECOND_TABLES) {
-#if !EFI_UNIT_TEST
-		burnExtraFlashPage(EFI_SECOND_TABLES_RECORD_ID);
+	} else if (page == TS_PAGE_SECOND_TABLES || page == TS_PAGE_LUA) {
+#if EFI_CONFIGURATION_STORAGE && !EFI_UNIT_TEST
+		chibios_rt::MutexLocker lock(tuneSaveMutex);
+		auto id = page == TS_PAGE_LUA ? EFI_LUA_PAGE_RECORD_ID : EFI_SECOND_TABLES_RECORD_ID;
+		if (!getExtraPageSize(id)) {
+			sendErrorCode(tsChannel, TS_RESPONSE_OUT_OF_RANGE, "Invalid extra page");
+			return;
+		}
+#if EFI_STORAGE_INT_FLASH && !EFI_STORAGE_MFS && !EFI_SIMULATOR
+		// The extra pages share the settings erase sector.
+		id = EFI_SETTINGS_RECORD_ID;
 #endif
-	} else if (page == TS_PAGE_LUA) {
-#if !EFI_UNIT_TEST
-		burnExtraFlashPage(EFI_LUA_PAGE_RECORD_ID);
+		if (!storageRequestTuneWrite(id)) {
+			sendErrorCode(tsChannel, TS_RESPONSE_OVERRUN, "Burn not queued: storage mailbox full");
+			return;
+		}
 #endif
 	} else {
 		sendErrorCode(tsChannel, TS_RESPONSE_OUT_OF_RANGE, "ERROR: Burn invalid page");
