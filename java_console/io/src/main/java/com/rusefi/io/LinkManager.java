@@ -781,6 +781,10 @@ public class LinkManager implements Closeable {
         this.connector.send(command, fireEvent);
     }
 
+    public void onCanTransportFailure(BinaryProtocol failed) {
+        ConnectionWatchdog.canTransportFailed(this, failed);
+    }
+
     public void restart() {
         if (isRemoteSupportOperator()) {
             return;

@@ -1164,7 +1164,7 @@ public class BinaryProtocol {
         if (!isReadOnlyOpcode(opcode) && opcode != TrackedSaveClient.BEGIN && saveClient().hasPending()) {
             refreshSavedTune(saveClient().beforeMutation(saveTransport()));
         }
-        byte[] response = doExecute(opcode, packet, msg, stream, timeoutMs);
+        byte[] response = doExecute(opcode, packet, msg, timeoutMs);
         if (response != null) {
             // A completed round trip keeps the watchdog from restarting a healthy link
             // during long operations that delay output polling.
@@ -1292,10 +1292,13 @@ public class BinaryProtocol {
             || opcode == Integration.TS_GET_CONFIG_ERROR;
     }
 
-    private static byte @Nullable [] doExecute(char opcode, byte[] packet, String msg, IoStream stream, int timeoutMs) {
+    private byte @Nullable [] doExecute(char opcode, byte[] packet, String msg, int timeoutMs) {
         if (stream.isClosed())
             return null;
 
+        // The CAN transport can mark the link disconnected before throwing its write failure.
+        boolean establishedCan = stream instanceof PCanIoStream && linkManager.getNotifyGlobalStatusOnClose()
+            && ConnectionStatusLogic.INSTANCE.getValue() == ConnectionStatusValue.CONNECTED;
         byte[] fullRequest = getFullRequest((byte) opcode, packet);
 
         try {
@@ -1307,6 +1310,9 @@ public class BinaryProtocol {
         } catch (IOException e) {
             log.error(msg + ": executeCommand failed: " + e);
             stream.close();
+            if (establishedCan) {
+                linkManager.onCanTransportFailure(this);
+            }
             return null;
         }
     }

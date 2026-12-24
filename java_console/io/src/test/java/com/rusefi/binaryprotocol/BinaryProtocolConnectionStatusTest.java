@@ -23,7 +23,9 @@ import com.rusefi.io.serial.AbstractIoStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -223,6 +225,27 @@ class BinaryProtocolConnectionStatusTest {
         verify(reader).executeCommand(eq(Integration.TS_READ_COMMAND), eq(firstChunk), anyString());
         verify(reader, times(2)).executeCommand(eq(Integration.TS_READ_COMMAND), eq(secondChunk), anyString());
         verify(pcan, never()).close();
+    }
+
+    @Test
+    void flowControlTimeoutClosesCanStreamBeforeRequestingReconnect() throws IOException {
+        PCanIoStream can = mock(PCanIoStream.class);
+        when(can.getIoLock()).thenReturn(new Object());
+        when(can.getDataBuffer()).thenReturn(mock(IncomingDataBuffer.class));
+        doAnswer(invocation -> {
+            status.setValue(ConnectionStatusValue.NOT_CONNECTED);
+            throw new IOException("ISO-TP Flow Control timeout");
+        }).when(can).sendPacket(any(byte[].class));
+        LinkManager owner = spy(new LinkManager());
+        doNothing().when(owner).assertCommunicationThread();
+        BinaryProtocol session = new BinaryProtocol(owner, can, null, clock::get);
+        doReturn(session).when(owner).getBinaryProtocol();
+        status.setValue(ConnectionStatusValue.CONNECTED);
+
+        assertNull(session.executeCommand(Integration.TS_OUTPUT_COMMAND, new byte[4], "output channels"));
+        InOrder order = inOrder(can, owner);
+        order.verify(can).close();
+        order.verify(owner).onCanTransportFailure(session);
     }
 
     @Test

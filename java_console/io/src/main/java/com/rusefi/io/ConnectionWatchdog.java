@@ -2,6 +2,7 @@ package com.rusefi.io;
 
 import com.devexperts.logging.Logging;
 import com.rusefi.Timeouts;
+import com.rusefi.binaryprotocol.BinaryProtocol;
 
 import javax.swing.*;
 
@@ -16,35 +17,57 @@ public class ConnectionWatchdog {
     private static final Logging log = getLogging(ConnectionWatchdog.class);
 
     private final Timer reconnectTimer;
+    private final LinkManager linkManager;
+    private final AtomicBoolean restartPending = new AtomicBoolean();
+    private volatile boolean paused;
     private static boolean isCreated;
     private static ConnectionWatchdog instance;
 
-    private ConnectionWatchdog(int timeoutMs, Runnable restartAction) {
+    ConnectionWatchdog(int timeoutMs, LinkManager linkManager) {
+        this.linkManager = linkManager;
         reconnectTimer = new Timer(timeoutMs, e -> {
-            restartAction.run();
+            queueRestart(null);
             // mark alive right after restart attempt
             onDataArrived();
         });
     }
 
     public synchronized static void init(LinkManager linkManager) {
-        final AtomicBoolean isRestartPending = new AtomicBoolean();
-
         if (isCreated)
             return; // only one instance is needed
         isCreated = true;
-        instance = new ConnectionWatchdog(Timeouts.CONNECTION_RESTART_DELAY, () -> {
-            if (isRestartPending.compareAndSet(false, true)) {
-                linkManager.execute(() -> {
+        instance = new ConnectionWatchdog(Timeouts.CONNECTION_RESTART_DELAY, linkManager);
+        instance.start();
+    }
+
+    static synchronized void canTransportFailed(LinkManager linkManager, BinaryProtocol failed) {
+        if (instance != null && instance.linkManager == linkManager) {
+            instance.queueRestart(failed);
+        }
+    }
+
+    void queueRestart(BinaryProtocol failed) {
+        if (paused || linkManager.isDisconnectedByUser() || !restartPending.compareAndSet(false, true)) {
+            return;
+        }
+        linkManager.execute(() -> {
+            try {
+                if (paused || linkManager.isDisconnectedByUser()) {
+                    return;
+                }
+                if (failed != null) {
+                    if (linkManager.getBinaryProtocol() != failed || !failed.isClosed()) {
+                        return;
+                    }
+                    log.info("Reconnecting after CAN transport failure");
+                } else {
                     log.info("ConnectionWatchdog.reconnectTimer restarting: " + Timeouts.CONNECTION_RESTART_DELAY);
-                    linkManager.restart();
-                    isRestartPending.set(false);
-                });
-            } else {
-                log.info("restart already pending...");
+                }
+                linkManager.restart();
+            } finally {
+                restartPending.set(false);
             }
         });
-        instance.start();
     }
 
     /**
@@ -53,9 +76,14 @@ public class ConnectionWatchdog {
      */
     public synchronized static void pause() {
         if (instance != null) {
-            instance.reconnectTimer.stop();
+            instance.pauseReconnects();
             log.info("ConnectionWatchdog paused");
         }
+    }
+
+    void pauseReconnects() {
+        paused = true;
+        reconnectTimer.stop();
     }
 
     /**
@@ -63,6 +91,7 @@ public class ConnectionWatchdog {
      */
     public synchronized static void resume() {
         if (instance != null) {
+            instance.paused = false;
             instance.reconnectTimer.restart();
             log.info("ConnectionWatchdog resumed");
         }
@@ -70,7 +99,7 @@ public class ConnectionWatchdog {
 
     /** True once the console has connected and the watchdog retries a lost link (false while paused for a flash). */
     public synchronized static boolean isRunning() {
-        return instance != null && instance.reconnectTimer.isRunning();
+        return instance != null && !instance.paused && instance.reconnectTimer.isRunning();
     }
 
     void start() {
@@ -82,6 +111,8 @@ public class ConnectionWatchdog {
         /**
          * this timer will reconnect
          */
-        reconnectTimer.restart();
+        if (!paused) {
+            reconnectTimer.restart();
+        }
     }
 }

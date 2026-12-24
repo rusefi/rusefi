@@ -45,6 +45,12 @@ therefore never beat the heartbeat or call `ConnectionStatusLogic.markConnected(
 If they do, the watchdog never fires and the console stays at "Connecting…".
 The rule is marked `[tag:probe_heartbeat_isolation]`.
 
+An I/O exception on an established Console CAN stream can close the native
+handle during a command. Queue a reconnect on the communication executor
+after the stream closes and verify it still belongs to the active link before
+restarting. The watchdog interval still covers silent stalls and failed
+reconnect handshakes. Firmware operations pause both reconnect paths.
+
 After an in-session flash, the application can return on the same serial port
 with a different firmware signature. The live handshake can reuse the scanner’s
 bootloader classification only for that port and the exact returned signature.

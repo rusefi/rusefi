@@ -1,5 +1,6 @@
 package com.rusefi.io;
 
+import com.rusefi.binaryprotocol.BinaryProtocol;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -14,8 +15,88 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
 
 class LinkManagerThreadLifecycleTest {
+    @Test
+    void closedCanSessionQueuesOneImmediateRestart() {
+        LinkManager owner = mock(LinkManager.class);
+        BinaryProtocol failed = mock(BinaryProtocol.class);
+        when(owner.getBinaryProtocol()).thenReturn(failed);
+        when(failed.isClosed()).thenReturn(true);
+        List<Runnable> queued = captureReconnects(owner);
+        ConnectionWatchdog watchdog = new ConnectionWatchdog(10_000, owner);
+
+        watchdog.queueRestart(failed);
+        watchdog.queueRestart(failed);
+        assertEquals(1, queued.size());
+        verify(owner, never()).restart();
+
+        queued.get(0).run();
+        verify(owner).restart();
+    }
+
+    @Test
+    void queuedCanRestartSkipsAReplacedConnection() {
+        LinkManager owner = mock(LinkManager.class);
+        BinaryProtocol failed = mock(BinaryProtocol.class);
+        when(failed.isClosed()).thenReturn(true);
+        when(owner.getBinaryProtocol()).thenReturn(failed);
+        List<Runnable> queued = captureReconnects(owner);
+        ConnectionWatchdog watchdog = new ConnectionWatchdog(10_000, owner);
+
+        watchdog.queueRestart(failed);
+        when(owner.getBinaryProtocol()).thenReturn(mock(BinaryProtocol.class));
+        queued.get(0).run();
+
+        verify(owner, never()).restart();
+    }
+
+    @Test
+    void manualDisconnectCancelsQueuedCanReconnect() {
+        LinkManager owner = mock(LinkManager.class);
+        BinaryProtocol failed = mock(BinaryProtocol.class);
+        when(failed.isClosed()).thenReturn(true);
+        when(owner.getBinaryProtocol()).thenReturn(failed);
+        List<Runnable> queued = captureReconnects(owner);
+        ConnectionWatchdog watchdog = new ConnectionWatchdog(10_000, owner);
+
+        watchdog.queueRestart(failed);
+        when(owner.isDisconnectedByUser()).thenReturn(true);
+        queued.get(0).run();
+        watchdog.queueRestart(failed);
+
+        assertEquals(1, queued.size());
+        verify(owner, never()).restart();
+    }
+
+    @Test
+    void pausingCancelsQueuedCanReconnect() {
+        LinkManager owner = mock(LinkManager.class);
+        BinaryProtocol failed = mock(BinaryProtocol.class);
+        when(failed.isClosed()).thenReturn(true);
+        when(owner.getBinaryProtocol()).thenReturn(failed);
+        List<Runnable> queued = captureReconnects(owner);
+        ConnectionWatchdog watchdog = new ConnectionWatchdog(10_000, owner);
+
+        watchdog.queueRestart(failed);
+        watchdog.pauseReconnects();
+        queued.get(0).run();
+        watchdog.queueRestart(failed);
+
+        assertEquals(1, queued.size());
+        verify(owner, never()).restart();
+    }
+
+    private static List<Runnable> captureReconnects(LinkManager owner) {
+        List<Runnable> queued = new ArrayList<>();
+        doAnswer(call -> {
+            queued.add(call.getArgument(0));
+            return null;
+        }).when(owner).execute(any(Runnable.class));
+        return queued;
+    }
+
     @Test
     void repeatedDiscoveryLinksDoNotStartCommandWorkers() {
         Set<Thread> before = commandWorkers();
