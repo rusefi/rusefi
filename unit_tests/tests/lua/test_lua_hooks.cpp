@@ -633,3 +633,29 @@ end
 TEST(LuaHooks, LuaPid) {
 	EXPECT_EQ(testLuaReturnsNumber(pidTest), 0);
 }
+
+TEST(LuaHooks, getOutputRefreshesOncePerLoopIteration) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	LuaAllocationControl control;
+	auto ls = setupLuaStateForTests(luaFaultAllocator, &control);
+	ASSERT_NE(nullptr, static_cast<lua_State*>(ls));
+	ASSERT_TRUE(loadLuaScriptForTests(ls, "function readRpm() return getOutput('RPMValue') end"));
+
+	auto readRpm = [&]() {
+		lua_getglobal(ls, "readRpm");
+		EXPECT_EQ(LUA_OK, lua_pcall(ls, 0, 1, 0));
+		float result = lua_tonumber(ls, -1);
+		lua_pop(ls, 1);
+		return result;
+	};
+
+	engine->outputChannels.RPMValue = 1234;
+	EXPECT_EQ(0, readRpm());
+
+	// not overwritten by a second refresh in the same iteration
+	engine->outputChannels.RPMValue = 1234;
+	EXPECT_EQ(1234, readRpm());
+
+	luaInvalidateOutputs();
+	EXPECT_EQ(0, readRpm());
+}
