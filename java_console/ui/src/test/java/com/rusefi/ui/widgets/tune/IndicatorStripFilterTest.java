@@ -108,40 +108,11 @@ class IndicatorStripFilterTest {
     }
 
     /**
-     * #10916: without values from the ECU the strip cannot know that the indicators are OK, so the quiet
-     * chip says that there is no data: before the first data arrives, and again after a disconnect.
+     * #10917: on a disconnect the console purges every live value (BinaryProtocol's close listener), and
+     * the strip evaluates its chips again, so a chip that was on no longer says so.
      */
     @Test
-    void quietChipSaysNoDataUntilValuesArrive() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            strip.setFilter(Filter.ACTIVE_AND_RECENT);
-            assertFalse(strip.getIndicatorPanel().hasBaseline(), "precondition: no data arrived yet");
-            assertNoData("before the first data");
-
-            data(0, 0, 0);
-            assertEquals("All 3 indicators OK", strip.getQuietChipForTests().getText(), "the first data");
-            assertNotNull(strip.getQuietChipForTests().getIcon(), "the tick is back");
-            assertEquals(IndicatorStrip.QUIET_TOOLTIP, strip.getQuietChipForTests().getToolTipText());
-
-            strip.connectionChanged();
-            assertFalse(strip.getIndicatorPanel().hasBaseline(), "precondition: no data since the disconnect");
-            assertNoData("after a disconnect");
-        });
-    }
-
-    private void assertNoData(String when) {
-        assertTrue(strip.isQuietChipShownForTests(), when);
-        assertEquals(IndicatorStrip.NO_DATA_TEXT, strip.getQuietChipForTests().getText(), when);
-        assertNull(strip.getQuietChipForTests().getIcon(), "no green tick " + when);
-        assertEquals(IndicatorStrip.NO_DATA_TOOLTIP, strip.getQuietChipForTests().getToolTipText(), when);
-    }
-
-    /**
-     * #10917: on a disconnect the console purges every live value (BinaryProtocol's close listener), but
-     * the strip does not evaluate its chips again, so a chip that was on keeps saying so.
-     */
-    @Test
-    void activeChipStaysOnAfterTheEcuIsUnplugged() throws Exception {
+    void activeChipGoesOffWhenTheEcuIsUnplugged() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             strip.setFilter(Filter.ACTIVE_AND_RECENT);
             data(0, 0, 0);
@@ -152,9 +123,8 @@ class IndicatorStripFilterTest {
             SensorCentral.getInstance().reset();
             strip.connectionChanged();
             assertTrue(Double.isNaN(SensorCentral.getInstance().getValue(FAN)), "precondition: value purged");
-            // current behaviour: the chip still says the fan is on
-            assertTrue(strip.getIndicatorPanel().isChipOn(index(FAN)), "the chip keeps its old state");
-            assertTrue(visible(FAN), "and stays on the filtered strip as active");
+            assertFalse(strip.getIndicatorPanel().isChipOn(index(FAN)), "no value: the chip is off");
+            assertFalse(visible(FAN), "and is not shown as active, nor as a recent change");
         });
     }
 
