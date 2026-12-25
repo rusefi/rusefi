@@ -57,6 +57,9 @@ public class IndicatorStrip {
     private static final int LINE_WIDTH = 3;
     public static final String ONLY_ACTIVE_AND_RECENT = "Only active & recent changes";
     static final String QUIET_TOOLTIP = "Nothing is on or changed in the last minute · click to show all indicators";
+    /** The quiet chip while no values arrived since the ECU (re)connected: nothing is known to be OK. */
+    static final String NO_DATA_TEXT = "No ECU data";
+    static final String NO_DATA_TOOLTIP = "No values from the ECU since it connected · click to show all indicators";
     static final String MORE_TOOLTIP = "No room for: %s · click to show all indicators";
     /** How often the countdown lines shrink and expired chips fold away. */
     static final int COUNTDOWN_TICK_MS = 1000;
@@ -77,6 +80,8 @@ public class IndicatorStrip {
     private final JLabel allHiddenLabel = new JLabel(ALL_HIDDEN);
     /** Stands in for the chips when a filter leaves none, so the strip keeps its place. */
     private final TuningStyle.Chip quietChip = new TuningStyle.Chip();
+    private final Icon quietIcon = new CheckIcon();
+    private Color quietForeground;
     /** Holds the quiet chip at its own width, left-aligned like the first chip. */
     private final JPanel summaryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
     /** At the end of a one-row strip: the chips there is no room for. */
@@ -135,8 +140,9 @@ public class IndicatorStrip {
         content.addMouseListener(stripMenuOpener);
         Color[] quietColors = TuningStyle.indicatorColors("white", "black");
         quietChip.setBackground(quietColors[0]);
-        quietChip.setForeground(quietColors[1]);
-        quietChip.setIcon(new CheckIcon());
+        quietForeground = quietColors[1];
+        quietChip.setForeground(quietForeground);
+        quietChip.setIcon(quietIcon);
         quietChip.setIconTextGap(6);
         quietChip.setToolTipText(QUIET_TOOLTIP);
         MouseAdapter showAllOnClick = new MouseAdapter() {
@@ -289,6 +295,8 @@ public class IndicatorStrip {
                 indicators.takeBaselineNow();
             }
             indicators.setChipStateListener(this::chipsChanged);
+            // the quiet chip's "No ECU data" ends with the first values
+            indicators.setOnBaselineTaken(this::updateFilter);
             indicators.setChipFilter(this::isChipShown);
             indicators.setActive(active);
             content.add(panel, BorderLayout.CENTER);
@@ -437,7 +445,12 @@ public class IndicatorStrip {
             anyVisible |= chip.isVisible();
         }
         boolean quiet = recentOnly && !anyVisible;
-        quietChip.setText("All " + shown.size() + " indicators OK");
+        // without values since the last (re)connect the chips show no real state
+        boolean noData = !indicators.hasBaseline();
+        quietChip.setText(noData ? NO_DATA_TEXT : "All " + shown.size() + " indicators OK");
+        quietChip.setIcon(noData ? null : quietIcon);
+        quietChip.setForeground(noData ? muted() : quietForeground);
+        quietChip.setToolTipText(noData ? NO_DATA_TOOLTIP : QUIET_TOOLTIP);
         updateMoreChip();
         setVisibleIfChanged(quietChip, quiet);
         setVisibleIfChanged(summaryRow, quiet);
@@ -851,6 +864,11 @@ public class IndicatorStrip {
 
     boolean isCountdownRunningForTests() {
         return countdownTimer.isRunning();
+    }
+
+    private static Color muted() {
+        Color color = UIManager.getColor("Label.disabledForeground");
+        return color != null ? color : Color.GRAY;
     }
 
     /** A tick mark in the theme's green, for the chip that says nothing needs attention. */

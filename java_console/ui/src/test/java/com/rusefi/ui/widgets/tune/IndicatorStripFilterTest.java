@@ -108,24 +108,32 @@ class IndicatorStripFilterTest {
     }
 
     /**
-     * #10916: without values from the ECU the strip cannot know that the indicators are OK, but the quiet
-     * chip says so: before the first data arrives, and again after a disconnect.
+     * #10916: without values from the ECU the strip cannot know that the indicators are OK, so the quiet
+     * chip says that there is no data: before the first data arrives, and again after a disconnect.
      */
     @Test
-    void quietChipSaysAllOkWithoutData() throws Exception {
+    void quietChipSaysNoDataUntilValuesArrive() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             strip.setFilter(Filter.ACTIVE_AND_RECENT);
             assertFalse(strip.getIndicatorPanel().hasBaseline(), "precondition: no data arrived yet");
-            // current behaviour: the green tick and "OK" without any data
-            assertTrue(strip.isQuietChipShownForTests(), "before the first data");
-            assertEquals("All 3 indicators OK", strip.getQuietChipForTests().getText());
+            assertNoData("before the first data");
 
             data(0, 0, 0);
+            assertEquals("All 3 indicators OK", strip.getQuietChipForTests().getText(), "the first data");
+            assertNotNull(strip.getQuietChipForTests().getIcon(), "the tick is back");
+            assertEquals(IndicatorStrip.QUIET_TOOLTIP, strip.getQuietChipForTests().getToolTipText());
+
             strip.connectionChanged();
             assertFalse(strip.getIndicatorPanel().hasBaseline(), "precondition: no data since the disconnect");
-            assertTrue(strip.isQuietChipShownForTests(), "after a disconnect");
-            assertEquals("All 3 indicators OK", strip.getQuietChipForTests().getText());
+            assertNoData("after a disconnect");
         });
+    }
+
+    private void assertNoData(String when) {
+        assertTrue(strip.isQuietChipShownForTests(), when);
+        assertEquals(IndicatorStrip.NO_DATA_TEXT, strip.getQuietChipForTests().getText(), when);
+        assertNull(strip.getQuietChipForTests().getIcon(), "no green tick " + when);
+        assertEquals(IndicatorStrip.NO_DATA_TOOLTIP, strip.getQuietChipForTests().getToolTipText(), when);
     }
 
     @Test
