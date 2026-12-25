@@ -11,4 +11,5 @@
 
 #include "event_registry.h"
 
+void onHalfCyclePhaseCorrection();
 void mainTriggerCallback(uint32_t trgEventIndex, efitick_t edgeTimestamp, angle_t currentPhase, angle_t nextPhase);

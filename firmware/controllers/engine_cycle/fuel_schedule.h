@@ -35,6 +35,13 @@ public:
 	CylinderMask calculateInjectorOutputMask() const;
 	uint8_t getIndex() const { return ownIndex; }
 
+	// A half-cycle correction exchanges the two slots of a shared injector bank.
+	void swapOccurrenceWith(InjectionEvent& other) {
+		if (m_injectionMode == other.m_injectionMode && m_injectionMode != IM_SEQUENTIAL) {
+			std::swap(m_minReferenceDelay, other.m_minReferenceDelay);
+		}
+	}
+
 	// Work out the start angle from scratch at the next update
 	void forgetStartAngle() {
 		m_hasStartAngle = false;
