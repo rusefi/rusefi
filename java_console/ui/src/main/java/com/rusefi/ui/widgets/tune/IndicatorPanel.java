@@ -60,6 +60,7 @@ public class IndicatorPanel {
     private final String[] chipText;
     /** Until the first live values, nothing counts as a change. */
     private boolean baselineTaken;
+    private boolean destroyed;
     private ChipStateListener chipStateListener;
     /** Which chips a filtered strip shows, by index; null shows every chip. */
     private IntPredicate chipFilter;
@@ -263,6 +264,7 @@ public class IndicatorPanel {
     }
 
     public void destroy() {
+        destroyed = true;
         listenerToken.remove();
     }
 
@@ -277,6 +279,10 @@ public class IndicatorPanel {
 
     /** Live output channels arrived: evaluate, and take the baseline if there is none yet. */
     void onLiveData(ConfigurationImage image) {
+        if (destroyed) {
+            // queued before destroy(): a rebuilt strip numbers its chips differently
+            return;
+        }
         applyAll(image, true);
     }
 

@@ -108,12 +108,12 @@ class IndicatorStripFilterTest {
     }
 
     /**
-     * #10918: hiding or moving a chip builds a new panel and destroys the old one, but live data already
-     * queued for the old panel (its SensorCentral listener posts onLiveData to the EDT) still runs, with the
-     * old chip numbers looked up in the new chip list.
+     * #10918: hiding or moving a chip builds a new panel and destroys the old one; live data already
+     * queued for the old panel (its SensorCentral listener posts onLiveData to the EDT) is ignored, since
+     * its chip numbers do not fit the new chip list.
      */
     @Test
-    void dataQueuedForThePanelOfAHiddenChipThrows() throws Exception {
+    void dataQueuedForThePanelOfAHiddenChipIsIgnored() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             data(0, 0, 0);
             IndicatorPanel old = strip.getIndicatorPanel();
@@ -121,13 +121,12 @@ class IndicatorStripFilterTest {
             assertNotSame(old, strip.getIndicatorPanel(), "precondition: hiding rebuilt the chips");
             assertEquals(2, strip.getShown().size());
 
-            // current behaviour: the old panel's third chip is looked up in the new two-chip list
-            assertThrows(IndexOutOfBoundsException.class, () -> old.onLiveData(null));
+            assertDoesNotThrow(() -> old.onLiveData(null));
         });
     }
 
     @Test
-    void dataQueuedBeforeAMoveIsCreditedToAnotherChip() throws Exception {
+    void dataQueuedBeforeAMoveIsNotCreditedToAnotherChip() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             strip.setFilter(Filter.ACTIVE_AND_RECENT);
             data(0, 0, 0);
@@ -139,8 +138,13 @@ class IndicatorStripFilterTest {
 
             values(0, 0, 0);
             old.onLiveData(null);
-            // current behaviour: the fan's change is credited to the chip now first, the pump
-            assertTrue(visible(PUMP), "the pump never changed, yet it is shown as a recent change");
+            assertFalse(visible(PUMP), "the pump never changed");
+            assertTrue(visible(FAN), "still on: the new panel has not seen the fan turn off yet");
+
+            strip.getIndicatorPanel().onLiveData(null);
+            assertFalse(visible(PUMP), "the pump never changed");
+            assertTrue(visible(FAN), "the fan just turned off");
+            assertTrue(chip(FAN).isHighlighted(), "a recent change of the fan");
         });
     }
 
