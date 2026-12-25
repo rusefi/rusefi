@@ -118,6 +118,8 @@ TEST(realBmwE90, realCams) {
 			maxSyncCounter[cam] = std::max(maxSyncCounter[cam], tc->vvtState[0][cam].getSynchronizationCounter());
 			float pos = tc->vvtPosition[0][cam];
 			if (pos != 0 && pos != lastSeenPosition[cam]) {
+				EXPECT_TRUE(tc->vvtState[0][cam].getShaftSynchronized()) << "cam " << cam;
+				EXPECT_TRUE(tc->triggerState.hasSynchronizedPhase()) << "cam " << cam;
 				lastSeenPosition[cam] = pos;
 				positionUpdates[cam]++;
 			}
@@ -141,7 +143,9 @@ TEST(realBmwE90, realCams) {
 
 		EXPECT_TRUE(everSynced[cam]) << "cam " << cam;
 		EXPECT_GE(maxSyncCounter[cam], 5) << "cam " << cam;
-		EXPECT_GE(positionUpdates[cam], 20) << "cam " << cam;
+		// Five rejected intake gaps cannot establish phase. Two otherwise valid
+		// exhaust references also arrive before phase is known in this capture.
+		EXPECT_GE(positionUpdates[cam], cam == 0 ? 19 : 20) << "cam " << cam;
 		EXPECT_LE(tc->vvtState[0][cam].totalTriggerErrorCounter, 20u) << "cam " << cam;
 	}
 }

@@ -165,6 +165,8 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 		}
 		const bool crankSynced = decoder.getShaftSynchronized();
 		const bool camSynced = cam.getShaftSynchronized();
+		const auto phaseCorrections = decoder.phaseResyncCounter;
+		const auto lastPosition = tc.vvtPosition[0][0];
 		reader.processLine(&eth);
 		if (crankSynced) {
 			ASSERT_TRUE(decoder.getShaftSynchronized()) << rows;
@@ -173,6 +175,9 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 			firstCamSyncUs = getTimeNowUs() - startUs;
 		}
 		if (camSynced && !cam.getShaftSynchronized()) {
+			EXPECT_EQ(phaseCorrections, decoder.phaseResyncCounter) << rows;
+			EXPECT_EQ(lastPosition, tc.vvtPosition[0][0]) << rows;
+			EXPECT_GT(tc.vvtPositionUpdateTimer[0][0].getElapsedNt(getTimeNowNt()), 0u) << rows;
 			camLosses.push_back(getTimeNowUs() - startUs);
 		}
 		peakRpm = std::max(peakRpm, Sensor::getOrZero(SensorType::Rpm));
@@ -197,7 +202,7 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 	EXPECT_EQ(stalledFilter ? 472u : 0u, tc.triggerNoiseFilterDropCount);
 	EXPECT_EQ(!stalledFilter, decoder.getShaftSynchronized());
 	EXPECT_EQ(!stalledFilter && withCam, decoder.hasSynchronizedPhase());
-	EXPECT_EQ(!stalledFilter && mode == HellcatCam::TwoGapOverride ? 6 : 0, decoder.phaseResyncCounter);
+	EXPECT_EQ(0, decoder.phaseResyncCounter);
 	EXPECT_NEAR(stalledFilter ? 0.0f : 187.0f, peakRpm, 3.0f);
 
 	// The host composite log reduces each output mask to a boolean. Count
@@ -235,5 +240,5 @@ TEST(realChryslerPhaser, hellcatCrankWithoutCam) {
 }
 
 TEST(realChryslerPhaser, hellcatCrankTwoGapOverride) {
-	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::TwoGapOverride, 11, 23);
+	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::TwoGapOverride, 29, 30);
 }

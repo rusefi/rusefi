@@ -447,8 +447,9 @@ void handleVvtCamSignal(TriggerValue front, efitick_t nowNt, int index) {
 
 	tc->triggerState.vvtCurrentPosition = currentPosition;
 
-	if (isVvtWithRealDecoder && vvtDecoder.currentCycle.current_index != 0) {
-		// this is not sync tooth - exiting
+	// A rejected gap also resets the index to zero. Only a synchronized
+	// reference tooth may adjust crank phase or refresh VVT feedback.
+	if (isVvtWithRealDecoder && (!vvtDecoder.getShaftSynchronized() || vvtDecoder.getCurrentIndex() != 0)) {
 		return;
 	}
 
