@@ -158,6 +158,26 @@ static void testNoiselessDecoderProcedure(EngineTestHelper &eth, int errorTolera
 	ASSERT_EQ( 1u,  engine->triggerCentral.triggerState.totalTriggerErrorCounter) << "testNoiselessDecoder noise#7_fail_test";
 }
 
+TEST(trigger, rejectDoubledRiseBefore60_2Sync) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->useNoiselessTriggerDecoder = true;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_60_2);
+	auto& tc = eth.engine.triggerCentral;
+
+	// Learn a 6 ms cranking period, then repeat the last rise without a fall.
+	for (int i = 0; i < 3; i++) {
+		eth.moveTimeForwardUs(5950);
+		eth.firePrimaryTriggerFall();
+		eth.moveTimeForwardUs(50);
+		eth.firePrimaryTriggerRise();
+	}
+	ASSERT_FALSE(tc.triggerState.getShaftSynchronized());
+	ASSERT_EQ(0u, tc.triggerNoiseFilterDropCount);
+	eth.moveTimeForwardUs(125);
+	eth.firePrimaryTriggerRise();
+	EXPECT_EQ(1u, tc.triggerNoiseFilterDropCount);
+}
+
 TEST(trigger, noiselessDecoder) {
 	printf("====================================================================================== testNoiselessDecoder\r\n");
 

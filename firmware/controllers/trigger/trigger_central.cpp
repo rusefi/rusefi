@@ -707,7 +707,8 @@ bool TriggerNoiseFilter::noiseFilter(efitick_t nowNt,
 	efitick_t allowedPeriod = accumSignalPrevPeriods[os];
 
 	// but first check if we're expecting a gap
-	bool isGapExpected = TRIGGER_WAVEFORM(isSynchronizationNeeded) && triggerState->getShaftSynchronized() &&
+	const bool synchronized = triggerState->getShaftSynchronized();
+	bool isGapExpected = TRIGGER_WAVEFORM(isSynchronizationNeeded) && synchronized &&
 			(triggerState->currentCycle.eventCount[(int)ti] + 1) == TRIGGER_WAVEFORM(getExpectedEventCount(ti));
 
 	if (isGapExpected) {
@@ -718,6 +719,11 @@ bool TriggerNoiseFilter::noiseFilter(efitick_t nowNt,
 	// also we need some margin for rapidly changing trigger-wheel speed,
 	// that's why we expect the period to be no less than 2/3 of the previous period (this is just an empirical 'magic' coef.)
 	efitick_t minAllowedPeriod = 2 * allowedPeriod / 3;
+	if (!synchronized && engineConfiguration->trigger.type == trigger_type_e::TT_TOOTHED_WHEEL_60_2) {
+		// Before the first 60-2 gap is recognized, a slow reference can make the
+		// filter learn every other tooth as the engine accelerates (#10909).
+		minAllowedPeriod = std::min(minAllowedPeriod, US2NT(1000));
+	}
 	// but no longer than 5/4 of the previous 'normal' period
 	efitick_t maxAllowedPeriod = 5 * allowedPeriod / 4;
 

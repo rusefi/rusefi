@@ -198,12 +198,11 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 		EXPECT_TRUE(camLosses.empty());
 	}
 
-	const bool stalledFilter = crank == HellcatCrank::Filtered;
-	EXPECT_EQ(stalledFilter ? 472u : 0u, tc.triggerNoiseFilterDropCount);
-	EXPECT_EQ(!stalledFilter, decoder.getShaftSynchronized());
-	EXPECT_EQ(!stalledFilter && withCam, decoder.hasSynchronizedPhase());
+	EXPECT_EQ(0u, tc.triggerNoiseFilterDropCount);
+	EXPECT_TRUE(decoder.getShaftSynchronized());
+	EXPECT_EQ(withCam, decoder.hasSynchronizedPhase());
 	EXPECT_EQ(0, decoder.phaseResyncCounter);
-	EXPECT_NEAR(stalledFilter ? 0.0f : 187.0f, peakRpm, 3.0f);
+	EXPECT_NEAR(187.0f, peakRpm, 3.0f);
 
 	// The host composite log reduces each output mask to a boolean. Count
 	// low-to-high transitions, so a simultaneous injector bank counts once.
@@ -224,7 +223,7 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 }
 
 TEST(realChryslerPhaser, hellcatCrankFiltered) {
-	replayHellcatCrank(HellcatCrank::Filtered, HellcatCam::Stock, 0, 0);
+	replayHellcatCrank(HellcatCrank::Filtered, HellcatCam::Stock, 29, 30);
 }
 
 TEST(realChryslerPhaser, hellcatCrankFilteredSteady) {
