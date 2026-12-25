@@ -94,7 +94,7 @@ TEST(realChryslerPhaser, phaser_cam_2) {
 enum class HellcatCam { Stock, Disabled, TwoGapOverride };
 enum class HellcatCrank { Filtered, FilteredSteady, Unfiltered };
 
-static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expectedCharges, int expectedInjections) {
+static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expectedCharges, int expectedInjections, bool forceCorrections = false) {
 	ScopedUnitTestCreateLogs noLogs(false);
 	const bool withCam = mode != HellcatCam::Disabled;
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE, {
@@ -179,6 +179,11 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 			EXPECT_EQ(lastPosition, tc.vvtPosition[0][0]) << rows;
 			EXPECT_GT(tc.vvtPositionUpdateTimer[0][0].getElapsedNt(getTimeNowNt()), 0u) << rows;
 			camLosses.push_back(getTimeNowUs() - startUs);
+			if (forceCorrections) {
+				// Exercise the scheduler independently of the cam decoder's rejection.
+				// Flip the crank phase here. The next valid cam reference flips it back.
+				ASSERT_EQ(360, tc.syncEnginePhaseAndReport(2, 1 - decoder.getSynchronizationCounter() % 2));
+			}
 		}
 		peakRpm = std::max(peakRpm, Sensor::getOrZero(SensorType::Rpm));
 	}
@@ -202,7 +207,7 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 	EXPECT_EQ(stalledFilter ? 472u : 0u, tc.triggerNoiseFilterDropCount);
 	EXPECT_EQ(!stalledFilter, decoder.getShaftSynchronized());
 	EXPECT_EQ(!stalledFilter && withCam, decoder.hasSynchronizedPhase());
-	EXPECT_EQ(0, decoder.phaseResyncCounter);
+	EXPECT_EQ(forceCorrections ? 6 : 0, decoder.phaseResyncCounter);
 	EXPECT_NEAR(stalledFilter ? 0.0f : 187.0f, peakRpm, 3.0f);
 
 	// The host composite log reduces each output mask to a boolean. Count
@@ -241,4 +246,10 @@ TEST(realChryslerPhaser, hellcatCrankWithoutCam) {
 
 TEST(realChryslerPhaser, hellcatCrankTwoGapOverride) {
 	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::TwoGapOverride, 29, 30);
+}
+
+TEST(realChryslerPhaser, hellcatCrankPhaseCorrections) {
+	// Known issue: the same crank trace yields 29 charges and 30 bank pulses
+	// with stable phase. Wasted spark and simultaneous fuel repeat every revolution.
+	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::TwoGapOverride, 11, 23, true);
 }
