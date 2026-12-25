@@ -73,9 +73,13 @@ labels arrive separately through `outpin` mappings from `status_loop.cpp`.
 
 The binary path is built with `EFI_TOOTH_LOGGER` and also checks
 `isEngineSnifferEnabled`. Full mode records primary input, up to four cams,
-sync, TDC, coil/injector bitmasks, and ACR state. Primary-tooth mode selects
-primary rising edges for tooth-period analysis. TDC is a toggled marker at
-first-cylinder TDC; the coil/injector bytes represent the first eight outputs.
+sync, TDC, coil/injector bitmasks, and ACR state. The crank logger sees edges
+after Primary Edge polarity is applied and before the decoder's edge selection.
+With a `SyncEdge::RiseOnly` trigger, primary-tooth mode measures intervals on
+the same edge the decoder uses (physical rising with Primary Edge set to
+Rising, physical falling with it set to Falling). Full composite mode can
+still show both edges when the input supplies them. TDC is a toggled marker
+at first-cylinder TDC; the coil/injector bytes represent the first eight outputs.
 
 `composite_logger_s` is an 8-byte wire contract, distinct from the text chart.
 The buffer writer stores microseconds relative to each buffer's start and
