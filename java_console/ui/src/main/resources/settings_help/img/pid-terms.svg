@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="473" viewBox="0 0 720 473" role="img" aria-labelledby="pid-terms-title pid-terms-desc">
+<title id="pid-terms-title">As RPM climbs from 700 to the 800 RPM target, P falls from 5% to 0, D goes from -1% to 0, and I grows to about 2% and holds.</title><desc id="pid-terms-desc">Four panels share one time axis from 0 to 5 seconds. Top: RPM climbs from 700 toward the 800 RPM target, fast at first and slower near the target; a dotted line marks the moment RPM reaches 780. P, with P-factor 0.05, starts at 5% and falls with the error; at 780 RPM it is 1%. I, with I-factor 0.02, starts at 0 and grows, fastest at first; at 780 RPM it is growing 0.4% per second, and once the error is gone it stops growing and holds about 2%. D, with D-factor 0.01, starts at -1% while RPM climbs fastest and returns to 0 as RPM levels off.</desc><style>svg{--ground:#FFFFFF;--ink:#252A2B;--muted:#9AA0A3;--zone:#EEEEEE;--accent:#F15A24;--accent-text:#B8441A;--signal:#2F6FD0;--idling:#DCEAFB;--coasting:#FBE3D3;--fault:#C8323F;--mono:ui-monospace, Menlo, Consolas, monospace;color:var(--ink);font-family:'Raleway',Helvetica, Arial, sans-serif;font-variant-numeric:lining-nums}
+.ln  { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ac  { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.mu  { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+.sg  { fill: none; stroke: var(--signal); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.thin { stroke-width: 1.5; }
+.dash { stroke-dasharray: 7 6; }
+.dot  { stroke-dasharray: 1 5; }
+.f-ground   { fill: var(--ground); }
+.f-ink      { fill: var(--ink); }
+.f-accent   { fill: var(--accent); }
+.f-signal   { fill: var(--signal); }
+.f-zone     { fill: var(--zone); }
+.f-idling   { fill: var(--idling); }
+.f-coasting { fill: var(--coasting); }
+text      { fill: var(--ink); font-size: 16px; font-weight: 500; }
+.t-b      { font-weight: 700; }
+.t-s      { font-size: 14px; }
+.t-mono   { font-family: var(--mono); font-size: 14px; font-weight: 400; }
+.t-muted  { fill: var(--muted); }
+.t-accent { fill: var(--accent-text); }
+.t-signal { fill: var(--signal); }
+.t-end    { text-anchor: end; }
+.t-mid    { text-anchor: middle; }
+.halo { paint-order: stroke; stroke: var(--ground); stroke-width: 5px; stroke-linejoin: round; }@media (prefers-color-scheme: dark){svg{--ground:#0B0C0F;--ink:#E6E8EA;--muted:#7C8387;--zone:#2C3036;--accent-text:#FF8A5C;--signal:#79AEF7;--idling:#22364F;--coasting:#4A3124;--fault:#F0707C}}
+</style><path d="M228.8 30V436" class="mu dot" />
+<path d="M100 35.0H500" class="ln dash" />
+<path d="M100.0 125.0 L104.0 120.6 L108.0 116.4 L112.0 112.5 L116.0 108.7 L120.0 105.1 L124.0 101.7 L128.0 98.4 L132.0 95.3 L136.0 92.4 L140.0 89.6 L144.0 86.9 L148.0 84.4 L152.0 82.0 L156.0 79.7 L160.0 77.5 L164.0 75.4 L168.0 73.5 L172.0 71.6 L176.0 69.8 L180.0 68.1 L184.0 66.5 L188.0 65.0 L192.0 63.5 L196.0 62.1 L200.0 60.8 L204.0 59.5 L208.0 58.3 L212.0 57.2 L216.0 56.1 L220.0 55.1 L224.0 54.1 L228.0 53.2 L232.0 52.3 L236.0 51.4 L240.0 50.6 L244.0 49.9 L248.0 49.2 L252.0 48.5 L256.0 47.8 L260.0 47.2 L264.0 46.6 L268.0 46.0 L272.0 45.5 L276.0 45.0 L280.0 44.5 L284.0 44.0 L288.0 43.6 L292.0 43.2 L296.0 42.8 L300.0 42.4 L304.0 42.0 L308.0 41.7 L312.0 41.4 L316.0 41.0 L320.0 40.8 L324.0 40.5 L328.0 40.2 L332.0 40.0 L336.0 39.7 L340.0 39.5 L344.0 39.3 L348.0 39.1 L352.0 38.9 L356.0 38.7 L360.0 38.5 L364.0 38.3 L368.0 38.2 L372.0 38.0 L376.0 37.9 L380.0 37.7 L384.0 37.6 L388.0 37.5 L392.0 37.3 L396.0 37.2 L400.0 37.1 L404.0 37.0 L408.0 36.9 L412.0 36.8 L416.0 36.7 L420.0 36.6 L424.0 36.6 L428.0 36.5 L432.0 36.4 L436.0 36.3 L440.0 36.3 L444.0 36.2 L448.0 36.2 L452.0 36.1 L456.0 36.1 L460.0 36.0 L464.0 36.0 L468.0 35.9 L472.0 35.9 L476.0 35.8 L480.0 35.8 L484.0 35.7 L488.0 35.7 L492.0 35.7 L496.0 35.6 L500.0 35.6" class="sg" />
+<circle cx="228.8" cy="53.0" r="5" class="f-ground" /><circle cx="228.8" cy="53.0" r="5" class="ln thin" />
+<text x="238.8" y="73.0" class="t-s halo">780 RPM</text>
+<text x="92" y="130.0" class="t-s t-muted t-end">700</text>
+<path d="M100 268.0H500" class="mu" />
+<text x="92" y="273.0" class="t-s t-muted t-end">0</text>
+<path d="M100 353.0H500" class="mu" />
+<text x="92" y="358.0" class="t-s t-muted t-end">0</text>
+<path d="M100 390.0H500" class="mu" />
+<text x="92" y="395.0" class="t-s t-muted t-end">0</text>
+<path d="M100.0 168.0 L104.0 172.9 L108.0 177.5 L112.0 181.9 L116.0 186.1 L120.0 190.1 L124.0 193.9 L128.0 197.5 L132.0 201.0 L136.0 204.2 L140.0 207.3 L144.0 210.3 L148.0 213.1 L152.0 215.8 L156.0 218.3 L160.0 220.8 L164.0 223.1 L168.0 225.3 L172.0 227.3 L176.0 229.3 L180.0 231.2 L184.0 233.0 L188.0 234.7 L192.0 236.3 L196.0 237.9 L200.0 239.3 L204.0 240.7 L208.0 242.1 L212.0 243.3 L216.0 244.5 L220.0 245.7 L224.0 246.8 L228.0 247.8 L232.0 248.8 L236.0 249.7 L240.0 250.6 L244.0 251.5 L248.0 252.3 L252.0 253.0 L256.0 253.8 L260.0 254.5 L264.0 255.1 L268.0 255.8 L272.0 256.4 L276.0 256.9 L280.0 257.5 L284.0 258.0 L288.0 258.5 L292.0 258.9 L296.0 259.4 L300.0 259.8 L304.0 260.2 L308.0 260.6 L312.0 260.9 L316.0 261.3 L320.0 261.6 L324.0 261.9 L328.0 262.2 L332.0 262.5 L336.0 262.8 L340.0 263.0 L344.0 263.3 L348.0 263.5 L352.0 263.7 L356.0 263.9 L360.0 264.1 L364.0 264.3 L368.0 264.5 L372.0 264.7 L376.0 264.8 L380.0 265.0 L384.0 265.1 L388.0 265.3 L392.0 265.4 L396.0 265.5 L400.0 265.6 L404.0 265.8 L408.0 265.9 L412.0 266.0 L416.0 266.1 L420.0 266.2 L424.0 266.3 L428.0 266.3 L432.0 266.4 L436.0 266.5 L440.0 266.6 L444.0 266.6 L448.0 266.7 L452.0 266.8 L456.0 266.8 L460.0 266.9 L464.0 266.9 L468.0 267.0 L472.0 267.0 L476.0 267.1 L480.0 267.1 L484.0 267.2 L488.0 267.2 L492.0 267.3 L496.0 267.3 L500.0 267.3" class="ac" />
+<circle cx="100.0" cy="168.0" r="5" class="f-ground" /><circle cx="100.0" cy="168.0" r="5" class="ln thin" />
+<text x="110" y="165.0" class="t-s halo">5%</text>
+<circle cx="228.8" cy="248.0" r="5" class="f-ground" /><circle cx="228.8" cy="248.0" r="5" class="ln thin" />
+<text x="238.8" y="240.0" class="t-s halo">1%</text>
+<path d="M100.0 352.8 L104.0 350.9 L108.0 349.0 L112.0 347.2 L116.0 345.6 L120.0 344.0 L124.0 342.5 L128.0 341.0 L132.0 339.6 L136.0 338.3 L140.0 337.1 L144.0 335.9 L148.0 334.8 L152.0 333.7 L156.0 332.7 L160.0 331.7 L164.0 330.8 L168.0 330.0 L172.0 329.1 L176.0 328.3 L180.0 327.6 L184.0 326.9 L188.0 326.2 L192.0 325.5 L196.0 324.9 L200.0 324.3 L204.0 323.8 L208.0 323.2 L212.0 322.7 L216.0 322.3 L220.0 321.8 L224.0 321.4 L228.0 321.0 L232.0 320.6 L236.0 320.2 L240.0 319.8 L244.0 319.5 L248.0 319.2 L252.0 318.9 L256.0 318.6 L260.0 318.3 L264.0 318.0 L268.0 317.8 L272.0 317.5 L276.0 317.3 L280.0 317.1 L284.0 316.9 L288.0 316.7 L292.0 316.5 L296.0 316.3 L300.0 316.2 L304.0 316.0 L308.0 315.9 L312.0 315.7 L316.0 315.6 L320.0 315.5 L324.0 315.3 L328.0 315.2 L332.0 315.1 L336.0 315.0 L340.0 314.9 L344.0 314.8 L348.0 314.7 L352.0 314.6 L356.0 314.5 L360.0 314.4 L364.0 314.4 L368.0 314.3 L372.0 314.2 L376.0 314.2 L380.0 314.1 L384.0 314.0 L388.0 314.0 L392.0 313.9 L396.0 313.9 L400.0 313.8 L404.0 313.8 L408.0 313.7 L412.0 313.7 L416.0 313.7 L420.0 313.6 L424.0 313.6 L428.0 313.6 L432.0 313.5 L436.0 313.5 L440.0 313.5 L444.0 313.4 L448.0 313.4 L452.0 313.4 L456.0 313.4 L460.0 313.3 L464.0 313.3 L468.0 313.3 L472.0 313.3 L476.0 313.3 L480.0 313.2 L484.0 313.2 L488.0 313.2 L492.0 313.2 L496.0 313.2 L500.0 313.2" class="ac" />
+<circle cx="228.8" cy="320.9" r="5" class="f-ground" /><circle cx="228.8" cy="320.9" r="5" class="ln thin" />
+<text x="218.8" y="312.9" class="t-s t-end halo">growing 0.4% per second</text>
+<text x="500" y="305.2" class="t-s t-end halo">holds 2%</text>
+<path d="M100.0 410.0 L104.0 409.1 L108.0 408.1 L112.0 407.3 L116.0 406.4 L120.0 405.6 L124.0 404.9 L128.0 404.1 L132.0 403.4 L136.0 402.8 L140.0 402.2 L144.0 401.6 L148.0 401.0 L152.0 400.5 L156.0 400.0 L160.0 399.5 L164.0 399.0 L168.0 398.6 L172.0 398.2 L176.0 397.8 L180.0 397.4 L184.0 397.0 L188.0 396.7 L192.0 396.3 L196.0 396.0 L200.0 395.7 L204.0 395.5 L208.0 395.2 L212.0 394.9 L216.0 394.7 L220.0 394.5 L224.0 394.3 L228.0 394.0 L232.0 393.9 L236.0 393.7 L240.0 393.5 L244.0 393.3 L248.0 393.2 L252.0 393.0 L256.0 392.9 L260.0 392.7 L264.0 392.6 L268.0 392.5 L272.0 392.3 L276.0 392.2 L280.0 392.1 L284.0 392.0 L288.0 391.9 L292.0 391.8 L296.0 391.7 L300.0 391.6 L304.0 391.6 L308.0 391.5 L312.0 391.4 L316.0 391.3 L320.0 391.3 L324.0 391.2 L328.0 391.2 L332.0 391.1 L336.0 391.0 L340.0 391.0 L344.0 390.9 L348.0 390.9 L352.0 390.9 L356.0 390.8 L360.0 390.8 L364.0 390.7 L368.0 390.7 L372.0 390.7 L376.0 390.6 L380.0 390.6 L384.0 390.6 L388.0 390.5 L392.0 390.5 L396.0 390.5 L400.0 390.5 L404.0 390.4 L408.0 390.4 L412.0 390.4 L416.0 390.4 L420.0 390.4 L424.0 390.3 L428.0 390.3 L432.0 390.3 L436.0 390.3 L440.0 390.3 L444.0 390.3 L448.0 390.3 L452.0 390.2 L456.0 390.2 L460.0 390.2 L464.0 390.2 L468.0 390.2 L472.0 390.2 L476.0 390.2 L480.0 390.2 L484.0 390.2 L488.0 390.2 L492.0 390.1 L496.0 390.1 L500.0 390.1" class="ac" />
+<circle cx="100.0" cy="410.0" r="5" class="f-ground" /><circle cx="100.0" cy="410.0" r="5" class="ln thin" />
+<text x="110" y="430.0" class="t-s halo">-1%</text>
+<text x="10" y="85.0" class="t-b">RPM</text>
+<text x="10" y="223.0" class="t-b">P</text>
+<text x="10" y="338.0" class="t-b">I</text>
+<text x="10" y="405.0" class="t-b">D</text>
+<text x="520" y="40.0" class="t-b">Target: 800</text>
+<text x="520" y="223.0" class="t-mono">P-factor</text>
+<text x="600" y="223.0" class="t-s t-muted">0.05</text>
+<text x="520" y="338.0" class="t-mono">I-factor</text>
+<text x="600" y="338.0" class="t-s t-muted">0.02</text>
+<text x="520" y="405.0" class="t-mono">D-factor</text>
+<text x="600" y="405.0" class="t-s t-muted">0.01</text>
+<path d="M100 436H500" class="mu" />
+<path d="M100.0 436V442" class="mu" />
+<text x="100.0" y="458" class="t-s t-muted t-mid">0</text>
+<path d="M180.0 436V442" class="mu" />
+<text x="180.0" y="458" class="t-s t-muted t-mid">1</text>
+<path d="M260.0 436V442" class="mu" />
+<text x="260.0" y="458" class="t-s t-muted t-mid">2</text>
+<path d="M340.0 436V442" class="mu" />
+<text x="340.0" y="458" class="t-s t-muted t-mid">3</text>
+<path d="M420.0 436V442" class="mu" />
+<text x="420.0" y="458" class="t-s t-muted t-mid">4</text>
+<path d="M500.0 436V442" class="mu" />
+<text x="500.0" y="458" class="t-s t-muted t-mid">5</text>
+<text x="516" y="458" class="t-s t-muted">seconds</text>
+</svg>

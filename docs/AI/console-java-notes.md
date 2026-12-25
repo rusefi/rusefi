@@ -646,7 +646,9 @@ gives a page or panel without INI topic help its "About this section" link; Tune
 INI help. SVG diagrams render with jsvg, which supports neither CSS custom properties (`var(--ink)`)
 nor the wiki figures' web fonts: without `HelpSvg.prepare`, fills draw black, strokes vanish and text
 falls back to a serif font. jsvg also drops the space after a `</tspan>`, so `prepare` turns it into
-a no-break space.
+a no-break space. Each diagram is one file made by `bin/sync_settings_help_figures.py` from the wiki's
+light/dark pair; `prepare(svg, dark)` takes the dark colours from its
+`@media (prefers-color-scheme: dark){svg{...}}` rule, which jsvg could not apply itself.
 
 ## Java Version Constants
 

@@ -27,6 +27,10 @@ import static com.devexperts.logging.Logging.getLogging;
  * as CSS custom properties ({@code svg{--ink:#252A2B}}, used as {@code var(--ink)}) and name web fonts
  * first in their font lists; jsvg supports neither, so both are rewritten before parsing: variables
  * are replaced by their values, and each font list by the first family Java has.
+ * <p>
+ * One file serves both themes: in dark mode the custom properties of an
+ * {@code @media (prefers-color-scheme: dark)} rule override the light ones
+ * ({@code bin/sync_settings_help_figures.py} writes that rule from the wiki's dark figure).
  */
 final class HelpSvg {
     private static final Logging log = getLogging(HelpSvg.class);
@@ -34,19 +38,21 @@ final class HelpSvg {
     private static final Pattern VAR = Pattern.compile("var\\(\\s*(--[A-Za-z0-9_-]+)\\s*(?:,\\s*([^)]*))?\\)");
     private static final Pattern FONT_FAMILY = Pattern.compile("(font-family\\s*[:=]\\s*\"?)([^;}\"]+)");
     private static final Pattern FONT_FACE = Pattern.compile("@font-face\\s*\\{[^}]*}");
+    private static final Pattern DARK_RULE = Pattern.compile(
+        "@media\\s*\\(\\s*prefers-color-scheme\\s*:\\s*dark\\s*\\)\\s*\\{\\s*svg\\s*\\{([^}]*)}\\s*}");
     private static final Pattern TSPAN_THEN_SPACE = Pattern.compile("</tspan>[ \\t]+(?=[^<\\s])");
     private static Set<String> installedFamilies;
 
     private HelpSvg() {
     }
 
-    /** The diagram, or null when it is missing or cannot be read. */
-    static SVGDocument load(URL url) {
+    /** The diagram in its {@code dark} or light colours, or null when it is missing or cannot be read. */
+    static SVGDocument load(URL url, boolean dark) {
         if (url == null) {
             return null;
         }
         try (InputStream in = url.openStream()) {
-            String svg = prepare(new String(readAll(in), StandardCharsets.UTF_8));
+            String svg = prepare(new String(readAll(in), StandardCharsets.UTF_8), dark);
             return new SVGLoader().load(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)),
                 url.toURI(), LoaderContext.createDefault());
         } catch (IOException | URISyntaxException | RuntimeException e) {
@@ -55,14 +61,27 @@ final class HelpSvg {
         }
     }
 
-    /** The SVG text jsvg can draw: custom properties resolved, web fonts replaced. */
-    static String prepare(String svg) {
+    /** The SVG text jsvg can draw: custom properties resolved for the theme, web fonts replaced. */
+    static String prepare(String svg, boolean dark) {
         // embedded fonts are large and jsvg cannot use them
         svg = FONT_FACE.matcher(svg).replaceAll("");
         Map<String, String> values = new HashMap<>();
+        StringBuilder darkDeclarations = new StringBuilder();
+        Matcher darkRule = DARK_RULE.matcher(svg);
+        while (darkRule.find()) {
+            darkDeclarations.append(darkRule.group(1)).append(';');
+        }
+        // jsvg does not understand @media; only its custom properties matter here
+        svg = DARK_RULE.matcher(svg).replaceAll("");
         Matcher declaration = DECLARATION.matcher(svg);
         while (declaration.find()) {
             values.putIfAbsent(declaration.group(1), declaration.group(2).trim());
+        }
+        if (dark) {
+            Matcher override = DECLARATION.matcher(darkDeclarations);
+            while (override.find()) {
+                values.put(override.group(1), override.group(2).trim());
+            }
         }
         svg = resolveVars(svg, values);
         // jsvg drops the space in "<tspan>Max</tspan> 10%"; a no-break space survives
@@ -137,8 +156,8 @@ final class HelpSvg {
      * The diagram as a component at most {@code maxWidth} wide, keeping its aspect ratio; its alt
      * text in italics when it cannot be drawn.
      */
-    static JComponent view(URL url, String alt, int maxWidth) {
-        SVGDocument document = load(url);
+    static JComponent view(URL url, String alt, int maxWidth, boolean dark) {
+        SVGDocument document = load(url, dark);
         String text = alt == null ? "" : alt.trim();
         if (document == null) {
             JLabel missing = new JLabel("<html><i>" + text.replace("&", "&amp;").replace("<", "&lt;") + "</i></html>");

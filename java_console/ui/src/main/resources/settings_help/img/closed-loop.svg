@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="336" viewBox="0 0 720 336" role="img" aria-labelledby="closed-loop-title closed-loop-desc">
+
+
+<title id="closed-loop-title">Inside the rusEFI ECU an open-loop table gives a base output and a PID adds a correction from the error between target and measured value.</title><desc id="closed-loop-desc">Inside the rusEFI ECU, an open-loop table gives the base output. The target and the measured value are compared; their difference is the error. Closed loop, a PID controller that adds P, I and D, turns the error into a correction. Base output plus correction is the output that goes to the actuator, a valve or solenoid, which changes the engine. A sensor measures the result and the measured value goes back to the comparison: the dashed line is the feedback.</desc><style>svg{--ground:#FFFFFF;--ink:#252A2B;--muted:#9AA0A3;--zone:#EEEEEE;--accent:#F15A24;--accent-text:#B8441A;--signal:#2F6FD0;--idling:#DCEAFB;--coasting:#FBE3D3;--fault:#C8323F;--mono:ui-monospace, Menlo, Consolas, monospace;color:var(--ink);font-family:'Raleway',Helvetica, Arial, sans-serif;font-variant-numeric:lining-nums}
+.ln  { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ac  { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.mu  { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+.sg  { fill: none; stroke: var(--signal); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.thin { stroke-width: 1.5; }
+.dash { stroke-dasharray: 7 6; }
+.dot  { stroke-dasharray: 1 5; }
+.f-ground   { fill: var(--ground); }
+.f-ink      { fill: var(--ink); }
+.f-accent   { fill: var(--accent); }
+.f-signal   { fill: var(--signal); }
+.f-zone     { fill: var(--zone); }
+.f-idling   { fill: var(--idling); }
+.f-coasting { fill: var(--coasting); }
+text      { fill: var(--ink); font-size: 16px; font-weight: 500; }
+.t-b      { font-weight: 700; }
+.t-s      { font-size: 14px; }
+.t-mono   { font-family: var(--mono); font-size: 14px; font-weight: 400; }
+.t-muted  { fill: var(--muted); }
+.t-accent { fill: var(--accent-text); }
+.t-signal { fill: var(--signal); }
+.t-end    { text-anchor: end; }
+.t-mid    { text-anchor: middle; }
+.halo { paint-order: stroke; stroke: var(--ground); stroke-width: 5px; stroke-linejoin: round; }@media (prefers-color-scheme: dark){svg{--ground:#0B0C0F;--ink:#E6E8EA;--muted:#7C8387;--zone:#2C3036;--accent-text:#FF8A5C;--signal:#79AEF7;--idling:#22364F;--coasting:#4A3124;--fault:#F0707C}}
+</style><rect x="16" y="16" width="522" height="252" rx="8" class="f-zone" />
+<text x="32" y="44" class="t-b">rusEFI ECU</text>
+
+<rect x="380" y="58" width="140" height="58" rx="4" class="ac f-ground" />
+<text x="450" y="83" class="t-b t-mid">Open loop</text>
+<text x="450" y="104" class="t-s t-mid">table</text>
+<path d="M450 116V178 M445 171L450 179L455 171" class="ln" />
+<text x="442" y="152" class="t-s t-end">base output</text>
+
+<rect x="32" y="170" width="100" height="52" rx="4" class="ac f-ground" />
+<text x="82" y="202" class="t-b t-mid">Target</text>
+<path d="M132 196H158 M151 191L159 196L151 201" class="ln" />
+<circle cx="176" cy="196" r="16" class="ln f-ground" />
+<text x="150" y="186" class="t-b t-mid">+</text>
+<text x="196" y="240" class="t-b t-mid">−</text>
+<path d="M192 196H226 M219 191L227 196L219 201" class="ln" />
+<text x="210" y="184" class="t-s t-mid">error</text>
+
+<rect x="230" y="164" width="124" height="64" rx="4" class="ac f-ground" />
+<text x="292" y="192" class="t-b t-mid">Closed loop</text>
+<text x="292" y="214" class="t-s t-mid">PID: P + I + D</text>
+<path d="M354 196H430 M423 191L431 196L423 201" class="ln" />
+<text x="392" y="184" class="t-s t-mid">correction</text>
+<circle cx="450" cy="196" r="16" class="ln f-ground" />
+<text x="450" y="202" class="t-b t-mid">+</text>
+
+<path d="M466 196H554 M547 191L555 196L547 201" class="ac" />
+<text x="508" y="184" class="t-s t-mid">output</text>
+<rect x="558" y="166" width="146" height="60" rx="30" class="ln f-ground" />
+<text x="631" y="192" class="t-b t-mid">Actuator</text>
+<text x="631" y="212" class="t-s t-mid">valve or solenoid</text>
+<path d="M631 226V262 M626 255L631 263L636 255" class="ln" />
+<rect x="558" y="266" width="146" height="48" rx="24" class="ln f-ground" />
+<text x="631" y="296" class="t-b t-mid">Engine</text>
+
+<path d="M558 290H176V214" class="sg dash" />
+<path d="M171 221L176 213L181 221" class="sg" />
+<text x="367" y="316" class="t-s t-mid t-signal">measured value</text>
+</svg>
