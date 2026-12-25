@@ -638,4 +638,8 @@ void configureChryslerPhaserV8(TriggerWaveform *s) {
 
   s->setTriggerSynchronizationGap3(0, 2.5, 3.5);
   s->setTriggerSynchronizationGap3(1, 0.25f, 0.4f);
+  // The third tooth ends a short-long-short-long sequence. During cranking
+  // the eleventh tooth can match both ratios above, but its two earlier
+  // intervals are nearly equal (44.0 / 44.6 instead of 35.0 / 10.6).
+  s->setTriggerSynchronizationGap3(2, 2.0f, 4.5f);
 }

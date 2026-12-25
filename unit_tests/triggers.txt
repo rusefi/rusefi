@@ -5941,7 +5941,7 @@ crankBased=false
 hasSecondChannel=false
 isSecondWheelCam=false
 cycleDuration=720
-gapsCount=2
+gapsCount=3
 syncEdge=RiseOnly
 isSynchronizationNeeded=true
 useOnlyPrimaryForSync=false
@@ -5950,6 +5950,8 @@ gapFrom.0=2.500000
 gapTo.0=3.500000
 gapFrom.1=0.250000
 gapTo.1=0.400000
+gapFrom.2=2.000000
+gapTo.2=4.500000
 # end of meta section
 event 0 0 1 0.000000 3.264151
 event 1 0 0 0.000000 nan

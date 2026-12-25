@@ -91,7 +91,7 @@ TEST(realChryslerPhaser, phaser_cam_2) {
 
 // GPEC2A internal flash CSV. Replay only time_us, primary and cam1.
 // The remaining columns describe the recording ECU, never input to the replay.
-enum class HellcatCam { Stock, Disabled, NarrowGap };
+enum class HellcatCam { Stock, Disabled, TwoGapOverride };
 enum class HellcatCrank { Filtered, FilteredSteady, Unfiltered };
 
 static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expectedCharges, int expectedInjections) {
@@ -109,14 +109,14 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 	cfg.camInputs[0] = withCam ? Gpio::A10 : Gpio::Unassigned;
 	cfg.vvtMode[0] = withCam ? VVT_CHRYSLER_PHASER_V8 : VVT_INACTIVE;
 	cfg.vvtOffsets[0] = -200;
-	if (mode == HellcatCam::NarrowGap) {
-		// Diagnostic only. Two positions per cam revolution match the stock
-		// ratios in this trace. The previous gap is ~0.26 vs ~0.35.
+	if (mode == HellcatCam::TwoGapOverride) {
+		// Without the third ratio, two positions per cam revolution match.
+		// Reproduce the recorded sync losses as a control for the stock decoder.
 		cfg.overrideVvtTriggerGaps = true;
 		cfg.gapVvtTrackingLengthOverride = 2;
 		cfg.triggerVVTGapOverrideFrom[0] = 2.5f;
 		cfg.triggerVVTGapOverrideTo[0] = 3.5f;
-		cfg.triggerVVTGapOverrideFrom[1] = 0.30f;
+		cfg.triggerVVTGapOverrideFrom[1] = 0.25f;
 		cfg.triggerVVTGapOverrideTo[1] = 0.40f;
 	}
 	cfg.isFasterEngineSpinUpEnabled = true;
@@ -154,6 +154,7 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 	ASSERT_EQ(58u, tc.triggerShape.getExpectedEventCount(TriggerWheel::T_PRIMARY));
 	int rows = 0;
 	float peakRpm = 0;
+	int firstCamSyncUs = 0;
 	std::vector<int> camLosses;
 	while (reader.haveMore()) {
 		++rows;
@@ -168,6 +169,9 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 		if (crankSynced) {
 			ASSERT_TRUE(decoder.getShaftSynchronized()) << rows;
 		}
+		if (!firstCamSyncUs && cam.getShaftSynchronized()) {
+			firstCamSyncUs = getTimeNowUs() - startUs;
+		}
 		if (camSynced && !cam.getShaftSynchronized()) {
 			camLosses.push_back(getTimeNowUs() - startUs);
 		}
@@ -175,7 +179,10 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 	}
 	ASSERT_EQ(1160, rows);
 	ASSERT_FALSE(hasFirmwareError());
-	if (mode == HellcatCam::Stock) {
+	// The recording first reports sync at 734386 us, just after this cam rise.
+	EXPECT_NEAR(withCam ? 734386 : 0, firstCamSyncUs, 50);
+	EXPECT_EQ(withCam, cam.getShaftSynchronized());
+	if (mode == HellcatCam::TwoGapOverride) {
 		// The board logs each sync change just after the corresponding cam rise.
 		constexpr int recordedLossUs[] = {1148210, 1815912, 2487542};
 		ASSERT_EQ(3u, camLosses.size());
@@ -190,7 +197,7 @@ static void replayHellcatCrank(HellcatCrank crank, HellcatCam mode, int expected
 	EXPECT_EQ(stalledFilter ? 472u : 0u, tc.triggerNoiseFilterDropCount);
 	EXPECT_EQ(!stalledFilter, decoder.getShaftSynchronized());
 	EXPECT_EQ(!stalledFilter && withCam, decoder.hasSynchronizedPhase());
-	EXPECT_EQ(!stalledFilter && mode == HellcatCam::Stock ? 6 : 0, decoder.phaseResyncCounter);
+	EXPECT_EQ(!stalledFilter && mode == HellcatCam::TwoGapOverride ? 6 : 0, decoder.phaseResyncCounter);
 	EXPECT_NEAR(stalledFilter ? 0.0f : 187.0f, peakRpm, 3.0f);
 
 	// The host composite log reduces each output mask to a boolean. Count
@@ -216,17 +223,17 @@ TEST(realChryslerPhaser, hellcatCrankFiltered) {
 }
 
 TEST(realChryslerPhaser, hellcatCrankFilteredSteady) {
-	replayHellcatCrank(HellcatCrank::FilteredSteady, HellcatCam::Stock, 11, 23);
+	replayHellcatCrank(HellcatCrank::FilteredSteady, HellcatCam::Stock, 29, 30);
 }
 
 TEST(realChryslerPhaser, hellcatCrankWithCam) {
-	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::Stock, 11, 23);
+	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::Stock, 29, 30);
 }
 
 TEST(realChryslerPhaser, hellcatCrankWithoutCam) {
 	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::Disabled, 29, 30);
 }
 
-TEST(realChryslerPhaser, hellcatCrankNarrowCamGap) {
-	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::NarrowGap, 29, 30);
+TEST(realChryslerPhaser, hellcatCrankTwoGapOverride) {
+	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::TwoGapOverride, 11, 23);
 }
