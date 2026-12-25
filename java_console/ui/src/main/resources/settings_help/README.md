@@ -56,13 +56,35 @@ Proportional gain: reacts to how far the RPM is from the target right now.
 ```
 
 - `# name` is a page or panel, `## name` is one setting. The name is the setting's internal INI
-  name, for example `idleRpmPid_pFactor`, not the label "P-factor" shown in the tuner. If you only
-  know the label, write the label and the developer fills in the name.
+  name, for example `idleRpmPid_pFactor`, not the label "P-factor" shown in the tuner. See
+  [Finding setting names](#finding-setting-names) below.
 - The **first paragraph** is the summary in the small card. Keep it to one or two sentences.
 - Write the **whole help**: in the tuner it replaces the short tooltip.
 - Use plain paragraphs, `**bold**`, `*italic*`, `` `code` ``, `-` bullet lists, links and
   `### sub-headings`. No tables, no HTML.
 - A diagram is `![one sentence describing it](img/<wiki name>.svg)` on its own line.
+
+## Finding setting names
+
+There are more than a thousand settings, so two commands find the names for you. Run them in the
+rusefi repository; if you cannot, ask the developer to run them and send you the result.
+
+- **Start a help file for a page or panel:**
+
+      ./gradlew :ui:settingsHelpStarter --args="Closed Loop Idle"
+
+  Use the page or panel title as the tuner shows it. This writes `closed-loop-idle.md` in this
+  folder with one empty section per panel and setting, already headed by the right name, with the
+  label and current INI tooltip in a comment. Write the help under each heading. Sections you leave
+  empty are ignored, so the tuner keeps the INI tooltip for them.
+
+- **List every setting:**
+
+      ./gradlew :ui:settingsHelpList
+
+  This writes `java_console/ui/build/settings-help/settings-list.md`: a table of every page, panel
+  and setting with its menu, label and INI name, and whether it already has help. Search it for the
+  label you see in the tuner.
 
 ## Diagrams
 

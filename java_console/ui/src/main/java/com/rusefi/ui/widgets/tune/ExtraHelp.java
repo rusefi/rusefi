@@ -66,10 +66,19 @@ final class ExtraHelp {
     }
 
     private static Map<String, Entry> loadAll() {
+        return load(helpFiles(ExtraHelp.class.getResource("/" + FOLDER + "/")));
+    }
+
+    /** The entries of {@code files} that have text; the first file wins for a key in several. */
+    static Map<String, Entry> load(List<URL> files) {
         Map<String, Entry> result = new LinkedHashMap<>();
-        for (URL file : helpFiles(ExtraHelp.class.getResource("/" + FOLDER + "/"))) {
+        for (URL file : files) {
             try (InputStream in = file.openStream()) {
                 for (Entry entry : parse(readText(in), file)) {
+                    // an unfilled section, e.g. of a starter file, must not hide the INI help
+                    if (entry.blocks.isEmpty()) {
+                        continue;
+                    }
                     if (result.putIfAbsent(entry.key, entry) != null) {
                         log.warn("Settings help for " + entry.key + " appears more than once; " + file + " ignored");
                     }

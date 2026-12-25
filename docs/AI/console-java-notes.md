@@ -649,6 +649,9 @@ falls back to a serif font. jsvg also drops the space after a `</tspan>`, so `pr
 a no-break space. Each diagram is one file made by `bin/sync_settings_help_figures.py` from the wiki's
 light/dark pair; `prepare(svg, dark)` takes the dark colours from its
 `@media (prefers-color-scheme: dark){svg{...}}` rule, which jsvg could not apply itself.
+`SettingsHelpTool` (Gradle `:ui:settingsHelpList`, `:ui:settingsHelpStarter`) walks the INI menus,
+dialogs and panels in screen order to list settings with their INI names and to write starter help
+files. An entry with no text is ignored, so an unfilled starter section keeps the INI tooltip.
 
 ## Java Version Constants
 
