@@ -218,10 +218,15 @@ public class LuaTextEditor {
         Document document = textArea.getDocument();
         document.addUndoableEditListener(e -> undoManager.addEdit(e.getEdit()));
 
+        // These bindings work from anywhere in the window, so they must respect the read-only lock
+        // (setWaitingForContent): undoing the last ECU load there would make the next script look edited.
         // Map undo action
         ShortcutsHelper.installKeyAction(undoKeyStroke, "undoKeyStroke", textArea, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                if (!textArea.isEditable()) {
+                    return;
+                }
                 try {
                     undoManager.undo();
                 } catch (CannotUndoException cue) {
@@ -233,6 +238,9 @@ public class LuaTextEditor {
         ShortcutsHelper.installKeyAction(redoKeyStroke, "redoKeyStroke", textArea, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                if (!textArea.isEditable()) {
+                    return;
+                }
                 try {
                     undoManager.redo();
                 } catch (CannotRedoException cre) {
