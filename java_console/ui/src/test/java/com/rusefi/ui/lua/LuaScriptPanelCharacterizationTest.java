@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -232,6 +235,53 @@ class LuaScriptPanelCharacterizationTest {
             harness.panel.getTabSelectedListener().actionPerformed(null);
             assertTrue(editor.isEditable());
             assertFalse(waitingLabel(harness.panel).isVisible());
+        });
+    }
+
+    /**
+     * #10913: the editor's window-wide Ctrl+Z (reached from the command box, for example) still works while
+     * the editor is locked for a new connection's first read. It undoes the last ECU load, the new script is
+     * then refused as if the user had edited, and Write is enabled with the undone text.
+     */
+    @Test
+    void ctrlZWhileWaitingForANewConnectionsScriptChangesTheLockedEditor() throws Exception {
+        TestProtocol first = new TestProtocol();
+        when(first.protocol.readFromPage(eq(first.field.getPageIndex()),
+            eq(first.field.getOffset()), eq(first.field.getSize())))
+            .thenReturn(scriptBytes(ECU_SCRIPT, first.field.getSize()));
+        TestProtocol second = new TestProtocol();
+        when(second.protocol.readFromPage(eq(second.field.getPageIndex()),
+            eq(second.field.getOffset()), eq(second.field.getSize())))
+            .thenReturn(scriptBytes(REFRESHED_SCRIPT, second.field.getSize()));
+
+        Harness harness = harness(first.protocol, new Node(), true);
+        harness.runPendingCommunicationTasks();
+        flushEdt();
+
+        harness.statusListener.onConnectionStatus(false);
+        harness.context.getLinkManager().setBinaryProtocolForTests(second.protocol);
+        harness.statusListener.onConnectionStatus(true);
+        flushEdt();
+
+        KeyStroke ctrlZ = KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK);
+        AtomicReference<String> afterUndo = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            RSyntaxTextArea editor = editor(harness.panel);
+            assertFalse(editor.isEditable(), "precondition: locked while the new connection's script is read");
+            Object name = editor.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(ctrlZ);
+            editor.getActionMap().get(name).actionPerformed(
+                new ActionEvent(editor, ActionEvent.ACTION_PERFORMED, "undo"));
+            afterUndo.set(editor.getText());
+        });
+        harness.runPendingCommunicationTasks();
+        flushEdt();
+
+        SwingUtilities.invokeAndWait(() -> {
+            // current behaviour: the lock does not stop Ctrl+Z, and the ECU's script never arrives
+            assertEquals("", afterUndo.get(), "Ctrl+Z undid the last ECU load");
+            assertEquals("", editor(harness.panel).getText(), "The new connection's script was refused");
+            assertTrue(button(harness.panel, LuaScriptPanel.WRITE).isEnabled(),
+                "Write would send the empty editor over the ECU's script");
         });
     }
 
