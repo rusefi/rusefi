@@ -60,6 +60,7 @@ public class IndicatorPanel {
     private final String[] chipText;
     /** Until the first live values, nothing counts as a change. */
     private boolean baselineTaken;
+    private Runnable onBaselineTaken = () -> { };
     private ChipStateListener chipStateListener;
     /** Which chips a filtered strip shows, by index; null shows every chip. */
     private IntPredicate chipFilter;
@@ -217,6 +218,11 @@ public class IndicatorPanel {
         applyAll(currentImage);
     }
 
+    /** Runs when values arrive and set the baseline: the chips show the ECU's state from now on. */
+    public void setOnBaselineTaken(Runnable onBaselineTaken) {
+        this.onBaselineTaken = onBaselineTaken == null ? () -> { } : onBaselineTaken;
+    }
+
     public void setChipStateListener(ChipStateListener listener) {
         chipStateListener = listener;
     }
@@ -313,6 +319,9 @@ public class IndicatorPanel {
         }
         if (!baselineTaken) {
             baselineTaken = liveData || !hasDemand;
+            if (baselineTaken) {
+                onBaselineTaken.run();
+            }
         } else if (changedCount > 0 && chipStateListener != null) {
             // before the visibility pass, so a filter already knows a chip that just turned off changed
             chipStateListener.chipsChanged(Arrays.copyOf(changed, changedCount));
