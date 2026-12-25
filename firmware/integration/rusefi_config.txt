@@ -2555,7 +2555,7 @@ float   autoscale dynoCarCoeffOfDrag;@@DYNO_CAR_COEFF_OF_DRAG_TOOLTIP@@;@@DYNO_C
 #define DYNO_CAR_FRONTAL_AREA_TOOLTIP "The frontal area A represents the frontal projection of the car's area"
 float   autoscale dynoCarFrontalAreaM2;@@DYNO_CAR_FRONTAL_AREA_TOOLTIP@@;@@DYNO_CAR_FRONTAL_AREA_UNITS@@, 1, 0, 0, 100, 2
 
-int8_t[TRAILING_SPARK_SIZE x TRAILING_SPARK_RPM_SIZE] autoscale trailingSparkTable;;"deg", 0.1, 0, 0, 12, 1
+unt8_t[TRAILING_SPARK_SIZE x TRAILING_SPARK_RPM_SIZE] autoscale trailingSparkTable;;"deg", 0.1, 0, 0, 24, 1
 uint8_t[TRAILING_SPARK_RPM_SIZE] autoscale trailingSparkRpmBins;;"rpm", 50, 0, 0, 12000, 0
 uint8_t[TRAILING_SPARK_SIZE] autoscale trailingSparkLoadBins;;{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 5 : 5 * @@UNITS_KPA_TO_PSI@@}, 0, 0, {useMetricOnInterface ? @@MAP_UPPER_LIMIT@@ : @@MAP_UPPER_LIMIT@@ * @@UNITS_KPA_TO_PSI@@}, 0
 
