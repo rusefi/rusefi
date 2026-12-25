@@ -27,13 +27,20 @@ plain text.
 
 ## Images
 
-Put images in `img/` and refer to them relative to the help file: `![alt text](img/name-light.svg)`.
-Images are SVG, on a line of their own. If a `-dark` file exists next to a `-light` one
-(`name-dark.svg`), it is used in dark mode. Wide images are scaled down to the card width
+Images are SVG files in `img/`, one file per diagram, on a line of their own and relative to the
+help file: `![alt text](img/pid-terms.svg)`. Wide images are scaled down to the card width
 (480 px). Always write alt text: it is shown if the image cannot be displayed.
 
-The wiki figures (`Images/figures/` in the wiki) can be copied as they are: their CSS colour
-variables and web fonts are rewritten when the image loads.
+Diagrams come from the wiki (`Images/figures/<name>-light.svg` and `<name>-dark.svg` in
+rusefi_documentation). Do not copy them by hand: refer to `img/<name>.svg` in a help file, then run
+
+    bin/sync_settings_help_figures.py
+
+It writes `img/<name>.svg` for every figure the help files use: the light figure without its
+embedded web font, with the dark figure's colours as an `@media (prefers-color-scheme: dark)` rule
+that the tuner uses in dark mode. Run it again to pick up changed wiki figures. It reads
+`../rusefi_documentation` when that checkout exists (or `--wiki DIR`), otherwise downloads from
+GitHub.
 
 ## Keys
 

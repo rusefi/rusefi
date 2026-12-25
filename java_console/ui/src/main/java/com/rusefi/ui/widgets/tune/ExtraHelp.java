@@ -307,24 +307,5 @@ final class ExtraHelp {
         static Block image(String alt, URL image) {
             return new Block(null, null, alt, image);
         }
-
-        /** The image to show: its -dark variant in dark mode when one exists. */
-        URL imageFor(boolean dark) {
-            if (image == null || !dark) {
-                return image;
-            }
-            String light = image.toString();
-            if (!light.contains("-light.")) {
-                return image;
-            }
-            try {
-                URL darkUrl = new URL(light.replace("-light.", "-dark."));
-                try (InputStream ignored = darkUrl.openStream()) {
-                    return darkUrl;
-                }
-            } catch (IOException e) {
-                return image;
-            }
-        }
     }
 }

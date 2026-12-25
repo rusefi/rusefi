@@ -18,7 +18,7 @@ Closed loop is active only when **Idle control mode** is *Open Loop + Closed Loo
 pedal reading is valid, and the engine is idling. When the engine leaves idle, the correction is
 set to zero and the stored I and D values are cleared.
 
-![Inside the ECU an open-loop table gives a base output and a PID adds a correction from the error between target and measured value.](img/closed-loop-light.svg)
+![Inside the ECU an open-loop table gives a base output and a PID adds a correction from the error between target and measured value.](img/closed-loop.svg)
 
 To see it working, add the gauges *Idle PID error*, *Idle PID iTerm* and *Idle PID dTerm*.
 
@@ -36,7 +36,7 @@ little short of the target; I removes that remaining offset.
 
 Too high: the idle hunts (RPM swings up and down). Too low: slow recovery after a load is added.
 
-![As RPM climbs from 700 to the 800 RPM target, P falls from 5% to 0, D goes from -1% to 0, and I grows to about 2% and holds.](img/pid-terms-light.svg)
+![As RPM climbs from 700 to the 800 RPM target, P falls from 5% to 0, D goes from -1% to 0, and I grows to about 2% and holds.](img/pid-terms.svg)
 
 [P, I and D factors](https://wiki.rusefi.com/Open-And-Closed-Loop/#p-i-and-d-factors)
 
@@ -91,7 +91,7 @@ open further. Once the RPM finally passes the target, that oversized I keeps the
 the RPM overshoots. With iTerm Max 6, I stops at 6% and the output drops as soon as the RPM passes
 the target.
 
-![Without an iTerm limit, I winds up to 20% and the output stays at Max until 17.5 s; with iTerm Max 6, I stops at 6% and the output drops as soon as RPM passes the target.](img/integral-windup-light.svg)
+![Without an iTerm limit, I winds up to 20% and the output stays at Max until 17.5 s; with iTerm Max 6, I stops at 6% and the output drops as soon as RPM passes the target.](img/integral-windup.svg)
 
 [Integral windup and iTerm limits](https://wiki.rusefi.com/Open-And-Closed-Loop/#integral-windup-and-iterm-limits)
 

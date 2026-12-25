@@ -124,22 +124,25 @@ public class ExtraHelpTest {
         assertEquals(new ArrayList<>(), unknown, "help for settings the INI does not have; renamed?");
     }
 
+    /** One file per diagram, as bin/sync_settings_help_figures.py writes it: small, with dark colours. */
     @Test
-    public void bundledDiagramsLoadInBothThemes() {
+    public void bundledDiagramsLoadInBothThemes() throws Exception {
+        int images = 0;
         for (ExtraHelp.Entry entry : ExtraHelp.all().values()) {
             for (ExtraHelp.Block block : entry.blocks) {
                 if (block.image != null) {
-                    assertNotNull(HelpSvg.load(block.imageFor(false)), entry.key + " " + block.image);
-                    URL dark = block.imageFor(true);
-                    assertNotNull(HelpSvg.load(dark), entry.key + " " + dark);
+                    images++;
+                    assertNotNull(HelpSvg.load(block.image, false), entry.key + " " + block.image);
+                    assertNotNull(HelpSvg.load(block.image, true), entry.key + " " + block.image);
                     assertFalse(block.alt.trim().isEmpty(), "alt text for " + block.image);
+                    String svg = read(block.image);
+                    assertFalse(svg.contains("@font-face"), "embedded font left in " + block.image);
+                    assertTrue(svg.contains("prefers-color-scheme: dark"), "dark colours in " + block.image);
+                    assertNotEquals(HelpSvg.prepare(svg, false), HelpSvg.prepare(svg, true));
                 }
             }
         }
-        ExtraHelp.Block image = ExtraHelp.forKey("idlerpmpid_iTermMax").blocks.stream()
-            .filter(b -> b.image != null).findFirst().get();
-        assertTrue(image.imageFor(true).toString().endsWith("integral-windup-dark.svg"));
-        assertTrue(image.imageFor(false).toString().endsWith("integral-windup-light.svg"));
+        assertTrue(images > 0);
     }
 
     @Test
@@ -171,7 +174,7 @@ public class ExtraHelpTest {
             + "text{fill:var(--ink);font-family:'Raleway',NoSuchFont,sans-serif}"
             + ".m{font-family:var(--mono)} .f{fill:var(--missing, red)}</style>"
             + "<text><tspan>Max</tspan> 10%</text></svg>";
-        String prepared = HelpSvg.prepare(svg);
+        String prepared = HelpSvg.prepare(svg, false);
         assertFalse(prepared.contains("@font-face"));
         assertFalse(prepared.contains("var("));
         assertTrue(prepared.contains("fill:#252A2B"));
@@ -179,6 +182,30 @@ public class ExtraHelpTest {
         assertTrue(prepared.contains("font-family:SansSerif"));
         assertTrue(prepared.contains("font-family:Monospaced"));
         assertTrue(prepared.contains("</tspan>&#160;10%"));
+    }
+
+    @Test
+    public void darkModeTakesTheDarkRuleColours() {
+        String svg = "<svg><style>svg{--ink:#252A2B;--accent:#F15A24}"
+            + "text{fill:var(--ink);stroke:var(--accent)}\n"
+            + "@media (prefers-color-scheme: dark){svg{--ink:#E6E8EA}}\n</style></svg>";
+        String light = HelpSvg.prepare(svg, false);
+        String dark = HelpSvg.prepare(svg, true);
+        assertTrue(light.contains("fill:#252A2B"));
+        assertTrue(dark.contains("fill:#E6E8EA"));
+        assertTrue(dark.contains("stroke:#F15A24"), "colours the dark rule leaves out stay");
+        assertFalse(light.contains("@media") || dark.contains("@media"), "jsvg does not get the rule");
+    }
+
+    private static String read(URL url) throws java.io.IOException {
+        try (java.io.InputStream in = url.openStream()) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) > 0; ) {
+                out.write(buffer, 0, n);
+            }
+            return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        }
     }
 
     private static File simulatorIni() {

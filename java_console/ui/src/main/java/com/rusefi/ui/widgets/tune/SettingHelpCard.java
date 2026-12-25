@@ -456,7 +456,7 @@ public final class SettingHelpCard {
                 blocks.add(Box.createVerticalStrut(BLOCK_GAP));
             }
             if (block.image != null) {
-                blocks.add(HelpSvg.view(block.imageFor(dark), block.alt, width));
+                blocks.add(HelpSvg.view(block.image, block.alt, width, dark));
             } else {
                 JEditorPane text = style.apply(new JEditorPane("text/html", "<html><div>" + block.html + "</div></html>"));
                 fitWidth(text, width);
