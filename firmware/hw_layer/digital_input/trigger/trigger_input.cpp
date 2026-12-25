@@ -16,10 +16,7 @@
 
 #if (HAL_TRIGGER_USE_PAL == TRUE) || (HAL_TRIGGER_USE_ADC == TRUE)
 
-#if (HAL_TRIGGER_USE_PAL == TRUE)
-	int  extiTriggerTurnOnInputPin(const char *msg, int index, bool isTriggerShaft);
-	void extiTriggerTurnOffInputPin(brain_pin_e brainPin);
-#else
+#if !HAL_TRIGGER_USE_PAL
 	int  extiTriggerTurnOnInputPin(const char *msg, int index, bool isTriggerShaft) {
 		UNUSED(msg);
 		UNUSED(index);
@@ -54,6 +51,11 @@ enum triggerType {
 
 static triggerType shaftTriggerType[TRIGGER_INPUT_PIN_COUNT];
 static triggerType camTriggerType[CAM_INPUTS_COUNT];
+
+#if HAL_TRIGGER_USE_PAL
+// Board edge settings can live outside activeConfiguration's first page.
+static TriggerInputEdge configuredPrimaryInputEdge = TriggerInputEdge::Both;
+#endif
 
 static int turnOnTriggerInputPin(const char *msg, int index, bool isTriggerShaft) {
 	brain_pin_e brainPin = isTriggerShaft ?
@@ -123,13 +125,22 @@ static void turnOffTriggerInputPin(int index, bool isTriggerShaft) {
 	}
 }
 
+static bool shaftInputChanged(int index) {
+#if HAL_TRIGGER_USE_PAL
+	if (index == 0 && getPrimaryTriggerInputEdge() != configuredPrimaryInputEdge) {
+		return true;
+	}
+#endif
+	return isConfigurationChanged(triggerInputPins[index]);
+}
+
 /*==========================================================================*/
 /* Exported functions.														*/
 /*==========================================================================*/
 
 void stopTriggerInputPins() {
 	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
-		if (isConfigurationChanged(triggerInputPins[i])) {
+		if (shaftInputChanged(i)) {
 			turnOffTriggerInputPin(i, /*isTriggerShaft*/true);
 		}
 	}
@@ -144,7 +155,16 @@ static const char* const camNames[] = { "cam1", "cam2", "cam3", "cam4"};
 
 void startTriggerInputPins() {
 	for (int i = 0; i < TRIGGER_INPUT_PIN_COUNT; i++) {
-		if (isConfigurationChanged(triggerInputPins[i])) {
+		if (shaftInputChanged(i)) {
+#if HAL_TRIGGER_USE_PAL
+			if (i == 0) {
+				const auto edge = getPrimaryTriggerInputEdge();
+				if (configuredPrimaryInputEdge != edge) {
+					getTriggerCentral()->noiseFilter.resetAccumSignalData();
+					configuredPrimaryInputEdge = edge;
+				}
+			}
+#endif
 			const char * msg = (i == 0 ? "Trigger #1" : "Trigger #2");
 			turnOnTriggerInputPin(msg, i, /*isTriggerShaft*/true);
 		}

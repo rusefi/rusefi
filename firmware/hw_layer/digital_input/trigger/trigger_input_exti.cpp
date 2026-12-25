@@ -2,8 +2,6 @@
  * @file	trigger_input_exti.cpp
  * @brief	Position sensor hardware layer - PAL version
  *
- * todo: VVT implementation is a nasty copy-paste :(
- *
  * see digital_input_icu.cp
  *
  * @date Dec 30, 2012
@@ -12,76 +10,99 @@
 
 #include "pch.h"
 
-#if EFI_SHAFT_POSITION_INPUT && (HAL_TRIGGER_USE_PAL == TRUE)
+#if EFI_SHAFT_POSITION_INPUT && (HAL_TRIGGER_USE_PAL || EFI_UNIT_TEST)
 
 #include "trigger_input.h"
 #include "digital_input_exti.h"
+#include "board_overrides.h"
 
-#if (PAL_USE_CALLBACKS == FALSE)
+#if EFI_UNIT_TEST
+#include "exti_host_adapter.h"
+#include "io_pins.h"
+#define EFI_EXTI_HAS_CAPTURED_STATE
+static bool efiExtiReadPin(brain_pin_e pin) {
+	return efiReadPin(pin);
+}
+#elif (PAL_USE_CALLBACKS == FALSE)
 	#error "PAL_USE_CALLBACKS should be enabled to use HAL_TRIGGER_USE_PAL"
 #endif
 
+#ifndef EFI_EXTI_HAS_CAPTURED_STATE
 static ioline_t shaftLines[TRIGGER_INPUT_PIN_COUNT];
 static ioline_t camLines[CAM_INPUTS_COUNT];
-
-static void shaft_callback(void *arg, efitick_t stamp) {
-	// do the time sensitive things as early as possible!
-	int index = (int)arg;
-#ifdef EFI_EXTI_HAS_CAPTURED_STATE
-	bool rise = efiExtiReadPin(engineConfiguration->triggerInputPins[index]);
-#else
-	ioline_t pal_line = shaftLines[index];
-	bool rise = (palReadLine(pal_line) == PAL_HIGH);
 #endif
 
-	// todo: support for 3rd trigger input channel
-	// todo: start using real event time from HW event, not just software timer?
+template<bool IsShaft, TriggerInputEdge Edge>
+static void triggerCallback(void *arg, efitick_t stamp) {
+	const int index = static_cast<int>(reinterpret_cast<uintptr_t>(arg));
+	// Single-edge interrupts already identify the polarity. The pulse may
+	// have ended by the time we service the interrupt.
+	bool rise = Edge == TriggerInputEdge::Rising;
+	if constexpr (Edge == TriggerInputEdge::Both) {
+#ifdef EFI_EXTI_HAS_CAPTURED_STATE
+		rise = efiExtiReadPin(IsShaft ? engineConfiguration->triggerInputPins[index] : engineConfiguration->camInputs[index]);
+#else
+		rise = palReadLine(IsShaft ? shaftLines[index] : camLines[index]) == PAL_HIGH;
+#endif
+	}
 
-	hwHandleShaftSignal(index, rise, stamp);
+	if constexpr (IsShaft) {
+		hwHandleShaftSignal(index, rise, stamp);
+	} else {
+		hwHandleVvtCamSignal(rise, stamp, index);
+	}
 }
 
-static void cam_callback(void *arg, efitick_t stamp) {
-	int index = (int)arg;
-
-#ifdef EFI_EXTI_HAS_CAPTURED_STATE
-	bool rise = efiExtiReadPin(engineConfiguration->camInputs[index]);
-#else
-	ioline_t pal_line = camLines[index];
-	bool rise = (palReadLine(pal_line) == PAL_HIGH);
-#endif
-
-	hwHandleVvtCamSignal(rise, stamp, index);
+template<TriggerInputEdge Edge>
+static int enableTrigger(const char *msg, brain_pin_e pin, int index, bool isTriggerShaft) {
+	constexpr uint32_t mode = Edge == TriggerInputEdge::Both ? PAL_EVENT_MODE_BOTH_EDGES :
+		Edge == TriggerInputEdge::Rising ? PAL_EVENT_MODE_RISING_EDGE : PAL_EVENT_MODE_FALLING_EDGE;
+	return efiExtiEnablePin(msg, pin, mode,
+		isTriggerShaft ? triggerCallback<true, Edge> : triggerCallback<false, Edge>,
+		reinterpret_cast<void *>(static_cast<uintptr_t>(index)));
 }
 
 /*==========================================================================*/
 /* Exported functions.														*/
 /*==========================================================================*/
 
+TriggerInputEdge getPrimaryTriggerInputEdge() {
+	if (!get_board_override_result(custom_board_useOneFrontCrank, false)) {
+		return TriggerInputEdge::Both;
+	}
+
+	return engineConfiguration->invertPrimaryTriggerSignal ? TriggerInputEdge::Falling : TriggerInputEdge::Rising;
+}
+
 int extiTriggerTurnOnInputPin(const char *msg, int index, bool isTriggerShaft) {
+	const auto edge = isTriggerShaft && index == 0
+		? getPrimaryTriggerInputEdge() : TriggerInputEdge::Both;
+	return extiTriggerTurnOnInputPin(msg, index, isTriggerShaft, edge);
+}
+
+int extiTriggerTurnOnInputPin(const char *msg, int index, bool isTriggerShaft, TriggerInputEdge edge) {
 	brain_pin_e brainPin = isTriggerShaft ? engineConfiguration->triggerInputPins[index] : engineConfiguration->camInputs[index];
 
 	efiPrintf("extiTriggerTurnOnInputPin %s %s", msg, hwPortname(brainPin));
 
-	/* TODO:
-	 * * do not set to both edges if we need only one
-	 * * simplify callback in case of one edge */
-	if (efiExtiEnablePin(msg, brainPin, PAL_EVENT_MODE_BOTH_EDGES,
-		isTriggerShaft ? shaft_callback : cam_callback, (void *)index) < 0) {
-		return -1;
+	switch (edge) {
+	case TriggerInputEdge::Rising:
+		return enableTrigger<TriggerInputEdge::Rising>(msg, brainPin, index, isTriggerShaft);
+	case TriggerInputEdge::Falling:
+		return enableTrigger<TriggerInputEdge::Falling>(msg, brainPin, index, isTriggerShaft);
+	case TriggerInputEdge::Both:
+#ifndef EFI_EXTI_HAS_CAPTURED_STATE
+		// Initialize the line before enabling interrupts.
+		(isTriggerShaft ? shaftLines[index] : camLines[index]) =
+			PAL_LINE(getHwPort("trg", brainPin), getHwPin("trg", brainPin));
+#endif
+		return enableTrigger<TriggerInputEdge::Both>(msg, brainPin, index, isTriggerShaft);
 	}
-
-	ioline_t pal_line = PAL_LINE(getHwPort("trg", brainPin), getHwPin("trg", brainPin));
-	if (isTriggerShaft) {
-		shaftLines[index] = pal_line;
-	} else {
-		camLines[index] = pal_line;
-	}
-
-	return 0;
+	return -1;
 }
 
 void extiTriggerTurnOffInputPin(brain_pin_e brainPin) {
 	efiExtiDisablePin(brainPin);
 }
 
-#endif /* (EFI_SHAFT_POSITION_INPUT && (HAL_TRIGGER_USE_PAL == TRUE)) */
+#endif /* (EFI_SHAFT_POSITION_INPUT && (HAL_TRIGGER_USE_PAL || EFI_UNIT_TEST)) */

@@ -49,6 +49,7 @@ WaveChart waveChart;
 #if EFI_SHAFT_POSITION_INPUT
 
 std::optional<board_raw_trigger_edge_type> custom_board_rawTriggerEdge;
+std::optional<setup_custom_bool_type> custom_board_useOneFrontCrank;
 
 TriggerCentral::TriggerCentral() :
 		vvtPosition(),
@@ -951,7 +952,8 @@ void TriggerCentral::handleShaftSignal(trigger_event_e signal, efitick_t timesta
 
 	// This code gathers some statistics on signals and compares accumulated periods to filter interference
 	if (engineConfiguration->useNoiselessTriggerDecoder) {
-		if (!noiseFilter.noiseFilter(timestamp, &triggerState, signal)) {
+		if (!get_board_override_result(custom_board_useOneFrontCrank, false)
+			&& !noiseFilter.noiseFilter(timestamp, &triggerState, signal)) {
 			triggerNoiseFilterDropCount++;
 			return;
 		}

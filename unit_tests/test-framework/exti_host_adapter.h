@@ -36,6 +36,9 @@ void palDisableLineEvent(ioline_t line);
 
 #define PAL_LINE(port, index) efiExtiMakeLineForUnitTest((port), (index))
 #define PAL_MODE_INPUT 0
+#define PAL_EVENT_MODE_RISING_EDGE 1U
+#define PAL_EVENT_MODE_FALLING_EDGE 2U
+#define PAL_EVENT_MODE_BOTH_EDGES 3U
 
 class ScopedExtiAdapterForUnitTest {
 public:

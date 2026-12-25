@@ -1,8 +1,10 @@
 #include "pch.h"
 
+#include "board_overrides.h"
 #include "digital_input_exti.h"
 #include "exti_host_adapter.h"
 #include "io_pins.h"
+#include "trigger_input.h"
 
 namespace {
 constexpr uint32_t TestMode = 0x1234;
@@ -43,9 +45,14 @@ public:
 		: adapter(scopedPins, sizeof(scopedPins) / sizeof(scopedPins[0]))
 		, ownership() { }
 
+	~ExtiTestScope() {
+		custom_board_useOneFrontCrank = previousCrankMode;
+	}
+
 private:
 	ScopedExtiAdapterForUnitTest adapter;
 	ScopedPinOwnershipForUnitTest ownership;
+	decltype(custom_board_useOneFrontCrank) previousCrankMode = custom_board_useOneFrontCrank;
 };
 }
 
@@ -156,4 +163,51 @@ TEST(digitalInputExti, issue10311_samePhysicalPinDuplicateThenRejectedCleanupDro
 	EXPECT_EQ(channel(6).callbackData, nullptr);
 	EXPECT_EQ(channel(6).name, nullptr);
 	EXPECT_EQ(efiExtiGetLineEventCountForUnitTest(), 2u);
+}
+
+TEST(digitalInputExti, triggerEdgeSelection) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	ExtiTestScope scope;
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_60_2);
+	auto& tc = eth.engine.triggerCentral;
+	constexpr auto pin = Gpio::A6;
+	engineConfiguration->triggerInputPins[0] = pin;
+
+	auto fire = [&](bool level, int intervalUs = 1000) {
+		setMockState(pin, level);
+		auto input = channel(6);
+		ASSERT_NE(nullptr, input.callback);
+		eth.moveTimeForwardUs(intervalUs);
+		input.callback(input.callbackData, getTimeNowNt());
+	};
+
+	// The default reads both physical edges. This shape decodes only rises.
+	ASSERT_EQ(0, extiTriggerTurnOnInputPin("CKP", 0, true));
+	EXPECT_EQ(PAL_EVENT_MODE_BOTH_EDGES, efiExtiGetLineEventForUnitTest(0).mode);
+	fire(false);
+	EXPECT_EQ(0, tc.getHwEventCounter(SHAFT_PRIMARY_RISING));
+	fire(true);
+	EXPECT_EQ(1, tc.getHwEventCounter(SHAFT_PRIMARY_RISING));
+	extiTriggerTurnOffInputPin(pin);
+
+	// A single-edge interrupt is authoritative even after the pulse ends.
+	custom_board_useOneFrontCrank = [] { return true; };
+	engineConfiguration->useNoiselessTriggerDecoder = true;
+	ASSERT_EQ(0, extiTriggerTurnOnInputPin("CKP", 0, true));
+	EXPECT_EQ(PAL_EVENT_MODE_RISING_EDGE, efiExtiGetLineEventForUnitTest(2).mode);
+	fire(false);
+	EXPECT_EQ(2, tc.getHwEventCounter(SHAFT_PRIMARY_RISING));
+	fire(false);
+	fire(false, 100);
+	EXPECT_EQ(4, tc.getHwEventCounter(SHAFT_PRIMARY_RISING));
+	EXPECT_EQ(0u, tc.triggerNoiseFilterDropCount);
+	extiTriggerTurnOffInputPin(pin);
+
+	engineConfiguration->invertPrimaryTriggerSignal = true;
+	ASSERT_EQ(0, extiTriggerTurnOnInputPin("CKP", 0, true));
+	EXPECT_EQ(PAL_EVENT_MODE_FALLING_EDGE, efiExtiGetLineEventForUnitTest(4).mode);
+	fire(true);
+	EXPECT_TRUE(eth.engine.outputChannels.triggerChannel1);
+	EXPECT_EQ(5, tc.getHwEventCounter(SHAFT_PRIMARY_RISING));
+	extiTriggerTurnOffInputPin(pin);
 }

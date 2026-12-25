@@ -14,6 +14,16 @@
 void onEcuStartTriggerImplementation();
 
 void onEcuStartDoSomethingTriggerInputPins();
+
+#if HAL_TRIGGER_USE_PAL || EFI_UNIT_TEST
+// Physical EXTI edges, before any trigger polarity inversion in the decoder.
+enum class TriggerInputEdge : uint8_t { Both, Rising, Falling };
+TriggerInputEdge getPrimaryTriggerInputEdge();
+int extiTriggerTurnOnInputPin(const char *msg, int index, bool isTriggerShaft);
+int extiTriggerTurnOnInputPin(const char *msg, int index, bool isTriggerShaft, TriggerInputEdge edge);
+void extiTriggerTurnOffInputPin(brain_pin_e brainPin);
+#endif
+
 void startTriggerInputPins();
 void stopTriggerInputPins();
 

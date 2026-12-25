@@ -197,6 +197,10 @@ extern std::optional<board_custom_trigger_type> custom_board_customTrigger;
 using board_raw_trigger_edge_type = void (*)(int signalIndex, bool isRising, efitick_t timestamp);
 extern std::optional<board_raw_trigger_edge_type> custom_board_rawTriggerEdge;
 
+// Opt in for a rising-only crank shape. The EXTI input applies polarity inversion
+// to select the physical edge, and the decoder skips the dual-edge noise filter.
+extern std::optional<setup_custom_bool_type> custom_board_useOneFrontCrank;
+
 // Per-tooth time normalization factor. The gap tooth and the unconfigured profile use 1.0.
 using board_tooth_profile_factor_type = float (*)(int toothIndex);
 extern std::optional<board_tooth_profile_factor_type> custom_board_triggerGetToothProfileFactor;
