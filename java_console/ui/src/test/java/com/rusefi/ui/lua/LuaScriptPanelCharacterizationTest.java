@@ -239,12 +239,11 @@ class LuaScriptPanelCharacterizationTest {
     }
 
     /**
-     * #10913: the editor's window-wide Ctrl+Z (reached from the command box, for example) still works while
-     * the editor is locked for a new connection's first read. It undoes the last ECU load, the new script is
-     * then refused as if the user had edited, and Write is enabled with the undone text.
+     * #10913: the editor's window-wide Ctrl+Z (reached from the command box, for example) must not change
+     * the editor while it is locked for a new connection's first read; the new script then arrives as usual.
      */
     @Test
-    void ctrlZWhileWaitingForANewConnectionsScriptChangesTheLockedEditor() throws Exception {
+    void ctrlZWhileWaitingForANewConnectionsScriptLeavesTheLockedEditorAlone() throws Exception {
         TestProtocol first = new TestProtocol();
         when(first.protocol.readFromPage(eq(first.field.getPageIndex()),
             eq(first.field.getOffset()), eq(first.field.getSize())))
@@ -277,11 +276,10 @@ class LuaScriptPanelCharacterizationTest {
         flushEdt();
 
         SwingUtilities.invokeAndWait(() -> {
-            // current behaviour: the lock does not stop Ctrl+Z, and the ECU's script never arrives
-            assertEquals("", afterUndo.get(), "Ctrl+Z undid the last ECU load");
-            assertEquals("", editor(harness.panel).getText(), "The new connection's script was refused");
-            assertTrue(button(harness.panel, LuaScriptPanel.WRITE).isEnabled(),
-                "Write would send the empty editor over the ECU's script");
+            assertEquals(ECU_SCRIPT, afterUndo.get(), "A read-only editor must not be changed by Ctrl+Z");
+            assertEquals(REFRESHED_SCRIPT, editor(harness.panel).getText(),
+                "The new connection's script must reach the editor");
+            assertTrue(editor(harness.panel).isEditable(), "The lock ends once the script arrived");
         });
     }
 
