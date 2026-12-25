@@ -275,6 +275,14 @@ public class IndicatorPanel {
         applyAll(image);
     }
 
+    /**
+     * Evaluates every chip again from the values there are now, e.g. after a disconnect purged the
+     * live values; not live data, so it neither takes the baseline nor reports changes before it.
+     */
+    public void reevaluate() {
+        applyAll(currentImage);
+    }
+
     /** Live output channels arrived: evaluate, and take the baseline if there is none yet. */
     void onLiveData(ConfigurationImage image) {
         applyAll(image, true);

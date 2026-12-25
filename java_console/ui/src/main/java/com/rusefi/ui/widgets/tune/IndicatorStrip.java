@@ -188,6 +188,8 @@ public class IndicatorStrip {
         tracker.forget();
         if (indicators != null) {
             indicators.resetBaseline();
+            // a disconnect purged the live values: no chip may keep the state the ECU last sent
+            indicators.reevaluate();
         }
         updateFilter();
     }
