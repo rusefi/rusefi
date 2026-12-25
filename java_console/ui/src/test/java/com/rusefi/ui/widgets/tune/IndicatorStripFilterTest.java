@@ -107,6 +107,28 @@ class IndicatorStripFilterTest {
         });
     }
 
+    /**
+     * #10917: on a disconnect the console purges every live value (BinaryProtocol's close listener), but
+     * the strip does not evaluate its chips again, so a chip that was on keeps saying so.
+     */
+    @Test
+    void activeChipStaysOnAfterTheEcuIsUnplugged() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            strip.setFilter(Filter.ACTIVE_AND_RECENT);
+            data(0, 0, 0);
+            data(1, 0, 0);
+            assertTrue(strip.getIndicatorPanel().isChipOn(index(FAN)), "precondition: the fan is on");
+
+            // what the console does when the ECU goes away
+            SensorCentral.getInstance().reset();
+            strip.connectionChanged();
+            assertTrue(Double.isNaN(SensorCentral.getInstance().getValue(FAN)), "precondition: value purged");
+            // current behaviour: the chip still says the fan is on
+            assertTrue(strip.getIndicatorPanel().isChipOn(index(FAN)), "the chip keeps its old state");
+            assertTrue(visible(FAN), "and stays on the filtered strip as active");
+        });
+    }
+
     @Test
     void reconnectIsNotAChange() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
