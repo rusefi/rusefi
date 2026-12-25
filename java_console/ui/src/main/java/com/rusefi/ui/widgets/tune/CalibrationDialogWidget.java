@@ -642,21 +642,20 @@ public class CalibrationDialogWidget {
     /** Name of the right part of a header row, holding "About this page". */
     static final String HEADER_LINK = "topicHelpLink";
 
-    private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini) {
-        return prepareTopicHelp(container, reference, ini, CalibrationFieldFactory.ABOUT_SECTION);
-    }
-
     /**
      * Keeps help outside the INI layout, especially panels already using BorderLayout.NORTH: a header
-     * row above the body with "About this page" (or "About this section") at its right end and room
-     * for tool buttons at its left.
+     * row above the body with "About this section" at its right end and room for tool buttons at its
+     * left.
+     *
+     * @param helpKey the panel's dialog name, for its help-file help
      */
-    private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini, String linkText) {
-        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, linkText);
+    private static JPanel prepareTopicHelp(JPanel container, String reference, IniFileModel ini, String helpKey, String title) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference,
+            CalibrationFieldFactory.ABOUT_SECTION, helpKey, title);
         if (help == null) {
             return container;
         }
-        return prepareHeader(container, help, CalibrationFieldFactory.ABOUT_PAGE.equals(linkText));
+        return prepareHeader(container, help, false);
     }
 
     /** A header row above a new body, which is returned; {@code help} at its right end when given. */
@@ -682,7 +681,8 @@ public class CalibrationDialogWidget {
 
     /** Like {@link #prepareTopicHelp}, for the page itself: "About this page", and tool buttons join its header. */
     private JPanel preparePageHelp(JPanel container, String reference, IniFileModel ini, String pageKey) {
-        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_PAGE);
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_PAGE,
+            pageKey, pageTitle(ini, pageKey));
         pageToolbar = null;
         pageHeader = null;
         String title = pageTitle(ini, pageKey);
@@ -842,8 +842,9 @@ public class CalibrationDialogWidget {
      * [tag:panel_header] A titled panel with one header line: the title, then links and "About this
      * section", then the [tag:panel_maximize] [tag:panel_move] buttons the page gives it once laid out.
      */
-    private Card prepareTitledCard(JPanel card, String title, String reference, IniFileModel ini) {
-        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_SECTION);
+    private Card prepareTitledCard(JPanel card, String title, String reference, IniFileModel ini, String helpKey) {
+        JButton help = CalibrationFieldFactory.createTopicHelpButton(ini, reference, CalibrationFieldFactory.ABOUT_SECTION,
+            helpKey, title);
         JPanel body = prepareHeader(card, help, false);
         GradientTitleBorder border = GradientTitleBorder.installBorder(title, card);
         JPanel linkCell = moveHeaderIntoTitleLine(card, border);
@@ -854,11 +855,11 @@ public class CalibrationDialogWidget {
     }
 
     /** A table or curve in a titled panel like the settings around it. */
-    private JComponent titledCard(JComponent view, String title, String reference, IniFileModel ini) {
+    private JComponent titledCard(JComponent view, String title, String reference, IniFileModel ini, String helpKey) {
         JPanel card = new JPanel();
         String shown = title == null ? "" : title;
         card.setName(shown);
-        Card parts = prepareTitledCard(card, shown, reference, ini);
+        Card parts = prepareTitledCard(card, shown, reference, ini, helpKey);
         parts.body.setLayout(new BorderLayout());
         parts.body.add(view, BorderLayout.CENTER);
         return card;
@@ -1635,7 +1636,7 @@ public class CalibrationDialogWidget {
             curveTitle = null;
             JComponent view = createCurveView(iniFileModel, curve, notifyEdit, true);
             String title = curveTitle != null ? curveTitle : curve.getTitle();
-            JComponent content = growsWithWindow(titledCard(view, title, curve.getTopicHelp(), iniFileModel));
+            JComponent content = growsWithWindow(titledCard(view, title, curve.getTopicHelp(), iniFileModel, panel.getPanelName()));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
             markPanelBlock(content);
@@ -1648,7 +1649,7 @@ public class CalibrationDialogWidget {
             viewportPane.fillWidth = true;
             JComponent content = withVeGenerator(createTableView(iniFileModel, table, notifyEdit,
                 TablePages.isMap3d(iniFileModel, panel.getPanelName()), true), table, iniFileModel);
-            content = growsWithWindow(titledCard(content, table.getTitle(), table.getTopicHelp(), iniFileModel));
+            content = growsWithWindow(titledCard(content, table.getTitle(), table.getTopicHelp(), iniFileModel, panel.getPanelName()));
             CalibrationFieldFactory.applyStyle(content);
             content.setAlignmentX(Component.LEFT_ALIGNMENT);
             markPanelBlock(content);
@@ -1664,9 +1665,10 @@ public class CalibrationDialogWidget {
         String subLayoutHint = subDialog != null ? subDialog.getLayoutHint() : null;
         // [tag:panel_header] a titled panel's header line holds its links, About and panel buttons
         Card card = subDialog != null && isTitled(subDialog)
-            ? prepareTitledCard(panelWidget, displayName(subDialog), subDialog.getTopicHelp(), iniFileModel) : null;
+            ? prepareTitledCard(panelWidget, displayName(subDialog), subDialog.getTopicHelp(), iniFileModel, subDialog.getKey()) : null;
         JPanel body = card != null ? card.body
-            : prepareTopicHelp(panelWidget, subDialog == null ? null : subDialog.getTopicHelp(), iniFileModel);
+            : prepareTopicHelp(panelWidget, subDialog == null ? null : subDialog.getTopicHelp(), iniFileModel,
+                subDialog == null ? null : subDialog.getKey(), subDialog == null ? null : displayName(subDialog));
         applyLayout(body, subLayoutHint);
 
         if (subDialog != null) {

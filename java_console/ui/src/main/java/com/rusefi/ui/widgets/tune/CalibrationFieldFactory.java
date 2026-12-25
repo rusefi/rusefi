@@ -128,7 +128,8 @@ public class CalibrationFieldFactory {
         row.setLayout(new SettingRowLayout(row));
         // a row with help shows its help card; tooltips that only repeat the row would compete with it
         helpText = SettingHelpCard.usefulHelp(helpText);
-        boolean hasHelp = helpText != null;
+        ExtraHelp.Entry extraHelp = ExtraHelp.forKey(field.getKey());
+        boolean hasHelp = helpText != null || extraHelp != null;
         row.add(Box.createHorizontalStrut(ROW_INDENT));
 
         String labelText = field.getUiName();
@@ -189,13 +190,14 @@ public class CalibrationFieldFactory {
         row.add(unburnedSlot);
         installCopyListener(label, labelText, value, !hasHelp);
         fixRowHeight(row);
-        String description = SettingHelpCard.isShowDescriptions() ? SettingHelpCard.descriptionWithHint(helpText) : null;
+        String description = SettingHelpCard.isShowDescriptions()
+            ? SettingHelpCard.descriptionWithHint(helpText, extraHelp) : null;
         if (description != null) {
             row = withDescription(row, description);
         }
         row.putClientProperty(UnburnedRowMark.SLOT, unburnedSlot);
         row.putClientProperty(UnburnedRowMark.EDITOR, showStoredValue);
-        SettingHelpCard.attach(row, labelText, iniField.getUnits(), helpText);
+        SettingHelpCard.attach(row, labelText, iniField.getUnits(), helpText, extraHelp);
         if (hasHelp) {
             installHelpOpeners(row, label);
         }
@@ -311,18 +313,31 @@ public class CalibrationFieldFactory {
         return createTopicHelpButton(ini, reference, ABOUT_PAGE);
     }
 
+    static JButton createTopicHelpButton(IniFileModel ini, String reference, String text) {
+        return createTopicHelpButton(ini, reference, text, null, null);
+    }
+
     /**
      * INI topic help as a link-style button, "About this page" at the right of the page's header row
      * ("About this section" for a panel inside it), opening the topic card pinned below it.
+     * Help-file help for {@code helpKey} (the dialog, table or curve name) is shown instead of the
+     * INI topic help, and gives a page or panel without INI topic help the link too.
+     *
+     * @param title the card's title when the INI has no topic help title
      */
-    static JButton createTopicHelpButton(IniFileModel ini, String reference, String text) {
-        if (reference == null || reference.trim().isEmpty()) {
+    static JButton createTopicHelpButton(IniFileModel ini, String reference, String text, String helpKey, String title) {
+        ExtraHelp.Entry extra = ExtraHelp.forKey(helpKey);
+        reference = reference == null ? "" : reference.trim();
+        if (reference.isEmpty() && extra == null) {
             return null;
         }
-        reference = reference.trim();
-        ContextHelpModel help = ini.getContextHelp(reference);
+        ContextHelpModel help = reference.isEmpty() ? null : ini.getContextHelp(reference);
         SettingHelpCard.Help card;
-        if (help != null) {
+        if (extra != null) {
+            String cardTitle = help != null ? help.getTitle()
+                : title == null || title.trim().isEmpty() ? "Help" : title.trim();
+            card = new SettingHelpCard.Help(cardTitle, "", "", help == null ? null : help.getWebHelp(), extra);
+        } else if (help != null) {
             card = new SettingHelpCard.Help(help.getTitle(), "", topicText(help.getTextLines()), help.getWebHelp());
         } else if (reference.startsWith("https://") || reference.startsWith("http://")) {
             card = new SettingHelpCard.Help("Help", "", "", reference);
