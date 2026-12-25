@@ -709,7 +709,10 @@ public class IniFileReader {
 
         String uiFieldName = list.isEmpty() ? "" : list.removeFirst();
 
-        String key = list.isEmpty() ? null : list.removeFirst();
+        // A label-only field can omit the constant. Tokenization skips the empty
+        // slot, so leave the first condition in place for expressionAt().
+        boolean labelOnly = !runtimeValue && !list.isEmpty() && PanelModel.isExpression(list.getFirst());
+        String key = list.isEmpty() || labelOnly ? null : list.removeFirst();
 
         if (runtimeValue && (dialogId == null || key == null || key.isEmpty())) {
             return;

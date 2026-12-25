@@ -17,6 +17,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class IniDialogTest {
     @Test
+    public void conditionalHelpWithoutConstant() {
+        String text = "dialog = boostDialog\n"
+            + "field = \"!0% requests fully closed\", , { 1 }, { usesBoostOpening }\n"
+            + "field = \"Fallback opening\", boostControlSafeDutyCycle, { isBoostControlEnabled }, { usesBoostOpening }\n";
+        IniFileModel model = readLines(IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes())));
+        DialogModel dialog = model.getDialogs().get("boostDialog");
+        DialogModel.Field help = dialog.getFields().get(0);
+        assertEquals("!0% requests fully closed", help.getKey());
+        assertEquals("{ 1 }", help.getEnableExpression());
+        assertEquals("{ usesBoostOpening }", help.getVisibleExpression());
+        assertEquals("boostControlSafeDutyCycle", dialog.getFields().get(1).getKey());
+    }
+
+    @Test
     public void runtimeValueOnlyDialogIsRetained() {
         String text = "dialog = gearSensorReadout\n"
             + "runtimeValue = \"Gear sensor voltage\", rawAuxAnalog1\n"
