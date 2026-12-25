@@ -169,9 +169,9 @@ angle_t TriggerCentral::syncEnginePhaseAndReport(int divider, int remainder) {
 
 		// Adjust phase-dependent variables
 		if (expectedNextPhase) {
-			expectedNextPhase.Value = wrapAngleMethod(expectedNextPhase.Value - totalShift, "syncEnginePhase", ObdCode::CUSTOM_ERR_6555);
+			expectedNextPhase.Value = wrapAngleMethod(expectedNextPhase.Value - totalShift, "syncExpectedPhase", ObdCode::CUSTOM_ERR_6555);
 		}
-		m_lastToothPhaseFromSyncPoint = wrapAngleMethod(m_lastToothPhaseFromSyncPoint - totalShift, "syncEnginePhase", ObdCode::CUSTOM_ERR_6555);
+		m_lastToothPhaseFromSyncPoint = wrapAngleMethod(m_lastToothPhaseFromSyncPoint - totalShift, "syncLastTooth", ObdCode::CUSTOM_ERR_6555);
 		triggerToothAngleError = 0;
 
 		// On a crank-speed trigger the sync counter parity picks which trigger cycle starts the
@@ -904,7 +904,7 @@ angle_t TriggerCentral::findNextTriggerToothAngle(int p_currentToothIndex) {
 			// I don't love this.
 			currentToothIndex = (currentToothIndex + 1) % engineCycleEventCount;
 			nextToothAngle = getTriggerCentral()->triggerFormDetails.eventAngles[currentToothIndex] - tdcPosition();
-			wrapAngle(nextToothAngle, "nextEnginePhase", ObdCode::CUSTOM_ERR_6555);
+			wrapAngle(nextToothAngle, "nextToothAngle", ObdCode::CUSTOM_ERR_6555);
 		} while (nextToothAngle == currentEngineDecodedPhase && --loopAllowance > 0); // '==' for float works here since both values come from 'eventAngles' array
 		if (loopAllowance == 0 && nextToothAngle != currentEngineDecodedPhase) {
 		  // HW CI fails here, looks like we sometimes change trigger while still handling it?

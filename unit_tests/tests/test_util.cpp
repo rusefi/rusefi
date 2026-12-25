@@ -531,19 +531,34 @@ TEST(util, wrapAngle) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
 	// Test within range
-	EXPECT_EQ(0, wrapAngleMethod(0));
-	EXPECT_EQ(20, wrapAngleMethod(20));
-	EXPECT_EQ(710, wrapAngleMethod(710));
+	EXPECT_EQ(0, wrapAngleMethod(0, "testWrapAngle"));
+	EXPECT_EQ(20, wrapAngleMethod(20, "testWrapAngle"));
+	EXPECT_EQ(710, wrapAngleMethod(710, "testWrapAngle"));
 
 	// Test off the top of the range
-	EXPECT_EQ(1, wrapAngleMethod(721));
-	EXPECT_EQ(20, wrapAngleMethod(740));
-	EXPECT_EQ(719, wrapAngleMethod(720 + 719));
-	EXPECT_EQ(0, wrapAngleMethod(720 + 720));
-	EXPECT_EQ(5, wrapAngleMethod(10 * 720 + 5));
+	EXPECT_EQ(1, wrapAngleMethod(721, "testWrapAngle"));
+	EXPECT_EQ(20, wrapAngleMethod(740, "testWrapAngle"));
+	EXPECT_EQ(719, wrapAngleMethod(720 + 719, "testWrapAngle"));
+	EXPECT_EQ(0, wrapAngleMethod(720 + 720, "testWrapAngle"));
+	EXPECT_EQ(5, wrapAngleMethod(10 * 720 + 5, "testWrapAngle"));
 
 	// Test off the bottom of the range
-	EXPECT_EQ(719, wrapAngleMethod(-1));
-	EXPECT_EQ(360, wrapAngleMethod(-360));
-	EXPECT_EQ(1, wrapAngleMethod(-719));
+	EXPECT_EQ(719, wrapAngleMethod(-1, "testWrapAngle"));
+	EXPECT_EQ(360, wrapAngleMethod(-360, "testWrapAngle"));
+	EXPECT_EQ(1, wrapAngleMethod(-719, "testWrapAngle"));
+}
+
+TEST(util, angleRangeDiagnostic) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto check = [](angle_t angle, const char* expected) {
+		try {
+			wrapAngleMethod(angle, "testOverflow");
+			FAIL() << "Expected angle range error";
+		} catch (const std::logic_error& error) {
+			EXPECT_STREQ(expected, error.what());
+		}
+	};
+	check(0x1p32f, "angle range testOverflow bits=0x4F800000");
+	check(-0x1p32f, "angle range testOverflow bits=0xCF800000");
+	check(INFINITY, "angle range testOverflow bits=0x7F800000");
 }

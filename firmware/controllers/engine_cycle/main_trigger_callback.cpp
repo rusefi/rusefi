@@ -228,10 +228,10 @@ void onHalfCyclePhaseCorrection() {
 		// action remains set after promotion. Updating the unused angle then
 		// has no effect, and a time-only event may have no initialized angle.
 		if (event.inFlight && event.sparkEvent.action) {
-			event.sparkEvent.setAngle(wrapAngleMethod(event.sparkEvent.getAngle() + 360));
+			event.sparkEvent.setAngle(wrapAngleMethod(event.sparkEvent.getAngle() + 360, "phaseShiftSpark"));
 		}
 		if (!std::isnan(event.rearmAngle)) {
-			event.rearmAngle = wrapAngleMethod(event.rearmAngle + 360);
+			event.rearmAngle = wrapAngleMethod(event.rearmAngle + 360, "phaseShiftRearm");
 		}
 	}
 

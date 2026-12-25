@@ -11,6 +11,7 @@
 #pragma once
 
 #include "state_sequence.h"
+#include <cstring>
 
 #define FOUR_STROKE_ENGINE_CYCLE 720
 
@@ -19,7 +20,16 @@
 #define TRIGGER_GAP_DEVIATION_HIGH (1.0f + TRIGGER_GAP_DEVIATION)
 
 #if EFI_ENABLE_ASSERTS
-#define assertAngleRange(angle, msg, code) if (angle > 10000000 || angle < -10000000) { firmwareError(code, "angle range %s %d", msg, (int)angle);angle = 0;}
+inline void assertAngleRange(angle_t& angle, const char* msg, ObdCode code) {
+	if (angle > 10000000 || angle < -10000000) {
+		// The failing value can overflow int. Preserve the exact float bits, including infinity.
+		unsigned bits;
+		static_assert(sizeof(bits) == sizeof(angle));
+		std::memcpy(&bits, &angle, sizeof(bits));
+		firmwareError(code, "angle range %s bits=0x%08X", msg, bits);
+		angle = 0;
+	}
+}
 #else
 #define assertAngleRange(angle, msg, code) {UNUSED(code);}
 #endif
@@ -29,7 +39,7 @@
 void wrapAngle(angle_t& angle, const char* msg, ObdCode code);
 
 // proper method avoids un-wrapped state of variables
-inline angle_t wrapAngleMethod(angle_t param, const char *msg = "", ObdCode code = ObdCode::OBD_PCM_Processor_Fault) {
+inline angle_t wrapAngleMethod(angle_t param, const char *msg, ObdCode code = ObdCode::OBD_PCM_Processor_Fault) {
 	wrapAngle(param, msg, code);
 	return param;
 }

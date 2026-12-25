@@ -418,7 +418,7 @@ static void scheduleSparkEvent(bool limitedSpark, IgnitionEvent *event,
 	if (!limitedSpark) {
 		// Log the committed plan before scheduling can run callbacks inline.
 		// The saved angle excludes the 360 degree shift of a wasted spark.
-		const angle_t advance = wrapAngleMethod(event->firingOffset - event->sparkAngle);
+		const angle_t advance = wrapAngleMethod(event->firingOffset - event->sparkAngle, "committedAdvance");
 		const angle_t cycle = engine->engineState.engineCycle;
 		engine->outputChannels.ignitionAdvanceCyl[event->cylinderIndex] = advance > cycle / 2 ? advance - cycle : advance;
 
@@ -588,7 +588,7 @@ static bool dwellDue(angle_t& start, angle_t spark, angle_t current, angle_t nex
 	if (allowLate && start != spark && isPhaseInRange(current, start, spark)) {
 		// After sync recovery both starts can already be behind this tooth.
 		// Only catch up if the old start was still ahead (or exactly due).
-		const angle_t previousDelay = wrapAngleMethod(previousStart - current);
+		const angle_t previousDelay = wrapAngleMethod(previousStart - current, "previousDwellDelay");
 		if (previousDelay >= engine->engineState.engineCycle * 0.5f) {
 			return false;
 		}
@@ -678,8 +678,8 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 				}
 
 				// The same coil also fires 360 degrees out of phase.
-				dwellAngle = wrapAngleMethod(dwellAngle + 360);
-				sparkAngle = wrapAngleMethod(sparkAngle + 360);
+				dwellAngle = wrapAngleMethod(dwellAngle + 360, "wastedDwell");
+				sparkAngle = wrapAngleMethod(sparkAngle + 360, "wastedSpark");
 				if (!dwellDue(dwellAngle, sparkAngle, first, nextPhase, allowLate, previousStart + 360)) {
 					continue;
 				}
@@ -689,7 +689,7 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 			// retard must not schedule it again. A single-tooth window can
 			// contain the rearm point itself.
 			const angle_t period = enableOddCylinderWastedSpark ? 360 : engine->engineState.engineCycle;
-			const angle_t opposite = wrapAngleMethod(dwellAngle + period * 0.5f);
+			const angle_t opposite = wrapAngleMethod(dwellAngle + period * 0.5f, "rearmOpposite");
 			const bool rearmed = currentPhase == nextPhase || isPhaseInRange(opposite, dwellAngle, nextPhase);
 			event->rearmAngle = rearmed ? NAN : opposite;
 
