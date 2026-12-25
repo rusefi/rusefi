@@ -107,6 +107,43 @@ class IndicatorStripFilterTest {
         });
     }
 
+    /**
+     * #10918: hiding or moving a chip builds a new panel and destroys the old one, but live data already
+     * queued for the old panel (its SensorCentral listener posts onLiveData to the EDT) still runs, with the
+     * old chip numbers looked up in the new chip list.
+     */
+    @Test
+    void dataQueuedForThePanelOfAHiddenChipThrows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            data(0, 0, 0);
+            IndicatorPanel old = strip.getIndicatorPanel();
+            settings.setHidden(strip.getShown().get(index(CUT)).key, true);
+            assertNotSame(old, strip.getIndicatorPanel(), "precondition: hiding rebuilt the chips");
+            assertEquals(2, strip.getShown().size());
+
+            // current behaviour: the old panel's third chip is looked up in the new two-chip list
+            assertThrows(IndexOutOfBoundsException.class, () -> old.onLiveData(null));
+        });
+    }
+
+    @Test
+    void dataQueuedBeforeAMoveIsCreditedToAnotherChip() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            strip.setFilter(Filter.ACTIVE_AND_RECENT);
+            data(0, 0, 0);
+            data(1, 0, 0);
+            IndicatorPanel old = strip.getIndicatorPanel();
+            // the fan chip dropped at the end: the pump takes its place
+            strip.move(index(FAN), 3);
+            assertNotSame(old, strip.getIndicatorPanel(), "precondition: moving rebuilt the chips");
+
+            values(0, 0, 0);
+            old.onLiveData(null);
+            // current behaviour: the fan's change is credited to the chip now first, the pump
+            assertTrue(visible(PUMP), "the pump never changed, yet it is shown as a recent change");
+        });
+    }
+
     @Test
     void reconnectIsNotAChange() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
