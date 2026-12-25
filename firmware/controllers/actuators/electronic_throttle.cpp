@@ -948,8 +948,10 @@ static const float defaultBiasValues[] = {
 void setDefaultEtbBiasCurve() {
 	copyArray(config->etbBiasBins, defaultBiasBins);
 	copyArray(config->etbBiasValues, defaultBiasValues);
-	copyArray(config->dcWastegateBiasBins, defaultBiasBins);
-	copyArray(config->dcWastegateBiasValues, defaultBiasValues);
+
+	// A normally open wastegate has a different return spring than a throttle.
+	setLinearCurve(config->dcWastegateBiasBins, 0, 100, 1);
+	setArrayValues(config->dcWastegateBiasValues, 0);
 }
 
 void unregisterEtbPins() {

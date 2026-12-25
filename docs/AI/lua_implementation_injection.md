@@ -164,8 +164,12 @@ temperature multipliers; blend and gear adders follow. A custom Lua boost
 regulator can use this seam with native boost in open-loop mode and other
 contributions configured appropriately. Native RPM/TPS/MAP activation gates,
 invalid-input safe duty, enable state and 0..100% output clamping still apply.
-In closed-loop mode the native PID also contributes. The result drives either
-the boost solenoid or the electric wastegate position path.
+In closed-loop mode the native PID also contributes. With a boost solenoid pin
+assigned, the result sets PWM duty. With an electric wastegate and no solenoid
+pin, the same number sets target position (0% closed, 100% open). A positive
+`setBoostDutyAdd()` therefore requests more opening in wastegate mode.
+The motor controller adds a separate signed duty bias at the requested
+position. Generic wastegate bias is zero until a preset or tune supplies it.
 
 [`EtbController`](../../firmware/controllers/actuators/electronic_throttle.cpp)
 adds `setEtbAdd()` after the pedal-map/idle target combination; later native
