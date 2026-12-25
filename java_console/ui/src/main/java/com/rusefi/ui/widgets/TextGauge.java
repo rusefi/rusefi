@@ -397,10 +397,8 @@ public class TextGauge {
 
     private static String formatValue(double value, GaugeScale scale) {
         int decimals = (scale != null) ? scale.getValueDecimals() : 1;
-        if (decimals == 0) {
-            return String.valueOf((long) value);
-        }
-        return String.format("%." + decimals + "f", value);
+        // rounds, also with no decimals, so the card reads like the same gauge on the Gauges tab (CardGauge)
+        return String.format("%." + decimals + "f", value == 0 ? 0 : value);
     }
 
     private void showPopupMenu(UIContext uiContext, MouseEvent e, Consumer<String> onChannelChange) {

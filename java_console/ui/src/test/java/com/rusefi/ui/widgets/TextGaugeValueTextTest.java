@@ -39,14 +39,15 @@ class TextGaugeValueTextTest {
     }
 
     @Test
-    void wholeNumberCardCutsTheValueWhileTheGaugesTabRoundsIt() {
+    void wholeNumberCardRoundsLikeTheGaugesTab() {
         GaugeModel map = map();
         UIContext uiContext = context(map);
         CardGauge gaugesTab = new DigitalGauge(SensorGauge.iniScale(uiContext, map), map);
 
-        assertEquals("100", gaugesTab.text(99.9));
-        // current behaviour: the strip card drops the decimals instead of rounding
-        assertEquals("99", cardText(uiContext, 99.9));
-        assertEquals("0", cardText(uiContext, -0.9), "negative values are cut towards zero");
+        for (double value : new double[]{99.9, 99.4, -0.9, 0}) {
+            assertEquals(gaugesTab.text(value), cardText(uiContext, value), "strip card against Gauges tab for " + value);
+        }
+        assertEquals("100", cardText(uiContext, 99.9));
+        assertEquals("-1", cardText(uiContext, -0.9));
     }
 }
