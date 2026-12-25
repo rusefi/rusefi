@@ -591,7 +591,7 @@
          1050
 </constant>
         <constant digits="0" name="byFirmwareVersion" units="index">0</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261223</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20261225</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -939,23 +939,23 @@
         <constant name="dacOutputPins2">"NONE"</constant>
         <constant cols="1" digits="0" name="dcWastegateBiasBins" rows="8" units="target DC position">
          0
-         1
-         2
-         4
-         7
-         98
-         99
+         14
+         29
+         43
+         57
+         71
+         86
          100
 </constant>
         <constant cols="1" digits="2" name="dcWastegateBiasValues" rows="8" units="DC wastegate duty cycle bias">
-         -20.0
-         -18.0
-         -17.0
          0.0
-         20.0
-         21.0
-         22.0
-         25.0
+         0.0
+         0.0
+         0.0
+         0.0
+         0.0
+         0.0
+         0.0
 </constant>
         <constant name="debugMode">"Executor"</constant>
         <constant name="debugTriggerState">"NONE"</constant>
@@ -982,6 +982,7 @@
         <constant name="digitalPotentiometerChipSelect4">"NONE"</constant>
         <constant name="digitalPotentiometerSpiDevice">"Off"</constant>
         <constant name="disableEtbWhenEngineStopped">"no"</constant>
+        <constant name="disableEwgWhenEngineStopped">"no"</constant>
         <constant digits="0" name="disableFan1AtSpeed" units="{bitStringValue(velocityUnitsLabels, useMetricOnInterface)}">0</constant>
         <constant digits="0" name="disableFan1AtSpeedHysteresis" units="{bitStringValue(velocityUnitsLabels, useMetricOnInterface)}">5</constant>
         <constant name="disableFan1WhenStopped">"no"</constant>
@@ -5758,7 +5759,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261222" nPages="1" signature="rusEFI master.2026.12.23.f407-discovery.3168419158" version="5.0"/>
+    <versionInfo firmwareInfo="20261222" nPages="1" signature="rusEFI master.2026.12.25.f407-discovery.538555153" version="5.0"/>
     <bibliography author="rusEFI 20261222" writeDate="date"/>
     <settings/>
     <userComments/>
