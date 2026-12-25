@@ -2680,7 +2680,7 @@ struct engine_configuration_s {
 	 */
 	float airByRpmTaper;
 	/**
-	 * Duty cycle to use in case of a sensor failure. This duty cycle should produce the minimum possible amount of boost. This duty is also used in case any of the minimum RPM/TPS/MAP conditions are not met.
+	 * Fallback solenoid duty or @#EWG_ABBREVIATION#@ opening on sensor failure or below the RPM, TPS or MAP limits. For minimum boost with @#EWG_ABBREVIATION#@, 100% requests fully open.
 	 * units: %
 	 * offset 644
 	 */

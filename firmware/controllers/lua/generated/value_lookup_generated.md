@@ -410,7 +410,7 @@ CANbus thread period in ms
 Extra air taper amount
 
 ### boostControlSafeDutyCycle
-Duty cycle to use in case of a sensor failure. This duty cycle should produce the minimum possible amount of boost. This duty is also used in case any of the minimum RPM/TPS/MAP conditions are not met.
+Fallback solenoid duty or @#EWG_ABBREVIATION#@ opening on sensor failure or below the RPM, TPS or MAP limits. For minimum boost with @#EWG_ABBREVIATION#@, 100% requests fully open.
 
 ### acrRevolutions
 
