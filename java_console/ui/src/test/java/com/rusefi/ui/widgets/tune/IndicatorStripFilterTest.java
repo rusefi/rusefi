@@ -107,6 +107,47 @@ class IndicatorStripFilterTest {
         });
     }
 
+    /**
+     * #10918: hiding or moving a chip builds a new panel and destroys the old one; live data already
+     * queued for the old panel (its SensorCentral listener posts onLiveData to the EDT) is ignored, since
+     * its chip numbers do not fit the new chip list.
+     */
+    @Test
+    void dataQueuedForThePanelOfAHiddenChipIsIgnored() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            data(0, 0, 0);
+            IndicatorPanel old = strip.getIndicatorPanel();
+            settings.setHidden(strip.getShown().get(index(CUT)).key, true);
+            assertNotSame(old, strip.getIndicatorPanel(), "precondition: hiding rebuilt the chips");
+            assertEquals(2, strip.getShown().size());
+
+            assertDoesNotThrow(() -> old.onLiveData(null));
+        });
+    }
+
+    @Test
+    void dataQueuedBeforeAMoveIsNotCreditedToAnotherChip() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            strip.setFilter(Filter.ACTIVE_AND_RECENT);
+            data(0, 0, 0);
+            data(1, 0, 0);
+            IndicatorPanel old = strip.getIndicatorPanel();
+            // the fan chip dropped at the end: the pump takes its place
+            strip.move(index(FAN), 3);
+            assertNotSame(old, strip.getIndicatorPanel(), "precondition: moving rebuilt the chips");
+
+            values(0, 0, 0);
+            old.onLiveData(null);
+            assertFalse(visible(PUMP), "the pump never changed");
+            assertTrue(visible(FAN), "still on: the new panel has not seen the fan turn off yet");
+
+            strip.getIndicatorPanel().onLiveData(null);
+            assertFalse(visible(PUMP), "the pump never changed");
+            assertTrue(visible(FAN), "the fan just turned off");
+            assertTrue(chip(FAN).isHighlighted(), "a recent change of the fan");
+        });
+    }
+
     @Test
     void reconnectIsNotAChange() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
