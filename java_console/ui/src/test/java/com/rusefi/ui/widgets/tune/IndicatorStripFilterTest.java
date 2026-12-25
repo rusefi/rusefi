@@ -107,6 +107,27 @@ class IndicatorStripFilterTest {
         });
     }
 
+    /**
+     * #10916: without values from the ECU the strip cannot know that the indicators are OK, but the quiet
+     * chip says so: before the first data arrives, and again after a disconnect.
+     */
+    @Test
+    void quietChipSaysAllOkWithoutData() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            strip.setFilter(Filter.ACTIVE_AND_RECENT);
+            assertFalse(strip.getIndicatorPanel().hasBaseline(), "precondition: no data arrived yet");
+            // current behaviour: the green tick and "OK" without any data
+            assertTrue(strip.isQuietChipShownForTests(), "before the first data");
+            assertEquals("All 3 indicators OK", strip.getQuietChipForTests().getText());
+
+            data(0, 0, 0);
+            strip.connectionChanged();
+            assertFalse(strip.getIndicatorPanel().hasBaseline(), "precondition: no data since the disconnect");
+            assertTrue(strip.isQuietChipShownForTests(), "after a disconnect");
+            assertEquals("All 3 indicators OK", strip.getQuietChipForTests().getText());
+        });
+    }
+
     @Test
     void reconnectIsNotAChange() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
