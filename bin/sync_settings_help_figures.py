@@ -36,10 +36,10 @@ IMAGE_REF = re.compile(r"!\[[^\]]*\]\(img/([A-Za-z0-9_-]+)\.svg\)")
 
 
 def used_figures():
-    """Figure names the help files (not the README) refer to as img/<name>.svg."""
+    """Figure names the help files (not the README or template) refer to as img/<name>.svg."""
     names = set()
     for md in HELP_DIR.glob("*.md"):
-        if md.name.lower() == "readme.md":
+        if md.name.lower() in ("readme.md", "template.md"):
             continue
         names.update(IMAGE_REF.findall(md.read_text(encoding="utf-8")))
     return names
