@@ -168,6 +168,11 @@ public class TuningTableView {
     /** [tag:table_cell_range] Each value cell is clamped to this range before it is stored. */
     private double cellMin = Double.NEGATIVE_INFINITY;
     private double cellMax = Double.POSITIVE_INFINITY;
+    // [tag:table_cell_range] the same limits for typed X and Y axis breakpoints
+    private double xAxisMin = Double.NEGATIVE_INFINITY;
+    private double xAxisMax = Double.POSITIVE_INFINITY;
+    private double yAxisMin = Double.NEGATIVE_INFINITY;
+    private double yAxisMax = Double.POSITIVE_INFINITY;
     private ConfigurationImage axisImageTarget;
     private ConfigurationImage yAxisImageTarget;
     private ArrayIniField xBinsField;
@@ -1800,6 +1805,8 @@ public class TuningTableView {
         if (!Double.isFinite(number)) {
             return;
         }
+        // [tag:table_cell_range] stop at the axis's INI min/max instead of wrapping in integer storage
+        number = Math.max(xAxis ? xAxisMin : yAxisMin, Math.min(xAxis ? xAxisMax : yAxisMax, number));
         int storedIndex = (xAxis ? invertX : invertY) ? bins.length - 1 - index : index;
         int row = field.getRows() == 1 ? 0 : storedIndex;
         int column = field.getRows() == 1 ? storedIndex : 0;
@@ -2223,6 +2230,17 @@ public class TuningTableView {
         }
     }
 
+    /** The lower or upper bound a breakpoint of this axis may take: its INI limit within its storage. */
+    private static double axisLimit(ArrayIniField field, IniFileModel ini, ConfigurationImage image, boolean upper) {
+        if (field == null) {
+            return upper ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+        }
+        if (upper) {
+            return Math.min(resolveLimit(field.getMax(), ini, image, Double.POSITIVE_INFINITY), storageLimit(field, true));
+        }
+        return Math.max(resolveLimit(field.getMin(), ini, image, Double.NEGATIVE_INFINITY), storageLimit(field, false));
+    }
+
     /** An INI limit, numeric or an expression; {@code fallback} when it cannot be evaluated. */
     private static double resolveLimit(String raw, IniFileModel ini, ConfigurationImage image, double fallback) {
         if (raw == null) {
@@ -2635,6 +2653,10 @@ public class TuningTableView {
             flipAxes ? iniTable.getYBinsConstant() : iniTable.getXBinsConstant());
         this.yBinsField = editableAxisField(iniFile,
             flipAxes ? iniTable.getXBinsConstant() : iniTable.getYBinsConstant());
+        this.xAxisMin = axisLimit(xBinsField, iniFile, axisImageTarget, false);
+        this.xAxisMax = axisLimit(xBinsField, iniFile, axisImageTarget, true);
+        this.yAxisMin = axisLimit(yBinsField, iniFile, yAxisImageTarget, false);
+        this.yAxisMax = axisLimit(yBinsField, iniFile, yAxisImageTarget, true);
 
         Function<String, String> labels = axisLabelResolver(iniFile, iniTable, zImage, xAxisImage, yAxisImage);
         String storedXLabel = labels.apply(iniTable.getXLabel());

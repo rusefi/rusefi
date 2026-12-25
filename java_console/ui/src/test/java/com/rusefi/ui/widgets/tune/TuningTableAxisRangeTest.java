@@ -22,8 +22,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * #10914: typed X and Y axis breakpoints are stored without the range check that value cells get
- * ([tag:table_cell_range]), so they wrap around in their integer storage or pass the INI limit.
+ * #10914 [tag:table_cell_range] typed X and Y axis breakpoints stop at the axis's INI min/max, like value
+ * cells, instead of wrapping around in their integer storage or passing the INI limit.
  */
 class TuningTableAxisRangeTest {
     private final ArrayIniField z = new ArrayIniField("z", 0, FieldType.UINT8, 2, 2, "", 1, "0", "255", "0");
@@ -34,35 +34,42 @@ class TuningTableAxisRangeTest {
     private final ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(12);
 
     @Test
-    void negativeXBreakpointWrapsAround() throws Exception {
+    void negativeXBreakpointStopsAtTheMinimum() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTable table = open();
             editXHeader(table, "-100");
-            // current behaviour: -100 in a U16 reads back as 65436
-            assertEquals(65436.0, ConfigurationImageGetterSetter.getArrayValues(x, image)[0][0]);
-            assertEquals("65436", table.getColumnName(1));
+            assertEquals(0.0, ConfigurationImageGetterSetter.getArrayValues(x, image)[0][0]);
+            assertEquals("0", table.getColumnName(1));
         });
     }
 
     @Test
-    void negativeYBreakpointWrapsAround() throws Exception {
+    void negativeYBreakpointStopsAtTheMinimum() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTable table = open();
             // the top row is the last Y bin (40)
             table.setValueAt("-5", 0, 0);
-            // current behaviour: -5 in a U08 reads back as 251, above the INI max 250
-            assertEquals(251.0, ConfigurationImageGetterSetter.getArrayValues(y, image)[1][0]);
-            assertEquals("251", table.getValueAt(0, 0));
+            assertEquals(0.0, ConfigurationImageGetterSetter.getArrayValues(y, image)[1][0]);
+            assertEquals("0", table.getValueAt(0, 0));
         });
     }
 
     @Test
-    void xBreakpointAboveTheIniMaximumIsStored() throws Exception {
+    void xBreakpointAboveTheIniMaximumStopsAtTheMaximum() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTable table = open();
             editXHeader(table, "30000");
-            // current behaviour: stored although the INI maximum is 18000
-            assertEquals(30000.0, ConfigurationImageGetterSetter.getArrayValues(x, image)[0][0]);
+            assertEquals(18000.0, ConfigurationImageGetterSetter.getArrayValues(x, image)[0][0]);
+            assertEquals("18000", table.getColumnName(1));
+        });
+    }
+
+    @Test
+    void yBreakpointAboveTheIniMaximumStopsAtTheMaximum() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JTable table = open();
+            table.setValueAt("300", 0, 0);
+            assertEquals(250.0, ConfigurationImageGetterSetter.getArrayValues(y, image)[1][0]);
         });
     }
 
