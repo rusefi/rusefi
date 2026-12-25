@@ -38,6 +38,10 @@ public final class SettingHelpCard {
     private static final int GAP = 8;
     private static final int TEXT_WIDTH = 320;
     private static final int MAX_TEXT_HEIGHT = 320;
+    /** An expanded card with help-file content: wider for its diagrams, and taller before it scrolls. */
+    static final int EXTRA_WIDTH = 480;
+    private static final int MAX_EXTRA_HEIGHT = 560;
+    private static final int BLOCK_GAP = 8;
     private static final Pattern IDENTIFIER_ONLY = Pattern.compile("[a-z][A-Za-z0-9_]*(\\s+\\d+)?");
     private static final Pattern LINK_ONLY = Pattern.compile("https?://\\S+");
     private static final int DESCRIPTION_MAX_CHARS = 140;
@@ -51,23 +55,37 @@ public final class SettingHelpCard {
         final String text;
         /** Web help ("Read more"), or null. */
         final String link;
+        /** Help from the settings help files, shown instead of {@link #text}; or null. */
+        final ExtraHelp.Entry extra;
 
         Help(String name, String units, String text) {
             this(name, units, text, null);
         }
 
         Help(String name, String units, String text, String link) {
+            this(name, units, text, link, null);
+        }
+
+        Help(String name, String units, String text, String link, ExtraHelp.Entry extra) {
             this.name = name;
             this.units = units;
             this.text = text;
             this.link = link;
+            this.extra = extra;
         }
 
         String summary() {
+            if (extra != null) {
+                ExtraHelp.Block summary = extra.summary();
+                return summary == null ? "" : summary.plain;
+            }
             return firstSentence(text);
         }
 
         boolean hasMore() {
+            if (extra != null) {
+                return extra.hasMore();
+            }
             return !summary().equals(text.replace("\\n", "\n").trim());
         }
     }
@@ -115,15 +133,26 @@ public final class SettingHelpCard {
 
     /** Gives a setting row a help card; rows without help text get none. */
     static void attach(JComponent row, String name, String units, String helpText) {
+        attach(row, name, units, helpText, null);
+    }
+
+    /** @param extra help-file help for the setting, shown instead of {@code helpText}; or null */
+    static void attach(JComponent row, String name, String units, String helpText, ExtraHelp.Entry extra) {
         helpText = usefulHelp(helpText);
-        if (helpText == null) {
+        if (helpText == null && extra == null) {
             return;
         }
         String plainName = name == null ? "" : name.replaceAll("<[^>]*>", "").trim();
         String plainUnits = units == null ? "" : units.trim();
-        // help that is only a link: the card offers "Read more online" instead of the bare address
-        Help help = isLinkOnly(helpText) ? new Help(plainName, plainUnits, "", helpText)
-            : new Help(plainName, plainUnits, helpText);
+        Help help;
+        if (extra != null) {
+            help = new Help(plainName, plainUnits, "", null, extra);
+        } else if (isLinkOnly(helpText)) {
+            // help that is only a link: the card offers "Read more online" instead of the bare address
+            help = new Help(plainName, plainUnits, "", helpText);
+        } else {
+            help = new Help(plainName, plainUnits, helpText);
+        }
         row.putClientProperty(KEY, help);
         tracker();
     }
@@ -169,6 +198,19 @@ public final class SettingHelpCard {
         }
         String full = usefulHelp(helpText).replace("\\n", "\n").trim();
         return description.equals(full) ? description : description + " " + MORE_HINT;
+    }
+
+    /** Like {@link #descriptionWithHint(String)}, from help-file help when the setting has some. */
+    static String descriptionWithHint(String helpText, ExtraHelp.Entry extra) {
+        if (extra == null) {
+            return descriptionWithHint(helpText);
+        }
+        ExtraHelp.Block summary = extra.summary();
+        String description = summary == null ? null : description(summary.plain);
+        if (description == null) {
+            return null;
+        }
+        return description.equals(summary.plain.trim()) && !extra.hasMore() ? description : description + " " + MORE_HINT;
     }
 
     /** The card tracker, started with the first help; none without a screen. */
@@ -324,21 +366,12 @@ public final class SettingHelpCard {
         card.add(north, BorderLayout.NORTH);
 
         String shown = expanded ? help.text : help.summary();
-        if (!shown.isEmpty()) {
+        if (help.extra != null) {
+            card.add(extraContent(help.extra, expanded, text -> styleText(text, title.getFont())), BorderLayout.CENTER);
+        } else if (!shown.isEmpty()) {
             JEditorPane text = new JEditorPane("text/html", CalibrationFieldFactory.formatHelpHtml(shown));
-            text.setName("settingHelpText");
-            text.setEditable(false);
-            text.setFocusable(false);
-            text.setOpaque(false);
-            text.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-            text.setFont(title.getFont().deriveFont(Font.PLAIN, title.getFont().getSize2D() - 1));
-            text.setForeground(UIManager.getColor("Label.foreground"));
-            text.setBorder(BorderFactory.createEmptyBorder());
-            text.addHyperlinkListener(CalibrationFieldFactory::openHelpLink);
-            // measure the wrapped height at the card's text width
-            text.setSize(new Dimension(TEXT_WIDTH, Short.MAX_VALUE));
-            Dimension size = text.getPreferredSize();
-            text.setPreferredSize(new Dimension(TEXT_WIDTH, size.height));
+            styleText(text, title.getFont());
+            Dimension size = fitWidth(text, TEXT_WIDTH);
             if (size.height > MAX_TEXT_HEIGHT) {
                 JScrollPane scroll = new JScrollPane(text);
                 scroll.setBorder(BorderFactory.createEmptyBorder());
@@ -370,6 +403,109 @@ public final class SettingHelpCard {
             card.add(links, BorderLayout.SOUTH);
         }
         return card;
+    }
+
+    /** The card's text style: plain, a point smaller than the title, links open in the browser. */
+    private static JEditorPane styleText(JEditorPane text, Font titleFont) {
+        text.setName("settingHelpText");
+        text.setEditable(false);
+        text.setFocusable(false);
+        text.setOpaque(false);
+        text.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        text.setFont(titleFont.deriveFont(Font.PLAIN, titleFont.getSize2D() - 1));
+        text.setForeground(UIManager.getColor("Label.foreground"));
+        text.setBorder(BorderFactory.createEmptyBorder());
+        text.addHyperlinkListener(CalibrationFieldFactory::openHelpLink);
+        if (text.getDocument() instanceof javax.swing.text.html.HTMLDocument) {
+            // Swing draws <code> in a small Courier; use the console's monospaced font at text size
+            Font mono = com.rusefi.ui.widgets.ConsoleFonts.mono(Font.PLAIN, text.getFont().getSize());
+            ((javax.swing.text.html.HTMLDocument) text.getDocument()).getStyleSheet().addRule(
+                "code { font-family: '" + mono.getFamily() + "'; font-size: " + mono.getSize() + "pt; }");
+        }
+        return text;
+    }
+
+    /** Wraps {@code text} at {@code width} and fixes its preferred size there; returns that size. */
+    private static Dimension fitWidth(JEditorPane text, int width) {
+        text.setSize(new Dimension(width, Short.MAX_VALUE));
+        Dimension size = text.getPreferredSize();
+        text.setPreferredSize(new Dimension(width, size.height));
+        text.setMaximumSize(new Dimension(width, size.height));
+        text.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return new Dimension(width, size.height);
+    }
+
+    /**
+     * Help-file help: the summary, or when expanded every paragraph, list and diagram in order, at
+     * {@link #EXTRA_WIDTH}; scrolls past {@link #MAX_EXTRA_HEIGHT}.
+     */
+    static JComponent extraContent(ExtraHelp.Entry entry, boolean expanded,
+                                   java.util.function.UnaryOperator<JEditorPane> style) {
+        int width = expanded ? EXTRA_WIDTH : TEXT_WIDTH;
+        JPanel blocks = new ScrollablePanel();
+        blocks.setName("settingHelpBlocks");
+        blocks.setLayout(new BoxLayout(blocks, BoxLayout.Y_AXIS));
+        blocks.setOpaque(false);
+        ExtraHelp.Block summary = entry.summary();
+        boolean dark = com.rusefi.ui.basic.UiHelper.isDarkTheme();
+        for (ExtraHelp.Block block : entry.blocks) {
+            if (!expanded && block != summary) {
+                continue;
+            }
+            if (blocks.getComponentCount() > 0) {
+                blocks.add(Box.createVerticalStrut(BLOCK_GAP));
+            }
+            if (block.image != null) {
+                blocks.add(HelpSvg.view(block.imageFor(dark), block.alt, width));
+            } else {
+                JEditorPane text = style.apply(new JEditorPane("text/html", "<html><div>" + block.html + "</div></html>"));
+                fitWidth(text, width);
+                blocks.add(text);
+            }
+        }
+        if (blocks.getComponentCount() == 0) {
+            blocks.add(Box.createHorizontalStrut(width));
+        }
+        Dimension size = blocks.getPreferredSize();
+        if (size.height <= MAX_EXTRA_HEIGHT) {
+            return blocks;
+        }
+        JScrollPane scroll = new JScrollPane(blocks, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+            ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.setPreferredSize(new Dimension(width + scroll.getVerticalScrollBar().getPreferredSize().width, MAX_EXTRA_HEIGHT));
+        return scroll;
+    }
+
+    /** Help blocks keep their width in a scroll pane, so text wraps instead of scrolling sideways. */
+    private static final class ScrollablePanel extends JPanel implements Scrollable {
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(16, visible.height - 32);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
     }
 
     static JButton linkButton(String text, String name, Runnable action) {

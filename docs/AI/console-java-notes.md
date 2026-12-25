@@ -637,6 +637,17 @@ which it skips for `setUndecorated(true)` windows; its Swing resizer is only ins
 the native border is unsupported. An undecorated FlatLaf dialog is therefore a fixed size on
 Windows: leave it decorated and let FlatLaf apply the decorations (`DetachedPanelTitleBar`).
 
+## Settings help files
+
+Help longer than the one-line INI tooltips lives in Markdown files in
+`java_console/ui/src/main/resources/settings_help/` (format in its README), keyed by INI field, dialog,
+table or curve name (`ExtraHelp`). An entry replaces the INI help in the rusEFI tuner's help card and
+gives a page or panel without INI topic help its "About this section" link; TunerStudio only sees the
+INI help. SVG diagrams render with jsvg, which supports neither CSS custom properties (`var(--ink)`)
+nor the wiki figures' web fonts: without `HelpSvg.prepare`, fills draw black, strokes vanish and text
+falls back to a serif font. jsvg also drops the space after a `</tspan>`, so `prepare` turns it into
+a no-break space.
+
 ## Java Version Constants
 
 TunerStudio's bundled runtime is Java 8. Gradle's Java 11 toolchain with
