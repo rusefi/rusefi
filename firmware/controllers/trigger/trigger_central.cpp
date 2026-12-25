@@ -160,6 +160,12 @@ angle_t TriggerCentral::syncEnginePhaseAndReport(int divider, int remainder) {
 
 		instantRpm.offsetIndices(indexOffset);
 
+#if EFI_ENGINE_CONTROL
+		if (engineCycle == 720 && totalShift == 360) {
+			onHalfCyclePhaseCorrection();
+		}
+#endif
+
 		// Adjust phase-dependent variables
 		if (expectedNextPhase) {
 			expectedNextPhase.Value = wrapAngleMethod(expectedNextPhase.Value - totalShift, "syncEnginePhase", ObdCode::CUSTOM_ERR_6555);

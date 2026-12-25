@@ -839,10 +839,10 @@ TEST(ignition, phaseCorrectionDuringWastedDwell) {
 	eth.setTimeAndInvokeEventsNt(start + US2NT(2490));
 	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
 	eth.setTimeAndInvokeEventsNt(start + US2NT(2510));
-	// Known issue: the angle queue misses the spark. The watchdog fires it at +3500 us.
-	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	// The spark fires on time and cancels the watchdog.
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
 	eth.setTimeAndInvokeEventsNt(start + US2NT(3510));
 	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
-	EXPECT_EQ(1, engine->engineState.overDwellCanceledCounter);
-	EXPECT_NEAR(1.5f, engine->engineState.dwellActualRatio, 0.001f);
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+	EXPECT_NEAR(1.0f, engine->engineState.dwellActualRatio, 0.001f);
 }

@@ -214,6 +214,46 @@ void InjectionEvent::onTriggerTooth(efitick_t nowNt, float currentPhase, float n
 #endif /* EFI_DETAILED_LOGGING */
 }
 
+// A cam correction changes the phase label without advancing the crank.
+// Keep already committed work on its original outputs and timers.
+void onHalfCyclePhaseCorrection() {
+	const int count = engineConfiguration->cylindersCount;
+	const bool paired = !engine->engineState.useOddFireWastedSpark && count % 2 == 0;
+	auto& ignition = engine->ignitionEvents;
+	auto& fuel = engine->injectionEvents;
+	for (int i = 0; i < count; ++i) {
+		auto& event = ignition.elements[i];
+		// An angle-queued discharge still has to fire at the same physical
+		// tooth. Time-scheduled edges and the overdwell deadline do not move.
+		// action remains set after promotion. Updating the unused angle then
+		// has no effect, and a time-only event may have no initialized angle.
+		if (event.inFlight && event.sparkEvent.action) {
+			event.sparkEvent.setAngle(wrapAngleMethod(event.sparkEvent.getAngle() + 360));
+		}
+		if (!std::isnan(event.rearmAngle)) {
+			event.rearmAngle = wrapAngleMethod(event.rearmAngle + 360);
+		}
+	}
+
+	if (!paired) {
+		return;
+	}
+
+	// Only exchange occurrence history between slots driving the same
+	// physical outputs. Keep cylinder-specific plans and wall fuel in place.
+	const int half = count / 2;
+	for (int i = 0; i < half; ++i) {
+		auto& a = ignition.elements[i];
+		auto& b = ignition.elements[i + half];
+		if (ignition.isReady && a.outputs[0] == b.outputs[0] && a.outputs[1] == b.outputs[1]) {
+			std::swap(a.rearmAngle, b.rearmAngle);
+		}
+		if (fuel.isReady) {
+			fuel.elements[i].swapOccurrenceWith(fuel.elements[i + half]);
+		}
+	}
+}
+
 static void handleFuel(efitick_t nowNt, float currentPhase, float nextPhase) {
 	ScopePerf perf(PE::HandleFuel);
 

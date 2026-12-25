@@ -249,7 +249,6 @@ TEST(realChryslerPhaser, hellcatCrankTwoGapOverride) {
 }
 
 TEST(realChryslerPhaser, hellcatCrankPhaseCorrections) {
-	// Known issue: the same crank trace yields 29 charges and 30 bank pulses
-	// with stable phase. Wasted spark and simultaneous fuel repeat every revolution.
-	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::TwoGapOverride, 11, 23, true);
+	// Wasted spark and simultaneous fuel repeat every revolution.
+	replayHellcatCrank(HellcatCrank::Unfiltered, HellcatCam::TwoGapOverride, 29, 30, true);
 }

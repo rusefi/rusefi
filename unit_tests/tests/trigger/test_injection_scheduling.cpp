@@ -134,9 +134,13 @@ TEST(injectionScheduling, longPulseCanStartEarlyForNextEnd9540) {
 
 // [tag:injection_occurrence] At 6000 RPM a four-stroke cycle takes 20 ms.
 // Check the gap on a shared output as well as on a sequential injector.
-static void check99PercentDuty(injection_mode_e mode) {
+static void check99PercentDuty(injection_mode_e mode, bool correctPhase = false) {
 	testing::NiceMock<MockInjectorModel2> injector;
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	if (correctPhase) {
+		setCrankOperationMode();
+		eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_60_2);
+	}
 	engineConfiguration->injectionMode = mode;
 	setTable(config->injectionPhase, 0.0f);
 	const int pulsesPerCycle = mode == IM_BATCH ? 2 : 1;
@@ -158,9 +162,17 @@ static void check99PercentDuty(injection_mode_e mode) {
 	// Each 36° tooth window takes 1 ms. The next pulse must open just
 	// after the 200 us sequential or 100 us batch gap, every time.
 	auto& pin = enginePins.injectors[0];
+	int correction = 0;
 	for (int us = 0; us < 60000; us += 1000) {
 		eth.setTimeAndInvokeEventsUs(us);
-		const int phase = (us / 1000 % 20) * 36;
+		if (correctPhase && (us == 5000 || us == 25000)) {
+			// Shift phase while the bank is open. The next interval belongs to
+			// the same slot again, with only 100 us between physical pulses.
+			auto& tc = engine->triggerCentral;
+			ASSERT_EQ(360, tc.syncEnginePhaseAndReport(2, 1 - tc.triggerState.getSynchronizationCounter() % 2));
+			correction = 360 - correction;
+		}
+		const int phase = (us / 1000 * 36 + correction) % 720;
 		schedule.onTriggerTooth(getTimeNowNt(), phase, (phase + 36) % 720, getLimpManager()->allowInjection().value);
 		if (us % intervalUs == 0) {
 			eth.setTimeAndInvokeEventsUs(us + gapUs - 10);
@@ -176,6 +188,10 @@ static void check99PercentDuty(injection_mode_e mode) {
 
 TEST(injectionScheduling, sequential99PercentDuty9540) {
 	check99PercentDuty(IM_SEQUENTIAL);
+}
+
+TEST(injectionScheduling, batch99PercentDutyPhaseCorrections9540) {
+	check99PercentDuty(IM_BATCH, true);
 }
 
 TEST(injectionScheduling, batch99PercentDuty9540) {
@@ -432,10 +448,10 @@ TEST(injectionScheduling, batchShortPulseAcrossPhaseCorrection9540) {
 	auto& tc = engine->triggerCentral;
 	ASSERT_EQ(360, tc.syncEnginePhaseAndReport(2, 1 - tc.triggerState.getSynchronizationCounter() % 2));
 	schedule.onTriggerTooth(getTimeNowNt(), 666, 672);
-	// Known issue: the companion slot repeats the same physical pulse.
-	EXPECT_EQ(1, b.getWallFuel().invocationCounter);
+	// The companion slot must not repeat the same physical pulse.
+	EXPECT_EQ(0, b.getWallFuel().invocationCounter);
 	eth.setTimeAndInvokeEventsUs(3333);
-	EXPECT_TRUE(enginePins.injectors[0].getLogicValue());
+	EXPECT_FALSE(enginePins.injectors[0].getLogicValue());
 	eth.setTimeAndInvokeEventsUs(5000);
 	EXPECT_FALSE(enginePins.injectors[0].getLogicValue());
 }
