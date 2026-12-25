@@ -1,50 +1,73 @@
-# Extra settings help for the rusEFI tuner
+# Settings help in the rusEFI tuner
 
-The INI tooltips (from the field comments in `firmware/integration/rusefi_config.txt`) stay the
-short, one-line help that TunerStudio also shows. Files in this folder add longer help that only
-the rusEFI tuner shows: explanations, examples, diagrams and wiki links.
+Each setting in the tuner has a short tooltip that comes from the INI file. The files in this
+folder add longer help: explanations, examples, diagrams and wiki links. Only the rusEFI tuner shows
+it; TunerStudio keeps showing the short tooltip.
 
-When a setting or page has an entry here, the rusEFI tuner shows the entry instead of its INI help,
-so write the whole help, not only what the INI text leaves out. The help card shows the summary
-first; "More" shows the rest of the entry, including its diagrams.
+## The whole process
 
-## Format
+1. **You write the wiki page and its diagrams**, as you do today. Diagrams go in the wiki repository
+   as `Images/figures/<name>-light.svg` and `<name>-dark.svg`.
+2. **You write a help file** (format below), for example `idle-closed-loop.md`, and send it to the
+   developer, or add it with a pull request to the rusefi repository
+   (github.com/rusefi/rusefi), in the folder `java_console/ui/src/main/resources/settings_help/`,
+   next to this README.
+3. **The developer copies the diagrams** by running `bin/sync_settings_help_figures.py`. It finds
+   every diagram the help files use and saves each light/dark pair as one file in `img/`.
+4. **The help ships with the tuner.** This folder is built into the tuner, so new help reaches users
+   with the next tuner release.
+5. **The tuner matches the help to settings.** Each section of a help file is headed by the name of a
+   setting or page. The tuner shows the section on that setting or page.
+6. **The user sees it in the help card.** Hovering over a setting opens a small card with the
+   section's first paragraph. "More" opens everything else in the section, including the diagrams.
+   A page or panel with help gets an "About this page" or "About this section" link that opens the
+   same kind of card.
 
-Any `*.md` file in this folder. Files can be organized by topic; the file name has no meaning.
+## The help file
 
-- `# <dialogName>`: help for a whole page or panel, opened by its "About this page" or
-  "About this section" link. Use the INI `dialog = <dialogName>` name, for example
-  `# idlePidSettings`; a table or curve uses its INI table or curve name.
-- `## <fieldName>`: help for one setting. Use the INI field name, for example
-  `## idleRpmPid_pFactor`, not the label shown in the tuner.
-- Everything up to the next `#` or `##` heading belongs to that key.
-- The first paragraph is the summary. The rest is shown when the help is expanded.
-- `<!-- ... -->` comments are ignored.
+Two files in this folder help you start:
 
-Supported Markdown: paragraphs, `### sub-headings` (shown bold), `**bold**`, `*italic*`,
-`` `code` ``, `-` bullet lists, links and images. Keep to this subset; anything else may show as
-plain text.
+- [`TEMPLATE.md`](TEMPLATE.md): a blank help file to copy. Give the copy a name for its topic, for
+  example `boost-control.md`, and replace the text in angle brackets. The tuner ignores the template
+  itself.
+- [`idle-closed-loop.md`](idle-closed-loop.md): a finished example, the help for the Closed Loop
+  Idle panel, written from the wiki page
+  [Open and closed loop](https://wiki.rusefi.com/Open-And-Closed-Loop/).
 
-## Images
+In short, a help file looks like this:
 
-Images are SVG files in `img/`, one file per diagram, on a line of their own and relative to the
-help file: `![alt text](img/pid-terms.svg)`. Wide images are scaled down to the card width
-(480 px). Always write alt text: it is shown if the image cannot be displayed.
+```markdown
+# idlePidSettings
 
-Diagrams come from the wiki (`Images/figures/<name>-light.svg` and `<name>-dark.svg` in
-rusefi_documentation). Do not copy them by hand: refer to `img/<name>.svg` in a help file, then run
+Closed loop idle corrects the idle valve so the RPM stays on target.
 
-    bin/sync_settings_help_figures.py
+Longer explanation, examples, typical values...
 
-It writes `img/<name>.svg` for every figure the help files use: the light figure without its
-embedded web font, with the dark figure's colours as an `@media (prefers-color-scheme: dark)` rule
-that the tuner uses in dark mode. Run it again to pick up changed wiki figures. It reads
-`../rusefi_documentation` when that checkout exists (or `--wiki DIR`), otherwise downloads from
-GitHub.
+![The open-loop table gives a base position and the PID adds a correction.](img/closed-loop.svg)
 
-## Keys
+[Open and closed loop explained](https://wiki.rusefi.com/Open-And-Closed-Loop/)
 
-A key that the connected ECU's INI does not have is ignored, so help can be written for settings
-that only some boards have. `ExtraHelpTest.bundledHelpKeysExistInTheIni` fails for a key that is
-not in the reference INI (`rusefi_stm32f767_nucleo.ini`), which catches misspelled and renamed
-settings.
+## idleRpmPid_pFactor
+
+Proportional gain: reacts to how far the RPM is from the target right now.
+
+- Too high: the idle hunts.
+- Too low: slow recovery after a load is added.
+```
+
+- `# name` is a page or panel, `## name` is one setting. The name is the setting's internal INI
+  name, for example `idleRpmPid_pFactor`, not the label "P-factor" shown in the tuner. If you only
+  know the label, write the label and the developer fills in the name.
+- The **first paragraph** is the summary in the small card. Keep it to one or two sentences.
+- Write the **whole help**: in the tuner it replaces the short tooltip.
+- Use plain paragraphs, `**bold**`, `*italic*`, `` `code` ``, `-` bullet lists, links and
+  `### sub-headings`. No tables, no HTML.
+- A diagram is `![one sentence describing it](img/<wiki name>.svg)` on its own line.
+
+## Diagrams
+
+Make them as for the wiki. To display well in the tuner:
+
+- The card shows diagrams **480 px wide**: use at least 16 px text in a 720 px figure.
+- Keep colours as CSS variables (`--ink`, `--accent` ...) like the current figures.
+- No scripts, embedded pictures or animations.

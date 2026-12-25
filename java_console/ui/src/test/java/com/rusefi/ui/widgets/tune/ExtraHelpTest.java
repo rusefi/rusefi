@@ -67,7 +67,7 @@ public class ExtraHelpTest {
     public void helpFilesAreListedInsideAJar(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         File jar = dir.resolve("console.jar").toFile();
         try (java.util.jar.JarOutputStream out = new java.util.jar.JarOutputStream(new java.io.FileOutputStream(jar))) {
-            for (String name : new String[]{"settings_help/", "settings_help/b.md", "settings_help/README.md",
+            for (String name : new String[]{"settings_help/", "settings_help/b.md", "settings_help/README.md", "settings_help/TEMPLATE.md",
                 "settings_help/a.md", "settings_help/img/", "settings_help/img/c.md", "other/d.md"}) {
                 out.putNextEntry(new java.util.jar.JarEntry(name));
                 if (!name.endsWith("/")) {
@@ -88,7 +88,7 @@ public class ExtraHelpTest {
                 assertTrue(in.read() > 0, "readable: " + file);
             }
         }
-        assertEquals(java.util.Arrays.asList("a.md", "b.md"), names, "no README, sub-folders or other folders");
+        assertEquals(java.util.Arrays.asList("a.md", "b.md"), names, "no README, template, sub-folders or other folders");
     }
 
     @Test

@@ -26,7 +26,7 @@ import static com.devexperts.logging.Logging.getLogging;
 
 /**
  * Extra settings help beyond the one-line INI tooltips: the Markdown files in the
- * {@value #FOLDER} resource folder (format in its README.md). {@code # dialogName} and
+ * {@value #FOLDER} resource folder (format in its README.md, a blank entry in TEMPLATE.md). {@code # dialogName} and
  * {@code ## fieldName} headings start an entry for that INI key. A setting or page with an entry
  * shows it in its help card instead of its INI help; TunerStudio keeps showing the INI help.
  */
@@ -41,6 +41,9 @@ final class ExtraHelp {
     private static final Pattern LINK = Pattern.compile("\\[([^\\]]+)]\\(([^)\\s]+)\\)");
     private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
     private static final Pattern ITALIC = Pattern.compile("(?<![*\\w])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![*\\w])");
+
+    /** Files in the folder that describe the format instead of holding help. */
+    private static final Set<String> NOT_HELP = new HashSet<>(Arrays.asList("README.MD", "TEMPLATE.MD"));
 
     private static Map<String, Entry> entries;
 
@@ -80,7 +83,7 @@ final class ExtraHelp {
 
     /**
      * The help files in {@code folder}, a directory or a folder inside a jar (the packaged tuner):
-     * its *.md files except the README, in name order.
+     * its *.md files except the README and the template, in name order.
      */
     static List<URL> helpFiles(URL folder) {
         if (folder == null) {
@@ -117,7 +120,7 @@ final class ExtraHelp {
         List<URL> files = new ArrayList<>();
         Collections.sort(names);
         for (String name : names) {
-            if (name.toLowerCase(Locale.ROOT).endsWith(".md") && !name.equalsIgnoreCase("README.md")) {
+            if (name.toLowerCase(Locale.ROOT).endsWith(".md") && !NOT_HELP.contains(name.toUpperCase(Locale.ROOT))) {
                 try {
                     files.add(new URL(folder, name));
                 } catch (MalformedURLException e) {
