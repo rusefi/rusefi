@@ -402,3 +402,40 @@ TEST(injectionScheduling, InjectionNotScheduled) {
 	// We are at 130 degrees now, next tooth 140
 	event.onTriggerTooth(nowNt, 130, 140);
 }
+
+TEST(injectionScheduling, batchShortPulseAcrossPhaseCorrection9540) {
+	testing::NiceMock<MockInjectorModel2> injector;
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setCrankOperationMode();
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_60_2);
+	engineConfiguration->injectionMode = IM_BATCH;
+	engine->rpmCalculator.setRpmValue(1200);
+	ON_CALL(injector, getInjectionDuration(_)).WillByDefault(Return(1.74f));
+	engine->module<InjectorModelPrimary>().set(&injector);
+	auto& state = engine->engineState;
+	state.injectionOffset = 320;
+	state.injectionDuration = 3.92f;
+	auto& schedule = engine->injectionEvents;
+	schedule.addFuelEvents();
+	ASSERT_TRUE(schedule.isReady);
+	auto& a = schedule.elements[0];
+	auto& b = schedule.elements[engineConfiguration->cylindersCount / 2];
+	ASSERT_EQ(a.calculateInjectorOutputMask(), b.calculateInjectorOutputMask());
+
+	// The first pulse closes before the shorter plan's opening for the same end.
+	state.injectionDuration = 1.74f;
+	schedule.onTriggerTooth(getTimeNowNt(), 288, 306);
+	eth.setTimeAndInvokeEventsUs(2500);
+	ASSERT_FALSE(enginePins.injectors[0].getLogicValue());
+	ASSERT_EQ(1, a.getWallFuel().invocationCounter);
+	schedule.addFuelEvents();
+	auto& tc = engine->triggerCentral;
+	ASSERT_EQ(360, tc.syncEnginePhaseAndReport(2, 1 - tc.triggerState.getSynchronizationCounter() % 2));
+	schedule.onTriggerTooth(getTimeNowNt(), 666, 672);
+	// Known issue: the companion slot repeats the same physical pulse.
+	EXPECT_EQ(1, b.getWallFuel().invocationCounter);
+	eth.setTimeAndInvokeEventsUs(3333);
+	EXPECT_TRUE(enginePins.injectors[0].getLogicValue());
+	eth.setTimeAndInvokeEventsUs(5000);
+	EXPECT_FALSE(enginePins.injectors[0].getLogicValue());
+}

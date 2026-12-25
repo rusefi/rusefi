@@ -814,3 +814,35 @@ TEST(ignition, RunningAdvancePastSparkDoesNotCharge) {
 	EXPECT_EQ(0, engine->scheduler.size());
 	EXPECT_EQ(0, engine->getBailedOnDwellCount());
 }
+
+TEST(ignition, phaseCorrectionDuringWastedDwell) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setCrankOperationMode();
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_60_2);
+	setupRunningSpark(-3, 2);
+	engineConfiguration->cylindersCount = 4;
+	engineConfiguration->firingOrder = FO_1_3_4_2;
+	engineConfiguration->ignitionMode = IM_WASTED_SPARK;
+	engine->engineState.useOddFireWastedSpark = false;
+	initializeIgnitionActions();
+
+	// At 1000 RPM charge begins at +500 us. Fire is queued for 3 degrees ATDC.
+	const auto start = getTimeNowNt();
+	onTriggerEventSparkLogic(1000, start, 708, 0);
+	eth.setTimeAndInvokeEventsNt(start + US2NT(1500));
+	ASSERT_TRUE(enginePins.coils[0].getLogicValue());
+	auto& tc = engine->triggerCentral;
+	ASSERT_EQ(360, tc.syncEnginePhaseAndReport(2, 1 - tc.triggerState.getSynchronizationCounter() % 2));
+	const auto tdc = start + US2NT(2000);
+	eth.setTimeAndInvokeEventsNt(tdc);
+	engine->module<TriggerScheduler>()->scheduleEventsUntilNextTriggerTooth(1000, tdc, 360, 372);
+	eth.setTimeAndInvokeEventsNt(start + US2NT(2490));
+	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(2510));
+	// Known issue: the angle queue misses the spark. The watchdog fires it at +3500 us.
+	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	eth.setTimeAndInvokeEventsNt(start + US2NT(3510));
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_EQ(1, engine->engineState.overDwellCanceledCounter);
+	EXPECT_NEAR(1.5f, engine->engineState.dwellActualRatio, 0.001f);
+}
