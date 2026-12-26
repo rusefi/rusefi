@@ -10,6 +10,7 @@ import com.opensr5.ini.field.StringIniField;
 import com.opensr5.ini.DialogModel;
 import com.opensr5.ini.ContextHelpModel;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.TsStringFunction;
 
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
@@ -117,13 +118,13 @@ public class CalibrationFieldFactory {
                                  ConfigurationImage workingImage, Runnable onChange,
                                  PinoutLink onShowInPinout, int labelWidth, int fieldEditorWidth) {
         return createFieldRow(field, iniField, ci, workingImage, onChange, onShowInPinout,
-            labelWidth, fieldEditorWidth, null);
+            labelWidth, fieldEditorWidth, null, null);
     }
 
     static JPanel createFieldRow(DialogModel.Field field, IniField iniField, ConfigurationImage ci,
                                  ConfigurationImage workingImage, Runnable onChange,
                                  PinoutLink onShowInPinout, int labelWidth, int fieldEditorWidth,
-                                 String helpText) {
+                                 String helpText, IniFileModel ini) {
         JPanel row = createRowPanel();
         row.setLayout(new SettingRowLayout(row));
         // a row with help shows its help card; tooltips that only repeat the row would compete with it
@@ -197,8 +198,12 @@ public class CalibrationFieldFactory {
         }
         row.putClientProperty(UnburnedRowMark.SLOT, unburnedSlot);
         row.putClientProperty(UnburnedRowMark.EDITOR, showStoredValue);
-        SettingHelpCard.attach(row, labelText, iniField.getUnits(), helpText, extraHelp);
         if (hasHelp) {
+            String units = iniField.getUnits();
+            if (TsStringFunction.containsStringFunction(units)) {
+                units = ini == null ? null : TsStringFunction.resolve(units, ini, workingImage, null);
+            }
+            SettingHelpCard.attach(row, labelText, units, helpText, extraHelp);
             installHelpOpeners(row, label);
         }
         return row;

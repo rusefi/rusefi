@@ -1289,7 +1289,7 @@ public class CalibrationDialogWidget {
             try {
                 return CalibrationFieldFactory.createFieldRow(
                     field, value, ci, workingImage, onChange, onShowInPinout,
-                    fieldLabelWidth, fieldEditorWidth, helpText);
+                    fieldLabelWidth, fieldEditorWidth, helpText, iniFileModel);
             } catch (OrdinalOutOfRangeException e) {
                 log.warn("Skipping field " + field.getKey() + " with out-of-range ordinal: " + e.getMessage());
                 return CalibrationFieldFactory.createLabelRow(field);

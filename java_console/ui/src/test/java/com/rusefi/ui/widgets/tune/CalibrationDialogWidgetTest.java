@@ -1301,7 +1301,7 @@ public class CalibrationDialogWidgetTest {
     }
 
     @Test
-    public void boostHelpCardShowsRawPressureUnitsExpression() throws Throwable {
+    public void boostHelpCardShowsSelectedPressureUnits() throws Throwable {
         String units = "{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}";
         String text = "[Constants]\npage = 1\n"
             + "useMetricOnInterface = bits, U08, 0, [1:1], \"Imperial\", \"Metric\"\n"
@@ -1314,9 +1314,15 @@ public class CalibrationDialogWidgetTest {
         IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
             new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))),
             "issue10931.ini", mock(IniFileMetaInfo.class));
+        assertBoostHelpUnits(ini, true, "kPa");
+        assertBoostHelpUnits(ini, false, "psi");
+    }
+
+    private static void assertBoostHelpUnits(IniFileModel ini, boolean metric, String expected) throws Exception {
         ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
-        image.getContent()[0] = 2; // Metric
-        assertEquals("kPa", CurveWidget.resolveUnits(units, ini, image));
+        if (metric) {
+            image.getContent()[0] = 1 << 1;
+        }
 
         SwingUtilities.invokeAndWait(() -> {
             CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
@@ -1327,8 +1333,8 @@ public class CalibrationDialogWidgetTest {
                 SettingHelpCard.Help help = (SettingHelpCard.Help) row.getClientProperty(SettingHelpCard.KEY);
                 JComponent card = SettingHelpCard.createCard(help, true, () -> { });
                 JLabel label = (JLabel) findComponentByName(card, "settingHelpUnits");
-                // #10931: the help card displays the expression even though it resolves to kPa.
-                assertEquals(units, label.getText());
+                assertNotNull(label);
+                assertEquals(expected, label.getText());
             } finally {
                 widget.destroy();
             }
