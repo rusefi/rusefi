@@ -8,6 +8,7 @@
 #include "pch.h"
 #include "defaults.h"
 #include "spark_logic.h"
+#include "main_trigger_callback.h"
 
 using ::testing::_;
 using ::testing::InSequence;
@@ -488,10 +489,7 @@ TEST(ignition, triggerErrorInvalidatesSequentialEvents) {
 	EXPECT_NE(nullptr, event.outputs[1]);
 }
 
-// At 250 RPM, the 11° tooth predicts charge at 14° (+2 ms) and spark at
-// 20° (+6 ms). Vary the arrival of the 20° tooth after charging has begun.
-static void checkCrankingDwell(int nextToothUs, float nextRpm) {
-	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+static void prepareCrankingDwell() {
 	engineConfiguration->cylindersCount = 1;
 	engineConfiguration->firingOrder = FO_1;
 	engineConfiguration->ignitionMode = IM_ONE_COIL;
@@ -504,6 +502,44 @@ static void checkCrankingDwell(int nextToothUs, float nextRpm) {
 	engine->ignitionState.dwellDurationAngle = 6;
 	engine->engineState.timingAdvance[0] = -20;
 	initializeIgnitionActions();
+}
+
+// Check the marker directly. A host that handles NaN correctly can still
+// schedule sparks with a NaN marker and hide a portability bug.
+TEST(ignition, CrankingRearmAcrossPhaseCorrection) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	const auto& event = engine->ignitionEvents.elements[0];
+	const auto inactive = event.rearmAngle;
+	EXPECT_TRUE(std::isfinite(inactive));
+	EXPECT_LT(inactive, 0);
+
+	prepareCrankingDwell();
+	EXPECT_EQ(inactive, event.rearmAngle);
+	onHalfCyclePhaseCorrection();
+	EXPECT_EQ(inactive, event.rearmAngle);
+
+	// First dwell starts at 14 degrees. Its guard is half a cycle later.
+	const auto start = getTimeNowNt();
+	onTriggerEventSparkLogic(250, start, 11, 20);
+	ASSERT_FLOAT_EQ(374, event.rearmAngle);
+	eth.setTimeAndInvokeEventsNt(start + US2NT(10000));
+	ASSERT_FALSE(event.inFlight);
+
+	onHalfCyclePhaseCorrection();
+	EXPECT_FLOAT_EQ(14, event.rearmAngle);
+	onHalfCyclePhaseCorrection();
+	EXPECT_FLOAT_EQ(374, event.rearmAngle);
+
+	// Passing the guard must restore the same finite inactive state.
+	onTriggerEventSparkLogic(250, getTimeNowNt(), 370, 380);
+	EXPECT_EQ(inactive, event.rearmAngle);
+}
+
+// At 250 RPM, the 11° tooth predicts charge at 14° (+2 ms) and spark at
+// 20° (+6 ms). Vary the arrival of the 20° tooth after charging has begun.
+static void checkCrankingDwell(int nextToothUs, float nextRpm) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	prepareCrankingDwell();
 	// This pending plan retains both timing and dwell across background updates.
 	engine->ignitionState.sparkDwell = 3;
 	engine->engineState.timingAdvance[0] = 5;
