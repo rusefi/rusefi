@@ -33,6 +33,26 @@ struct CsvBoardHookGuard {
 
 } // namespace
 
+TEST(ToothLogger, NewCaptureStartsWithClearOutputs) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	eth.engine.triggerCentral.isEngineSnifferEnabled = true;
+	const auto now = getTimeNowNt();
+	LogTriggerCoilState(now, 3, true);
+	LogTriggerInjectorState(now, 1, true);
+	const auto& events = getCompositeEvents();
+	ASSERT_FALSE(events.empty());
+	ASSERT_TRUE(events.back().coil);
+	ASSERT_TRUE(events.back().injector);
+
+	DisableToothLogger();
+	EnableToothLogger();
+	ASSERT_TRUE(events.empty());
+	LogPrimaryTriggerTooth(now, true);
+	ASSERT_EQ(1u, events.size());
+	EXPECT_FALSE(events.front().coil);
+	EXPECT_FALSE(events.front().injector);
+}
+
 TEST(ToothLogger, WriteCsvHeader) {
 	StringWriter w;
 	ToothLoggerWriteCsvHeader(w);

@@ -104,6 +104,10 @@ void SetNextCompositeEntry(efitick_t timestamp) {
 
 bool EnableToothLogger(TLmode mode) {
 	ToothLoggerEnabled = true;
+	// Each test engine starts a new capture. A high output left by the
+	// previous engine would hide rising edges in the composite trace.
+	cur.coil = 0;
+	cur.injector = 0;
 	events.clear();
 
 	return ToothLoggerEnabled;
