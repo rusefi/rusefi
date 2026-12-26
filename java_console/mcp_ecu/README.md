@@ -215,12 +215,32 @@ Behavior common to all tools:
 | `import_ini_to_cache` | Import a host-side `.ini` into the console's local `.ini` cache keyed by the firmware signature hash. |
 | `read_messages` | Pull recent ECU messages (Lua `print` included). |
 | `wait_for_message` | Block until a message matches a regex. |
+| `read_dtc` | Read the ECU's retained diagnostic history and SD persistence status. |
+| `clear_dtc` | Clear the retained diagnostic history. |
+| `raise_dtc` | Record a selected test code while the engine is stopped. |
 | `read_tune` | Save the complete ECU tune as a `.msq` file. |
 | `write_tune` | Merge, burn, and verify a host-side `.msq` tune on the ECU. |
 | `download_bundle` | Download a fresh board or universal autoupdate bundle, optionally combining the universal console with board firmware. |
 | `update_firmware` | Update via OpenBLT, back up and migrate the configuration, then reconnect. |
 | `reboot` | Reboot the ECU. |
 | `reboot_to_blt` | Reboot the ECU into the OpenBLT bootloader. |
+
+### Diagnostic code history
+
+`read_dtc` returns up to eight unique codes from the history backed by
+`past-codes.csv`, oldest first. Each entry contains a numeric `code` and
+`firstSeenUnixSeconds`, which is null when the ECU has no valid RTC time.
+`historyReady` indicates that the ECU has loaded the history or explicitly
+cleared it. `persistencePending` indicates that the current history still needs
+to be written to the card.
+
+`clear_dtc` takes no arguments and clears the retained history in RAM. Use
+`read_dtc` to check that the SD write completed. Active warnings can recur,
+and the write waits until the ECU owns the SD card.
+
+`raise_dtc` takes an integer `code` from 1 to 65535. The developer console
+equivalent is `dtc_raise 6707 0`, where `6707` is the test code and `0` is the
+response tag. Firmware accepts test codes only with the engine stopped.
 
 ### `extract_tune_from_log`
 
@@ -717,6 +737,11 @@ unsupported (automatic OpenBLT flashing over SLCAN is not available).
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `firmwarePath` | string | no | Existing S-record firmware file on the MCP server host. Omit to select the bundle firmware for the connected board (including its normal download behavior). |
+
+For an explicit source build, use the bundle filename
+`rusefi_<branch>_<YYYY-MM-DD>_<board>_<signatureHash>_<gitSha>_update.srec`.
+The updater reads the board and branch from this name. Import the matching
+generated INI with `import_ini_to_cache` before updating.
 
 ```json
 {"name":"update_firmware","arguments":{"firmwarePath":"/path/to/rusefi_update.srec"}}

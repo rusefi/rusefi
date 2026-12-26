@@ -54,6 +54,7 @@ import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -360,6 +361,17 @@ public class EcuMcpServer {
                 "Return signature + LUASCRIPT field metadata: 'luascript.offset' and 'luascript.maxSize' " +
                         "(script size budget in bytes; set_lua fails beyond it).",
                 emptyObjectSchema()));
+        tools.add(tool("read_dtc",
+                "Read the ECU's retained diagnostic codes (past-codes.csv), oldest first, with SD persistence status.",
+                emptyObjectSchema()));
+        tools.add(tool("clear_dtc",
+                "Clear retained diagnostic history. The ECU writes the change when it owns the SD card. " +
+                        "Use read_dtc to check persistence. Active faults can recur.",
+                emptyObjectSchema()));
+        tools.add(tool("raise_dtc",
+                "Developer test: record a numeric diagnostic code while the engine is stopped.",
+                schemaObject(new String[][]{{"code", "integer", "Diagnostic code from 1 through 65535."}},
+                        new String[]{"code"}, false)));
         tools.add(tool("set_lua",
                 "Upload a Lua script to the ECU (write LUASCRIPT, burn flash, then luareset). " +
                         "Provide either 'script' (inline source) or 'path' (file on the MCP server host); " +
@@ -610,6 +622,9 @@ public class EcuMcpServer {
             switch (name) {
                 case "connect":     toolResult = doConnect(args); break;
                 case "ecu_info":    toolResult = doEcuInfo(); break;
+                case "read_dtc":
+                case "clear_dtc":
+                case "raise_dtc":    toolResult = doDtc(name, args); break;
                 case "set_lua":     toolResult = doSetLua(args); break;
                 case "get_lua":     toolResult = doGetLua(); break;
                 case "lua_reset":   toolResult = doLuaReset(); break;
@@ -1045,6 +1060,62 @@ public class EcuMcpServer {
         }
         JSONObject result = SdCardMount.status(link, sensors, Collections.emptyMap(), deadline);
         result.put("automatic", true);
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private JSONObject doDtc(String tool, JSONObject args) throws Exception {
+        int request = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
+        String command;
+        if ("raise_dtc".equals(tool)) {
+            Object raw = args.get("code");
+            if (args.size() != 1 || !(raw instanceof Number) || ((Number) raw).doubleValue() != ((Number) raw).intValue()
+                    || ((Number) raw).intValue() < 1 || ((Number) raw).intValue() > 65535) {
+                return errorBody("'code' must be an integer between 1 and 65535");
+            }
+            command = "dtc_raise " + ((Number) raw).intValue() + " " + request;
+        } else {
+            if (!args.isEmpty()) {
+                return errorBody("No arguments expected");
+            }
+            command = ("read_dtc".equals(tool) ? "dtc_read " : "dtc_clear ") + request;
+        }
+
+        LinkManager link = ensureConnected(null);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        String prefix = "dtc " + request + " ";
+        JSONObject query = new JSONObject();
+        synchronized (messageLock) {
+            query.put("sinceSeq", messageSeq);
+        }
+        boolean read = "read_dtc".equals(tool);
+        query.put("regex", "^" + Pattern.quote(prefix) + (read ? "[01] [01] (?:[0-9a-fA-F]{12}){0,8}\\.$" : "(?:ok|rejected)$"));
+        SdCardMount.send(link, Integration.TS_EXECUTE, BinaryProtocol.getTextCommandBytesOnlyText(command), deadline);
+        query.put("timeoutMs", Math.max(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
+        JSONObject response = doWaitForMessage(query);
+        if (!Boolean.TRUE.equals(response.get("success"))) {
+            return errorBody("No DTC response. Check that the connected firmware supports DTC commands.");
+        }
+        String message = (String) ((JSONObject) response.get("match")).get("message");
+        String reply = message.substring(prefix.length());
+        if ("rejected".equals(reply)) {
+            return errorBody("ECU rejected the test code. The engine must be stopped.");
+        }
+        JSONObject result = new JSONObject();
+        result.put("success", true);
+        if (read) {
+            JSONArray codes = new JSONArray();
+            for (int i = 4; i < reply.length() - 1; i += 12) {
+                JSONObject entry = new JSONObject();
+                entry.put("code", Integer.parseInt(reply.substring(i, i + 4), 16));
+                long timestamp = Long.parseLong(reply.substring(i + 4, i + 12), 16);
+                entry.put("firstSeenUnixSeconds", timestamp == 0 ? null : timestamp);
+                codes.add(entry);
+            }
+            result.put("codes", codes);
+            result.put("historyReady", reply.charAt(0) == '1');
+            result.put("persistencePending", reply.charAt(2) == '1');
+        }
         return result;
     }
 

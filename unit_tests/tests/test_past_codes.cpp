@@ -111,6 +111,22 @@ TEST(PastCodes, EmptyMissingFilePreservesBootWarnings) {
 	EXPECT_EQ(1u, snapshot.count);
 }
 
+TEST(PastCodes, ClearSupersedesDiskLoadAndInFlightSave) {
+	PastCodeHistory history;
+	history.add(code(1), 100);
+	const auto old = history.snapshot();
+	history.clear();
+	const char csv[] = "2,200\n";
+	ASSERT_TRUE(history.load(csv, sizeof(csv) - 1));
+	history.markSaved(old);
+	PastCodeHistory::Snapshot current;
+	ASSERT_TRUE(history.snapshotIfDirty(current));
+	EXPECT_TRUE(current.loaded);
+	EXPECT_EQ(0u, current.count);
+	history.markSaved(current);
+	EXPECT_FALSE(history.snapshot().pending);
+}
+
 TEST(PastCodes, InvalidCsvDoesNotModifyHistory) {
 	const char* invalid[] = {
 		"0,123\n", "65536,123\n", "1,4294967296\n", "1,-1\n",

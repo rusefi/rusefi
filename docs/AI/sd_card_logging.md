@@ -76,7 +76,10 @@ recorded again if it recurs.
 capacity, expiry and clearing. During the initial SD mount, disk entries are
 merged ahead of warnings already raised this boot, preserving disk timestamps
 for duplicates. Missing files are treated as empty history. Malformed or
-unreadable files are left untouched and retried.
+unreadable files are left untouched and retried during automatic loading.
+An explicit `clear_dtc` replaces the retained history with an empty snapshot
+and supersedes any SD load still pending. An earlier in-flight write can only
+acknowledge its own snapshot, so the clear remains pending until saved.
 
 `sdServicePastCodes()` in `past_codes_storage.cpp` runs at the initial mount and in ECU mode before logging
 suppression/trigger checks, under the board SD lease. It uses its own static

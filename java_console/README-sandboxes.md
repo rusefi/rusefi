@@ -34,6 +34,7 @@ sandbox class also carries a brief comment on top describing what it does.
 | `SlcanPortScanner` | Continuously scans serial ports and classifies each as SLCAN sniffer VCP / TS console VCP / other. |
 | `SocketCANSandbox` | Reads an ECU signature over Linux SocketCAN. |
 | `CanBusToTcpSandbox` | CAN ECU to TCP/IP TunerStudio bridge with adapter auto-detection: scans SocketCAN interfaces (Linux, including PEAK adapters), PCANBasic (Windows/macOS) and SLCAN serial adapters until a rusEFI ECU answers, fills the console and TunerStudio `.ini` caches when either lacks the ECU's `.ini` (other cache, rusefi.com, then the ECU image over CAN), then proxies on port 29001. Run `gradlew :ecu_io:canBusToTcpSandbox`; optional `-DCAN_DEVICE_NAME=can1` pins the SocketCAN interface. |
+| `ObdCodeReaderSandbox` | Auto-selects a CAN adapter and reads the rusEFI ECU's retained diagnostic codes, first-seen timestamps, and SD persistence status. Run `gradlew :ecu_io:obdCodeReaderSandbox` with firmware that supports `dtc_read`. |
 | `PCanIoProxySandbox` | Bridges a PCAN stream through the CAN connector startup. |
 | `M74_9_UdsSandbox` | Exercises UDS communication (incl. security access) with a BMW M74.9 ECU. |
 

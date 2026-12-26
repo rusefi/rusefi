@@ -10,7 +10,6 @@
 // Separate from resources.fd since regular logging can have that file open.
 static NO_CACHE FIL pastCodesFile;
 static NO_CACHE char pastCodesCsv[PastCodeHistory::CsvBufferSize];
-static bool pastCodesLoaded = false;
 static bool pastCodesRetryPending = false;
 static Timer pastCodesRetryTimer;
 static constexpr const char* PastCodesFilename = "past-codes.csv";
@@ -21,10 +20,10 @@ FRESULT sdServicePastCodes() {
 	}
 	auto& history = engine->engineState.warnings.pastCodes;
 	FRESULT result = FR_OK;
-	if (!pastCodesLoaded) {
+	if (!history.snapshot().loaded) {
 		result = f_open(&pastCodesFile, PastCodesFilename, FA_READ);
 		if (result == FR_NO_FILE) {
-			pastCodesLoaded = history.load("", 0);
+			history.load("", 0);
 			result = FR_OK;
 		} else if (result == FR_OK) {
 			UINT bytesRead = 0;
@@ -35,8 +34,7 @@ FRESULT sdServicePastCodes() {
 				return closeResult;
 			}
 			if (result == FR_OK) {
-				pastCodesLoaded = complete && history.load(pastCodesCsv, bytesRead);
-				if (!pastCodesLoaded) {
+				if (!complete || !history.load(pastCodesCsv, bytesRead)) {
 					result = FR_INVALID_PARAMETER;
 				}
 			}
@@ -44,7 +42,7 @@ FRESULT sdServicePastCodes() {
 	}
 
 	PastCodeHistory::Snapshot snapshot;
-	if (pastCodesLoaded && history.snapshotIfDirty(snapshot)) {
+	if (result == FR_OK && history.snapshotIfDirty(snapshot) && snapshot.loaded) {
 		const size_t size = PastCodeHistory::format(snapshot, pastCodesCsv);
 		result = f_open(&pastCodesFile, PastCodesFilename, FA_CREATE_ALWAYS | FA_WRITE);
 		if (result == FR_OK) {

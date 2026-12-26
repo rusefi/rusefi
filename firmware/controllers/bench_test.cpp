@@ -987,6 +987,32 @@ void onConfigurationChangeBenchTest() {
 }
 
 void initBenchTest() {
+#if EFI_FILE_LOGGING && EFI_TEXT_LOGGING
+	addConsoleActionI("dtc_read", [](int request) {
+		const auto history = engine->engineState.warnings.pastCodes.snapshot();
+		// Each entry uses 12 hex digits, keeping all eight within one text log line.
+		char entries[PastCodeHistory::Capacity * 12 + 1] = {};
+		for (size_t i = 0; i < history.count; i++) {
+			chsnprintf(entries + i * 12, 13, "%04x%08lx", static_cast<unsigned>(history.entries[i].code),
+				static_cast<unsigned long>(history.entries[i].timestamp));
+		}
+		efiPrintf("dtc %d %u %u %s.", request, static_cast<unsigned>(history.loaded),
+			static_cast<unsigned>(history.pending), entries);
+	});
+	addConsoleActionI("dtc_clear", [](int request) {
+		engine->engineState.warnings.pastCodes.clear();
+		efiPrintf("dtc %d ok", request);
+	});
+	addConsoleActionII("dtc_raise", [](int code, int request) {
+		if (code < 1 || code > UINT16_MAX || !engine->rpmCalculator.isStopped()) {
+			efiPrintf("dtc %d rejected", request);
+			return;
+		}
+		addError(static_cast<ObdCode>(code));
+		efiPrintf("dtc %d ok", request);
+	});
+#endif
+
 	addConsoleAction("fuelpumpbench", fuelPumpBench);
 	addConsoleActionF("fuelpumpbench2", fuelPumpBenchExt);
 

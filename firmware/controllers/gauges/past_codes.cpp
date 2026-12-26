@@ -37,6 +37,14 @@ bool PastCodeHistory::add(ObdCode code, uint32_t timestamp) {
 	return addLocked(code, timestamp);
 }
 
+void PastCodeHistory::clear() {
+	chibios_rt::CriticalSectionLocker lock;
+	m_state.count = 0;
+	m_state.revision++;
+	// An explicit clear supersedes the SD copy, even before the initial load.
+	m_state.loaded = true;
+}
+
 static bool parseNumber(const char*& cursor, const char* end, uint32_t limit, uint32_t& value) {
 	const char* start = cursor;
 	value = 0;
@@ -81,8 +89,12 @@ bool PastCodeHistory::load(const char* csv, size_t size) {
 	}
 
 	chibios_rt::CriticalSectionLocker lock;
+	if (m_state.loaded) {
+		return true;
+	}
 	const Snapshot pending = m_state;
 	m_state = loaded;
+	m_state.loaded = true;
 	m_savedRevision = m_state.revision;
 	for (size_t i = 0; i < pending.count; i++) {
 		bool alreadyOnDisk = false;
@@ -98,7 +110,9 @@ bool PastCodeHistory::load(const char* csv, size_t size) {
 
 PastCodeHistory::Snapshot PastCodeHistory::snapshot() const {
 	chibios_rt::CriticalSectionLocker lock;
-	return m_state;
+	auto snapshot = m_state;
+	snapshot.pending = m_state.revision != m_savedRevision;
+	return snapshot;
 }
 
 bool PastCodeHistory::snapshotIfDirty(Snapshot& snapshot) const {
