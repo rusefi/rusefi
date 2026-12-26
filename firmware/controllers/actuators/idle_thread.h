@@ -64,6 +64,11 @@ public:
 		m_isParkNeutral = active;
 	}
 
+	// Native gear input stays independent of Lua reloads and setParkNeutral().
+	void setCanParkNeutral(bool active) {
+		m_canParkNeutral = active;
+	}
+
 	float getIdlePosition(float rpm);
 
 	// TARGET DETERMINATION
@@ -122,6 +127,7 @@ public:
 
 private:
 	bool m_isParkNeutral = false;
+	bool m_canParkNeutral = false;
 
 	// These are stored by getIdlePosition() and used by getIdleTimingAdjustment()
 	Phase m_lastPhase = Phase::Cranking;

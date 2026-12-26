@@ -195,7 +195,7 @@ percent_t IdleController::getRunningOpenLoop(IIdleController::Phase phase, float
 	}
 
 	running += luaAdd;
-	running += m_isParkNeutral ? engineConfiguration->idleParkNeutralOffset : 0;
+	running += (m_isParkNeutral || m_canParkNeutral) ? engineConfiguration->idleParkNeutralOffset : 0;
 
 #if EFI_ANTILAG_SYSTEM
 if (engine->antilagController.isAntilagCondition) {
