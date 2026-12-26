@@ -384,6 +384,27 @@ TEST(IsoTpWrite, FailedFirstFrameDoesNotConsumeStaleFlowControl) {
 	EXPECT_FALSE(endpoint.isRxEmpty());
 }
 
+TEST_F(IsoTpFlowControl, ResponseFooterAfterMissingFlowControl) {
+	// The TS writer calls write() again for the CRC even when the body timed out.
+	// A standalone CRC can corrupt the next connection's signature response.
+	std::array<uint8_t, CAN_FIFO_BUF_SIZE> body{};
+	size_t size = body.size();
+	ASSERT_EQ(CAN_MSG_TIMEOUT, state.streamAddToTxTimeout(&size, body.data(), 0));
+	ASSERT_EQ(1u, transport.ctfList.size());
+	uint8_t crc[] = {0x3e, 0x0d, 0xe7, 0x89};
+	size = sizeof(crc);
+	EXPECT_EQ(CAN_MSG_TIMEOUT, state.streamAddToTxTimeout(&size, crc, 0));
+	EXPECT_EQ(CAN_MSG_TIMEOUT, state.streamFlushTx(0));
+	EXPECT_EQ(1u, transport.ctfList.size());
+
+	// A fresh response must still work after the flush.
+	size = 3;
+	ASSERT_EQ(CAN_MSG_OK, state.streamAddToTxTimeout(&size, payload.data(), 0));
+	ASSERT_EQ(CAN_MSG_OK, state.streamFlushTx(0));
+	EXPECT_EQ(2u, transport.ctfList.size());
+	EXPECT_EQ(3, transport.ctfList.back().data8[0]);
+}
+
 TEST(IsoTpStream, PropagatesFailedFullAndPartialFlush) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	FailingCanTransport transport;
@@ -393,6 +414,7 @@ TEST(IsoTpStream, PropagatesFailedFullAndPartialFlush) {
 	size_t fullSize = full.size();
 	EXPECT_EQ(CAN_MSG_TIMEOUT, state.streamAddToTxTimeout(&fullSize, full.data(), 0));
 	EXPECT_EQ(0, state.txFifoBuf.getCount());
+	EXPECT_EQ(CAN_MSG_TIMEOUT, state.streamFlushTx(0));
 
 	uint8_t partial[7] = {};
 	size_t partialSize = sizeof(partial);

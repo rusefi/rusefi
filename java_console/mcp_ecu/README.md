@@ -456,8 +456,12 @@ Time and RPM always log. Preview reports unavailable fields and an estimated
 size. Compiled board features determine the actual MLG header. An unknown
 custom key blocks a write.
 
-The default operation burns changed settings and verifies the main page by
-readback. Set `preview: true` to inspect the proposed result without writing.
+Profile operations read only the main tune page and check its CRC. The default
+operation burns changed settings and reports `verified: true` after a matching
+readback. If the profile already matches RAM, no burn is sent and `verified`
+is false. If the connection still has an unconfirmed main-page write, the
+apply request returns an error. Review the tune before burning: the ECU
+saves the entire page. Set `preview: true` to inspect the result without writing.
 The optional `loggerMode` is `mlg` or `off`. Omit it to preserve the writer.
 The INI label `Full MLG` selects the MLG writer even with a reduced field mask.
 Check this setting after firmware migration, as `Off` produces no MLG files.

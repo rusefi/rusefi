@@ -2,6 +2,7 @@ package com.rusefi.mcp;
 
 import com.devexperts.logging.Logging;
 import com.opensr5.ConfigurationImage;
+import com.opensr5.ConfigurationImageMetaVersion0_0;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.field.EnumIniField;
 import com.rusefi.core.preferences.storage.Node;
@@ -904,6 +905,24 @@ public class EcuMcpServer {
         return profile;
     }
 
+    private static ConfigurationImage readProfilePage(LinkManager link, BinaryProtocol bp, IniFileModel ini) throws Exception {
+        FutureTask<ConfigurationImage> read = new FutureTask<>(() -> {
+            String signature = BinaryProtocol.getSignature(bp.getStream());
+            if (signature == null || !signature.equals(bp.signature)) {
+                throw new IOException("Cannot confirm ECU identity. Reconnect before changing the profile.");
+            }
+            // All profile settings are on page zero. Keep the whole-page CRC check.
+            return bp.readFullImageFromController(new ConfigurationImageMetaVersion0_0(
+                    ini.getMetaInfo().getPageSize(0), signature)).getConfigurationImage();
+        });
+        link.submit(read);
+        try {
+            return read.get(60, TimeUnit.SECONDS);
+        } finally {
+            read.cancel(false);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private JSONObject sdProfile(LoggingProfile requested, String loggerMode, boolean preview) throws Exception {
         LinkManager link = ensureConnected(null);
@@ -912,10 +931,8 @@ public class EcuMcpServer {
         if (!SdLoggingProfile.supported(ini)) {
             return errorBody("SD logging profiles require matching firmware and INI with sdLogChannels and profile fields");
         }
-        TuneWriteCallbacks callbacks = new TuneWriteCallbacks();
-        CalibrationsInfo current = readCalibrations(link, bp, callbacks)
-                .orElseThrow(() -> new IOException("Could not read ECU tune"));
-        ConfigurationImage image = current.getImage().getConfigurationImage();
+        ConfigurationImage image = readProfilePage(link, bp, ini);
+        if (image == null) return errorBody("Could not read or validate the main tune page.");
         EnumIniField writer = ini.getAllIniFields().get("sdLoggerMode") instanceof EnumIniField
                 ? (EnumIniField) ini.getAllIniFields().get("sdLoggerMode") : null;
         SdLoggingProfile profile = new SdLoggingProfile(ini, requested == null
@@ -940,22 +957,26 @@ public class EcuMcpServer {
             if (!preview && requested.getKind() == LoggingProfile.Kind.CUSTOM && !profile.unavailableChannels().isEmpty()) {
                 return errorBody("Unavailable SD channels: " + profile.unavailableChannels());
             }
+            if (!preview && bp.isMainPageBurnPending()) {
+                return errorBody("Changes in ECU RAM have no confirmed burn. Review the tune before applying a profile.");
+            }
             if (!preview && differs) {
                 if (bp.getControllerConfiguration() == null ||
                         !Arrays.equals(bp.getControllerConfiguration().getContent(), image.getContent())) {
                     return errorBody("Cached ECU tune differs from readback. Reconnect before changing the profile.");
                 }
+                TuneWriteCallbacks callbacks = new TuneWriteCallbacks();
                 if (!CalibrationsUpdater.INSTANCE.updateCalibrations(bp, link, target, callbacks)) {
-                    return errorBody("SD profile write or burn failed. Check the tune before retrying.");
+                    return errorBody("SD profile write or burn failed. " +
+                            (callbacks.lastError == null ? "Check the tune before retrying." : callbacks.lastError));
                 }
-                Optional<CalibrationsInfo> actual = readCalibrations(link, bp, callbacks);
-                if (!actual.isPresent() || !Arrays.equals(target.getContent(),
-                        actual.get().getImage().getConfigurationImage().getContent())) {
+                ConfigurationImage actual = readProfilePage(link, bp, ini);
+                if (actual == null || !Arrays.equals(target.getContent(), actual.getContent())) {
                     return errorBody("SD profile burn could not be verified. Read the tune before retrying.");
                 }
             }
             result.put("changed", differs && !preview);
-            result.put("verified", !preview);
+            result.put("verified", differs && !preview);
             image = target;
         }
         if (writer != null) {
@@ -1206,7 +1227,7 @@ public class EcuMcpServer {
             if (upper.contains("WARNING")) {
                 warnings.add(message);
             }
-            if (upper.contains("ERROR") || upper.contains("FAILED")) {
+            if (upper.contains("ERROR") || (lastError == null && upper.contains("FAILED"))) {
                 lastError = message;
             }
         }

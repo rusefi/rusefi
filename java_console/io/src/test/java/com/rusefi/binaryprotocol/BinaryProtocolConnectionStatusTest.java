@@ -228,6 +228,51 @@ class BinaryProtocolConnectionStatusTest {
     }
 
     @Test
+    void canImageReadWithAReportedSequenceGap() {
+        PCanIoStream can = mock(PCanIoStream.class);
+        IncomingDataBuffer buffer = new IncomingDataBuffer("test", stream.getStreamStats());
+        when(can.getDataBuffer()).thenReturn(buffer);
+        BinaryProtocol reader = spy(new BinaryProtocol(link, can, null, clock::get));
+        reader.setIniFileForUnitTest(protocol.getIniFile());
+        byte[] image = {1, 2, 3, 4};
+        doReturn(new byte[]{0, 1, 2}).doAnswer(call -> {
+            buffer.failPendingResponse();
+            return null;
+        }).doReturn(new byte[]{0, 3, 4})
+            .when(reader).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+        doReturn(crcResponse(IoHelper.getCrc32(image)))
+            .when(reader).executeCommand(eq(Integration.TS_CRC_CHECK_COMMAND), any(byte[].class), anyString());
+
+        ConfigurationImageWithMeta result = reader.readFullImageFromController(
+            new ConfigurationImageMetaVersion0_0(image.length, "test"));
+
+        // A known gap should allow a single retry of just the missing block.
+        assertArrayEquals(image, result.getConfigurationImage().getContent());
+        byte[] first = reader.smartPacketPrefix(0, 2);
+        byte[] second = reader.smartPacketPrefix(2, 2);
+        verify(reader).executeCommand(eq(Integration.TS_READ_COMMAND), eq(first), anyString());
+        verify(reader, times(2)).executeCommand(eq(Integration.TS_READ_COMMAND), eq(second), anyString());
+        verify(can, never()).close();
+    }
+
+    @Test
+    void repeatedCanImageGapClosesStreamAfterOneRetry() {
+        PCanIoStream can = mock(PCanIoStream.class);
+        IncomingDataBuffer buffer = new IncomingDataBuffer("test", stream.getStreamStats());
+        when(can.getDataBuffer()).thenReturn(buffer);
+        BinaryProtocol reader = spy(new BinaryProtocol(link, can, null, clock::get));
+        reader.setIniFileForUnitTest(protocol.getIniFile());
+        doAnswer(call -> {
+            buffer.failPendingResponse();
+            return null;
+        }).when(reader).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+
+        assertTrue(reader.readFullImageFromController(new ConfigurationImageMetaVersion0_0(2, "test")).isEmpty());
+        verify(reader, times(2)).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());
+        verify(can).close();
+    }
+
+    @Test
     void flowControlTimeoutClosesCanStreamBeforeRequestingReconnect() throws IOException {
         PCanIoStream can = mock(PCanIoStream.class);
         when(can.getIoLock()).thenReturn(new Object());

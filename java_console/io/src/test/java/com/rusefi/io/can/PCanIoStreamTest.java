@@ -1,5 +1,6 @@
 package com.rusefi.io.can;
 
+import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.IncomingDataBuffer;
 import com.rusefi.binaryprotocol.IoHelper;
 import com.rusefi.config.generated.VariableRegistryValues;
@@ -299,6 +300,61 @@ class PCanIoStreamTest {
     void orphanConsecutiveFramesDoNotRequireReconnect() {
         assertRecoveredReply(new byte[]{42, 43},
             new byte[]{0x23, 11, 12}, new byte[]{0x24, 13, 14}, new byte[]{2, 42, 43});
+    }
+
+    @Test
+    void signatureAfterLateCrcFooter() throws Exception {
+        // A previous response timed out waiting for CTS. Its footer arrives after
+        // getSignature cleared the buffer and must not become the new length.
+        assertLateFrameDuringHello(new byte[]{4, 0x3e, 0x0d, (byte) 0xe7, (byte) 0x89}, "ECU");
+    }
+
+    @Test
+    void signatureAfterLateUnderrun() throws Exception {
+        // Closing during a multi-frame request can leave a complete error reply.
+        assertLateFrameDuringHello(new byte[]{7, 0, 1, (byte) 0x80, 0x3f, (byte) 0xba, 0x6c, (byte) 0xad}, "ECU");
+    }
+
+    private static void assertLateFrameDuringHello(byte[] stale, String expected) throws Exception {
+        ConcurrentRawCanPort port = new ConcurrentRawCanPort();
+        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+        byte[] reply = IoHelper.makeCrc32Packet(new byte[]{0, 'E', 'C', 'U'});
+        port.afterFirstFrame = () -> {
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu, stale)));
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu,
+                new byte[]{0x10, 10, reply[0], reply[1], reply[2], reply[3], reply[4], reply[5]})));
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu,
+                new byte[]{0x21, reply[6], reply[7], reply[8], reply[9]})));
+        };
+        try (PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID,
+                Executors::newSingleThreadExecutor, Thread::sleep)) {
+            assertEquals(expected, BinaryProtocol.getSignature(stream));
+        }
+    }
+
+    @Test
+    void signatureAcceptsShortFinalChunkAndNextSingleFrame() throws Exception {
+        ConcurrentRawCanPort port = new ConcurrentRawCanPort();
+        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+        byte[] reply = IoHelper.makeCrc32Packet(new byte[]{0, 'r', 'u', 's', 'E', 'F', 'I'});
+        port.afterFirstFrame = () -> {
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu,
+                new byte[]{0x10, 9, reply[0], reply[1], reply[2], reply[3], reply[4], reply[5]})));
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu,
+                new byte[]{0x21, reply[6], reply[7], reply[8]})));
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu,
+                new byte[]{4, reply[9], reply[10], reply[11], reply[12]})));
+        };
+        try (PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID,
+                Executors::newSingleThreadExecutor, Thread::sleep)) {
+            assertEquals("rusEFI", BinaryProtocol.getSignature(stream));
+            byte[] ack = IoHelper.makeCrc32Packet(new byte[]{0});
+            byte[] single = new byte[8];
+            single[0] = 7;
+            System.arraycopy(ack, 0, single, 1, ack.length);
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu, single)));
+            assertArrayEquals(new byte[]{0}, stream.getDataBuffer().getPacket(1000, "ack"));
+        }
     }
 
     @Test
