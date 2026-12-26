@@ -113,8 +113,8 @@ or physical smart-driver behavior.
 This is the single entry point for all TS "controller command" buttons, and it is also
 reachable over CAN (see section 3). Subsystems (`ts_command_e`):
 
-- `TS_IGNITION_CATEGORY` / `TS_INJECTOR_CATEGORY` / `TS_SOLENOID_CATEGORY` /
-  `TS_LUA_OUTPUT_CATEGORY` - per-index bench pulse, **only if RPM is stopped**.
+- `TS_IGNITION_CATEGORY` / `TS_TRAILING_IGNITION_CATEGORY` / `TS_INJECTOR_CATEGORY` /
+  `TS_SOLENOID_CATEGORY` / `TS_LUA_OUTPUT_CATEGORY` - per-index bench pulse, **only if RPM is stopped**.
 - `TS_BENCH_CATEGORY` -> `handleBenchCategory(index)` - the `bench_mode_e` list above, plus
   LTFT actions (`LTFT_RESET`, `LTFT_APPLY_TO_VE`, `LTFT_DEV_POKE`) and TS Lua buttons
   `LUA_COMMAND_1..10` which just increment `luaCommandCounters[]` (a Lua script polls them via

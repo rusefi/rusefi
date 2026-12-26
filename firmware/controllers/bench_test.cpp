@@ -239,6 +239,14 @@ static void doRunSparkBench(size_t humanIndex, float onTime, float offTime, int 
 	pinbench(onTime, offTime, count, &enginePins.coils[humanIndex - 1]);
 }
 
+static void doRunTrailingSparkBench(size_t humanIndex, float onTime, float offTime, int count) {
+	if (humanIndex < 1 || humanIndex > engineConfiguration->cylindersCount) {
+		efiPrintf("Invalid index: %d", humanIndex);
+		return;
+	}
+	pinbench(onTime, offTime, count, &enginePins.trailingCoils[humanIndex - 1]);
+}
+
 static void doRunSolenoidBench(size_t humanIndex, float onTime, float offTime, int count) {
 	if (humanIndex < 1 || humanIndex > TCU_SOLENOID_COUNT) {
 		efiPrintf("Invalid index: %d", humanIndex);
@@ -854,6 +862,13 @@ void executeTSCommand(uint16_t subsystem, uint16_t index) {
 	case TS_IGNITION_CATEGORY:
 		if (!running) {
 			doRunSparkBench(index, engineConfiguration->benchTestOnTime,
+				engineConfiguration->benchTestOffTime, engineConfiguration->benchTestCount);
+		}
+		break;
+
+	case TS_TRAILING_IGNITION_CATEGORY:
+		if (!running) {
+			doRunTrailingSparkBench(index, engineConfiguration->benchTestOnTime,
 				engineConfiguration->benchTestOffTime, engineConfiguration->benchTestCount);
 		}
 		break;
