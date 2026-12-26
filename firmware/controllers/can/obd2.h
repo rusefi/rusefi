@@ -9,6 +9,7 @@
 #include "can.h"
 
 #define OBD_TEST_REQUEST 0x7DF
+#define OBD_PHYSICAL_REQUEST 0x7E0
 
 #define OBD_TEST_RESPONSE 0x7E8
 
@@ -49,6 +50,8 @@
 void obdSendPacket(int mode, int PID, int numBytes, uint32_t iValue, size_t busIndex);
 void obdWriteSupportedPids(int PID, int bitOffset, const int16_t *supportedPids, size_t busIndex);
 void obdOnCanPacketRx(const CANRxFrame& rx, size_t busIndex);
+void obdServiceDtcResponse(size_t busIndex, efitick_t now);
+void obdOnDtcFrameTransmitted(size_t busIndex, const CANTxFrame& frame, bool success);
 void handleGetDataRequest(const CANRxFrame& rx, size_t busIndex);
 #endif /* HAS_CAN_FRAME */
 

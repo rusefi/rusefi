@@ -92,6 +92,13 @@ to avoid reusing/unmounting a live descriptor.
 PC/MSD mode defers persistence until the ECU owns the card again. As with other
 SD files, power loss during a rewrite can leave incomplete contents.
 
+OBD-II service `03` reads representable P-codes from the same retained history
+as MCP `read_dtc`, in the same order. Service `07` reads active warnings and can
+still show a warning after the history is cleared. Internal rusEFI codes and
+first-seen timestamps are available through `read_dtc` and the sandbox's
+`history` mode. For a segmented response to a functional request on `0x7DF`,
+send flow control to `0x7E0` on the request bus. The ECU responds on `0x7E8`.
+
 ### Log iteration
 
 Each executer iteration first checks the `SdLogTrigger` module (`shouldLog()`):

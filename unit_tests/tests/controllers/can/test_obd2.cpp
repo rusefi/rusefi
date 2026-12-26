@@ -5,6 +5,113 @@
 #include "can_listener.h"
 #include "obd2.h"
 
+static CANRxFrame dtcRequest(uint8_t mode) {
+    CANRxFrame request{};
+    request.SID = OBD_TEST_REQUEST;
+    request.DLC = 8;
+    request.data8[0] = 1;
+    request.data8[1] = mode;
+    return request;
+}
+
+TEST(CanObd2, StoredHistoryRespondsOnCan)
+{
+    EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+    auto& history = engine->engineState.warnings.pastCodes;
+    history.add(ObdCode::OBD_Crankshaft_Position_Sensor_A_Circuit_Malfunction, 0);
+    history.add(static_cast<ObdCode>(6707), 0);
+    const auto request = dtcRequest(OBD_STORED_DIAGNOSTIC_TROUBLE_CODES);
+
+    obdOnCanPacketRx(request, 0);
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    auto frame = txCanBuffer.get();
+    EXPECT_EQ(CAN_SID(frame), OBD_TEST_RESPONSE);
+    const uint8_t expected[] = {4, 0x43, 1, 0x03, 0x35, 0, 0, 0};
+    EXPECT_EQ(memcmp(frame.data8, expected, sizeof(expected)), 0);
+
+    history.clear();
+    obdOnCanPacketRx(request, 0);
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    frame = txCanBuffer.get();
+    EXPECT_EQ(frame.data8[0], 2);
+    EXPECT_EQ(frame.data8[1], 0x43);
+    EXPECT_EQ(frame.data8[2], 0);
+}
+
+TEST(CanObd2, PendingCodesUseActiveWarnings)
+{
+    EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+    auto& warnings = engine->engineState.warnings;
+    warnings.addWarningCode(ObdCode::OBD_Random_Misfire);
+    warnings.pastCodes.clear();
+    auto request = dtcRequest(OBD_PENDING_DIAGNOSTIC_TROUBLE_CODES);
+    request.SID = OBD_PHYSICAL_REQUEST;
+
+    request.DLC = 1;
+    obdOnCanPacketRx(request, 0);
+    EXPECT_EQ(txCanBuffer.getCount(), 0u);
+    request.DLC = 8;
+    request.IDE = 1;
+    obdOnCanPacketRx(request, 0);
+    EXPECT_EQ(txCanBuffer.getCount(), 0u);
+    request.IDE = 0;
+    obdOnCanPacketRx(request, 0);
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    const auto frame = txCanBuffer.get();
+    const uint8_t expected[] = {4, 0x47, 1, 0x03, 0x00, 0, 0, 0};
+    EXPECT_EQ(memcmp(frame.data8, expected, sizeof(expected)), 0);
+}
+
+TEST(CanObd2, StoredHistoryWaitsForFlowControlOnTheRequestBus)
+{
+    EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+    const size_t bus = EFI_CAN_BUS_COUNT - 1;
+    auto& history = engine->engineState.warnings.pastCodes;
+    for (int code = 101; code <= 108; code++) {
+        history.add(static_cast<ObdCode>(code), 0);
+    }
+
+    obdOnCanPacketRx(dtcRequest(OBD_STORED_DIAGNOSTIC_TROUBLE_CODES), bus);
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    const auto first = txCanBuffer.get();
+    const uint8_t expectedFirst[] = {0x10, 18, 0x43, 8, 0x01, 0x01, 0x01, 0x02};
+    EXPECT_EQ(memcmp(first.data8, expectedFirst, sizeof(expectedFirst)), 0);
+    obdServiceDtcResponse(bus, getTimeNowNt());
+    EXPECT_EQ(txCanBuffer.getCount(), 0u);
+
+    CANRxFrame flowControl{};
+    flowControl.SID = OBD_PHYSICAL_REQUEST;
+    flowControl.DLC = 8;
+    flowControl.data8[0] = 0x30;
+    flowControl.data8[1] = 1;
+    flowControl.data8[2] = 10;
+    if (bus != 0) {
+        obdOnCanPacketRx(flowControl, 0);
+        obdServiceDtcResponse(bus, getTimeNowNt());
+        EXPECT_EQ(txCanBuffer.getCount(), 0u);
+    }
+
+    obdOnCanPacketRx(flowControl, bus);
+    obdServiceDtcResponse(bus, getTimeNowNt());
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    const auto second = txCanBuffer.get();
+    const uint8_t expectedSecond[] = {0x21, 0x01, 0x03, 0x01, 0x04, 0x01, 0x05, 0x01};
+    EXPECT_EQ(memcmp(second.data8, expectedSecond, sizeof(expectedSecond)), 0);
+
+    const auto sentAt = getTimeNowNt();
+    obdOnDtcFrameTransmitted(bus, second, true);
+    obdServiceDtcResponse(bus, sentAt + MS2NT(10));
+    EXPECT_EQ(txCanBuffer.getCount(), 0u);
+    obdOnCanPacketRx(flowControl, bus);
+    obdServiceDtcResponse(bus, sentAt + MS2NT(9));
+    EXPECT_EQ(txCanBuffer.getCount(), 0u);
+    obdServiceDtcResponse(bus, sentAt + MS2NT(11));
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    const auto third = txCanBuffer.get();
+    const uint8_t expectedThird[] = {0x22, 0x06, 0x01, 0x07, 0x01, 0x08, 0, 0};
+    EXPECT_EQ(memcmp(third.data8, expectedThird, sizeof(expectedThird)), 0);
+    obdOnDtcFrameTransmitted(bus, third, true);
+}
 
 TEST(CanObd2, obdSendPacket)
 {

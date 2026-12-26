@@ -103,6 +103,9 @@ tasks.register('obdCodeReaderSandbox', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.rusefi.binaryprotocol.test.ObdCodeReaderSandbox'
+    if (project.hasProperty('obdMode')) {
+        args "--${project.property('obdMode')}"
+    }
     if (System.getProperty('CAN_DEVICE_NAME') != null) {
         systemProperty 'CAN_DEVICE_NAME', System.getProperty('CAN_DEVICE_NAME')
     }

@@ -13,6 +13,7 @@
 #include "auto_generated_can_category.h"
 
 #include "can.h"
+#include "obd2.h"
 
 #include "fifo_buffer.h"
 #if EFI_SIMULATOR || EFI_UNIT_TEST
@@ -315,6 +316,9 @@ static void recordCanTransmitResult(size_t busIndex, CanCategory category, const
 	}
 	if (shouldRecord) {
 		recordCanTransmitResult(busIndex, item.category, item.frame, result);
+	}
+	if (item.category == CanCategory::OBD) {
+		obdOnDtcFrameTransmitted(busIndex, item.frame, result == MSG_OK);
 	}
 
 	chSysLock();

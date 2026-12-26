@@ -53,6 +53,7 @@ void CanWrite::ThreadTask() {
 		// one bus must never hold up another bus or the periodic broadcasts.
 		bool progressed = false;
 		for (size_t bus = 0; bus < EFI_CAN_BUS_COUNT; bus++) {
+			obdServiceDtcResponse(bus, getTimeNowNt());
 			progressed |= CanTxMessage::serviceOne(bus);
 		}
 		if (!progressed) {
