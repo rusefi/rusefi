@@ -1,6 +1,6 @@
 #include "global.h"
 #include "rusefi_enums.h"
-// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Mon Dec 21 09:20:16 UTC 2026
+// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Sat Dec 26 20:40:26 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -1292,6 +1292,8 @@ const char *getVvt_mode_e(vvt_mode_e value) {
 			return "VVT_TOYOTA_3_TOOTH";
 		case VVT_TOYOTA_4_1:
 			return "VVT_TOYOTA_4_1";
+		case VVT_VOLVO_B5244S:
+			return "VVT_VOLVO_B5244S";
 	}
 	return NULL;
 }

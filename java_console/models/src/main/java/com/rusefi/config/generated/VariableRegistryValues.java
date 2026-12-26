@@ -1758,8 +1758,9 @@ public class VariableRegistryValues {
 	public static final int trigger_type_e_TT_TOOTHED_WHEEL_60_2 = 8;
 	public static final int trigger_type_e_TT_TOYOTA_3_TOOTH_UZ = 91;
 	public static final int trigger_type_e_TT_TRI_TACH = 53;
-	public static final int trigger_type_e_TT_UNUSED = 104;
+	public static final int trigger_type_e_TT_UNUSED = 105;
 	public static final int trigger_type_e_TT_VIPER_V10_CRANK = 96;
+	public static final int trigger_type_e_TT_VOLVO_B5244S_CAM = 104;
 	public static final int trigger_type_e_TT_VVT_BARRA_3_PLUS_1 = 56;
 	public static final int trigger_type_e_TT_VVT_BOSCH_QUICK_START = 47;
 	public static final int trigger_type_e_TT_VVT_FORD_COYOTE = 4;
@@ -1906,7 +1907,7 @@ public class VariableRegistryValues {
 	public static final char TS_SAVE_STATUS_V1 = 'v';
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2026.12.26.subaru_eg33_f7.3447600701";
+	public static final String TS_SIGNATURE = "rusEFI master.2026.12.26.subaru_eg33_f7.4056015278";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
 	public static final int TS_TOTAL_OUTPUT_SIZE = 2256;
@@ -2011,6 +2012,7 @@ public class VariableRegistryValues {
 	public static final int vvt_mode_e_VVT_TOYOTA_3_TOOTH = 2;
 	public static final int vvt_mode_e_VVT_TOYOTA_3TOOTH_UZ = 27;
 	public static final int vvt_mode_e_VVT_TOYOTA_4_1 = 6;
+	public static final int vvt_mode_e_VVT_VOLVO_B5244S = 37;
 	public static final String VVT_OFFSET_1_1_NAME = "VVT offset bank 1 intake";
 	public static final String VVT_OUTPUTS_NAME = "VVT outputs and PID";
 	public static final int VVT_TABLE_RPM_SIZE = 8;
