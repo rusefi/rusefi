@@ -123,6 +123,8 @@ trigger_type_e getVvtTriggerType(vvt_mode_e vvtMode) {
 		return trigger_type_e::TT_CHRYSLER_PHASER_v8;
 	case VVT_CHRYSLER_PHASER_v6:
 		return trigger_type_e::TT_CHRYSLER_PHASER_v6;
+	case VVT_VOLVO_B5244S:
+		return trigger_type_e::TT_VOLVO_B5244S_CAM;
 	case VVT_TOYOTA_3TOOTH_UZ:
 		return trigger_type_e::TT_TOYOTA_3_TOOTH_UZ;
 	case VVT_NISSAN_MR:

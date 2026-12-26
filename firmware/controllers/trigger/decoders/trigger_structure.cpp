@@ -796,6 +796,9 @@ void TriggerWaveform::initializeTriggerWaveform(operation_mode_e triggerOperatio
 	case trigger_type_e::TT_CHRYSLER_PHASER_v6:
 		configureChryslerPhaserV6(this);
 		break;
+	case trigger_type_e::TT_VOLVO_B5244S_CAM:
+		configureVolvoB5244sCam(this);
+		break;
 	case trigger_type_e::TT_CHRYSLER_PHASER_v8:
 	  configureChryslerPhaserV8(this);
     break;

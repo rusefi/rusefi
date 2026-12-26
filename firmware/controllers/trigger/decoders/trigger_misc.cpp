@@ -10,6 +10,26 @@
 #include "trigger_misc.h"
 #include "trigger_universal.h"
 
+void configureVolvoB5244sCam(TriggerWaveform *s) {
+	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Both);
+
+	// Clockwise edge order in the cam-wheel drawing on issue #10585, in
+	// crank degrees. Zero is the end of the longest tooth, independent of TDC.
+	static constexpr angle_t edges[] = {126, 143, 239.4f, 287.2f, 353, 431.6f, 485.2f, 576.6f, 600, 720};
+	for (size_t i = 0; i < efi::size(edges); i += 2) {
+		s->addEvent720(edges[i], TriggerValue::RISE);
+		s->addEvent720(edges[i + 1], TriggerValue::FALL);
+	}
+
+	// The last four cam intervals are 26.8, 45.7, 11.7, and 60 degrees.
+	s->setTriggerSynchronizationGap3(0, 3.4f, 7.5f);
+	s->setTriggerSynchronizationGap3(1, 0.16f, 0.38f);
+	s->setTriggerSynchronizationGap3(2, 1.25f, 2.3f);
+	// A reverse sequence can match all three above. Its fifth ratio is
+	// 32.9/39.3 rather than the forward 39.3/32.9.
+	s->setTriggerSynchronizationGap3(4, 1.0f, 1.55f);
+}
+
 // TT_FIAT_IAW_P8
 void configureFiatIAQ_P8(TriggerWaveform * s) {
 	s->initialize(FOUR_STROKE_CAM_SENSOR, SyncEdge::Rise);

@@ -149,6 +149,7 @@ typedef enum  __attribute__ ((__packed__)) {
 
   VVT_NISSAN_VK56DE = 35,
   VVT_CHRYSLER_PHASER_v6 = 36,
+  VVT_VOLVO_B5244S = 37,
 
 } vvt_mode_e;
 
