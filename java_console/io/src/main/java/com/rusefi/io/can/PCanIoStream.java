@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import static com.devexperts.logging.Logging.getLogging;
@@ -36,6 +37,9 @@ public class PCanIoStream extends AbstractIoStream {
     private final Supplier<Executor> readerExecutorFactory;
     private final Sleeper sleeper;
     private volatile DataListener inputListener;
+    // The ECU waits up to 1 s for block CTS after pacing the rest of the block.
+    private static final int CTS_RECOVERY_MS = 1100;
+    private long retryAfterNanos;
 
     private final RateCounter totalCounter = new RateCounter();
     private final RateCounter isoTpCounter = new RateCounter();
@@ -72,6 +76,10 @@ public class PCanIoStream extends AbstractIoStream {
             // Orphan tails can arrive before a valid reply. Only fail an active transfer.
             if (response.size() != 0) {
                 response.reset();
+                int pacingMs = remainingBlockFrames() * Byte.toUnsignedInt(flowControl[2]);
+                synchronized (PCanIoStream.this) {
+                    retryAfterNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CTS_RECOVERY_MS + pacingMs);
+                }
                 dataBuffer.failPendingResponse();
                 statusListener.logLine(can.describe() + " discarded ISO-TP response: " + message);
             }
@@ -152,11 +160,30 @@ public class PCanIoStream extends AbstractIoStream {
     @Override
     public void write(byte[] bytes) throws IOException {
         try {
+            awaitRecovery();
             isoTpConnector.write(bytes);
         } catch (IOException | RuntimeException e) {
             close();
             throw e;
         }
+    }
+
+    private synchronized void awaitRecovery() throws IOException {
+        if (retryAfterNanos == 0) {
+            return;
+        }
+        try {
+            long remaining;
+            while (!isClosed() && (remaining = retryAfterNanos - System.nanoTime()) > 0) {
+                TimeUnit.NANOSECONDS.timedWait(this, remaining);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted during ISO-TP recovery", e);
+        }
+        // The reader can still receive the tail of a multi-message reply during the wait.
+        dataBuffer.dropPending();
+        retryAfterNanos = 0;
     }
 
     private void startReader() {
@@ -286,6 +313,7 @@ public class PCanIoStream extends AbstractIoStream {
         } finally {
             // This also makes close idempotent if a close listener throws.
             super.close();
+            notifyAll();
         }
     }
 

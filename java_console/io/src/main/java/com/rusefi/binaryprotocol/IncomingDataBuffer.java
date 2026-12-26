@@ -39,7 +39,9 @@ public class IncomingDataBuffer {
     private final CircularByteBuffer cbb = new CircularByteBuffer(BUFFER_SIZE);
     private final AbstractIoStream.StreamStats streamStats;
     private boolean closed;
-    private boolean responseFailed;
+    // A TS reply can span several ISO-TP messages. Only bytes before the first
+    // gap can belong to a complete reply. dropPending starts the next request.
+    private int bytesAfterFailure = -1;
 
     public IncomingDataBuffer(String loggingPrefix, AbstractIoStream.StreamStats streamStats) {
         this.loggingPrefix = loggingPrefix;
@@ -108,7 +110,9 @@ public class IncomingDataBuffer {
                 log.error("buffer overflow not expected");
                 throw new IllegalStateException("buffer overflow not expected");
             }
-            responseFailed = false;
+            if (bytesAfterFailure >= 0) {
+                bytesAfterFailure += freshData.length;
+            }
             cbb.put(freshData);
             cbb.notifyAll();
         }
@@ -119,8 +123,8 @@ public class IncomingDataBuffer {
     /** Fail one request without closing the transport or discarding completed replies. */
     public void failPendingResponse() {
         synchronized (cbb) {
-            if (cbb.length() == 0) {
-                responseFailed = true;
+            if (bytesAfterFailure < 0) {
+                bytesAfterFailure = 0;
                 cbb.notifyAll();
             }
         }
@@ -149,9 +153,8 @@ public class IncomingDataBuffer {
     public boolean waitForBytes(int timeoutMs, String loggingMessage, long startTimestamp, int count) {
         //log.info(loggingMessage + ": waiting for " + count + " byte(s)");
         synchronized (cbb) {
-            while (cbb.length() < count) {
-                if (closed || responseFailed) {
-                    responseFailed = false;
+            while (cbb.length() - Math.max(0, bytesAfterFailure) < count) {
+                if (closed || bytesAfterFailure >= 0) {
                     return true;
                 }
                 int timeout = (int) (startTimestamp + timeoutMs - System.currentTimeMillis());
@@ -178,10 +181,14 @@ public class IncomingDataBuffer {
     }
 
     public int dropPending() {
-        // todo: when exactly do we need this logic?
+        // Clear leftover bytes and any previous failure before sending the next request.
         synchronized (cbb) {
-            responseFailed = false;
             int pending = cbb.length();
+            if (bytesAfterFailure >= 0) {
+                bytesAfterFailure = -1;
+                cbb.clear();
+                return pending;
+            }
             if (pending > 0) {
                 log.error("dropPending: Unexpected pending data: " + pending + " byte(s)");
                 byte[] bytes = new byte[pending];

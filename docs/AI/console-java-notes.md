@@ -581,6 +581,14 @@ reading the image again. A missing PCAN image chunk still closes the transport
 to discard a partial ISO-TP response before reconnecting. See
 `BinaryProtocolConnectionStatusTest` for both busy recovery and disconnect cases.
 
+A TunerStudio reply can span several ISO-TP messages. A sequence gap may leave
+part of the body buffered after the reader consumes the header. Keep the first
+gap as a boundary until the next request so late bytes cannot complete the
+damaged reply. The ECU can finish pacing the block and then wait 1 s for CTS,
+longer than the tuner's 200 ms outbound CTS timeout. `PCanIoStream` delays the
+next write while the reader drains frames. A missing scatter reply ends the
+poll. Explicit busy and unsupported replies still allow range reads.
+
 `LuaService.applyLuaScript` already runs on the communication executor. After a
 successful burn it calls `BinaryProtocol.executeTextCommandOnLinkThread` inline
 to acknowledge `luareset`; it must not queue a command and wait for the same
