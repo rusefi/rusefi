@@ -11,10 +11,14 @@ import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.util.HexBinary;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.can.NativeCanPorts;
+import com.rusefi.io.can.slcan.SlcanPortScanner;
 import com.rusefi.io.serial.StreamConnector;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,6 +32,16 @@ public class SandboxCommon {
     private static final Logging log = getLogging(SandboxCommon.class);
     static {
         log.configureDebugEnabled(false);
+    }
+
+    static List<String> findCanAdapters() {
+        List<String> candidates = new ArrayList<>(NativeCanPorts.listPorts());
+        for (SlcanPortScanner.Result result : SlcanPortScanner.scanOnce(SlcanPortScanner.Probes.REAL)) {
+            if (result.type == SlcanPortScanner.Type.SLCAN) {
+                candidates.add(LinkManager.SLCAN_PREFIX + result.port);
+            }
+        }
+        return candidates;
     }
 
     static ConfigurationImage readImage(IoStream tsStream, LinkManager linkManager) throws InterruptedException {

@@ -12,14 +12,11 @@ import com.rusefi.core.SignatureHelper;
 import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.io.IoStream;
 import com.rusefi.io.LinkManager;
-import com.rusefi.io.can.NativeCanPorts;
-import com.rusefi.io.can.slcan.SlcanPortScanner;
 import com.rusefi.io.tcp.CanTcpProxy;
 import com.rusefi.io.tcp.TcpConnector;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -102,12 +99,7 @@ public class CanBusToTcpSandbox {
 
     /** @return the first transport on which a rusEFI ECU answers HELLO, or null */
     private static Connection scanOnce() {
-        List<String> candidates = new ArrayList<>(NativeCanPorts.listPorts());
-        for (SlcanPortScanner.Result result : SlcanPortScanner.scanOnce(SlcanPortScanner.Probes.REAL)) {
-            if (result.type == SlcanPortScanner.Type.SLCAN) {
-                candidates.add(LinkManager.SLCAN_PREFIX + result.port);
-            }
-        }
+        List<String> candidates = SandboxCommon.findCanAdapters();
         if (candidates.isEmpty()) {
             status("No CAN adapter found");
             return null;
