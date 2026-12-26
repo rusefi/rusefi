@@ -7038,3 +7038,36 @@ event 20 0 1 501.000000 0.269231
 event 21 0 0 501.000000 nan
 event 22 0 1 600.000000 4.714286
 event 23 0 0 600.000000 nan
+TRIGGERTYPE 104 10 TT_VOLVO_B5244S_CAM 0.00
+knownOperationMode=true
+operationMode=FOUR_STROKE_CAM_SENSOR
+crankBased=false
+hasSecondChannel=false
+isSecondWheelCam=false
+cycleDuration=720
+gapsCount=5
+syncEdge=Both
+isSynchronizationNeeded=true
+useOnlyPrimaryForSync=false
+shapeWithoutTdc=false
+gapFrom.0=3.400000
+gapTo.0=7.500000
+gapFrom.1=0.160000
+gapTo.1=0.380000
+gapFrom.2=1.250000
+gapTo.2=2.300000
+gapFrom.3=nan
+gapTo.3=100000.000000
+gapFrom.4=1.000000
+gapTo.4=1.550000
+# end of meta section
+event 0 0 0 0.000000 5.128205
+event 1 0 1 126.000000 1.050000
+event 2 0 0 143.000000 0.134921
+event 3 0 1 239.399994 5.670588
+event 4 0 0 287.200012 0.495851
+event 5 0 1 353.000000 1.376569
+event 6 0 0 431.600006 1.194529
+event 7 0 1 485.200012 0.681934
+event 8 0 0 576.599976 1.705224
+event 9 0 1 600.000000 0.256018
