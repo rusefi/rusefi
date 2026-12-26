@@ -64,6 +64,24 @@ TEST(BenchTest, tsButtonsRouteToOutputs) {
 	EXPECT_EQ(&enginePins.boostPin, dispatch(BENCH_BOOST_VALVE).pin);
 }
 
+// #5191: trailing (rotary/twin plug) coils have no bench test of their own
+TEST(BenchTest, trailingSparkButtons) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cylindersCount = 2;
+	engineConfiguration->enableTrailingSparks = true;
+
+	// the regular spark test only reaches the primary coils
+	executeTSCommand(TS_IGNITION_CATEGORY, 1);
+	EXPECT_EQ(&enginePins.coils[0], takePendingBenchRequestForUnitTest().pin);
+	executeTSCommand(TS_IGNITION_CATEGORY, 2);
+	EXPECT_EQ(&enginePins.coils[1], takePendingBenchRequestForUnitTest().pin);
+
+	// 40 is the first unused subsystem
+	executeTSCommand(40, 1);
+	EXPECT_EQ(nullptr, takePendingBenchRequestForUnitTest().pin);
+	EXPECT_TRUE(engine->engineState.warnings.isWarningNow(ObdCode::CUSTOM_ERR_BENCH_PARAM));
+}
+
 TEST(BenchTest, idleValveButtonRunsIdleControllerForThreeSeconds) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	ASSERT_EQ(0, engine->timeToStopIdleTest);
