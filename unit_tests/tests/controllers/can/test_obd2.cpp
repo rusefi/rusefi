@@ -29,7 +29,17 @@ TEST(CanObd2, StoredHistoryRespondsOnCan)
     const uint8_t expected[] = {4, 0x43, 1, 0x03, 0x35, 0, 0, 0};
     EXPECT_EQ(memcmp(frame.data8, expected, sizeof(expected)), 0);
 
-    history.clear();
+    history.markSaved(history.snapshot());
+    auto clear = dtcRequest(OBD_CLEAR_DIAGNOSTIC_TROUBLE_CODES);
+    clear.SID = OBD_PHYSICAL_REQUEST;
+    obdOnCanPacketRx(clear, 0);
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    frame = txCanBuffer.get();
+    const uint8_t clearResponse[] = {1, 0x44, 0, 0, 0, 0, 0, 0};
+    EXPECT_EQ(CAN_SID(frame), OBD_TEST_RESPONSE);
+    EXPECT_EQ(memcmp(frame.data8, clearResponse, sizeof(clearResponse)), 0);
+    EXPECT_TRUE(history.snapshot().pending);
+
     obdOnCanPacketRx(request, 0);
     ASSERT_EQ(txCanBuffer.getCount(), 1u);
     frame = txCanBuffer.get();
@@ -43,7 +53,9 @@ TEST(CanObd2, PendingCodesUseActiveWarnings)
     EngineTestHelper eth(engine_type_e::TEST_ENGINE);
     auto& warnings = engine->engineState.warnings;
     warnings.addWarningCode(ObdCode::OBD_Random_Misfire);
-    warnings.pastCodes.clear();
+    obdOnCanPacketRx(dtcRequest(OBD_CLEAR_DIAGNOSTIC_TROUBLE_CODES), 0);
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    EXPECT_EQ(txCanBuffer.get().data8[1], 0x44);
     auto request = dtcRequest(OBD_PENDING_DIAGNOSTIC_TROUBLE_CODES);
     request.SID = OBD_PHYSICAL_REQUEST;
 
@@ -60,6 +72,25 @@ TEST(CanObd2, PendingCodesUseActiveWarnings)
     const auto frame = txCanBuffer.get();
     const uint8_t expected[] = {4, 0x47, 1, 0x03, 0x00, 0, 0, 0};
     EXPECT_EQ(memcmp(frame.data8, expected, sizeof(expected)), 0);
+}
+
+TEST(CanObd2, ClearHistoryRequiresStoppedEngine)
+{
+    EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+    auto& history = engine->engineState.warnings.pastCodes;
+    history.add(ObdCode::OBD_Random_Misfire, 0);
+    history.markSaved(history.snapshot());
+    engine->rpmCalculator.setRpmValue(1500);
+
+    obdOnCanPacketRx(dtcRequest(OBD_CLEAR_DIAGNOSTIC_TROUBLE_CODES), 0);
+
+    ASSERT_EQ(txCanBuffer.getCount(), 1u);
+    const auto frame = txCanBuffer.get();
+    const uint8_t expected[] = {3, 0x7f, 0x04, 0x22, 0, 0, 0, 0};
+    EXPECT_EQ(CAN_SID(frame), OBD_TEST_RESPONSE);
+    EXPECT_EQ(memcmp(frame.data8, expected, sizeof(expected)), 0);
+    EXPECT_TRUE(history.contains(ObdCode::OBD_Random_Misfire));
+    EXPECT_FALSE(history.snapshot().pending);
 }
 
 TEST(CanObd2, StoredHistoryWaitsForFlowControlOnTheRequestBus)

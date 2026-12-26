@@ -178,3 +178,25 @@ TEST(PastCodes, ActiveWarningClearAndCapacityDoNotLoseHistory) {
 	EXPECT_EQ(before.count, after.count);
 	EXPECT_EQ(before.revision, after.revision);
 }
+
+TEST(PastCodes, ActiveWarningRefreshAfterEvictionAndClear) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& warnings = engine->engineState.warnings;
+	for (unsigned i = 1; i <= PastCodeHistory::Capacity + 1; i++) {
+		warnings.addWarningCode(code(i));
+	}
+
+	warnings.addWarningCode(code(1));
+	EXPECT_FALSE(warnings.pastCodes.contains(code(1)));
+
+	warnings.pastCodes.clear();
+	warnings.addWarningCode(code(2));
+	EXPECT_EQ(0u, warnings.pastCodes.snapshot().count);
+
+	warnings.addWarningCode(code(1), nullptr, true);
+	EXPECT_TRUE(warnings.pastCodes.contains(code(1)));
+
+	warnings.removeErrorCode(code(2));
+	warnings.addWarningCode(code(2));
+	EXPECT_TRUE(warnings.pastCodes.contains(code(2)));
+}

@@ -1008,7 +1008,7 @@ void initBenchTest() {
 			efiPrintf("dtc %d rejected", request);
 			return;
 		}
-		addError(static_cast<ObdCode>(code));
+		engine->engineState.warnings.addWarningCode(static_cast<ObdCode>(code), nullptr, true);
 		efiPrintf("dtc %d ok", request);
 	});
 #endif

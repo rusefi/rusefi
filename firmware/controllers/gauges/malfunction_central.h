@@ -50,7 +50,7 @@ using ObdCodeFilter = bool (*)(ObdCode);
 class WarningCodeState {
 public:
 	WarningCodeState();
-	void addWarningCode(ObdCode code, const char *text = nullptr);
+	void addWarningCode(ObdCode code, const char *text = nullptr, bool forceHistory = false);
 	void removeErrorCode(ObdCode code);
 	void getCodes(error_codes_set_s *copy, ObdCodeFilter filter);
 	bool hasCodes(ObdCodeFilter filter);

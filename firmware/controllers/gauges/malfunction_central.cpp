@@ -24,13 +24,15 @@ void WarningCodeState::clear() {
 	recentWarnings.clear();
 }
 
-void WarningCodeState::addWarningCode(ObdCode code, const char *text) {
+void WarningCodeState::addWarningCode(ObdCode code, const char *text, bool forceHistory) {
 	if (code == ObdCode::None) {
 		return;
 	}
 
 #if EFI_FILE_LOGGING || EFI_UNIT_TEST
-	if (!pastCodes.contains(code)) {
+	// A refresh of an active warning must not refill cleared history or
+	// evict other codes after this warning's history entry has aged out.
+	if (!pastCodes.contains(code) && (forceHistory || !isWarningNow(code))) {
 		uint32_t timestamp = 0;
 #if EFI_PROD_CODE && EFI_RTC
 		// Use the same validity policy as SD log filenames.
@@ -41,6 +43,8 @@ void WarningCodeState::addWarningCode(ObdCode code, const char *text) {
 #endif
 		pastCodes.add(code, timestamp);
 	}
+#else
+	(void)forceHistory;
 #endif
 
 	// Set last code

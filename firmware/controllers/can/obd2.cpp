@@ -379,6 +379,24 @@ void obdOnCanPacketRx(const CANRxFrame& rx, size_t busIndex) {
 	} else if (rx.data8[0] == 1 && (rx.data8[1] == OBD_STORED_DIAGNOSTIC_TROUBLE_CODES
 		|| rx.data8[1] == OBD_PENDING_DIAGNOSTIC_TROUBLE_CODES)) {
 		handleDtcRequest(rx.data8[1], busIndex);
+#if EFI_FILE_LOGGING || EFI_UNIT_TEST
+	} else if (rx.data8[0] == 1 && rx.data8[1] == OBD_CLEAR_DIAGNOSTIC_TROUBLE_CODES) {
+		uint8_t response[8]{};
+		if (engine->rpmCalculator.isStopped()) {
+			engine->engineState.warnings.pastCodes.clear();
+			response[0] = 1;
+			response[1] = 0x40 + OBD_CLEAR_DIAGNOSTIC_TROUBLE_CODES;
+		} else {
+			response[0] = 3;
+			response[1] = 0x7f;
+			response[2] = OBD_CLEAR_DIAGNOSTIC_TROUBLE_CODES;
+			response[3] = 0x22; // Conditions not correct.
+		}
+
+		CanTxMessage tx(CanCategory::OBD, OBD_TEST_RESPONSE, sizeof(response), busIndex);
+		tx.setArray(response);
+		tx.submit();
+#endif
 	}
 }
 #endif /* HAS_CAN_FRAME */
