@@ -230,7 +230,7 @@ void onHalfCyclePhaseCorrection() {
 		if (event.inFlight && event.sparkEvent.action) {
 			event.sparkEvent.setAngle(wrapAngleMethod(event.sparkEvent.getAngle() + 360, "phaseShiftSpark"));
 		}
-		if (!std::isnan(event.rearmAngle)) {
+		if (event.rearmAngle != IgnitionEvent::NoRearm) {
 			event.rearmAngle = wrapAngleMethod(event.rearmAngle + 360, "phaseShiftRearm");
 		}
 	}

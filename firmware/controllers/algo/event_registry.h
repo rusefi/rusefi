@@ -79,7 +79,8 @@ public:
 	bool inFlight = false;
 	// After dispatch, wait for the opposite part of the cycle before accepting
 	// another dwell start. A timing change can otherwise repeat the same spark.
-	angle_t rearmAngle = NAN;
+	static constexpr angle_t NoRearm = -1;
+	angle_t rearmAngle = NoRearm;
 	angle_t firingOffset = 0;
 
 	/**

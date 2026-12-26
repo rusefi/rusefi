@@ -548,7 +548,7 @@ void initializeIgnitionActions() {
 		auto& event = list->elements[cylinderIndex];
 		if (!event.inFlight) {
 			event.cylinderIndex = cylinderIndex;
-			event.rearmAngle = NAN;
+			event.rearmAngle = IgnitionEvent::NoRearm;
 			prepareCylinderIgnitionSchedule(dwellAngle, sparkDwell, &event);
 		}
 	}
@@ -641,11 +641,11 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 			IgnitionEvent *event = &engine->ignitionEvents.elements[i];
 
 			const angle_t rearm = event->rearmAngle;
-			if (!std::isnan(rearm)) {
+			if (rearm != IgnitionEvent::NoRearm) {
 				if (!isPhaseInRange(rearm, currentPhase, nextPhase)) {
 					continue;
 				}
-				event->rearmAngle = NAN;
+				event->rearmAngle = IgnitionEvent::NoRearm;
 			}
 			if (event->inFlight) {
 				continue;
@@ -670,7 +670,7 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 
 			// Only consider starts after the rearm point, even when a sparse
 			// trigger spans half a cycle in one interval.
-			const angle_t first = std::isnan(rearm) ? currentPhase : rearm;
+			const angle_t first = rearm == IgnitionEvent::NoRearm ? currentPhase : rearm;
 			const bool allowLate = refresh && dwellAngle != previousStart && first == currentPhase;
 			if (!dwellDue(dwellAngle, sparkAngle, first, nextPhase, allowLate, previousStart)) {
 				if (!enableOddCylinderWastedSpark) {
@@ -691,7 +691,7 @@ void onTriggerEventSparkLogic(float rpm, efitick_t edgeTimestamp, float currentP
 			const angle_t period = enableOddCylinderWastedSpark ? 360 : engine->engineState.engineCycle;
 			const angle_t opposite = wrapAngleMethod(dwellAngle + period * 0.5f, "rearmOpposite");
 			const bool rearmed = currentPhase == nextPhase || isPhaseInRange(opposite, dwellAngle, nextPhase);
-			event->rearmAngle = rearmed ? NAN : opposite;
+			event->rearmAngle = rearmed ? IgnitionEvent::NoRearm : opposite;
 
 			if (i == 0 && engineConfiguration->artificialTestMisfire && (getRevolutionCounter() % ((int)engineConfiguration->scriptSetting[5]) == 0)) {
 				// artificial misfire on cylinder #1 for testing purposes
