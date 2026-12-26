@@ -1802,15 +1802,17 @@ public class BinaryProtocol {
         return scatterSupported;
     }
 
-    private boolean readScatter(OutputChannelPollPlan plan, byte[] buffer, BitSet valid) {
+    private enum ScatterResult { PACKED, USE_RANGES, TRANSPORT_FAILURE }
+
+    private ScatterResult readScatter(OutputChannelPollPlan plan, byte[] buffer, BitSet valid) {
         List<OutputChannelPollPlan.Range> entries = plan.getScatterEntries();
         if (entries.isEmpty() || linkManager.isRemoteSupportOperator()
                 || currentTimeMillis.getAsLong() < scatterRetryAfterMillis) {
-            return false;
+            return ScatterResult.USE_RANGES;
         }
         int size = entries.stream().mapToInt(OutputChannelPollPlan.Range::getSize).sum();
         if (size > getBlockingFactor() || !hasFreshScatter()) {
-            return false;
+            return ScatterResult.USE_RANGES;
         }
         try {
             if (!entries.equals(installedScatterEntries)) {
@@ -1838,23 +1840,28 @@ public class BinaryProtocol {
                 valid.set(offset, offset + entry.getSize());
                 source += entry.getSize();
             }
-            return true;
+            return ScatterResult.PACKED;
         } catch (OwnerMutationGate.MutationBlockedException blocked) {
             // An owner lease can start while the poll is queued. Range reads remain available.
-            return false;
+            return ScatterResult.USE_RANGES;
         }
     }
 
-    private boolean scatterFailed(byte[] response) {
+    private ScatterResult scatterFailed(byte[] response) {
+        // A missing reply says nothing about scatter support. End this poll and
+        // retry the same layout next time. An unacknowledged table stays uninstalled.
+        if (response == null || stream.isClosed()) {
+            return ScatterResult.TRANSPORT_FAILURE;
+        }
         installedScatterEntries = null;
-        if (response != null && response.length == 1
+        if (response.length == 1
                 && Byte.toUnsignedInt(response[0]) == Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND) {
             scatterSupported = false;
             log.warn("ECU rejected scatter command, using output range reads for this connection");
         }
-        // Flash-busy GPEC2A serves O reads in RAM and rejects scatter until normal service resumes.
+        // During a flash write the ECU may serve range reads from RAM while rejecting scatter.
         scatterRetryAfterMillis = currentTimeMillis.getAsLong() + 1000;
-        return false;
+        return ScatterResult.USE_RANGES;
     }
 
     boolean requestOutputChannels(OutputChannelDemand demand) {
@@ -1884,7 +1891,12 @@ public class BinaryProtocol {
         reassemblyBuffer[0] = Integration.TS_RESPONSE_OK;
         BitSet validBytes = new BitSet(ochBlockSize);
 
-        boolean readPacked = batch == null && !saveClient().isWaiting() && readScatter(plan, reassemblyBuffer, validBytes);
+        ScatterResult scatter = batch == null && !saveClient().isWaiting()
+            ? readScatter(plan, reassemblyBuffer, validBytes) : ScatterResult.USE_RANGES;
+        if (scatter == ScatterResult.TRANSPORT_FAILURE) {
+            return false;
+        }
+        boolean readPacked = scatter == ScatterResult.PACKED;
         if (readPacked) {
             markOutputPollPacked();
         }

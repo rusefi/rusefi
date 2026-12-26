@@ -171,6 +171,14 @@ public abstract class IsoTpCanDecoder {
         return 0;
     }
 
+    /** Upper bound on consecutive frames still in flight when a sequence gap is detected. */
+    protected int remainingBlockFrames() {
+        int capacity = 7 - isoHeaderByteIndex;
+        int frames = (waitingForNumBytes + capacity - 1) / capacity;
+        int block = flowControlBlockSize();
+        return block == 0 ? frames : Math.min(frames, block - framesInBlock);
+    }
+
     protected void onTpBlockBoundary() {
         onTpFirstFrame();
     }

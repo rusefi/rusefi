@@ -1258,6 +1258,31 @@ public class BinaryProtocolTest {
     }
 
     @Test
+    public void lostScatterReplyDoesNotTriggerAnImmediateRangeRead() {
+        // A missing reply leaves the ECU's scatter capability unchanged.
+        try (ScatterHarness harness = new ScatterHarness(mock(PCanIoStream.class), "live", false)) {
+            doReturn(null, new byte[]{0, 42}).when(harness.protocol)
+                .executeCommand(eq(Integration.TS_GET_SCATTERED_GET_COMMAND), anyString());
+            assertFalse(harness.poll());
+            assertTrue(harness.poll());
+            assertEquals(0, harness.rangeReads);
+            assertEquals(1, harness.tableWrites);
+        }
+    }
+
+    @Test
+    public void lostScatterTableAckRetriesInstallationOnNextPoll() {
+        try (ScatterHarness harness = new ScatterHarness(mock(PCanIoStream.class), "live", false)) {
+            doReturn(null, new byte[]{0}).when(harness.protocol)
+                .executeCommand(eq(Integration.TS_CHUNK_WRITE_COMMAND), any(byte[].class), anyString());
+            assertFalse(harness.poll());
+            assertTrue(harness.poll());
+            assertEquals(0, harness.rangeReads);
+            assertEquals(1, harness.scatterReads);
+        }
+    }
+
+    @Test
     public void freshScatterBit31UsesIniByteOrder() {
         EnumIniField freshScatter = new EnumIniField("supportsFreshScatter", 0, FieldType.INT,
             new EnumIniField.EnumKeyValueMap(Collections.emptyMap()), 31, 0);
@@ -1399,6 +1424,7 @@ public class BinaryProtocolTest {
         private final List<byte[]> capabilityReplies = new ArrayList<>();
         private int tableWrites;
         private int scatterReads;
+        private int rangeReads;
         private int capabilityReadCount;
 
         private ScatterHarness(IoStream stream, String iniSignature, boolean forceScatterGuard) {
@@ -1456,6 +1482,7 @@ public class BinaryProtocolTest {
                         ? new byte[]{0, (byte) 0x80, 0, 0, 0}
                         : capabilityReplies.remove(0);
                 }
+                rangeReads++;
                 byte[] response = new byte[size + 1];
                 response[0] = 0;
                 java.util.Arrays.fill(response, 1, response.length, (byte) 42);

@@ -1,6 +1,7 @@
 package com.rusefi.io.can;
 
 import com.rusefi.binaryprotocol.IncomingDataBuffer;
+import com.rusefi.binaryprotocol.IoHelper;
 import com.rusefi.config.generated.VariableRegistryValues;
 import com.rusefi.ui.StatusConsumer;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
@@ -309,12 +311,53 @@ class PCanIoStreamTest {
     }
 
     @Test
+    void laterChunkSequenceGapFailsTheWholePacket() throws Exception {
+        // The first ISO-TP message has already delivered the TS header and part of the body.
+        ConcurrentRawCanPort port = new ConcurrentRawCanPort();
+        CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+        CountDownLatch failed = new CountDownLatch(1);
+        try (PCanIoStream stream = new PCanIoStream(port, message -> failed.countDown(),
+                Executors::newSingleThreadExecutor, Thread::sleep)) {
+            IncomingDataBuffer buffer = stream.getDataBuffer();
+            byte[] packet = IoHelper.makeCrc32Packet(new byte[222]);
+            buffer.addData(Arrays.copyOf(packet, 76));
+            FutureTask<byte[]> read = new FutureTask<>(() -> buffer.getPacket(30_000, "text"));
+            new Thread(read).start();
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 76, 1, 2, 3, 4, 5, 6})));
+            port.incoming.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x22, 7, 8})));
+            assertTrue(failed.await(2, TimeUnit.SECONDS));
+            buffer.addData(Arrays.copyOfRange(packet, 152, 228));
+            assertNull(read.get(500, TimeUnit.MILLISECONDS));
+            assertEquals(150, buffer.getPendingCount());
+            assertFalse(stream.isClosed());
+        }
+    }
+
+    @Test
+    void gapSeparatesCompletedReplyFromLateBytesUntilRetry() throws Exception {
+        try (PCanIoStream stream = newStream(new EmptyRawCanPort())) {
+            IncomingDataBuffer buffer = stream.getDataBuffer();
+            byte[] payload = {0, 42};
+            byte[] packet = IoHelper.makeCrc32Packet(payload);
+            buffer.addData(packet);
+            buffer.failPendingResponse();
+            buffer.addData(packet);
+            assertArrayEquals(payload, buffer.getPacket(100, "complete"));
+            assertNull(buffer.getPacket(100, "late"));
+            buffer.dropPending();
+            buffer.addData(packet);
+            assertArrayEquals(payload, buffer.getPacket(100, "retry"));
+        }
+    }
+
+    @Test
     void sequenceErrorWakesPendingRequestWithoutClosingStream() throws Exception {
         ScriptedRawCanPort port = new ScriptedRawCanPort();
         CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
         port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 76, 1, 2, 3, 4, 5, 6})));
         port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x22, 7, 8})));
         CountDownLatch failed = new CountDownLatch(1);
+        long start = System.nanoTime();
         try (PCanIoStream stream = new PCanIoStream(port, message -> failed.countDown(),
                 Executors::newSingleThreadExecutor, Thread::sleep)) {
             FutureTask<byte[]> read = new FutureTask<>(() -> stream.getDataBuffer().getPacket(30_000, "CAN"));
@@ -322,6 +365,34 @@ class PCanIoStreamTest {
             assertTrue(failed.await(2, TimeUnit.SECONDS));
             assertNull(read.get(2, TimeUnit.SECONDS));
             assertFalse(stream.isClosed());
+            // The ECU can still be waiting for block CTS when the next command is queued.
+            stream.write(new byte[]{1});
+            assertTrue(System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(1));
+        }
+    }
+
+    @Test
+    void recoveryAccountsForPacedFramesAfterGap() throws Exception {
+        // At STmin=100 ms, CF2 through CF8 can take another 700 ms before the CTS wait.
+        String block = "isotp_flow_control_block_size";
+        String pacing = "isotp_flow_control_separation_time_ms";
+        String oldBlock = System.setProperty(block, "8");
+        String oldPacing = System.setProperty(pacing, "100");
+        try {
+            ScriptedRawCanPort port = new ScriptedRawCanPort();
+            CanAddress ecu = new CanAddress(VariableRegistryValues.CAN_ECU_SERIAL_TX_ID, false);
+            port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x10, 76, 1, 2, 3, 4, 5, 6})));
+            port.frames.add(Optional.of(new ClassicCanFrame(ecu, new byte[]{0x22, 7, 8})));
+            long start = System.nanoTime();
+            try (PCanIoStream stream = new PCanIoStream(port, StatusConsumer.VOID,
+                    Executors::newSingleThreadExecutor, Thread::sleep)) {
+                assertNull(stream.getDataBuffer().getPacket(2000, "paced"));
+                stream.write(new byte[]{1});
+                assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(1700));
+            }
+        } finally {
+            if (oldBlock == null) System.clearProperty(block); else System.setProperty(block, oldBlock);
+            if (oldPacing == null) System.clearProperty(pacing); else System.setProperty(pacing, oldPacing);
         }
     }
 
