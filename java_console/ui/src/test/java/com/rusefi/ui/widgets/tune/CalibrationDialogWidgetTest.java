@@ -1301,6 +1301,41 @@ public class CalibrationDialogWidgetTest {
     }
 
     @Test
+    public void boostHelpCardShowsRawPressureUnitsExpression() throws Throwable {
+        String units = "{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}";
+        String text = "[Constants]\npage = 1\n"
+            + "useMetricOnInterface = bits, U08, 0, [1:1], \"Imperial\", \"Metric\"\n"
+            + "minimumBoostClosedLoopMap = scalar, U16, 2, " + units + ", 1, 0, 0, 650, 0\n"
+            + "[PcVariables]\npressureUnitsLabels = bits, U08, [0:2], \"psi\", \"kPa\"\n"
+            + "[SettingContextHelp]\nminimumBoostClosedLoopMap = \"Minimum MAP before closed loop boost is enabled. "
+            + "Use to prevent misbehavior upon entering boost.\"\n; SettingContextHelpEnd\n"
+            + "[UserDefined]\ndialog = boostPidDialog, \"Boost control PID\"\n"
+            + "field = \"Enable closed loop above\", minimumBoostClosedLoopMap\n";
+        IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))),
+            "issue10931.ini", mock(IniFileMetaInfo.class));
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(4);
+        image.getContent()[0] = 2; // Metric
+        assertEquals("kPa", CurveWidget.resolveUnits(units, ini, image));
+
+        SwingUtilities.invokeAndWait(() -> {
+            CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
+            try {
+                widget.update(ini.getDialogs().get("boostPidDialog"), ini, image);
+                JComponent row = SettingHelpCard.findRow(findComponentByName(widget.getContentPane(), "settingHelpName"));
+                assertNotNull(row);
+                SettingHelpCard.Help help = (SettingHelpCard.Help) row.getClientProperty(SettingHelpCard.KEY);
+                JComponent card = SettingHelpCard.createCard(help, true, () -> { });
+                JLabel label = (JLabel) findComponentByName(card, "settingHelpUnits");
+                // #10931: the help card displays the expression even though it resolves to kPa.
+                assertEquals(units, label.getText());
+            } finally {
+                widget.destroy();
+            }
+        });
+    }
+
+    @Test
     public void testSettingHelpIsShownBesideField() {
         IniFileModel iniFileModel = mock(IniFileModel.class);
         when(iniFileModel.getCurves()).thenReturn(Collections.emptyMap());
