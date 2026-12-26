@@ -34,11 +34,20 @@ public final class TrackedSaveClient {
         public final long bootId, requestId;
         public final boolean refreshRequired;
 
-        private Status(byte[] response) {
-            if (response == null || response.length != 33 || response[0] != Integration.TS_RESPONSE_OK
-                    || response[1] != 1 || response[2] < 0 || response[2] > CANCELLED
-                    || response[3] < 0 || response[3] > 13 || (response[4] & ~1) != 0) {
-                throw new UnconfirmedSaveException("Invalid save-status response; save completion unconfirmed.");
+        private Status(byte[] response, String phase, String outcome) {
+            if (response.length > 0 && response[0] != Integration.TS_RESPONSE_OK) {
+                throw new UnconfirmedSaveException(phase + " returned response code 0x"
+                        + Integer.toHexString(Byte.toUnsignedInt(response[0])) + "; " + outcome + ".");
+            }
+            if (response.length != 33) {
+                throw new UnconfirmedSaveException(phase + " returned length " + response.length + ", expected 33; " + outcome + ".");
+            }
+            if (response[1] != 1) {
+                throw new UnconfirmedSaveException(phase + " returned version " + Byte.toUnsignedInt(response[1]) + "; " + outcome + ".");
+            }
+            if (response[2] < 0 || response[2] > CANCELLED || response[3] < 0 || response[3] > 13
+                    || (response[4] & ~1) != 0) {
+                throw new UnconfirmedSaveException(phase + " returned invalid save-status fields; " + outcome + ".");
             }
             ByteBuffer data = ByteBuffer.wrap(response).order(ByteOrder.BIG_ENDIAN);
             state = Byte.toUnsignedInt(response[2]);
@@ -49,7 +58,7 @@ public final class TrackedSaveClient {
             generation = data.getInt(21);
             page = data.getInt(25);
             crc = data.getInt(29);
-            if (bootId == 0) throw new UnconfirmedSaveException("The ECU has no save session; save completion unconfirmed.");
+            if (bootId == 0) throw new UnconfirmedSaveException(phase + " returned no ECU save session; " + outcome + ".");
         }
     }
 
@@ -84,27 +93,33 @@ public final class TrackedSaveClient {
     public boolean isWaiting() { return waiting; }
     public boolean hasPending() { return pending != null; }
 
-    private boolean discover(Transport transport) {
+    private boolean discover(Transport transport, String outcome) {
         if (connection != transport) {
             connection = transport;
             supported = null;
         }
         if (Boolean.FALSE.equals(supported)) return false;
-        byte[] response = transport.exchange(STATUS, statusPayload(nonce(), 0));
-        if (response != null && response.length == 1
-                && Byte.toUnsignedInt(response[0]) == Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND) {
-            supported = false;
-            return false;
+        byte[] query = statusPayload(nonce(), 0);
+        for (int attempt = 0; attempt < 3 && !transport.isClosed(); attempt++) {
+            byte[] response = transport.exchange(STATUS, query);
+            if (response != null && response.length == 1
+                    && Byte.toUnsignedInt(response[0]) == Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND) {
+                supported = false;
+                return false;
+            }
+            if (response != null) {
+                discovery = new Status(response, "Save discovery", outcome);
+                supported = true;
+                return true;
+            }
         }
-        discovery = new Status(response);
-        supported = true;
-        return true;
+        throw new UnconfirmedSaveException("Save discovery returned no response; " + outcome + ".");
     }
 
     /** null means the ECU explicitly lacks this extension, so legacy Burn may be used. */
     public Status save(Transport transport, int page) {
         beforeMutation(transport);
-        if (!discover(transport)) return null;
+        if (!discover(transport, "this save was never submitted")) return null;
         if (discovery.state == QUEUED || discovery.state == WRITING) {
             throw new IllegalStateException("The ECU is already saving a tune. Wait for that save to finish.");
         }
@@ -118,14 +133,15 @@ public final class TrackedSaveClient {
         transport.progress("Waiting to save…");
         // Set pending before sending: an absent ACK does not mean the request was rejected.
         byte[] response = transport.exchange(BEGIN, begin.array());
-        return await(transport, response == null ? null : new Status(response));
+        return await(transport, response == null ? null
+            : new Status(response, "Save BEGIN", "save completion unconfirmed"));
     }
 
     /** Called before any subsequent mutation, including after a reconnect. Never replays BEGIN. */
     public Status beforeMutation(Transport transport) {
         if (pending == null) return null;
         if (waiting) throw new IllegalStateException("The ECU is saving; this command must wait.");
-        if (!discover(transport) || discovery.bootId != pending.boot) {
+        if (!discover(transport, "the previous save result is still pending") || discovery.bootId != pending.boot) {
             pending = null;
             throw new UnconfirmedSaveException("The ECU restarted or changed firmware; previous save completion unconfirmed.");
         }
@@ -171,7 +187,8 @@ public final class TrackedSaveClient {
                 transport.idle();
                 if (transport.isClosed()) break;
                 byte[] response = transport.exchange(STATUS, statusPayload(operation.boot, operation.request));
-                status = response == null ? null : new Status(response);
+                status = response == null ? null
+                    : new Status(response, "Save polling", "save completion unconfirmed");
             }
             throw new UnconfirmedSaveException("Save completion unconfirmed. Keep your tune and check the ECU connection.");
         } catch (UnconfirmedSaveException ex) {

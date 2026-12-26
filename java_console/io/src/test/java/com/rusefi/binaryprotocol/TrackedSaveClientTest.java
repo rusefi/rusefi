@@ -99,6 +99,70 @@ class TrackedSaveClientTest {
         assertThrows(TrackedSaveClient.UnconfirmedSaveException.class, () -> new TrackedSaveClient().save(ecu, 0));
     }
 
+    @Test void missingInitialDiscoveryReplyIsRetriedBeforeSubmittingBegin() {
+        Ecu ecu = new Ecu() {
+            int nullReplies = 2;
+            @Override public byte[] exchange(char command, byte[] payload) {
+                if (command == TrackedSaveClient.STATUS && nullReplies-- > 0) {
+                    commands.add(command);
+                    return null;
+                }
+                return super.exchange(command, payload);
+            }
+        };
+        ecu.finishAfter = 1;
+        TrackedSaveClient client = new TrackedSaveClient();
+        assertEquals(TrackedSaveClient.SAVED, client.save(ecu, 0).state);
+        assertEquals(1, ecu.begins());
+        assertEquals(4, ecu.commands.stream().filter(c -> c == TrackedSaveClient.STATUS).count());
+    }
+
+    @Test void exhaustedDiscoveryRetriesSaySaveWasNeverSubmitted() {
+        Ecu ecu = new Ecu() {
+            @Override public byte[] exchange(char command, byte[] payload) {
+                commands.add(command);
+                return null;
+            }
+        };
+        TrackedSaveClient.UnconfirmedSaveException error = assertThrows(
+            TrackedSaveClient.UnconfirmedSaveException.class, () -> new TrackedSaveClient().save(ecu, 0));
+        assertTrue(error.getMessage().contains("Save discovery"));
+        assertTrue(error.getMessage().contains("never submitted"));
+        assertEquals(0, ecu.begins());
+        assertEquals(3, ecu.commands.size());
+    }
+
+    @Test void closedConnectionDoesNotRetryMissingDiscovery() {
+        Ecu ecu = new Ecu() {
+            @Override public byte[] exchange(char command, byte[] payload) {
+                commands.add(command);
+                return null;
+            }
+        };
+        ecu.closed = true;
+        assertThrows(TrackedSaveClient.UnconfirmedSaveException.class, () -> new TrackedSaveClient().save(ecu, 0));
+        assertTrue(ecu.commands.isEmpty());
+        assertEquals(0, ecu.begins());
+    }
+
+    @Test void malformedDiscoveryReportsPhaseAndResponseField() {
+        byte[] invalidCode = reply(1, 0, 0, 0, 0, 0, 0, false);
+        invalidCode[0] = 1;
+        byte[] invalidVersion = reply(1, 0, 0, 0, 0, 0, 0, false);
+        invalidVersion[1] = 2;
+        for (byte[] invalid : new byte[][]{{0}, invalidCode, invalidVersion}) {
+            Ecu ecu = new Ecu() {
+                @Override public byte[] exchange(char command, byte[] payload) { return invalid; }
+            };
+            TrackedSaveClient.UnconfirmedSaveException error = assertThrows(
+                TrackedSaveClient.UnconfirmedSaveException.class, () -> new TrackedSaveClient().save(ecu, 0));
+            assertTrue(error.getMessage().contains("Save discovery"));
+            assertTrue(error.getMessage().contains(invalid.length == 1 ? "length"
+                : invalid[0] == 1 ? "code" : "version"));
+            assertEquals(0, ecu.begins());
+        }
+    }
+
     @Test void missingAcceptanceReplyIsResolvedByQueryingTheSameRequest() {
         Ecu ecu = new Ecu();
         ecu.lostAck = true;
@@ -131,6 +195,23 @@ class TrackedSaveClientTest {
         assertEquals(TrackedSaveClient.SAVED, client.beforeMutation(ecu).state);
         assertEquals(1, ecu.begins());
         assertFalse(client.hasPending());
+    }
+
+    @Test void missingDiscoveryWhileResolvingPendingSaveKeepsPendingRequest() {
+        Ecu ecu = new Ecu();
+        ecu.neverReplies = true;
+        TrackedSaveClient client = new TrackedSaveClient();
+        assertThrows(TrackedSaveClient.UnconfirmedSaveException.class, () -> client.save(ecu, 0));
+        assertTrue(client.hasPending());
+
+        Ecu disconnected = new Ecu() {
+            @Override public byte[] exchange(char command, byte[] payload) { return null; }
+        };
+        TrackedSaveClient.UnconfirmedSaveException error = assertThrows(
+            TrackedSaveClient.UnconfirmedSaveException.class, () -> client.beforeMutation(disconnected));
+        assertTrue(error.getMessage().contains("previous save result is still pending"));
+        assertTrue(client.hasPending());
+        assertEquals(0, disconnected.begins());
     }
 
     @Test void reconnectQueriesPendingRequestWithoutAnotherBegin() {

@@ -174,6 +174,12 @@ public class IncomingDataBuffer {
         return false; // looks good!
     }
 
+    boolean hasFailedResponse() {
+        synchronized (cbb) {
+            return bytesAfterFailure >= 0;
+        }
+    }
+
     public int getPendingCount() {
         synchronized (cbb) {
             return cbb.length();

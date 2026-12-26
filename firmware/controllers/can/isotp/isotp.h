@@ -189,6 +189,9 @@ public:
 	can_msg_t streamAddToTxTimeout(size_t *np, const uint8_t *txbuf, can_sysinterval_t timeout);
 	can_msg_t streamFlushTx(can_sysinterval_t timeout);
 	can_msg_t streamReceiveTimeout(size_t *np, uint8_t *rxbuf, can_sysinterval_t timeout);
+
+private:
+	bool txFailedUntilFlush = false;
 };
 
 #define ISOTP_RX_QUEUE_LEN	4

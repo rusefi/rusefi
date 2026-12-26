@@ -345,6 +345,10 @@ int CanStreamerState::getDataFromFifo(uint8_t *rxbuf, size_t &numBytes) {
 }
 
 can_msg_t CanStreamerState::streamAddToTxTimeout(size_t *np, const uint8_t *txbuf, can_sysinterval_t timeout) {
+	if (txFailedUntilFlush) {
+		return CAN_MSG_TIMEOUT;
+	}
+
 	int numBytes = *np;
 	int offset = 0;
 
@@ -363,9 +367,10 @@ can_msg_t CanStreamerState::streamAddToTxTimeout(size_t *np, const uint8_t *txbu
 		}
 
 		if (numSent != txFifoBuf.getCount()) {
-			// Some frames may already have been sent. Clear the buffer and report
-			// failure so a later call does not send the same packet again.
+			// TS writes the body and CRC separately. Discard the rest of this reply
+			// so its footer cannot become a standalone message on reconnect.
 			txFifoBuf.clear();
+			txFailedUntilFlush = true;
 			return CAN_MSG_TIMEOUT;
 		}
 		txFifoBuf.clear();
@@ -389,6 +394,11 @@ can_msg_t CanStreamerState::streamAddToTxTimeout(size_t *np, const uint8_t *txbu
 }
 
 can_msg_t CanStreamerState::streamFlushTx(can_sysinterval_t timeout) {
+	if (txFailedUntilFlush) {
+		txFailedUntilFlush = false;
+		return CAN_MSG_TIMEOUT;
+	}
+
 	if (txFifoBuf.isEmpty()) {
 		return CAN_MSG_OK;
 	}

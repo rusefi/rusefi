@@ -95,7 +95,7 @@ public class BinaryProtocol {
     private final Object publicationLock = new Object();
     private final Integer blockingFactorOverride;
     private final LongSupplier currentTimeMillis;
-    private boolean mainPageBurnPending;
+    private volatile boolean mainPageBurnPending;
     private DataListener saveTextListener;
     private TrackedSaveClient fallbackSaveClient;
     private final Map<Integer, SecondaryWrites> secondaryWrites = new java.util.HashMap<>();
@@ -103,6 +103,8 @@ public class BinaryProtocol {
     private volatile java.util.function.Consumer<String> saveProgressListener = message -> { };
 
     public String getSaveProgress() { return saveProgress; }
+
+    public boolean isMainPageBurnPending() { return mainPageBurnPending; }
 
     public void setSaveProgressListener(java.util.function.Consumer<String> listener) {
         saveProgressListener = listener == null ? message -> { } : listener;
@@ -418,6 +420,9 @@ public class BinaryProtocol {
 
     @Nullable
     public static String getSignature(IoStream stream) throws IOException {
+        if (stream instanceof PCanIoStream) {
+            return ((PCanIoStream) stream).readSignature();
+        }
         // Drop bytes that arrived between port open and now
         IncomingDataBuffer buffer = stream.getDataBuffer();
         if (buffer.getPendingCount() > 0) {
@@ -887,7 +892,15 @@ public class BinaryProtocol {
 
             byte[] packet = smartPacketPrefix(offset, requestSize);
 
-            byte[] response = executeWhenReady(Integration.TS_READ_COMMAND, packet, "load image offset=" + offset);
+            String message = "load image offset=" + offset;
+            byte[] response = executeWhenReady(Integration.TS_READ_COMMAND, packet, message);
+            // After a known gap the CAN stream drains the failed reply before the next write.
+            if (response == null && stream instanceof PCanIoStream && !stream.isClosed()
+                    && currentTimeMillis.getAsLong() - start < Timeouts.READ_IMAGE_TIMEOUT
+                    && stream.getDataBuffer().hasFailedResponse()) {
+                log.info("Retrying image read after CAN frame loss at offset " + offset);
+                response = executeWhenReady(Integration.TS_READ_COMMAND, packet, message);
+            }
 
             if (!checkResponseCode(response) || response.length != requestSize + 1) {
                 if (extractCode(response) == TS_RESPONSE_OUT_OF_RANGE) {

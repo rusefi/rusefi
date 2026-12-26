@@ -7,6 +7,7 @@ import com.rusefi.config.generated.VariableRegistryValues;
 import com.rusefi.io.can.isotp.DefaultFlowControl;
 import com.rusefi.io.can.isotp.IsoTpCanDecoder;
 import com.rusefi.io.can.isotp.FlowControlledIsoTpConnector;
+import com.rusefi.io.commands.HelloCommand;
 import com.rusefi.io.serial.AbstractIoStream;
 import com.rusefi.io.serial.RateCounter;
 import com.rusefi.io.tcp.BinaryProtocolServer;
@@ -32,6 +33,7 @@ public class PCanIoStream extends AbstractIoStream {
     static Logging log = getLogging(PCanIoStream.class);
 
     private final IncomingDataBuffer dataBuffer;
+    private boolean awaitingSignatureStart; // guarded by dataBuffer
     private final RawCanPort can;
     private final StatusConsumer statusListener;
     private final Supplier<Executor> readerExecutorFactory;
@@ -228,6 +230,22 @@ public class PCanIoStream extends AbstractIoStream {
         }
     }
 
+    @Nullable
+    public String readSignature() throws IOException {
+        synchronized (dataBuffer) {
+            dataBuffer.dropPending();
+            awaitingSignatureStart = true;
+        }
+        try {
+            HelloCommand.send(this);
+            return HelloCommand.getHelloResponse(dataBuffer);
+        } finally {
+            synchronized (dataBuffer) {
+                awaitingSignatureStart = false;
+            }
+        }
+    }
+
     private void readOnePacket() throws IOException {
         Optional<ClassicCanFrame> received = can.receive(100);
         if (received.isPresent()) {
@@ -273,7 +291,15 @@ public class PCanIoStream extends AbstractIoStream {
             }
             byte[] decode = response.toByteArray();
             response.reset();
-            dataBuffer.addData(decode);
+            synchronized (dataBuffer) {
+                // A nonempty TS signature plus framing cannot fit in a single CAN frame.
+                // A late CRC footer or underrun can arrive even after the initial drain.
+                if (awaitingSignatureStart && decode.length <= 7) {
+                    return;
+                }
+                awaitingSignatureStart = false; // subsequent chunks may be short
+                dataBuffer.addData(decode);
+            }
             DataListener listener = inputListener;
             if (listener != null) {
                 listener.onDataArrived(decode);

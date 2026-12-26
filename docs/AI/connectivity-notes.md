@@ -91,6 +91,16 @@ withholds each ISO-TP message until complete so a lost segment cannot splice a
 partial response into the next binary packet. Orphan tails are ignored. A gap
 during reassembly wakes the pending request and leaves the adapter open.
 
+Stopping the adapter during a request can leave a reply on the bus until another
+node acknowledges it. A stale CRC footer or underrun can reach the reader after
+the USB drain and the HELLO buffer clear. The CAN tuning firmware fills a
+76-byte FIFO before sending a partial chunk at flush, so a nonempty signature
+starts with a multi-frame ISO-TP message. `PCanIoStream` ignores single frames
+only until that first message arrives. Short final chunks remain valid.
+On the ECU, `streamFlushTx` marks the end of a TS response even when an
+earlier write times out. Keep calling it on failure so the next response
+can start. A receive-side reset does not end the transmit response.
+
 The watchdog is the fallback. When the scanner sees the lost port disappear and
 then identifies an ECU on it again, `ConsoleUI.shouldReconnectReturnedPort`
 reconnects at once. While `LinkManager.isAutoReconnectPending()` (the user did

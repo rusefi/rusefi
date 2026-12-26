@@ -2,6 +2,7 @@ package com.rusefi.mcp;
 
 import com.opensr5.ConfigurationImageTestHelper;
 import com.opensr5.ConfigurationImage;
+import com.opensr5.ConfigurationImageWithMeta;
 import com.opensr5.ini.DatalogEntry;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.IniMemberNotFound;
@@ -14,12 +15,16 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.binaryprotocol.BinaryProtocolLocalCache;
 import com.rusefi.binaryprotocol.BinaryProtocolState;
 import com.rusefi.binaryprotocol.IniFileProvider;
+import com.rusefi.binaryprotocol.IncomingDataBuffer;
+import com.rusefi.binaryprotocol.TrackedSaveClient;
 import com.rusefi.config.FieldType;
+import com.rusefi.config.generated.Integration;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.core.WellKnownGauges;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.LinkConnector;
 import com.rusefi.io.LinkManager;
+import com.rusefi.io.IoStream;
 import com.rusefi.io.tcp.BinaryProtocolServer;
 import com.rusefi.io.tcp.ServerSocketReference;
 import com.rusefi.proxy.MockIniFileProvider;
@@ -52,6 +57,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -309,10 +323,7 @@ class EcuMcpServerOutputChannelTest {
         return new BinaryProtocolServer().start(ecuSide, 0, Listener.empty(), new BinaryProtocolServer.Context());
     }
 
-    private static void exerciseSdProfiles(McpStdioHarness mcp, IniFileModel ini, BinaryProtocolState ecuState) throws Exception {
-        String get = "get_sd_logging_profile";
-        String set = "set_sd_logging_profile";
-        assertEquals(false, mcp.call(get, "{}", 5000).get("success"));
+    private static void addSdProfileFields(IniFileModel ini) {
         Map<String, IniField> fields = new LinkedHashMap<>(ini.getAllIniFields());
         fields.put("sdLoggingFieldMask", new ArrayIniField("sdLoggingFieldMask", 20, FieldType.UINT8, 1, 2, "", 1, "0", "255", "0"));
         fields.put("sdLoggingSchemaId", new ScalarIniField("sdLoggingSchemaId", 24, "", FieldType.INT, 1, "0", 0));
@@ -322,6 +333,72 @@ class EcuMcpServerOutputChannelTest {
                 new EnumIniField.EnumKeyValueMap(Map.of(0, "Off", 1, "Full MLG")), 0, 2));
         when(ini.getAllIniFields()).thenReturn(fields);
         when(ini.getDefines()).thenReturn(Map.of("sdLogChannels0", List.of("RPMValue", "CLTValue")));
+    }
+
+    @Test
+    void profileRetryAfterFailedSaveDiscovery() throws Throwable {
+        IniFileModel ini = createIni();
+        addSdProfileFields(ini);
+        when(ini.getByteOrder()).thenReturn(ByteOrder.LITTLE_ENDIAN);
+        when(ini.getMetaInfo().getnPages()).thenReturn(2);
+        when(ini.getMetaInfo().getPageIdentifier(1)).thenReturn(0x400);
+        when(ini.getMetaInfo().getPageSize(1)).thenReturn(8);
+        IoStream stream = mock(IoStream.class);
+        IncomingDataBuffer buffer = mock(IncomingDataBuffer.class);
+        when(stream.getDataBuffer()).thenReturn(buffer);
+        byte[] hello = ("\0" + ini.getSignature()).getBytes(StandardCharsets.US_ASCII);
+        when(buffer.getPacket(anyInt(), anyString())).thenReturn(hello);
+        LinkManager link = new LinkManager();
+        BinaryProtocol bp = spy(new BinaryProtocol(link, stream));
+        link.setBinaryProtocolForTests(bp);
+        bp.signature = ini.getSignature();
+        bp.setIniFileForUnitTest(ini);
+        bp.setConfigurationImage(ConfigurationImageTestHelper.newLittleEndian(ini.getMetaInfo().getPageSize(0)));
+        doAnswer(call -> ConfigurationImageWithMeta.valueOf(ini, bp.getControllerConfiguration()))
+                .when(bp).readFullImageFromController(any());
+        doReturn(new byte[8]).when(bp).readFromPage(0x400, 0, 8);
+        doReturn(new byte[]{0}).when(bp).executeCommand(eq(Integration.TS_CHUNK_WRITE_COMMAND), any(), anyString());
+        doReturn(null).when(bp).executeCommand(eq(TrackedSaveClient.STATUS), any(), anyString());
+        IniFileProvider previous = BinaryProtocol.iniFileProvider;
+        BinaryProtocol.iniFileProvider = signature -> ini;
+        EcuMcpServer server = new EcuMcpServer(link, bp);
+        try {
+            JSONObject request = new JSONObject(Map.of("name", "set_sd_logging_profile",
+                    "arguments", new JSONObject(Map.of("profile", "custom", "channels", List.of("CLTValue")))));
+            JSONObject failed = (JSONObject) server.toolsCall(request).get("structuredContent");
+            JSONObject retry = (JSONObject) server.toolsCall(request).get("structuredContent");
+            assertEquals(false, failed.get("success"), failed.toJSONString());
+            assertTrue(failed.get("error").toString().contains("never submitted"), failed.toJSONString());
+            assertEquals(3, bp.getControllerConfiguration().getContent()[20]);
+            // A matching RAM image must not confirm a failed save or require any secondary page.
+            assertEquals(false, retry.get("success"), retry.toJSONString());
+            assertTrue(retry.get("error").toString().contains("RAM"));
+            assertFalse(Boolean.TRUE.equals(retry.get("verified")));
+            verify(bp, never()).readFromPage(0x400, 0, 8);
+            verify(bp, never()).executeCommand(eq(TrackedSaveClient.BEGIN), any(), anyString());
+
+            // Changing the profile would burn every other pending edit on this page.
+            JSONObject full = new JSONObject(Map.of("name", "set_sd_logging_profile",
+                    "arguments", new JSONObject(Map.of("profile", "full"))));
+            JSONObject changed = (JSONObject) server.toolsCall(full).get("structuredContent");
+            assertTrue(changed.get("error").toString().contains("RAM"));
+            assertEquals(3, bp.getControllerConfiguration().getContent()[20]);
+
+            when(buffer.getPacket(anyInt(), anyString())).thenReturn("\0other ECU".getBytes(StandardCharsets.US_ASCII));
+            JSONObject mismatch = (JSONObject) server.toolsCall(request).get("structuredContent");
+            assertTrue(mismatch.get("error").toString().contains("ECU identity"));
+        } finally {
+            server.shutdown();
+            link.close();
+            BinaryProtocol.iniFileProvider = previous;
+        }
+    }
+
+    private static void exerciseSdProfiles(McpStdioHarness mcp, IniFileModel ini, BinaryProtocolState ecuState) throws Exception {
+        String get = "get_sd_logging_profile";
+        String set = "set_sd_logging_profile";
+        assertEquals(false, mcp.call(get, "{}", 5000).get("success"));
+        addSdProfileFields(ini);
         String custom = "{\"profile\":\"custom\",\"channels\":[\"cltvalue\"],\"loggerMode\":\"mlg\"}";
         byte[] before = ecuState.getConfigurationImage().getContent().clone();
         JSONObject preview = mcp.call(set, custom.replace("}", ",\"preview\":true}"), 5000);
@@ -332,7 +409,9 @@ class EcuMcpServerOutputChannelTest {
         assertEquals(true, applied.get("verified"), applied.toJSONString());
         assertEquals(3, ecuState.getConfigurationImage().getContent()[20]);
         assertEquals(17, ecuState.getConfigurationImage().getContent()[28]);
-        assertEquals(false, mcp.call(set, custom, 5000).get("changed"));
+        JSONObject unchanged = mcp.call(set, custom, 5000);
+        assertEquals(false, unchanged.get("changed"));
+        assertEquals(false, unchanged.get("verified"));
         assertEquals(preview.get("channels"), mcp.call(get, "{}", 5000).get("channels"));
         assertEquals("Full MLG", mcp.call(set, "{\"profile\":\"full\"}", 5000).get("loggerMode"));
         assertEquals("full", mcp.call(get, "{}", 5000).get("effectiveProfile"));
