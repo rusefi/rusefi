@@ -1,5 +1,7 @@
 This folder contains raw real-life trigger recordings and their converted CSV versions used for unit testing the trigger decoder logic.
 
+See the [real cranking recordings catalog](cranking-recordings.md) to find captures of the first movement and check whether the engine started.
+
 ### File Formats
 * **.logicdata**: Original recordings from legacy Saleae Logic 1 software.
 * **.sal**: Recordings from Saleae Logic 2 software.
