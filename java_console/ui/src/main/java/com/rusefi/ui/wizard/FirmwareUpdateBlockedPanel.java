@@ -37,7 +37,7 @@ public final class FirmwareUpdateBlockedPanel extends JPanel {
         headings.add(heading);
         headings.add(Box.createVerticalStrut(WizardStyle.LARGE_GAP));
 
-        JLabel warning = new JLabel("Firmware update cannot continue", UIManager.getIcon("OptionPane.errorIcon"),
+        JLabel warning = new JLabel("The update can't continue", UIManager.getIcon("OptionPane.errorIcon"),
             SwingConstants.LEFT);
         warning.setFont(warning.getFont().deriveFont(Font.BOLD, warning.getFont().getSize() * 1.3f));
         warning.setAlignmentX(Component.LEFT_ALIGNMENT);

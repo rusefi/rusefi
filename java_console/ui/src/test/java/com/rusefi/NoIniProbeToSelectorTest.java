@@ -267,7 +267,7 @@ class NoIniProbeToSelectorTest {
             selector.setJobExecutor(executor);
             selector.apply(hardware);
 
-            assertNotNull(findButton(selector.getControl(), "Update firmware (no ini)"));
+            assertNotNull(findButton(selector.getControl(), "Update firmware (tune not kept)"));
             verify(executor, never()).startJob(any(AsyncJob.class), any(Component.class));
         });
     }
@@ -354,13 +354,13 @@ class NoIniProbeToSelectorTest {
             linkManager.recordMissingIniFailure(SIGNATURE);
             selector.apply(hardware);
 
-            assertNotNull(findButton(selector.getControl(), "Update firmware (no ini)"));
+            assertNotNull(findButton(selector.getControl(), "Update firmware (tune not kept)"));
             assertEquals(SerialPortType.Ecu,
                 EcuHardwareProbes.inspect(PORT, new SuccessfulEcuProbe(), context.getMissingIniRecoveryState()).type);
             assertNull(context.getMissingIniRecoveryState().get());
             selector.apply(hardware);
 
-            assertNull(findButton(selector.getControl(), "Update firmware (no ini)"),
+            assertNull(findButton(selector.getControl(), "Update firmware (tune not kept)"),
                 "fresh shared discovery evidence is authoritative over the stale LinkManager field");
         });
     }

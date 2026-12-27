@@ -27,7 +27,7 @@ public enum DefaultEnumIniFieldMigrator {
             ));
         } else if (!checkIfTypeCanBeMigrated(prevField.getType(), newField.getType())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be migrated because type is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its type changed: `%s` -> `%s`",
                 prevField.getName(),
                 prevField.getType(),
                 newField.getType()
@@ -44,7 +44,7 @@ public enum DefaultEnumIniFieldMigrator {
                     result = Optional.of(prevValue);
                 } else {
                     callbacks.logLine(String.format(
-                        "WARNING! Field `%s` cannot be migrated because value `%s` is ambiguous in the new enum",
+                        "WARNING! Setting `%s` was not restored because its value `%s` matches more than one choice in the new firmware",
                         prevField.getName(),
                         prevValue
                     ));
@@ -56,15 +56,14 @@ public enum DefaultEnumIniFieldMigrator {
                     result = Optional.of(quote(migratedValue));
                 } else {
                     callbacks.logLine(String.format(
-                        "WARNING! Field `%s` cannot be migrated because of internal error: " +
-                            "new enum doesn't value with ordinal %d",
+                        "WARNING! Setting `%s` was not restored because the new firmware has no choice number %d",
                         prevField.getName(),
                         prevValueOrdinal
                     ));
                 }
             } else {
                 callbacks.logLine(String.format(
-                    "WARNING! Field `%s` cannot be migrated because value `%s` has disappeared",
+                    "WARNING! Setting `%s` was not restored because the new firmware no longer has its value `%s`",
                     prevField.getName(),
                     prevValue
                 ));

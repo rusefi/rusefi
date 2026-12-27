@@ -133,7 +133,7 @@ public class MaintenanceUtilTest {
         assertFalse(MaintenanceUtil.ensureFirmwareForConnectedTarget(
             UpdateOperationCallbacks.DUMMY, new ConnectedEcuTarget(), confirm));
         assertEquals(1, confirm.calls);
-        assertTrue(confirm.lastMessage.contains("No live ECU"), confirm.lastMessage);
+        assertTrue(confirm.lastMessage.contains("can't check which board"), confirm.lastMessage);
     }
 
     @Test

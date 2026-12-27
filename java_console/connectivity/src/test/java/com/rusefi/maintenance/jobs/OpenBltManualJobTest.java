@@ -155,7 +155,7 @@ public class OpenBltManualJobTest {
     @Test
     public void failedRestoreIsNotReportedAsSuccessfulProgrammingAndSettings() {
         steps.restoreResult = OpenBltManualJob.RestoreResult.FAILED;
-        steps.restoreMessage = "Failed to write restored tune to ECU...";
+        steps.restoreMessage = "Couldn't write your tune to the ECU.";
 
         newJob().doJob(callbacks, jobFinishedCount::incrementAndGet);
 
@@ -166,14 +166,14 @@ public class OpenBltManualJobTest {
         assertEquals(0, callbacks.warningCount);
         assertEquals(1, callbacks.errorCount);
         assertTrue(callbacks.lines.contains(steps.restoreMessage));
-        assertTrue(callbacks.lines.stream().anyMatch(line -> line.contains("settings restoration failed")));
+        assertTrue(callbacks.lines.stream().anyMatch(line -> line.contains("your tune was not restored")));
         assertEquals(1, jobFinishedCount.get());
     }
 
     @Test
     public void noPreviousBackupReportsSettingsWarningNotCleanSuccessOrProgrammingFailure() {
         steps.restoreResult = OpenBltManualJob.RestoreResult.WARNING;
-        steps.restoreMessage = "No previously backed-up tune available - ECU will keep its freshly flashed configuration.";
+        steps.restoreMessage = "There is no saved tune to restore. The ECU keeps the settings it has now.";
 
         newJob().doJob(callbacks, jobFinishedCount::incrementAndGet);
 
@@ -184,7 +184,7 @@ public class OpenBltManualJobTest {
         assertEquals(1, callbacks.warningCount);
         assertEquals(0, callbacks.errorCount);
         assertTrue(callbacks.lines.contains(steps.restoreMessage));
-        assertTrue(callbacks.lines.stream().anyMatch(line -> line.contains("settings warnings")));
+        assertTrue(callbacks.lines.stream().anyMatch(line -> line.contains("some settings need your attention")));
         assertEquals(1, jobFinishedCount.get());
     }
 
@@ -197,7 +197,7 @@ public class OpenBltManualJobTest {
         assertEquals(1, callbacks.doneCount);
         assertEquals(0, callbacks.warningCount);
         assertEquals(0, callbacks.errorCount);
-        assertTrue(callbacks.lines.contains("Programming operation finished; settings restoration was intentionally skipped."));
+        assertTrue(callbacks.lines.contains("Finished. No tune was restored."));
         assertEquals(1, jobFinishedCount.get());
     }
 
@@ -227,7 +227,7 @@ public class OpenBltManualJobTest {
         assertEquals(0, callbacks.doneCount);
         assertEquals(1, callbacks.warningCount);
         assertEquals(0, callbacks.errorCount);
-        assertTrue(callbacks.lines.stream().anyMatch(line -> line.contains("restoration outcome was not reported")));
+        assertTrue(callbacks.lines.stream().anyMatch(line -> line.contains("Couldn't tell whether your tune was restored")));
         assertEquals(1, jobFinishedCount.get());
     }
 

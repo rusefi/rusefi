@@ -8,11 +8,11 @@ public interface UpdateOperationCallbacks extends StatusConsumer {
 
     enum FirmwareUpdateStage {
         DOWNLOAD(0, 15, "downloading firmware"),
-        CALIBRATION_BACKUP(15, 25, "backing up tune"),
+        CALIBRATION_BACKUP(15, 25, "saving the tune"),
         ERASE(25, 45, "erasing"),
-        PROGRAM(45, 95, "flashing"),
-        CALIBRATION_FINALIZE(95, 99, "finalizing update"),
-        CALIBRATION_RESTORE(95, 99, "migrating tune"),
+        PROGRAM(45, 95, "installing firmware"),
+        CALIBRATION_FINALIZE(95, 99, "finishing the update"),
+        CALIBRATION_RESTORE(95, 99, "restoring the tune"),
         RECONNECT(99, 99, "waiting for the ECU to reconnect");
 
         private final int start;

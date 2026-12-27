@@ -23,14 +23,14 @@ public enum UpdateFirmwareResult {
     public String bannerText(final String portName) {
         switch (this) {
             case SUCCESS:
-                return "Firmware update and settings steps completed — reconnect requested on " + portName
-                    + " — check firmware version and settings before use";
+                return "Update finished — reconnecting on " + portName
+                    + " — check the firmware version and settings before use";
             case WARNING:
-                return "Firmware update steps completed, but settings warnings remain — see the report — reconnect requested on "
-                    + portName + " — check firmware version and settings before use";
+                return "Update finished, but some settings need attention — see the report — reconnecting on "
+                    + portName + " — check the firmware version and settings before use";
             case FAILURE:
-                return "Firmware update did not complete all steps — programming may have succeeded — see the report — ECU detected on "
-                    + portName + " — check firmware and settings before use";
+                return "The update did not finish, but the new firmware may be installed — see the report — ECU found on "
+                    + portName + " — check the firmware and settings before use";
             default:
                 return "Connected to " + portName + " — click Connect to open console";
         }

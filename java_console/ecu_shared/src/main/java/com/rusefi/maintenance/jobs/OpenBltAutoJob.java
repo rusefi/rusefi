@@ -63,7 +63,7 @@ public class OpenBltAutoJob extends AbstractAutoFlashJob {
         }
         String port = context.getPort().port;
         if (LinkManager.isCanPort(port) && !isAutomaticCanPort(port)) {
-            callbacks.logLine("Automatic OpenBLT flashing over " + port + " is not supported.");
+            callbacks.logLine("Updating over " + port + " is not supported.");
             return false;
         }
         if (selection == null) {
@@ -75,7 +75,7 @@ public class OpenBltAutoJob extends AbstractAutoFlashJob {
             }
         }
         if (!selection.matchesSrecPath(firmwareSrecFile)) {
-            callbacks.firmwareUpdateBlocked("The firmware file does not match the selected update. Please restart the update.");
+            callbacks.firmwareUpdateBlocked("This is not the firmware file chosen for this update. Please start the update again.");
             return false;
         }
         return selection.revalidateForSrec(bp.signature, callbacks);

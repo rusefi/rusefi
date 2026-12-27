@@ -243,43 +243,43 @@ public class DefaultTuneMigratorTest {
     @Test
     public void testContent() {
         assertEquals(
-            "We aren't going to restore field `auxSerialRxPin`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `auxSerialSpeed`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `auxSerialTxPin`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUse2stepPullDown`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseCamPullDown`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseCamVrPullUp`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseCrankPullUp`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseD2PullDown`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseD3PullDown`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseD4PullDown`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseD5PullDown`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseTachPullUp`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boardUseTempPullUp`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `boostTpsBins`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `communityCommsLedPid`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `crankingCycleCoef`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `enableInnovateLC2`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `enableKnockSpectrogram`: it looks like its value is just renamed: `\"false\"` -> `\"no\"`\r\n" +
-                "We aren't going to restore field `etb1configured`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `etb2configured`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `etbExpAverageLength`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `etbJamIntegratorLimit`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `etbRocExpAverageLength`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `isManualSpinningMode`: it is missed in new .ini file\r\n"+
-                "We aren't going to restore field `kickStartCranking`: it looks like its value is just renamed: `\"false\"` -> `\"no\"`\r\n" +
-                "We aren't going to restore field `knockBandCustom`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `mapAveragingSchedulingAtIndex`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `noAccelAfterHardLimitPeriodSecs`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `oddFireEngine`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `pauseEtbControl`: it looks like its value is just renamed: `\"false\"` -> `\"no\"`\r\n" +
-                "We aren't going to restore field `showHumanReadableWarning`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `skipADC12bitAssert`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `skipBoardCanDash`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `targetVBatt`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `test557pin`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `throttlePedalUpPin`: it is missed in new .ini file\r\n" +
-                "We aren't going to restore field `throttlePedalUpPinMode`: it is missed in new .ini file\r\n",
+            "Setting `auxSerialRxPin` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `auxSerialSpeed` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `auxSerialTxPin` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUse2stepPullDown` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseCamPullDown` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseCamVrPullUp` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseCrankPullUp` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseD2PullDown` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseD3PullDown` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseD4PullDown` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseD5PullDown` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseTachPullUp` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boardUseTempPullUp` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `boostTpsBins` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `communityCommsLedPid` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `crankingCycleCoef` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `enableInnovateLC2` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `enableKnockSpectrogram` needs no change: its value was only renamed: `\"false\"` -> `\"no\"`\r\n" +
+                "Setting `etb1configured` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `etb2configured` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `etbExpAverageLength` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `etbJamIntegratorLimit` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `etbRocExpAverageLength` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `isManualSpinningMode` was not restored: the new firmware doesn't have it\r\n"+
+                "Setting `kickStartCranking` needs no change: its value was only renamed: `\"false\"` -> `\"no\"`\r\n" +
+                "Setting `knockBandCustom` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `mapAveragingSchedulingAtIndex` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `noAccelAfterHardLimitPeriodSecs` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `oddFireEngine` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `pauseEtbControl` needs no change: its value was only renamed: `\"false\"` -> `\"no\"`\r\n" +
+                "Setting `showHumanReadableWarning` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `skipADC12bitAssert` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `skipBoardCanDash` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `targetVBatt` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `test557pin` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `throttlePedalUpPin` was not restored: the new firmware doesn't have it\r\n" +
+                "Setting `throttlePedalUpPinMode` was not restored: the new firmware doesn't have it\r\n",
             testContext.getTestCallbacks().getContent()
         );
     }

@@ -116,7 +116,7 @@ public class FirmwareFlashEligibilityTest {
             BundleInfo lima = new BundleInfo("lts-26lima", null, "eligible_board");
             assertFalse(FirmwareFlashEligibility.supportsKansasToLima("eligible_board"));
             assertFalse(FirmwareFlashEligibility.isAllowed(kansas, lima, true, callbacks));
-            verify(callbacks).firmwareUpdateBlocked("This migration requires an active board firmware policy.");
+            verify(callbacks).firmwareUpdateBlocked("This upgrade is not available for your ECU.");
         });
         withProviders(KansasLimaPolicy.class.getName(), () -> {
             UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
@@ -178,7 +178,7 @@ public class FirmwareFlashEligibilityTest {
             assertFalse(FirmwareFlashEligibility.isAllowed(
                 "rusEFI lts-25kansas.2026.09.09.eligible_board.hash",
                 new BundleInfo("lts-26lima", null, "eligible_board"), true, callbacks));
-            verify(callbacks).firmwareUpdateBlocked(startsWith("Couldn't check whether this migration is allowed"));
+            verify(callbacks).firmwareUpdateBlocked(startsWith("Couldn't check whether this upgrade is allowed"));
         });
     }
 
@@ -211,7 +211,7 @@ public class FirmwareFlashEligibilityTest {
         withProviders("", () -> {
             UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
             assertFalse(selection[0].revalidateForSrec(source, callbacks));
-            verify(callbacks).firmwareUpdateBlocked("This migration requires an active board firmware policy.");
+            verify(callbacks).firmwareUpdateBlocked("This upgrade is not available for your ECU.");
         });
     }
 

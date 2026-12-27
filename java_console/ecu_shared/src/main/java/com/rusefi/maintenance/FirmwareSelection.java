@@ -80,23 +80,23 @@ public final class FirmwareSelection {
             return null;
         }
         if (artifacts == null || destination == null) {
-            callbacks.firmwareUpdateBlocked("Couldn't verify the board and branch for this firmware. Please choose another version.");
+            callbacks.firmwareUpdateBlocked("Couldn't tell which board and branch this firmware is for. Please choose another version.");
             return null;
         }
         BundleInfo metadata = artifacts.getBundleInfo();
         if (metadata == null) {
             if (artifacts.getBinPath().isPresent()) {
-                callbacks.firmwareUpdateBlocked("This firmware is missing the information needed to check its board and branch. Please choose another version.");
+                callbacks.firmwareUpdateBlocked("This firmware doesn't say which board and branch it is for. Please choose another version.");
                 return null;
             }
             String srec = artifacts.getSrecPath().orElse(null);
             RusEfiSignature inferred = srec == null ? null : SignatureHelper.parseSrec(Paths.get(srec).getFileName().toString());
             if (inferred == null || !sameIdentity(destination, inferred.asBundleInfo())) {
-                callbacks.firmwareUpdateBlocked("Couldn't verify the board and branch for this firmware. Please choose another version.");
+                callbacks.firmwareUpdateBlocked("Couldn't tell which board and branch this firmware is for. Please choose another version.");
                 return null;
             }
         } else if (!sameIdentity(destination, metadata)) {
-            callbacks.firmwareUpdateBlocked("This firmware does not match the board or branch you selected. Please choose another version.");
+            callbacks.firmwareUpdateBlocked("This firmware is for a different board or branch. Please choose another version.");
             return null;
         }
         if (!FirmwareFlashEligibility.isAllowed(currentSignature, destination, confirmedSwitch, callbacks)) {
@@ -111,7 +111,7 @@ public final class FirmwareSelection {
             UpdateOperationCallbacks callbacks) {
         RusEfiSignature signature = SignatureHelper.parseSrec(Paths.get(srecPath).getFileName().toString());
         if (signature == null) {
-            callbacks.firmwareUpdateBlocked("Couldn't identify the board and branch from the firmware filename. Please select a file with its original name.");
+            callbacks.firmwareUpdateBlocked("Couldn't tell which board and branch this firmware is for from its file name. Please use a file with its original name.");
             return null;
         }
         BundleInfo destination = signature.asBundleInfo();
@@ -139,14 +139,14 @@ public final class FirmwareSelection {
 
     public boolean revalidate(String currentSignature, UpdateOperationCallbacks callbacks) {
         if (!sourceSignature.equals(currentSignature)) {
-            callbacks.firmwareUpdateBlocked("The connected ECU or its firmware has changed. Please restart the update.");
+            callbacks.firmwareUpdateBlocked("The connected ECU or its firmware has changed. Please start the update again.");
             return false;
         }
         if (!FirmwareFlashEligibility.isAllowed(currentSignature, destination, confirmedSwitch, callbacks)) {
             return false;
         }
         if (!sameArtifact(srecPath, srecFingerprint) || !sameArtifact(binPath, binFingerprint)) {
-            callbacks.firmwareUpdateBlocked("The firmware file has changed or cannot be read. Please download it again.");
+            callbacks.firmwareUpdateBlocked("The firmware file has changed or can't be read. Please download it again.");
             return false;
         }
         return true;
@@ -195,7 +195,7 @@ public final class FirmwareSelection {
         if (path != null) {
             return true;
         }
-        callbacks.firmwareUpdateBlocked("This download is missing the " + type + " file needed for this update.");
+        callbacks.firmwareUpdateBlocked("The downloaded firmware is incomplete: the " + type + " file is missing. Please try again or choose another version.");
         return false;
     }
 

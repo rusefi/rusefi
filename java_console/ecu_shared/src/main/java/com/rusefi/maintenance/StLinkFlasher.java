@@ -51,7 +51,7 @@ public class StLinkFlasher {
 
     private static void doFlashFirmware(UpdateOperationCallbacks wnd, String fileName, ConnectedEcuTarget connectedEcuTarget) {
         if (!new File(fileName).exists()) {
-            wnd.logLine(fileName + " not found, cannot proceed !!!");
+            wnd.logLine("Firmware file not found: " + fileName);
             wnd.error();
             return;
         }
@@ -66,11 +66,11 @@ public class StLinkFlasher {
         return;
       }
       if (error.contains(SUCCESS_MESSAGE_TAG) && !error.toLowerCase().contains(FAILED_MESSAGE_TAG)) {
-            wnd.logLine("Flashing looks good!");
+            wnd.logLine("The ECU was programmed successfully.");
             wnd.done();
         } else {
             wnd.error();
-            wnd.logLine("!!! FIRMWARE FLASH: DOES NOT LOOK RIGHT !!!");
+            wnd.logLine("ERROR: The update did not work.");
         }
     }
 

@@ -33,6 +33,6 @@ class OpenbltRebooterTest {
         assertFalse(OpenbltRebooter.rebootWithFreshSignature(null, stream,
             "rusEFI lts-26lima.2026.09.09.test_board.hash", callbacks, selection));
         verify(stream, never()).sendPacket(org.mockito.ArgumentMatchers.any(byte[].class));
-        verify(callbacks).firmwareUpdateBlocked("The connected ECU or its firmware has changed. Please restart the update.");
+        verify(callbacks).firmwareUpdateBlocked("The connected ECU or its firmware has changed. Please start the update again.");
     }
 }

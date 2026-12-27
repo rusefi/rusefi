@@ -6,10 +6,10 @@ import java.util.List;
 
 public class CalibrationBackupFailureDialog {
 
-    private static final String TITLE = "Calibration Backup Failed";
-    private static final String BUTTON_RETRY = "Retry Calibration";
-    private static final String BUTTON_SKIP = "Skip Failed Fields";
-    private static final String BUTTON_RESET = "Reset All Configuration";
+    private static final String TITLE = "Problem With Your Tune";
+    private static final String BUTTON_RETRY = "Try Again";
+    private static final String BUTTON_SKIP = "Skip These Settings";
+    private static final String BUTTON_RESET = "Use Default Settings";
     private static final String BUTTON_CANCEL = "Cancel Update";
 
     public static CalibrationBackupFailureAction showDialog(
@@ -20,12 +20,12 @@ public class CalibrationBackupFailureDialog {
     ) {
         StringBuilder message = new StringBuilder();
         message.append("<html><body style='width: 350px'>");
-        message.append("<h3>Calibration Backup/Restore Failed</h3>");
+        message.append("<h3>Your tune couldn't be fully saved or restored</h3>");
         message.append(failureMessage);
         message.append("<br><br>");
 
         if (failedFields != null && !failedFields.isEmpty()) {
-            message.append("<b>Failed fields:</b><br>");
+            message.append("<b>Settings with a problem:</b><br>");
             for (String field : failedFields) {
                 message.append("&bull; ").append(field).append("<br>");
             }
@@ -33,7 +33,7 @@ public class CalibrationBackupFailureDialog {
         }
 
         if (!hasBackupData) {
-            message.append("<i>No calibration backup available. You can retry or proceed with ECU defaults.</i>");
+            message.append("<i>Your tune is not saved. If you continue with default settings, the tune on the ECU will be lost.</i>");
         }
 
         message.append("<br>What would you like to do?</body></html>");

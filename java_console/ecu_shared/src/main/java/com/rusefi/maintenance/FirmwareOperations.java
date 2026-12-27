@@ -95,7 +95,7 @@ public final class FirmwareOperations {
     ) {
         // Scanner is already suspended by the caller (bltUpdateFirmware).
         return waitForPredicate(
-            String.format("Preparing ECU for firmware update on %s (may take up to %d seconds)...",
+            String.format("Getting the ECU on %s ready for the update (up to %d seconds)...",
                 ecuPort.port, TOTAL_WAIT_SECONDS),
             () -> {
                 // Directly probe the port rather than relying on the scanner snapshot.
@@ -135,7 +135,7 @@ public final class FirmwareOperations {
         // the bootloader has a different USB PID and gets a new COM assignment).
         final List<PortResult> newPorts = new ArrayList<>();
         waitForPredicate(
-            "Waiting for the ECU to enter firmware update mode...",
+            "Waiting for the ECU to restart in update mode...",
             () -> {
                 List<String> portNames = new ArrayList<>();
                 for (SerialPort serialPort : SerialPort.getCommPorts()) {
@@ -260,12 +260,12 @@ public final class FirmwareOperations {
             return false;
         }
         if (!selection.matchesSrecPath(firmwareSrecFile)) {
-            callbacks.firmwareUpdateBlocked("The firmware file does not match the selected update. Please restart the update.");
+            callbacks.firmwareUpdateBlocked("This is not the firmware file chosen for this update. Please start the update again.");
             return false;
         }
         final String selectedSrec = selection.getSrecPath();
         if (selectedSrec == null) {
-            callbacks.firmwareUpdateBlocked("This download is missing the SREC file needed for this update.");
+            callbacks.firmwareUpdateBlocked("The downloaded firmware is incomplete: the SREC file is missing. Please try again or choose another version.");
             return false;
         }
         try {
@@ -285,7 +285,7 @@ public final class FirmwareOperations {
                 if (!requireSameEcu || (lm.getBinaryProtocol() == bp && !bp.isClosed() && !lm.isLocalTuneEditingPaused())) {
                     return true;
                 }
-                callbacks.firmwareUpdateBlocked("The ECU connection changed during tune backup. Update cancelled.");
+                callbacks.firmwareUpdateBlocked("The ECU was disconnected or changed while your tune was being saved. The update was cancelled.");
                 return false;
             },
             () -> bltUpdateFirmware(parent, ecuPort, callbacks, connectivityContext, selectedSrec, bp, chosen,
@@ -316,7 +316,7 @@ public final class FirmwareOperations {
             || lm == null
             || bp == null
             || !ecuPort.port.equals(lm.getLastTriedPort())) {
-            callbacks.logLine("CAN firmware update requires a matching live CAN ECU connection.");
+            callbacks.logLine("To update over CAN, connect to the ECU over CAN first.");
             return false;
         }
 
@@ -333,18 +333,18 @@ public final class FirmwareOperations {
             return false;
         }
         if (!selection.matchesSrecPath(firmwareSrecFile)) {
-            callbacks.firmwareUpdateBlocked("The firmware file does not match the selected update. Please restart the update.");
+            callbacks.firmwareUpdateBlocked("This is not the firmware file chosen for this update. Please start the update again.");
             return false;
         }
 
         final String fileName = selection.getSrecPath();
         if (fileName == null) {
-            callbacks.logLine(".srec image file not found");
+            callbacks.logLine("Firmware file not found.");
             return false;
         }
         if (!MaintenanceUtil.confirmFirmwareMatchesBoard(
             fileName, callbacks, connectivityContext.getConnectedEcuTarget())) {
-            callbacks.logLine("Firmware update aborted - firmware/board mismatch.");
+            callbacks.logLine("Update cancelled: this firmware is for a different board.");
             return false;
         }
         final FirmwareSelection chosen = selection;
@@ -353,7 +353,7 @@ public final class FirmwareOperations {
         try {
             preparedFirmware = OpenBltFlasher.prepareFirmware(fileName, makeOpenbltCallbacks(callbacks));
         } catch (IOException e) {
-            callbacks.logLine("Unable to load firmware file: " + e.getMessage());
+            callbacks.logLine("Couldn't open the firmware file: " + e.getMessage());
             return false;
         }
 
@@ -377,14 +377,14 @@ public final class FirmwareOperations {
         try {
             lm.submit(() -> commandSent[0] = rebootToOpenBlt.getAsBoolean()).get();
             if (!commandSent[0]) {
-                callbacks.logLine(canPort + " OpenBLT reboot command was not sent.");
+                callbacks.logLine("Couldn't restart the ECU in update mode over " + canPort + ".");
             }
             return commandSent[0];
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            callbacks.logLine("Interrupted while sending the " + canPort + " OpenBLT reboot command.");
+            callbacks.logLine("Stopped while restarting the ECU in update mode over " + canPort + ".");
         } catch (ExecutionException e) {
-            callbacks.logLine("Failed to send the " + canPort + " OpenBLT reboot command: " + e.getCause());
+            callbacks.logLine("Couldn't restart the ECU in update mode over " + canPort + ": " + e.getCause());
         }
         return false;
     }
@@ -417,22 +417,22 @@ public final class FirmwareOperations {
         try {
             try {
                 if (!scanner.suspend().await(30, TimeUnit.SECONDS)) {
-                    callbacks.logLine("Timed out waiting for " + canPort + " discovery to stop.");
+                    callbacks.logLine(canPort + " is still busy. Please try again.");
                     return false;
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                callbacks.logLine("Interrupted while waiting for " + canPort + " discovery to stop.");
+                callbacks.logLine("Stopped while waiting for " + canPort + ".");
                 return false;
             }
 
             final OpenbltJni.OpenbltCallbacks openbltCallbacks = makeOpenbltCallbacks(callbacks);
-            callbacks.logLine("flashCan " + canPort + " " + fileName);
+            callbacks.logLine("Installing over " + canPort + ": " + fileName);
             flashAction.flash(fileName, openbltCallbacks);
-            callbacks.logLine("Firmware programming complete. Checking the remaining update steps...");
+            callbacks.logLine("Firmware written to the ECU. Finishing the update...");
             return true;
         } catch (Throwable e) {
-            callbacks.logLine("flashOpenBltCan Error: " + e);
+            callbacks.logLine("Couldn't write the firmware to the ECU: " + e);
             log.error("flashOpenBltCan " + e, e);
             return false;
         } finally {
@@ -481,7 +481,7 @@ public final class FirmwareOperations {
     ) {
         RusEfiSignature signature = SignatureHelper.parse(expectedSignature);
         if (signature == null || signature.getBundleTarget() == null) {
-            callbacks.logLine("A valid ECU signature is required for a no-INI update.");
+            callbacks.logLine("Couldn't identify the ECU. The update was stopped.");
             return false;
         }
         return flashOpenbltWithoutSettings(parent, ecuPort, expectedSignature, callbacks, connectivityContext,
@@ -516,7 +516,7 @@ public final class FirmwareOperations {
         RusEfiSignature source = SignatureHelper.parse(expectedSignature);
         if (source == null || source.getBundleTarget() == null || jobTarget == null
             || !source.getBundleTarget().equalsIgnoreCase(jobTarget.effectiveTarget())) {
-            callbacks.firmwareUpdateBlocked("The selected firmware target does not match the ECU identity.");
+            callbacks.firmwareUpdateBlocked("This firmware doesn't match your ECU. The update was stopped.");
             return null;
         }
         String srecPath = FindFileHelper.findSrecFileForConnectedBoard(jobTarget);
@@ -557,7 +557,7 @@ public final class FirmwareOperations {
         final List<PortResult> openBltPortsBefore = connectivityContext.getCurrentHardware().getKnownPorts(OpenBlt);
 
         if (expectedSignature != null && selection == null) {
-            callbacks.firmwareUpdateBlocked("A verified firmware selection is required for this update.");
+            callbacks.firmwareUpdateBlocked("Couldn't confirm that this firmware is right for your ECU. The update was stopped.");
             return false;
         }
         String selectionSignature = bp == null ? expectedSignature : bp.signature;
@@ -581,10 +581,8 @@ public final class FirmwareOperations {
         final boolean isEcuPortDisappeared = waitForEcuPortDisappeared(ecuPort, callbacks);
 
         if (!isEcuPortDisappeared) {
-            callbacks.logLine("The ECU did not enter update mode.");
-            callbacks.logLine("");
-            callbacks.logLine("Check power and USB, then reconnect and try the update again.");
-            callbacks.logLine("");
+            callbacks.logLine("The ECU didn't restart in update mode. "
+                + "Check the power and USB cable, then reconnect and try the update again.");
             return false;
         }
 
@@ -592,26 +590,26 @@ public final class FirmwareOperations {
 
         // Check that exactly one thing appeared in the "after" list
         if (newItems.isEmpty()) {
-            callbacks.logLine("Looks like your ECU disappeared during the update process. Please try again.");
+            callbacks.logLine("Lost the ECU during the update. Reconnect it and try again.");
             return false;
         }
 
         if (newItems.size() > 1) {
             // More than one port appeared? whattt?
-            callbacks.logLine("Unable to find ECU after reboot as multiple serial ports appeared.");
+            callbacks.logLine("Found more than one ECU in update mode. Connect only the ECU you want to update, then try again.");
             return false;
         }
 
         if (expectedSignature != null
             && (jobTarget == null
                 || !isVerifiedNoIniHandoff(ecuPort.port, newItems.get(0), expectedSignature, jobTarget))) {
-            callbacks.logLine("Could not verify that the OpenBLT port is the same ECU and board. Update cancelled.");
+            callbacks.logLine("Couldn't confirm that this is the same ECU. The update was cancelled.");
             return false;
         }
 
         final String openbltPort = newItems.get(0).port;
 
-        callbacks.logLine("Serial port " + openbltPort + " appeared, programming firmware...");
+        callbacks.logLine("The ECU is ready on " + openbltPort + ". Installing firmware...");
 
         if (selection != null
             && (selectionSignature == null || !selection.revalidateForSrec(selectionSignature, callbacks))) {
@@ -648,13 +646,35 @@ public final class FirmwareOperations {
                 } else if ("Program".equals(title)) {
                     callbacks.updateFirmwarePhase(UpdateOperationCallbacks.FirmwareUpdateStage.PROGRAM);
                 }
-                callbacks.logLine("Phase: " + title);
+                callbacks.logLine(describePhase(title));
             }
         };
     }
 
+    /** The flashers name their phases for developers; the user reads these instead. */
+    static String describePhase(String title) {
+        switch (title) {
+            case "Load firmware file":
+                return "Reading the firmware file...";
+            case "Load emergency wipe image":
+                return "Getting ready to erase the ECU...";
+            case "Connect to target":
+                return "Connecting to the ECU...";
+            case "Wait for CAN bootloader":
+                return "Waiting for the ECU to restart in update mode...";
+            case "Erase":
+                return "Erasing the ECU...";
+            case "Program":
+                return "Writing the new firmware. Don't disconnect the ECU...";
+            case "Cleanup":
+                return "Finishing up...";
+            default:
+                return title;
+        }
+    }
+
     private static void showError32bitJava(JComponent parent) {
-        JOptionPane.showMessageDialog(parent, "64 bit java required. 32 bit java not supported!",
+        JOptionPane.showMessageDialog(parent, "Updating the ECU needs 64-bit Java, but this computer is using 32-bit Java.",
             "Error", JOptionPane.ERROR_MESSAGE);
     }
 
@@ -677,29 +697,29 @@ public final class FirmwareOperations {
             ? firmwareSrecFile
             : FindFileHelper.findSrecFileForConnectedBoard(connectedEcuTarget);
         if (fileName == null) {
-            callbacks.logLine(".srec image file not found");
+            callbacks.logLine("Firmware file not found.");
             return false;
         }
         // refuse to silently flash firmware built for a different board (e.g. a dev-build fallback or a naming quirk). [tag:better_ux_for_flashing]
         if (!MaintenanceUtil.confirmFirmwareMatchesBoard(fileName, callbacks, connectedEcuTarget)) {
-            callbacks.logLine("Firmware update aborted — firmware/board mismatch.");
+            callbacks.logLine("Update cancelled: this firmware is for a different board.");
             return false;
         }
         try {
             if (LinkManager.isCanPort(port)) {
                 // A bootloader found on a CAN adapter is programmed over that same adapter. The
                 // caller already holds the scanner suspended. [tag:openblt_can_discovery]
-                callbacks.logLine("flashCan " + port + " " + fileName);
+                callbacks.logLine("Installing over " + port + ": " + fileName);
                 OpenBltFlasher.flashCan(fileName, NativeCanPorts.rawPort(port), cb);
             } else {
-                callbacks.logLine("flashSerial " + fileName);
+                callbacks.logLine("Installing over " + port + ": " + fileName);
                 OpenBltFlasher.flashSerial(fileName, port, cb);
             }
 
-            callbacks.logLine("Firmware programming complete. Checking the remaining update steps...");
+            callbacks.logLine("Firmware written to the ECU. Finishing the update...");
             return true;
         } catch (Throwable e) {
-            callbacks.logLine("flashOpenbltSerial Error: " + e);
+            callbacks.logLine("Couldn't write the firmware to the ECU: " + e);
             log.error("flashOpenbltSerial " + e, e);
             return false;
         }
@@ -712,13 +732,13 @@ public final class FirmwareOperations {
         // Once a wipe is confirmed, fail safe: never let a later manual flash restore the suspect tune,
         // even if this erase is interrupted after invalidating the application vector.
         CalibrationsHelper.discardLastEcuCalibrations();
-        callbacks.logLine("Previous session tune discarded; the next manual update will keep firmware defaults.");
+        callbacks.logLine("Your earlier tune won't be restored. After you install firmware, the ECU will use default settings.");
         try {
             OpenBltFlasher.eraseSerial(artifact, port, cb);
-            callbacks.logLine("Emergency wipe completed. The ECU remains in OpenBLT.");
+            callbacks.logLine("The ECU was erased. Click Install firmware to get it running again.");
             return true;
         } catch (Throwable e) {
-            callbacks.logLine("Emergency OpenBLT wipe error: " + e);
+            callbacks.logLine("Couldn't erase the ECU: " + e);
             log.error("wipeOpenbltSerial " + e, e);
             return false;
         }

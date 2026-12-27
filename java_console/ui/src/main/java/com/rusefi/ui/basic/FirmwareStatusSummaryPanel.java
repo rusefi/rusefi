@@ -31,10 +31,10 @@ import javax.swing.text.BadLocationException;
 public final class FirmwareStatusSummaryPanel extends JPanel {
     private static final Logging log = Logging.getLogging(FirmwareStatusSummaryPanel.class);
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy.MM.dd");
-    public static final String PRIMARY_ACTION_HINT = "The main action targets the ECU's current firmware branch. "
-        + "The arrow opens programming and recovery options.";
-    private static final String RELEASE_STATUS_HINT = "The update check reports whether a newer build can be confirmed. "
-        + "If it can't, the firmware may still be valid; try again later.";
+    public static final String PRIMARY_ACTION_HINT = "The main button uses the firmware branch your ECU is on now. "
+        + "The arrow shows more options, including recovery.";
+    private static final String RELEASE_STATUS_HINT = "Shows whether newer firmware is available. "
+        + "If the check fails, your firmware may still be fine; try again later.";
     private final FirmwareRollbackController rollbackController;
     private final ProgramSelector selector;
     private final ConnectivityContext connectivityContext;
@@ -80,7 +80,7 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
 
         status.setAlignmentX(LEFT_ALIGNMENT);
         status.setToolTipText(RELEASE_STATUS_HINT);
-        branchSwitch.setToolTipText("Switch this connected ECU to another supported firmware branch");
+        branchSwitch.setToolTipText("Move this ECU to a different firmware branch");
         Font buttonFont = branchSwitch.getFont();
         branchSwitch.setFont(buttonFont);
         branchSwitch.setMargin(new Insets(com.formdev.flatlaf.util.UIScale.scale(6),
@@ -95,10 +95,10 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
         selector.getControl().setAlignmentX(LEFT_ALIGNMENT);
         selector.getControl().setToolTipText(PRIMARY_ACTION_HINT);
         keepTune.setOpaque(false);
-        keepTune.setToolTipText("A tune backup is attempted before updating, but can fail. If it succeeds, this option controls restoring it afterwards. Check settings before using the ECU.");
+        keepTune.setToolTipText("The tuner tries to save your tune before the update. Tick this to put it back afterwards. Check the settings before using the ECU.");
         keepTune.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
         keepTune.setAlignmentX(LEFT_ALIGNMENT);
-        backupNote.setText("A tune backup is attempted first, but may fail. You’ll be told if it does.");
+        backupNote.setText("The tuner tries to save your tune first. You’ll be told if it can’t.");
         backupNote.setForeground(field("Tune backup").getForeground());
         backupNote.setFont(backupNote.getFont().deriveFont(Math.max(11f, backupNote.getFont().getSize2D() - 1f)));
         backupNote.setAlignmentX(LEFT_ALIGNMENT);
@@ -227,9 +227,9 @@ public final class FirmwareStatusSummaryPanel extends JPanel {
             installedText = format(release.installedDate);
             latestText = format(release.latestDate);
             keepTune.setEnabled(isTunePreservationAvailable());
-            keepTune.setToolTipText("A tune backup is attempted before updating, but can fail. "
-                + "If it succeeds, this option controls restoring it afterwards. Check settings before using the ECU.");
-            backupNote.setText("A tune backup is attempted first, but may fail. You’ll be told if it does.");
+            keepTune.setToolTipText("The tuner tries to save your tune before the update. "
+                + "Tick this to put it back afterwards. Check the settings before using the ECU.");
+            backupNote.setText("The tuner tries to save your tune first. You’ll be told if it can’t.");
         }
         ecuValue.setText(ecu);
 

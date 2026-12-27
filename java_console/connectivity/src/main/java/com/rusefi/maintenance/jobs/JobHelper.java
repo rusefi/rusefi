@@ -25,7 +25,7 @@ public class JobHelper {
         if (bp != null) {
             return bp;
         }
-        callbacks.logLine("Waiting for connection to stabilize...");
+        callbacks.logLine("Waiting for the ECU connection...");
         final CountDownLatch latch = new CountDownLatch(1);
         final ConnectionStatusLogic.Listener listener = new ConnectionStatusLogic.Listener() {
             @Override

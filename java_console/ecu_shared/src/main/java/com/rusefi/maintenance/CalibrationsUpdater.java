@@ -80,7 +80,7 @@ public enum CalibrationsUpdater {
         if (calibrationsImage != null) {
             final int calibrationsImageSize = calibrationsImage.getSize();
             callbacks.logLine(String.format(
-                "Updating configuration image (%d bytes) to port %s...",
+                "Writing settings (%d bytes) to the ECU on %s...",
                 calibrationsImageSize,
                 port
             ));
@@ -95,19 +95,19 @@ public enum CalibrationsUpdater {
             }, false, connectivityContext, "uploadChanges", true, uploadTimeoutSeconds());
             if (result) {
                 callbacks.logLine(String.format(
-                    "Configuration image (%d bytes) has been uploaded to port %s",
+                    "Settings (%d bytes) written to the ECU on %s",
                     calibrationsImageSize,
                     port
                 ));
             } else {
                 callbacks.logLine(String.format(
-                    "Failed to update configuration image (%d bytes) to port %s",
+                    "Couldn't write settings (%d bytes) to the ECU on %s",
                     calibrationsImageSize,
                     port
                 ));
             }
         } else {
-            callbacks.logLine("ERROR: Calibrations to update are undefined");
+            callbacks.logLine("ERROR: There are no settings to write.");
         }
         return result;
     }
@@ -119,7 +119,7 @@ public enum CalibrationsUpdater {
         final ConnectivityContext connectivityContext
     ) {
         if (calibrations == null) {
-            callbacks.logLine("ERROR: Calibrations to update are undefined");
+            callbacks.logLine("ERROR: There are no settings to write.");
             return false;
         }
         return BinaryProtocolExecutor.executeWithSuspendedPortScanner(
@@ -154,11 +154,11 @@ public enum CalibrationsUpdater {
         final UpdateOperationCallbacks callbacks
     ) {
         if (calibrationsImage == null) {
-            callbacks.logLine("ERROR: Calibrations to update are undefined");
+            callbacks.logLine("ERROR: There are no settings to write.");
             return false;
         }
         final int size = calibrationsImage.getSize();
-        callbacks.logLine(String.format("Updating configuration image (%d bytes) via live connection...", size));
+        callbacks.logLine(String.format("Writing settings (%d bytes) to the ECU...", size));
         final boolean[] result = {false};
         try {
             lm.submit(() -> {
@@ -171,13 +171,13 @@ public enum CalibrationsUpdater {
             }).get();
         } catch (ExecutionException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            callbacks.logLine("Failed to upload configuration image: " + e.getMessage());
+            callbacks.logLine("Couldn't write the settings to the ECU: " + e.getMessage());
             return false;
         }
         if (result[0]) {
-            callbacks.logLine(String.format("Configuration image (%d bytes) uploaded", size));
+            callbacks.logLine(String.format("Settings (%d bytes) written to the ECU", size));
         } else {
-            callbacks.logLine(String.format("Failed to update configuration image (%d bytes) via live connection", size));
+            callbacks.logLine(String.format("Couldn't write settings (%d bytes) to the ECU", size));
         }
         return result[0];
     }
@@ -189,7 +189,7 @@ public enum CalibrationsUpdater {
         final UpdateOperationCallbacks callbacks
     ) {
         if (calibrations == null) {
-            callbacks.logLine("ERROR: Calibrations to update are undefined");
+            callbacks.logLine("ERROR: There are no settings to write.");
             return false;
         }
         final boolean[] result = {false};
@@ -199,7 +199,7 @@ public enum CalibrationsUpdater {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            callbacks.logLine("Failed to upload calibration pages: " + e.getMessage());
+            callbacks.logLine("Couldn't write the settings to the ECU: " + e.getMessage());
             return false;
         }
         return result[0];
@@ -211,13 +211,15 @@ public enum CalibrationsUpdater {
         final UpdateOperationCallbacks callbacks
     ) {
         try {
+            int part = 0;
             for (int pageIdentifier : calibrations.getPagesToWrite()) {
                 final ConfigurationImage image = calibrations.getPage(pageIdentifier).getConfigurationImage();
-                final String page = String.format("page 0x%04X", pageIdentifier);
-                callbacks.updateStatus(String.format("Updating calibration %s (%d bytes)...", page, image.getSize()));
+                final String page = String.format("part %d of %d", ++part, calibrations.getPagesToWrite().size());
+                log.info(String.format("Writing %s: page 0x%04X (%d bytes)", page, pageIdentifier, image.getSize()));
+                callbacks.updateStatus("Writing settings, " + page + "...");
                 // Reports the flash write, which can take many seconds per page.
                 binaryProtocol.setSaveProgressListener(
-                    message -> callbacks.updateStatus("Calibration " + page + ": " + message));
+                    message -> callbacks.updateStatus("Settings, " + page + ": " + message));
                 if (pageIdentifier == 0) {
                     binaryProtocol.uploadChanges(image);
                     continue;
@@ -244,17 +246,17 @@ public enum CalibrationsUpdater {
             final int count = Math.min(PROGRESS_CHUNK, size - offset);
             binaryProtocol.writeInBlocks(image.getContent(), offset, offset, count, pageIdentifier);
             if (size > PROGRESS_CHUNK) {
-                callbacks.updateStatus(String.format("Calibration %s: sent %d of %d bytes", page, offset + count, size));
+                callbacks.updateStatus(String.format("Settings, %s: sent %d of %d bytes", page, offset + count, size));
             }
         }
-        callbacks.updateStatus("Calibration " + page + ": verifying...");
+        callbacks.updateStatus("Settings, " + page + ": checking...");
         final byte[] uploaded = binaryProtocol.readFromPage(pageIdentifier, 0, size);
         if (!Arrays.equals(image.getContent(), uploaded)) {
-            callbacks.logLine("Failed to verify calibration " + page);
+            callbacks.logLine("The settings on the ECU don't match what was sent (" + page + ").");
             return false;
         }
         if (!binaryProtocol.burnPage(pageIdentifier, uploaded)) {
-            callbacks.logLine("Failed to burn calibration " + page);
+            callbacks.logLine("The ECU couldn't save the settings (" + page + ").");
             return false;
         }
         return true;

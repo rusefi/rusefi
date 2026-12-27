@@ -48,7 +48,7 @@ public class CalibrationsHelperContextTest {
             CalibrationsHelper.restorePreviousCalibrationsAfterManualFlashWithResult(callbacks, context));
 
         verify(callbacks).logLine(
-            "No previously backed-up tune available - ECU will keep its freshly flashed configuration.");
+            "There is no saved tune to restore. The ECU keeps the settings it has now.");
         verify(callbacks).updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.CALIBRATION_FINALIZE, 0);
         verify(callbacks, org.mockito.Mockito.never()).updateFirmwareProgress(
             UpdateOperationCallbacks.FirmwareUpdateStage.CALIBRATION_RESTORE, 0);

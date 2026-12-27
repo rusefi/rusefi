@@ -38,8 +38,8 @@ public final class DfuBoardSelectionPanel extends JPanel {
         JLabel title = new JLabel("Choose your ECU board");
         AbstractWizardStep.styleTitle(title);
         heading.add(title, BorderLayout.NORTH);
-        JTextArea explanation = new JTextArea("Recovery mode cannot identify the ECU's board automatically. "
-            + "Select the exact model of the ECU you connected, then choose Download firmware and recover ECU.");
+        JTextArea explanation = new JTextArea("In recovery mode, the ECU can't say which board it is. "
+            + "Select the exact model of the ECU you connected, then click Download firmware and recover ECU.");
         explanation.setEditable(false);
         explanation.setOpaque(false);
         explanation.setLineWrap(true);
@@ -130,14 +130,14 @@ public final class DfuBoardSelectionPanel extends JPanel {
         filter();
         if (targets.contains(suggested)) {
             boards.setSelectedValue(suggested, true);
-            status.setText("Previously used board selected as a suggestion. Check that it matches the ECU you connected.");
+            status.setText("This is the board you used last time. Check that it matches the ECU you connected.");
         }
         search.requestFocusInWindow();
     }
 
     public void showLoadError(String message) {
         if (!completed) {
-            status.setText("Could not load boards: " + message);
+            status.setText("Couldn't load the board list: " + message);
             confirm.setEnabled(false);
         }
     }

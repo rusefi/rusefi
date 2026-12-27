@@ -142,7 +142,7 @@ class WizardButtonStyleTest {
             assertConfirm(button(dfu, "Download firmware and recover ECU"));
             assertNegative(button(dfu, "Cancel"));
             EmergencyWipePanel wipe = new EmergencyWipePanel("Erase flash", () -> { }, () -> { });
-            assertNegative(button(wipe, "Erase Internal Flash"));
+            assertNegative(button(wipe, "Erase ECU"));
             assertNegative(button(wipe, "Cancel"));
             FirmwareRollbackPanel rollback = new FirmwareRollbackPanel(true, new String[]{"LTS"}, index -> { }, () -> { });
             assertNegative(button(rollback, "Cancel"));

@@ -127,13 +127,13 @@ abstract class AbstractAutoFlashJob extends AsyncJobWithContext<SerialPortWithPa
         boolean firmwareHandoffStarted = false;
         try {
             if (lm == null) {
-                callbacks.logLine("ERROR: No live LinkManager available — auto-connect to an ECU first.");
+                callbacks.logLine("ERROR: Not connected to an ECU. Connect first, then try again.");
                 callbacks.error();
                 return;
             }
             final BinaryProtocol bp = JobHelper.awaitBinaryProtocol(lm, callbacks);
             if (bp == null) {
-                callbacks.logLine("Timed out waiting for connection.");
+                callbacks.logLine("The ECU didn't connect in time. Please try again.");
                 callbacks.error();
                 return;
             }
@@ -144,7 +144,7 @@ abstract class AbstractAutoFlashJob extends AsyncJobWithContext<SerialPortWithPa
             try {
                 callbacks.firmwareHandoffStarted();
             } catch (RuntimeException e) {
-                callbacks.logLine("Unable to prepare firmware handoff: " + e.getMessage());
+                callbacks.logLine("Couldn't start the update: " + e.getMessage());
                 callbacks.error();
                 return;
             }
@@ -170,22 +170,22 @@ abstract class AbstractAutoFlashJob extends AsyncJobWithContext<SerialPortWithPa
                 connectivityContext.getPortScanner().cachePort(portToCache);
                 lm.reconnect(detectedPort);
             } else {
-                callbacks.logLine("ECU did not re-appear after flashing — reconnect manually once it enumerates.");
+                callbacks.logLine("The ECU didn't come back after the update. Check its power and cable, then reconnect.");
             }
             // reconnect() starts a connection attempt, not a verified live session. In particular, a
             // successful programming/settings step must not hide a failed port-reappearance wait.
             if (updateStepsCompleted && detectedPort != null && !flashCallbacks.failed) {
-                callbacks.logLine("Firmware update steps finished. Reconnect requested on " + detectedPort
-                    + ". Verify the installed firmware version and settings before using the ECU.");
+                callbacks.logLine("Update finished. Reconnecting on " + detectedPort
+                    + ". Check the firmware version and settings before using the ECU.");
                 if (flashCallbacks.warned) {
-                    callbacks.logLine("Settings warnings remain; review the report before using the ECU.");
+                    callbacks.logLine("Some settings need your attention. Read the messages above before using the ECU.");
                     callbacks.warning();
                 } else {
                     callbacks.done();
                 }
             } else {
-                callbacks.logLine("Firmware update did not finish all update/reconnect steps. "
-                    + "Programming may have succeeded; review the report and verify the ECU before using it.");
+                callbacks.logLine("The update did not finish, but the new firmware may already be installed. "
+                    + "Read the messages above and check the ECU before using it.");
                 callbacks.error();
             }
         } finally {

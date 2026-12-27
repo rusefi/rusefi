@@ -34,7 +34,7 @@ public class OpenbltRebooter {
      */
     public static boolean rebootToOpenblt(JComponent parent, BinaryProtocol binaryProtocol, UpdateOperationCallbacks callbacks) {
         if (binaryProtocol == null) {
-            callbacks.logLine("Not connected?");
+            callbacks.logLine("Not connected to an ECU.");
             callbacks.error();
             return false;
         }
@@ -45,7 +45,7 @@ public class OpenbltRebooter {
     public static boolean rebootToOpenblt(JComponent parent, BinaryProtocol binaryProtocol,
                                           UpdateOperationCallbacks callbacks, FirmwareSelection selection) {
         if (binaryProtocol == null) {
-            callbacks.logLine("Not connected?");
+            callbacks.logLine("Not connected to an ECU.");
             callbacks.error();
             return false;
         }
@@ -53,7 +53,7 @@ public class OpenbltRebooter {
             String liveSignature = BinaryProtocol.getSignature(binaryProtocol.getStream());
             return rebootWithFreshSignature(parent, binaryProtocol.getStream(), liveSignature, callbacks, selection);
         } catch (IOException e) {
-            callbacks.firmwareUpdateBlocked("Unable to re-read ECU signature before OpenBLT handoff: " + e.getMessage());
+            callbacks.firmwareUpdateBlocked("Couldn't check the ECU before the update: " + e.getMessage());
             return false;
         }
     }

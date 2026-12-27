@@ -47,20 +47,20 @@ public class BootloaderHelper {
                         return BootloaderCommsHelper.sendBootloaderRebootCommand(stream, callbacks, command);
                     }
                     // #9714:  fetch the matching firmware on demand before rebooting to bootloader.
-                    callbacks.logLine("[universal_bundle]: downloading firmware for \"" + ecuTarget + "\"...");
+                    callbacks.logLine("Downloading firmware for \"" + ecuTarget + "\"...");
                     if (!Autoupdate.ensureFirmwareForTarget(ecuTarget,
                         percent -> callbacks.updateFirmwareProgress(
                             UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, percent), callbacks::logLine)) {
-                        callbacks.logLine("Failed to download firmware for " + ecuTarget);
+                        callbacks.logLine("Couldn't download firmware for " + ecuTarget);
                         if (callbacks.isInteractive()) {
                             SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(parent, String.format(
-                                "Universal bundle could not download firmware for \"%s\".\nPlease check your internet connection and retry.", ecuTarget)));
+                                "Couldn't download firmware for \"%s\".\nCheck your internet connection and try again.", ecuTarget)));
                         }
                         return false;
                     }
                     callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, 100);
                 } else {
-                    String message = String.format("You have \"%s\" controller does not look right to program it with \"%s\"", ecuTarget, fileSystemBundleTarget);
+                    String message = String.format("Your ECU is \"%s\", but this rusEFI Tuner is for \"%s\". Download the one for your board.", ecuTarget, fileSystemBundleTarget);
                     callbacks.logLine(message);
                     if (!callbacks.isInteractive()) {
                         return false;

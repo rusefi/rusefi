@@ -229,10 +229,10 @@ public class ProgramSelector {
         }
         pendingNoIniTarget = targetPort;
         pendingNoIniSignature = signature;
-        String warning = "No matching INI is available for this ECU, so the console cannot back up or "
-            + "restore its settings. After the update, the ECU will use firmware defaults.\n\n"
-            + "Detected signature: " + signature + "\nSelected device: " + targetPort.port
-            + "\n\nKeep the engine stopped and maintain stable power throughout the update.";
+        String warning = "This tuner can't read your ECU's settings, so it can't save or restore your tune. "
+            + "After the update, the ECU will use default settings.\n\n"
+            + "ECU firmware: " + signature + "\nSelected device: " + targetPort.port
+            + "\n\nKeep the engine stopped and the power on during the whole update.";
         showNoIniUpdatePanel.accept(FirmwareProgrammingPanel.noIniUpdateConfirmation(
             warning, () -> confirmNoIniUpdate(targetPort, signature, parent), this::cancelNoIniUpdate));
     }
@@ -461,10 +461,10 @@ public class ProgramSelector {
             return;
         }
         final ProgrammingCapabilities confirmedCapabilities = capabilityProvider.get();
-        final String warning = "Recovery may erase firmware and settings. Save a tune backup first, if possible.\n\n"
-            + "Recovery cannot identify the board or choose between connected ECUs. Disconnect all other ECUs "
-            + "and connect only the ECU you want to recover. Select its exact board and firmware.\n\n"
-            + "Keep the engine stopped and maintain stable power throughout recovery.";
+        final String warning = "Recovery may erase the firmware and settings. Save a copy of your tune first, if you can.\n\n"
+            + "Recovery can't tell which board is connected. Disconnect all other ECUs "
+            + "and connect only the ECU you want to recover. Choose its exact board and firmware.\n\n"
+            + "Keep the engine stopped and the power on during the whole recovery.";
         showDfuRecoveryConfirmation(warning, () -> {
             final AvailableHardware latestHardware = connectivityContext.getCurrentHardware();
             final PortResult latestDfuPort = resolveDetectedDfuPort(latestHardware);
@@ -558,28 +558,28 @@ public class ProgramSelector {
         final String target = capabilities.effectiveTarget;
         final String targetDescription;
         if (targetPort.type == OpenBlt && isKnownTarget(bootloaderBoard(targetPort))) {
-            targetDescription = bootloaderBoard(targetPort) + " (reported by selected bootloader)";
+            targetDescription = bootloaderBoard(targetPort) + " (reported by the ECU)";
         } else if (targetPort.type == OpenBlt) {
             targetDescription = isKnownTarget(target)
-                ? target + " (suggested only; selected bootloader did not identify the board)"
-                : "Unknown (selected bootloader did not identify the board)";
+                ? target + " (a guess: the ECU didn't say which board it is)"
+                : "Unknown (the ECU didn't say which board it is)";
         } else if (ecuTarget.isLiveTargetKnown()) {
             targetDescription = isKnownTarget(target)
-                ? target + " (reported by connected ECU)"
-                : "Unknown (connected ECU did not identify the board)";
+                ? target + " (reported by the ECU)"
+                : "Unknown (the ECU didn't say which board it is)";
         } else if (isKnownTarget(target)) {
             final String persisted = ConnectedEcuTarget.readPersisted();
             final String source = target.equalsIgnoreCase(persisted == null ? "" : persisted)
-                ? "Saved board selection — not checked against the connected ECU"
-                : "Board specified by this firmware package — not checked against the ECU";
+                ? "the board used last time — not checked against this ECU"
+                : "the board this tuner is for — not checked against this ECU";
             targetDescription = target + " (" + source + ")";
         } else {
-            targetDescription = "Unknown — board not verified";
+            targetDescription = "Unknown — the board couldn't be checked";
         }
         final BundleInfo bundle = BundleUtil.readBundleFullNameNotNull();
         final String channel = bundle.isMaster() ? "Snapshot (development build)" : bundle.getBranchName();
-        return "ECU board: " + targetDescription + "\nFirmware channel: " + channel
-            + "\n\nConnect only the ECU you want to update. Keep the engine stopped and maintain stable power."
+        return "ECU board: " + targetDescription + "\nFirmware branch: " + channel
+            + "\n\nConnect only the ECU you want to update. Keep the engine stopped and the power on during the whole update."
             + "\n\nSelected device: " + targetPort.port;
     }
 
@@ -686,8 +686,8 @@ public class ProgramSelector {
             artifact = OpenBltWipeArtifact.loadAndValidate(selectedPort);
         } catch (IOException e) {
             log.error("Emergency wipe validation failed", e);
-            showProgrammingError("Emergency wipe unavailable", e.getMessage() == null
-                ? "The emergency wipe artifact could not be validated." : e.getMessage());
+            showProgrammingError("Emergency wipe unavailable", "This ECU can't be erased from here."
+                + (e.getMessage() == null ? "" : "\n\nDetails: " + e.getMessage()));
             return;
         }
 

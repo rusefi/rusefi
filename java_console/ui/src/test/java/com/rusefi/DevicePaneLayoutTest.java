@@ -777,7 +777,7 @@ class DevicePaneLayoutTest {
             .filter(c -> c instanceof FirmwareUpdateCard).findFirst().orElseThrow(AssertionError::new);
         JTextArea backupNote = (JTextArea) UiUtils.getAllComponents(summary).stream()
             .filter(c -> c instanceof JTextArea
-                && ((JTextArea) c).getText().startsWith("A tune backup is attempted first"))
+                && ((JTextArea) c).getText().startsWith("The tuner tries to save your tune first"))
             .findFirst().orElseThrow(AssertionError::new);
         JSplitButton update = (JSplitButton) UiUtils.getAllComponents(panel).stream()
             .filter(c -> c instanceof JSplitButton).findFirst().orElseThrow(AssertionError::new);
@@ -882,7 +882,7 @@ class DevicePaneLayoutTest {
                 .findFirst().orElseThrow(AssertionError::new);
         });
 
-        String expected = "No newer build date found.";
+        String expected = "No newer firmware found.";
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         String actual = "";
         while (System.nanoTime() < deadline) {
@@ -995,12 +995,12 @@ class DevicePaneLayoutTest {
                     && !((JTextArea) component).getText().equals("Dev"))
                 .map(component -> ((JTextArea) component).getText()).findFirst().orElse("")));
             actual = status.get();
-            if ("No newer build date found.".equals(actual)) {
+            if ("No newer firmware found.".equals(actual)) {
                 break;
             }
             Thread.sleep(10);
         }
-        assertEquals("No newer build date found.", actual);
+        assertEquals("No newer firmware found.", actual);
         SwingUtilities.invokeAndWait(() -> frameContentRef[0].removeNotify());
     }
 
@@ -1020,7 +1020,7 @@ class DevicePaneLayoutTest {
                 "the primary action belongs to the live ECU identity/status block");
 
             for (String option : new String[]{
-                "A tune backup is attempted before updating, but can fail. If it succeeds, this option controls restoring it afterwards. Check settings before using the ECU."
+                "The tuner tries to save your tune before the update. Tick this to put it back afterwards. Check the settings before using the ECU."
             }) {
                 JCheckBox box = (JCheckBox) all.stream()
                     .filter(c -> c instanceof JCheckBox && option.equals(((JCheckBox) c).getToolTipText()))
@@ -1033,7 +1033,7 @@ class DevicePaneLayoutTest {
             assertTrue(all.stream().anyMatch(c -> c instanceof JTextArea
                 && ((JTextArea) c).getText().equals("Not connected")));
             assertTrue(all.stream().anyMatch(c -> c instanceof JTextArea && "—".equals(((JTextArea) c).getText())));
-            assertTrue(all.stream().anyMatch(c -> c instanceof JTextArea && ((JTextArea) c).getText().startsWith("Disconnected")));
+            assertTrue(all.stream().anyMatch(c -> c instanceof JTextArea && ((JTextArea) c).getText().startsWith("Connect an ECU")));
             JLabel help = (JLabel) all.stream().filter(c -> c instanceof JLabel
                 && ((JLabel) c).getText().contains("How it works")).findFirst()
                 .orElseThrow(() -> new AssertionError(all.stream().filter(c -> c instanceof JLabel)

@@ -22,7 +22,7 @@ import java.util.zip.ZipFile;
 
 /** Prepares one public full firmware image for a manual DFU recovery. */
 public final class DfuRecoveryFirmware {
-    private static final String DFU_ERROR = "No DFU image is available for this board. Use OpenBLT recovery if this ECU requires OpenBLT.";
+    private static final String DFU_ERROR = "There is no recovery (DFU) firmware for this board. If this ECU uses OpenBLT, update it with OpenBLT instead.";
 
     private DfuRecoveryFirmware() {
     }
@@ -42,7 +42,7 @@ public final class DfuRecoveryFirmware {
             percent -> callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, percent),
             callbacks::logLine);
         if (zip == null) {
-            throw noDfuImage("The public firmware archive could not be downloaded");
+            throw noDfuImage("The firmware download failed");
         }
         callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, 100);
 
@@ -53,7 +53,7 @@ public final class DfuRecoveryFirmware {
     static String extractDfuImage(String target, Path zip, Path extractionParent) throws IOException {
         validateTarget(target);
         if (isObfuscated(zip.getFileName().toString())) {
-            throw noDfuImage("The selected archive is obfuscated");
+            throw noDfuImage("The downloaded firmware is protected and can't be used for recovery");
         }
 
         List<ZipEntry> candidates = new ArrayList<>();
@@ -67,12 +67,12 @@ public final class DfuRecoveryFirmware {
                 }
             }
             if (candidates.size() != 1) {
-                throw noDfuImage(candidates.isEmpty() ? "The archive contains no matching full .bin" : "The archive contains multiple full .bin images");
+                throw noDfuImage(candidates.isEmpty() ? "The download has no recovery file for this board" : "The download has more than one recovery file");
             }
 
             ZipEntry image = candidates.get(0);
             if (image.getSize() == 0) {
-                throw noDfuImage("The full .bin is empty");
+                throw noDfuImage("The recovery file is empty");
             }
 
             Path destinationDirectory = Files.createTempDirectory(extractionParent, "dfu-" + target + "-");
@@ -82,7 +82,7 @@ public final class DfuRecoveryFirmware {
             }
             if (Files.size(destination) == 0) {
                 Files.deleteIfExists(destination);
-                throw noDfuImage("The extracted full .bin is empty");
+                throw noDfuImage("The recovery file is empty");
             }
             return destination.toAbsolutePath().toString();
         }
@@ -114,10 +114,10 @@ public final class DfuRecoveryFirmware {
             return;
         }
         if (isObfuscated(name)) {
-            throw noDfuImage("The archive contains an obfuscated .bin");
+            throw noDfuImage("The downloaded firmware is protected and can't be used for recovery");
         }
         if (name.startsWith("rusefi_") && !hasTarget(name, target)) {
-            throw noDfuImage("The archive full .bin is for a different board target");
+            throw noDfuImage("The recovery file is for a different board");
         }
     }
 
@@ -138,7 +138,7 @@ public final class DfuRecoveryFirmware {
     private static void validateTarget(String target) throws IOException {
         if (target == null || !target.matches("[A-Za-z0-9][A-Za-z0-9_-]*")
             || ManualDfuRecovery.isUniversalBundle(target)) {
-            throw noDfuImage("Invalid board target");
+            throw noDfuImage("The board name is not valid");
         }
     }
 

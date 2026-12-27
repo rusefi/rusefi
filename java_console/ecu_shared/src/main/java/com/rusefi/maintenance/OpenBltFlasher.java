@@ -108,13 +108,12 @@ public class OpenBltFlasher {
         file.parse(new File(fileName));
         List<SrecParser.SRecord> segments = file.getSegments();
         if (segments.isEmpty()) {
-            throw new IOException("Firmware file contains no data records");
+            throw new IOException("The firmware file is empty or damaged");
         }
 
         int totalFileSize = segments.stream().map(s -> s.data.length).reduce(0, Integer::sum);
-        callbacks.log("Firmware file parsed:");
-        callbacks.log(String.format("\tfirst address: 0x%08X", segments.get(0).address));
-        callbacks.log("\ttotal size: " + totalFileSize);
+        log.info(String.format("Firmware file parsed: first address 0x%08X, total size %d",
+            segments.get(0).address, totalFileSize));
         return new PreparedFirmware(segments, totalFileSize);
     }
 
@@ -186,12 +185,12 @@ public class OpenBltFlasher {
                     retryPause.pause();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    throw new IOException("Interrupted while waiting for OpenBLT over CAN", e);
+                    throw new IOException("Stopped while waiting for the ECU to restart in update mode", e);
                 }
             }
         }
 
-        throw new IOException("OpenBLT did not respond over CAN after " + attempts + " attempts", lastFailure);
+        throw new IOException("The ECU did not answer over CAN after " + attempts + " attempts", lastFailure);
     }
 
     private void loadFile(String filename) throws IOException {
@@ -213,9 +212,8 @@ public class OpenBltFlasher {
         mTotalFileSize = mSegments.stream()
             .map(s -> s.data.length).reduce(0, Integer::sum);
 
-        mCallbacks.log(description + " parsed:");
-        mCallbacks.log(String.format("\tfirst address: 0x%08X", mSegments.get(0).address));
-        mCallbacks.log("\ttotal size: " + mTotalFileSize);
+        log.info(String.format("%s parsed: first address 0x%08X, total size %d",
+            description, mSegments.get(0).address, mTotalFileSize));
     }
 
     private class ProgressUpdater {

@@ -97,7 +97,7 @@ public class StatusPanelWithProgressBar implements UpdateOperationCallbacks {
         terminalStatus = true;
         SwingUtilities.invokeLater(() -> {
             progressBar.setValue(100);
-            operationStatus.setText("Operation finished");
+            operationStatus.setText("Finished");
         });
     }
 
@@ -108,7 +108,7 @@ public class StatusPanelWithProgressBar implements UpdateOperationCallbacks {
         terminalStatus = true;
         SwingUtilities.invokeLater(() -> {
             showDetails();
-            operationStatus.setText("Operation failed — see details");
+            operationStatus.setText("Failed — see details");
         });
     }
 
@@ -119,7 +119,7 @@ public class StatusPanelWithProgressBar implements UpdateOperationCallbacks {
         terminalStatus = true;
         SwingUtilities.invokeLater(() -> {
             showDetails();
-            operationStatus.setText("Operation warning — see details");
+            operationStatus.setText("Finished with warnings — see details");
         });
     }
 
@@ -175,9 +175,9 @@ public class StatusPanelWithProgressBar implements UpdateOperationCallbacks {
             progressBar.setValue(percent);
             if (!terminalStatus) {
                 operationStatus.setText(percent >= 100
-                    ? "Current step complete — waiting for operation result"
-                    : firmwareStage == null ? "Operation in progress"
-                        : "Operation: " + firmwareStage.getDescription());
+                    ? "Almost done — waiting for the result"
+                    : firmwareStage == null ? "In progress"
+                        : "In progress: " + firmwareStage.getDescription());
             }
         });
     }
@@ -199,7 +199,7 @@ public class StatusPanelWithProgressBar implements UpdateOperationCallbacks {
         firmwareStage = stage;
         SwingUtilities.invokeLater(() -> {
             if (!terminalStatus) {
-                operationStatus.setText("Operation: " + stage.getDescription());
+                operationStatus.setText("In progress: " + stage.getDescription());
             }
         });
     }

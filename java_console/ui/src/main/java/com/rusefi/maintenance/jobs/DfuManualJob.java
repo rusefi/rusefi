@@ -55,7 +55,7 @@ public class DfuManualJob extends AsyncJob {
 
     private boolean validateEligibility(UpdateOperationCallbacks callbacks) {
         if (!stillEligible.getAsBoolean()) {
-            callbacks.logLine("Device or programming eligibility changed; recovery cancelled before programming.");
+            callbacks.logLine("The connected device changed. Recovery was cancelled and nothing was installed.");
             return false;
         }
         return true;

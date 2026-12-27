@@ -806,7 +806,7 @@ class FirmwareRollbackControllerTest {
         SwingUtilities.invokeAndWait(() -> controller.refresh(port));
         assertTrue(secondComplete.await(5, TimeUnit.SECONDS));
         SwingUtilities.invokeAndWait(() -> {});
-        assertEquals("No newer build date found.", controller.getReleaseStatus());
+        assertEquals("No newer firmware found.", controller.getReleaseStatus());
         assertEquals(2, lookups.get(), "master/development aliases use the same board-specific metadata route");
 
         bp.signature = "rusEFI master." + today.plusDays(1).format(DateTimeFormatter.ofPattern("yyyy.M.d"))
@@ -835,7 +835,7 @@ class FirmwareRollbackControllerTest {
         SwingUtilities.invokeAndWait(() -> controller.refresh(port));
         assertTrue(sixthComplete.await(5, TimeUnit.SECONDS));
         SwingUtilities.invokeAndWait(() -> {});
-        assertEquals("Couldn't compare versions because the latest firmware has no publication date.",
+        assertEquals("Couldn't compare versions because the latest firmware has no date.",
             controller.getReleaseStatus(),
             "a missing Last-Modified value is not availability evidence");
 
@@ -848,7 +848,7 @@ class FirmwareRollbackControllerTest {
         assertEquals("Couldn't check for updates. No firmware download was found for this ECU.",
             FirmwareRollbackController.developmentMetadataFailureStatus(
                 DevFirmwareMetadataFailure.DOWNLOAD_NOT_FOUND));
-        assertEquals("Couldn't compare versions because the latest firmware has no publication date.",
+        assertEquals("Couldn't compare versions because the latest firmware has no date.",
             FirmwareRollbackController.developmentMetadataFailureStatus(
                 DevFirmwareMetadataFailure.NO_PUBLICATION_DATE));
         assertEquals("Couldn't check for updates. Try again later.",
@@ -1201,11 +1201,11 @@ class FirmwareRollbackControllerTest {
         SwingUtilities.invokeAndWait(() -> controller.refresh(selected.get()));
         assertTrue(secondFinished.await(5, TimeUnit.SECONDS));
         awaitStatusSettled(controller);
-        assertEquals("No newer update found.", controller.getReleaseStatus());
+        assertEquals("No newer firmware found.", controller.getReleaseStatus());
 
         releaseFirst.countDown();
         assertTrue(staleFinished.await(5, TimeUnit.SECONDS));
-        assertEquals("No newer update found.", controller.getReleaseStatus(),
+        assertEquals("No newer firmware found.", controller.getReleaseStatus(),
             "late response from before port selection repopulation must not replace the accepted result");
     }
 

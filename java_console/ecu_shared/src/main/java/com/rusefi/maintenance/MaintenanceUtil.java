@@ -91,7 +91,7 @@ public class MaintenanceUtil {
         // flashes skip this, as does unattended MassUpdater flashing. [tag:better_ux_for_flashing]
         if (!connectedEcuTarget.isLiveTargetKnown() && !connectedEcuTarget.isUnverifiedTargetTrusted()
             && !confirmUnverifiedTarget(ecuTarget, confirm)) {
-            callbacks.logLine("Firmware update cancelled — unverified board target \"" + ecuTarget + "\".");
+            callbacks.logLine("Update cancelled: the board was not confirmed as \"" + ecuTarget + "\".");
             return false;
         }
 
@@ -103,15 +103,15 @@ public class MaintenanceUtil {
         }
         if (!BoardCompatibility.matchesCompatibility(ecuTarget)) {
             callbacks.logLine(String.format(
-                "Refusing to flash: \"%s\" is not compatible with this bundle (\"%s\").", ecuTarget, bundleTarget));
+                "Can't update a \"%s\" board: this rusEFI Tuner is for \"%s\". Download the one for your board.", ecuTarget, bundleTarget));
             return false;
         }
-        callbacks.logLine("[universal_bundle]: downloading firmware for \"" + ecuTarget + "\"...");
+        callbacks.logLine("Downloading firmware for \"" + ecuTarget + "\"...");
         if (!Autoupdate.ensureFirmwareForTarget(ecuTarget,
             percent -> callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.DOWNLOAD, percent),
             callbacks::logLine)) {
             callbacks.logLine(String.format(
-                "Universal bundle could not download firmware for \"%s\" — aborting to avoid flashing the wrong firmware.",
+                "Couldn't download firmware for \"%s\". The update was stopped.",
                 ecuTarget));
             return false;
         }
@@ -125,11 +125,11 @@ public class MaintenanceUtil {
      */
     private static boolean confirmUnverifiedTarget(final String ecuTarget, final UserConfirm confirm) {
         return confirm.confirm(String.format(
-            "No live ECU is connected to verify the board.\n\n" +
-            "About to flash firmware for: \"%s\".\n" +
-            "If the plugged-in board is not \"%s\", flashing the wrong firmware can brick it.\n\n" +
-            "Flash \"%s\" firmware?", ecuTarget, ecuTarget, ecuTarget),
-            "Confirm firmware target", JOptionPane.WARNING_MESSAGE);
+            "The tuner can't check which board is connected.\n\n" +
+            "It is about to install firmware for: \"%s\".\n" +
+            "Continue only if your board is \"%s\". The wrong firmware can stop the ECU from working.\n\n" +
+            "Install \"%s\" firmware?", ecuTarget, ecuTarget, ecuTarget),
+            "Is this your board?", JOptionPane.WARNING_MESSAGE);
     }
 
     /**
@@ -161,13 +161,13 @@ public class MaintenanceUtil {
             return true;
         }
         callbacks.logLine(String.format(
-            "*** FIRMWARE/BOARD MISMATCH *** file is built for \"%s\" but the connected board is \"%s\".",
+            "Wrong firmware: this file is for \"%s\", but the connected board is \"%s\".",
             fileTarget, boardTarget));
         return confirm.confirm(String.format(
-            "DANGER: about to flash \"%s\" firmware onto a \"%s\" board.\n\n" +
-            "This is almost certainly the WRONG firmware and will likely BRICK the board.\n\n" +
-            "Flash anyway?", fileTarget, boardTarget),
-            "Firmware / board mismatch", JOptionPane.ERROR_MESSAGE);
+            "DANGER: this firmware is for \"%s\", but your board is \"%s\".\n\n" +
+            "This is almost certainly the WRONG firmware and will likely stop the ECU from working.\n\n" +
+            "Install it anyway?", fileTarget, boardTarget),
+            "Wrong firmware for this board", JOptionPane.ERROR_MESSAGE);
     }
 
     /**

@@ -176,7 +176,7 @@ class AutoupdateFirmwareDownloadTest {
             });
 
         assertFalse(result.getBinPath().isPresent());
-        assertEquals("The firmware download could not be read or saved. Check available disk space and retry.",
+        assertEquals("The firmware download couldn't be read or saved. Check the free disk space and try again.",
             result.getFailureMessage());
         assertEquals(Arrays.asList(result.getFailureMessage()), messages);
     }
@@ -528,7 +528,7 @@ class AutoupdateFirmwareDownloadTest {
                     historicalMalformedZip(destination.resolve("firmware.zip"), invalidPath));
             assertFalse(result.getBinPath().isPresent());
             assertFalse(result.getSrecPath().isPresent());
-            assertEquals("The downloaded firmware archive failed validation. Download it again.",
+            assertEquals("The downloaded firmware didn't pass the safety check. Please download it again.",
                 result.getFailureMessage());
         }
     }

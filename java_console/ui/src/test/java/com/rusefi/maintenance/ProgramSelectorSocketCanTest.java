@@ -129,7 +129,7 @@ class ProgramSelectorSocketCanTest {
             CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION);
 
         assertFalse(result);
-        verify(callbacks).logLine("CAN firmware update requires a matching live CAN ECU connection.");
+        verify(callbacks).logLine("To update over CAN, connect to the ECU over CAN first.");
         assertEquals(0, scannerOperations(scanner));
     }
 
@@ -151,7 +151,7 @@ class ProgramSelectorSocketCanTest {
             CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION);
 
         assertFalse(result);
-        verify(callbacks).logLine("CAN firmware update requires a matching live CAN ECU connection.");
+        verify(callbacks).logLine("To update over CAN, connect to the ECU over CAN first.");
         assertEquals(0, scannerOperations(scanner));
     }
 

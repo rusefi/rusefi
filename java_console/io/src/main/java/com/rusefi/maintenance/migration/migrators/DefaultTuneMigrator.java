@@ -76,7 +76,7 @@ public enum DefaultTuneMigrator implements TuneMigrator {
         if (newField == null) {
             if (prevValue != null) {
                 callbacks.logLine(String.format(
-                    "We aren't going to restore field `%s`: it is missed in new .ini file",
+                    "Setting `%s` was not restored: the new firmware doesn't have it",
                     prevFieldName
                 ));
             }
@@ -111,28 +111,28 @@ public enum DefaultTuneMigrator implements TuneMigrator {
 
         if (!Objects.equals(prevValue.getName(), newValue.getName())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be updated because its name is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its name changed: `%s` -> `%s`",
                 prevFieldName,
                 prevValue.getName(),
                 newValue.getName()
             ));
         } else if (!checkIfUnitsCanBeMigrated(prevValue.getUnits(), newValue.getUnits())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be updated because its units are updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its units changed: `%s` -> `%s`",
                 prevFieldName,
                 prevValue.getUnits(),
                 newValue.getUnits()
             ));
         } else if (!Objects.equals(prevValue.getCols(), newValue.getCols())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be updated because its column count is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its number of columns changed: `%s` -> `%s`",
                 prevFieldName,
                 prevValue.getCols(),
                 newValue.getCols()
             ));
         } else if (!Objects.equals(prevValue.getRows(), newValue.getRows())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be updated because its row count is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its number of rows changed: `%s` -> `%s`",
                 prevFieldName,
                 prevValue.getRows(),
                 newValue.getRows()
@@ -157,7 +157,7 @@ public enum DefaultTuneMigrator implements TuneMigrator {
                     context.addMigration(prevFieldName, newValue.cloneWithValue(valueToRestore));
                 } else {
                     callbacks.logLine(String.format(
-                        "We aren't going to restore field `%s`: it looks like its value is just renamed: `%s` -> `%s`",
+                        "Setting `%s` needs no change: its value was only renamed: `%s` -> `%s`",
                         prevFieldName,
                         prevValue.getValue(),
                         newValue.getValue()

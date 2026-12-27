@@ -70,7 +70,7 @@ class OpenBltNoIniFlashStepsTest {
         steps.restoreCalibrations(callbacks, context);
         assertEquals(OpenBltManualJob.RestoreResult.SKIPPED,
             steps.restoreCalibrationsWithResult(callbacks, context));
-        verify(callbacks).logLine("Settings backup and restoration were intentionally skipped because no matching INI was available.");
+        verify(callbacks).logLine("Your tune was not saved or restored because this tuner can't read this ECU's settings.");
 
         assertTrue(steps.flash(null, port.port, callbacks, sharedTarget));
         assertEquals(1, flashCalls.get());
