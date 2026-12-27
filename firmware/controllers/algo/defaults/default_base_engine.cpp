@@ -132,6 +132,15 @@ void setDynoDefaults() {
 bool applyDefaultsOrFixAfterBurn(const engine_configuration_s* previousConfiguration) {
   bool changed = false;
 
+  // Older tunes have neither limit. Zero duty is valid, but zero absolute pressure is not.
+  for (size_t i = 0; i < TCU_GEAR_COUNT; i++) {
+    if (engineConfiguration->gearBasedClosedLoopBoostLimiter[i] == 0) {
+      engineConfiguration->gearBasedClosedLoopBoostLimiter[i] = 1200;
+      engineConfiguration->gearBasedOpenLoopBoostLimiter[i] = 100;
+      changed = true;
+    }
+  }
+
 #if !KNOCK_SPECTROGRAM
   // Tunes can carry this optional display setting from a spectrogram-capable build.
   if (engineConfiguration->enableKnockSpectrogram) {

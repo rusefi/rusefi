@@ -17,6 +17,19 @@
 #endif
 
 namespace {
+std::optional<size_t> boostGearIndex() {
+	// Reverse is slot 0, neutral is slot 1, and forward gears start at slot 2.
+	const auto detected = Sensor::get(SensorType::DetectedGear);
+	if (!detected.Valid) {
+		return {};
+	}
+	const float gear = detected.Value;
+	if (gear >= -1 && gear <= TCU_GEAR_COUNT - 2 && gear == static_cast<int>(gear)) {
+		return static_cast<size_t>(gear + 1);
+	}
+	return {};
+}
+
     Map3D<BOOST_RPM_COUNT, BOOST_LOAD_COUNT, uint8_t, uint8_t, uint16_t> boostMapOpen{"bo"};
     Map3D<BOOST_RPM_COUNT, BOOST_LOAD_COUNT, uint8_t, uint8_t, uint16_t> boostMapClosed{"bc"};
     Map2D<BOOST_CURVE_SIZE, float, float> boostCltCorr { "clt" };
@@ -116,6 +129,10 @@ expected<float> BoostController::getSetpoint() {
 	if (temperatureAdder.has_value()) {
 		target += temperatureAdder.value();
 	}
+	if (const auto gear = boostGearIndex()) {
+		target += engineConfiguration->gearBasedClosedLoopBoostAdder[*gear];
+		target = std::clamp(target, 0.0f, float(engineConfiguration->gearBasedClosedLoopBoostLimiter[*gear]));
+	}
 	return target;
 }
 
@@ -153,10 +170,10 @@ expected<percent_t> BoostController::getOpenLoop(float target) {
 	}
 #endif // EFI_ENGINE_CONTROL
 
-	// Add gear-based adder
-	auto gear = Sensor::getOrZero(SensorType::DetectedGear);
-	float gearAdder = engineConfiguration->gearBasedOpenLoopBoostAdder[static_cast<int>(gear) + 1];
-	openLoop += gearAdder;
+	if (const auto gear = boostGearIndex()) {
+		openLoop += engineConfiguration->gearBasedOpenLoopBoostAdder[*gear];
+		openLoop = std::min(openLoop, float(engineConfiguration->gearBasedOpenLoopBoostLimiter[*gear]));
+	}
 
 	openLoopPart = openLoop;
 	return openLoop;

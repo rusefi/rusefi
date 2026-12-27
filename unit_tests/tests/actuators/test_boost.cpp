@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "boost_control.h"
+#include "defaults.h"
 
 using ::testing::_;
 using ::testing::StrictMock;
@@ -95,6 +96,69 @@ TEST(BoostControl, OpenLoop) {
 	// Should pass TPS value thru
 	Sensor::setMockValue(SensorType::Tps1, 47.0f);
 	EXPECT_FLOAT_EQ(bc.getOpenLoop(0).value_or(-1), 47.0f);
+}
+
+TEST(BoostControl, GearCorrections) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->boostType = CLOSED_LOOP;
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 50);
+	Sensor::setMockValue(SensorType::Tps1, 50);
+	MockVp3d openMap;
+	MockVp3d targetMap;
+	EXPECT_CALL(openMap, getValue(_, _)).WillRepeatedly(testing::Return(40.0f));
+	EXPECT_CALL(targetMap, getValue(_, _)).WillRepeatedly(testing::Return(200.0f));
+
+	BoostController bc;
+	testBoostCltCorr.initTable(config->cltBoostCorr, config->cltBoostCorrBins);
+	testBoostIatCorr.initTable(config->iatBoostCorr, config->iatBoostCorrBins);
+	testBoostCltAdder.initTable(config->cltBoostAdder, config->cltBoostAdderBins);
+	testBoostIatAdder.initTable(config->iatBoostAdder, config->iatBoostAdderBins);
+	bc.init(nullptr, &openMap, &targetMap, testBoostCltCorr, testBoostIatCorr,
+		testBoostCltAdder, testBoostIatAdder, nullptr);
+
+	auto check = [&](float gear, float duty, float target) {
+		SCOPED_TRACE(gear);
+		Sensor::setMockValue(SensorType::DetectedGear, gear);
+		EXPECT_FLOAT_EQ(bc.getOpenLoop(0).value_or(-1), duty);
+		EXPECT_FLOAT_EQ(bc.getSetpoint().value_or(-1), target);
+	};
+
+	for (int i = 0; i < TCU_GEAR_COUNT; i++) {
+		check(i - 1, 40, 200);
+		engineConfiguration->gearBasedOpenLoopBoostAdder[i] = -0.5f * (i + 1);
+		engineConfiguration->gearBasedClosedLoopBoostAdder[i] = -5 * (i + 1);
+		check(i - 1, 40 - 0.5f * (i + 1), 200 - 5 * (i + 1));
+	}
+
+	engineConfiguration->gearBasedOpenLoopBoostAdder[0] = 10;
+	engineConfiguration->gearBasedClosedLoopBoostAdder[0] = 30;
+	engineConfiguration->gearBasedOpenLoopBoostLimiter[0] = 45.5f;
+	engineConfiguration->gearBasedClosedLoopBoostLimiter[0] = 215;
+	bc.luaOpenLoopAdd = 5;
+	bc.luaTargetAdd = 10;
+	check(-1, 45.5f, 215);
+	bc.resetLua();
+	check(8, 35, 150);
+	Sensor::setInvalidMockValue(SensorType::DetectedGear);
+	EXPECT_FLOAT_EQ(bc.getOpenLoop(0).value_or(-1), 40);
+	EXPECT_FLOAT_EQ(bc.getSetpoint().value_or(-1), 200);
+	for (float gear : {-2.0f, 1.5f, 9.0f, 255.0f}) {
+		check(gear, 40, 200);
+	}
+
+	engineConfiguration->boostType = OPEN_LOOP;
+	engineConfiguration->gearBasedOpenLoopBoostLimiter[0] = 0;
+	applyDefaultsOrFixAfterBurn(nullptr);
+	check(-1, 0, 0);
+}
+
+TEST(BoostControl, GearLimitsForOlderTunes) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->gearBasedOpenLoopBoostLimiter[7] = 0;
+	engineConfiguration->gearBasedClosedLoopBoostLimiter[7] = 0;
+	EXPECT_TRUE(applyDefaultsOrFixAfterBurn(nullptr));
+	EXPECT_FLOAT_EQ(engineConfiguration->gearBasedOpenLoopBoostLimiter[7], 100);
+	EXPECT_FLOAT_EQ(engineConfiguration->gearBasedClosedLoopBoostLimiter[7], 1200);
 }
 
 TEST(BoostControl, BoostOpenLoopYAxis)
