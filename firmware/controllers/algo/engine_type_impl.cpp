@@ -178,6 +178,7 @@ void applyEngineType(engine_type_e engineType) {
 		break;
 #endif
 
+#ifndef HW_SMALL_CAN_BOARD
 #if HW_HELLEN
 	case engine_type_e::MAZDA_MIATA_NA96:
 		setMazdaMiata96();
@@ -238,6 +239,7 @@ void applyEngineType(engine_type_e engineType) {
 	  setGmSbc();
     break;
 #endif
+#endif // HW_SMALL_CAN_BOARD
 
 #if HW_PROTEUS || EFI_SIMULATOR
     case engine_type_e::WASTEGATE_PROTEUS_TEST:
@@ -431,12 +433,14 @@ void applyEngineType(engine_type_e engineType) {
 		setRotary();
 		break;
 #endif // HW_FRANKENSO
+#ifndef HW_SMALL_CAN_BOARD
 	case engine_type_e::BMW_M52:
 	  bmwM52();
     break;
 	case engine_type_e::BMW_N52:
 	  bmwN52();
     break;
+#endif // HW_SMALL_CAN_BOARD
 #if defined(HW_SUBARU_EG33) || EFI_SIMULATOR
 	case engine_type_e::SUBARU_EG33:
 		setSubaruEG33Defaults();
