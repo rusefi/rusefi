@@ -1,5 +1,6 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.rusefi.autotune.TableRebin;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;

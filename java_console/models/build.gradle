@@ -2,6 +2,7 @@
 apply from: dependenciesPath
 
 dependencies {
+    testImplementation global_libs.mockito
     api project(':inifile')
     api project(':logging')
     api project(':shared_io')

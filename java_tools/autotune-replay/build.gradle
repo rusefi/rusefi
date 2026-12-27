@@ -1,0 +1,17 @@
+dependencies {
+    implementation project(':models')
+    implementation project(':msq-file')
+}
+
+tasks.register('replay', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.rusefi.autotune.OfflineReplay'
+    workingDir rootProject.projectDir
+}
+
+// Exercise the same tune and binary log as the console without depending on Swing or ECU IO.
+processTestResources {
+    from(rootProject.file('java_console/ui/src/test/resources')) {
+        include 'january.ini', 'january_tune.msq', 'logview/test-log-binary-1.mlg'
+    }
+}

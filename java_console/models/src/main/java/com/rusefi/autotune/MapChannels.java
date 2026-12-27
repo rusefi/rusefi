@@ -118,7 +118,7 @@ final class MapChannels {
     @Nullable
     static String rawLambda(IniFileModel ini, String shown) {
         List<String> candidates = new ArrayList<>();
-        String expression = ini.getExpressionOutputChannel(shown);
+        String expression = shown.startsWith("{") ? shown : ini.getExpressionOutputChannel(shown);
         if (expression == null) {
             candidates.add(shown);
         } else {

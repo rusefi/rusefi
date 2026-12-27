@@ -1,4 +1,4 @@
-package com.rusefi.ui.widgets.tune;
+package com.rusefi.autotune;
 
 import org.junit.jupiter.api.Test;
 

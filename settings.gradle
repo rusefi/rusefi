@@ -9,6 +9,9 @@ rootProject.name = 'rusefi'
 include ':version'
 project(':version').projectDir = new File(rootRelativePath + 'java_tools/version')
 
+include ':autotune-replay'
+project(':autotune-replay').projectDir = new File(rootRelativePath + 'java_tools/autotune-replay')
+
 include ':msq-file'
 project(':msq-file').projectDir = new File(rootRelativePath + 'java_tools/msq-file')
 

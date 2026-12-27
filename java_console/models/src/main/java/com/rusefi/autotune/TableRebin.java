@@ -1,4 +1,4 @@
-package com.rusefi.ui.widgets.tune;
+package com.rusefi.autotune;
 
 import java.util.Locale;
 
@@ -14,12 +14,12 @@ import java.util.Locale;
  * Works on stored orientation: {@code values[y][x]}, axes as stored. Bin counts never change; the
  * INI fixes them.
  */
-final class TableRebin {
+public final class TableRebin {
     private TableRebin() {
     }
 
     /** The table's values on the new axes; a null old value counts as NaN. */
-    static Double[][] resample(Double[] oldX, Double[] oldY, Double[][] values, Double[] newX, Double[] newY) {
+    public static Double[][] resample(Double[] oldX, Double[] oldY, Double[][] values, Double[] newX, Double[] newY) {
         Double[][] result = new Double[newY.length][newX.length];
         for (int y = 0; y < newY.length; y++) {
             for (int x = 0; x < newX.length; x++) {
@@ -30,7 +30,7 @@ final class TableRebin {
     }
 
     /** A curve's values on new breakpoints. */
-    static Double[] resample(Double[] oldBins, Double[] values, Double[] newBins) {
+    public static Double[] resample(Double[] oldBins, Double[] values, Double[] newBins) {
         Double[] result = new Double[newBins.length];
         for (int i = 0; i < newBins.length; i++) {
             result[i] = lookup(oldBins, values, newBins[i]);
@@ -39,7 +39,7 @@ final class TableRebin {
     }
 
     /** The firmware's 3D lookup: interpolated along X in the two rows around Y, then along Y. */
-    static double lookup(Double[] xBins, Double[] yBins, Double[][] values, double x, double y) {
+    public static double lookup(Double[] xBins, Double[] yBins, Double[][] values, double x, double y) {
         Bin row = bin(y, yBins);
         Bin column = bin(x, xBins);
         double low = interpolate(value(values, row.index, column.index), value(values, row.index, column.index + 1),
@@ -50,7 +50,7 @@ final class TableRebin {
     }
 
     /** The firmware's 2D lookup. */
-    static double lookup(Double[] bins, Double[] values, double x) {
+    public static double lookup(Double[] bins, Double[] values, double x) {
         Bin bin = bin(x, bins);
         return interpolate(value(values, bin.index), value(values, bin.index + 1), bin.fraction);
     }
@@ -59,7 +59,7 @@ final class TableRebin {
      * Why these breakpoints cannot be stored, or null when they can: every value must be a finite
      * number within the INI limits and each must be greater than the one before.
      */
-    static String axisError(Double[] bins, double min, double max) {
+    public static String axisError(Double[] bins, double min, double max) {
         for (int i = 0; i < bins.length; i++) {
             Double bin = bins[i];
             if (bin == null || !Double.isFinite(bin)) {
@@ -78,7 +78,7 @@ final class TableRebin {
     }
 
     /** Breakpoints spread evenly from {@code first} to {@code last}. */
-    static Double[] evenlySpaced(double first, double last, int count) {
+    public static Double[] evenlySpaced(double first, double last, int count) {
         Double[] bins = new Double[count];
         for (int i = 0; i < count; i++) {
             bins[i] = count == 1 ? first : first + (last - first) * i / (count - 1);
@@ -86,7 +86,7 @@ final class TableRebin {
         return bins;
     }
 
-    private static final class Bin {
+    static final class Bin {
         final int index;
         final double fraction;
 
@@ -97,7 +97,7 @@ final class TableRebin {
     }
 
     /** [tag:rebin_firmware_lookup] {@code priv::getBin}; a single bin is always that bin. */
-    private static Bin bin(double value, Double[] bins) {
+    static Bin bin(double value, Double[] bins) {
         int size = bins.length;
         if (size < 2 || Double.isNaN(value) || value <= number(bins[0])) {
             return new Bin(0, 0);
