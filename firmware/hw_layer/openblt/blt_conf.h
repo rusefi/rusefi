@@ -124,6 +124,8 @@
 #define FALSE	(0)
 #endif
 
+#define ADDON_GATEWAY_MOD_ENABLE          (0)
+
 #ifndef EFI_ETHERNET
 #define EFI_ETHERNET FALSE
 #endif
@@ -185,6 +187,7 @@
 #define BOOT_COM_NET_DEFERRED_INIT_ENABLE (1)
 #else
 #define BOOT_COM_NET_ENABLE               (0)
+#define BOOT_COM_NET_DEFERRED_INIT_ENABLE (0)
 #endif // EFI_ETHERNET
 
 /****************************************************************************************

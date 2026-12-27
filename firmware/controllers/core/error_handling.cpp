@@ -594,8 +594,7 @@ void chDbgPanic3(const char *msg, const char * file, int line) {
 	}
 #endif // EFI_BACKUP_SRAM
 
-	if (hasOsPanicError())
-		return;
+	// ChibiOS sets panic_msg before invoking this hook, even on the first panic.
 	dbg_panic_file = file;
 	dbg_panic_line = line;
 #if CH_DBG_SYSTEM_STATE_CHECK

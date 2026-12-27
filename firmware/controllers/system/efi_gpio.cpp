@@ -12,7 +12,7 @@
 
 #include "drivers/gpio/gpio_ext.h"
 
-#if HW_HELLEN
+#if defined(HW_HELLEN)
 #include "hellen_all_meta.h"
 #endif // HW_HELLEN
 
@@ -925,7 +925,7 @@ void turnAllPinsOff() {
 	enginePins.fuelPumpRelay.setValue(false);
 	enginePins.fuelPumpRelay2.setValue(false);
 	enginePins.checkEnginePin.setValue(true); // yes this one can go ON
-#if EFI_PROD_CODE && HW_HELLEN
+#if EFI_PROD_CODE && defined(HW_HELLEN)
   hellenDisableEnSilently();
 #endif
 }

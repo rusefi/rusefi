@@ -49,6 +49,10 @@
 /*
  * CAN driver system settings.
  */
+#define STM32_CAN_USE_FDCAN1               FALSE
+#define STM32_CAN_USE_FDCAN2               FALSE
+#define STM32_CAN_USE_FDCAN3               FALSE
+
 #ifndef STM32_CAN_USE_CAN1
 #define STM32_CAN_USE_CAN1                  TRUE
 #endif

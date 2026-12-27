@@ -279,7 +279,7 @@ void setL9779TestConfiguration() {
 	engineConfiguration->l9779_cs = Gpio::D5;
 }
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 /*
  * set engine_type 96
  */
@@ -488,7 +488,7 @@ void setTest33816EngineConfiguration() {
 }
 
 void proteusLuaDemo() {
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 	engineConfiguration->tpsMin = 889;
 	engineConfiguration->tpsMax = 67;
 
@@ -611,7 +611,7 @@ end
 }
 
 void detectBoardType() {
-#if HW_HELLEN && EFI_PROD_CODE
+#if defined(HW_HELLEN) && EFI_PROD_CODE
 	detectHellenBoardType();
 #endif //HW_HELLEN EFI_PROD_CODE
 	// todo: add board ID detection?
@@ -630,7 +630,7 @@ void fuelBenchMode() {
 	setBasicNotECUmode();
 }
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 // PROTEUS_STIM_QC
 // set engine_type 73
 void proteusStimQc() {

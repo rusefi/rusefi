@@ -53,13 +53,13 @@
 #include "mazda_miata_base_maps.h"
 
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 #include "proteus_meta.h"
 #endif
 
 #include "mre_meta.h"
 
-#if HW_HELLEN
+#if defined(HW_HELLEN)
 
 #if VVT_TABLE_SIZE == 8
 static const float vvt18RpmBins[VVT_TABLE_SIZE] =
@@ -398,7 +398,7 @@ static void setMazdaMiataEngineNB2Defaults() {
 /**
  * https://wiki.rusefi.com/HOWTO-TCU-A42DE-on-Proteus
  */
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 void setMiataNB2_Proteus_TCU() {
 	engineConfiguration->tcuEnabled = true;
 
@@ -454,7 +454,7 @@ void setMiataNB2_Proteus_TCU() {
 }
 #endif // HW_PROTEUS
 
-#if HW_HELLEN
+#if defined(HW_HELLEN)
 void setMazdaMiataNB1() {
 	setCommonMazdaNB();
 	strcpy(engineConfiguration->engineCode, "NB1");

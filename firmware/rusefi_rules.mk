@@ -2,7 +2,7 @@
 
 
 # Warnings-as-errors...
-RUSEFI_OPT = -Werror
+RUSEFI_OPT = -Werror -Wundef
 # implicit float-to-integer stores silently truncate; spell them out
 RUSEFI_OPT += -Werror=float-conversion
 # some compilers seem to have this off by default? (GCC-specific, not supported by Clang)

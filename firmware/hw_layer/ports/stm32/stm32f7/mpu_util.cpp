@@ -57,7 +57,7 @@ static DeviceType determineDevice() {
 }
 
 bool mcuCanFlashWhileRunning() {
-#if EFI_FLASH_USE_1500_OF_2MB
+#ifdef EFI_FLASH_USE_1500_OF_2MB
 	// Don't care if MCU is dual bank. Half of second bank is allocated for code
 	return false;
 #else

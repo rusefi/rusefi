@@ -52,7 +52,7 @@
 #error "Unexpected OS ACCESS HERE"
 #endif
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 #include "proteus_meta.h"
 #endif // HW_PROTEUS
 
@@ -1147,7 +1147,7 @@ void setHitachiEtbCalibration() {
 }
 
 void setProteusHitachiEtbDefaults() {
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 	setHitachiEtbCalibration();
 
 	// EFI_ADC_12: "Analog Volt 3"

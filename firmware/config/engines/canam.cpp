@@ -1,7 +1,7 @@
 
 #include "pch.h"
 
-#if HW_PROTEUS || HW_HELLEN
+#if defined(HW_PROTEUS) || defined(HW_HELLEN)
 
 #include "defaults.h"
 #include "proteus_meta.h"
@@ -84,7 +84,7 @@ void setMaverickX3() {
 	  // todo: matches Hyundai TODO extract method?
 	  setTPS1Calibration(98, 926, 891, 69);
 
-#if HW_PROTEUS && EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
     engineConfiguration->camInputs[0] = PROTEUS_DIGITAL_6;
    	engineConfiguration->vehicleSpeedSensorInputPin = PROTEUS_DIGITAL_5;
 	engineConfiguration->auxAnalogInputs[0] = PROTEUS_IN_ANALOG_VOLT_4;
@@ -108,7 +108,7 @@ void setMaverickX3() {
 	strcpy(config->gpPwmNote[1], "Acc Relay");
 
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
     #include "canam_2021.lua"
 #endif // HW_PROTEUS
 

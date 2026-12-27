@@ -6,7 +6,7 @@
 #include "second_tables.h"
 #include "engine_configuration_defaults.h"
 #include <rusefi/manifest.h>
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 #include "proteus_meta.h"
 #endif // HW_PROTEUS
 
@@ -214,7 +214,7 @@ bool applyDefaultsOrFixAfterBurn(const engine_configuration_s* previousConfigura
     }
   }
 
-#if HW_PROTEUS && defined(STM32F4XX)
+#if defined(HW_PROTEUS) && defined(STM32F4XX)
   // should have been proteus per-board validation
   if (engineConfiguration->is_enabled_spi_5) {
     engineConfiguration->is_enabled_spi_5 = false;
@@ -681,7 +681,7 @@ void setInline4() {
 }
 
 void setProteusEtbIO() {
-#if HW_PROTEUS && EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
 	engineConfiguration->tps1_2AdcChannel = PROTEUS_IN_TPS1_2;
 	setPPSInputs(PROTEUS_IN_PPS, PROTEUS_IN_PPS2);
 #endif // HW_PROTEUS

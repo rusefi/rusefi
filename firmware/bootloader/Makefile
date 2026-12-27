@@ -384,7 +384,7 @@ CPPWARN = -Wall -Wextra
 UDEFS =
 
 # Define ASM defines here
-UADEFS =
+UADEFS = -DEFI_PROD_CODE=1 -DEFI_BOOTLOADER
 
 # List all user directories here
 UINCDIR =

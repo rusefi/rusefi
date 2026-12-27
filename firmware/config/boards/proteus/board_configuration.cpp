@@ -161,7 +161,7 @@ static void proteus_boardDefaultConfiguration() {
 
 	engineConfiguration->enableSoftwareKnock = true;
 
-#if HW_PROTEUS & EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
 	engineConfiguration->mainRelayPin = Gpio::PROTEUS_LS_12;
 	engineConfiguration->fanPin = Gpio::PROTEUS_LS_11;
 	engineConfiguration->fuelPumpPin = Gpio::PROTEUS_LS_10;
@@ -179,7 +179,7 @@ static void prepareForStop() {
 	palEnableLineEvent(PAL_LINE(GPIOD, 0), PAL_EVENT_MODE_RISING_EDGE);
 }
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 static Gpio PROTEUS_SLINGSHOT_OUTPUTS[] = {
     Gpio::PROTEUS_LS_1, // inj 1
     Gpio::PROTEUS_LS_2, // inj 2
@@ -368,7 +368,7 @@ static Gpio* boardGetMetaOutputs() {
 
 void setup_custom_board_overrides() {
 	custom_board_prepareForStop = prepareForStop;
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 	custom_board_getMetaOutputsCount = boardGetMetaOutputsCount;
 	custom_board_getMetaLowSideOutputsCount = boardGetMetaLowSideOutputsCount;
 	custom_board_getMetaOutputs = boardGetMetaOutputs;

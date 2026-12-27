@@ -253,7 +253,7 @@ void populateFrame(Egts& msg) {
 }
 
 void sendCanVerbose() {
-#if HW_HELLEN && EFI_PROD_CODE
+#if defined(HW_HELLEN) && EFI_PROD_CODE
         if (!getHellenBoardEnabled()) {
             return;
         }

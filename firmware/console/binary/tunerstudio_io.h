@@ -49,7 +49,7 @@ public:
 	int bytesIn = 0;
 	int bytesOut = 0;
 
-#ifdef EFI_CAN_SERIAL
+#if EFI_CAN_SERIAL
 	virtual	// CAN device needs this function to be virtual for small-packet optimization
 #endif
 	void writeCrcPacket(uint8_t responseCode, const uint8_t* buf, size_t size, bool allowLongPackets = false);

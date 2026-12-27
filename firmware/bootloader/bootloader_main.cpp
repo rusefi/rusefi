@@ -49,11 +49,7 @@ PUBLIC_API_WEAK bool OpenBltIsBoardOk()
 
 
 void efiSetLed(ioportid_t port, int pin, bool state) {
-#if (LED_PIN_MODE == OM_INVERTED)
-	palWritePad(port, pin, state);
-#else
-	palWritePad(port, pin, !state);
-#endif
+	palWritePad(port, pin, LED_PIN_MODE == OM_INVERTED ? state : !state);
 }
 
 static constexpr int blinkyThreadStackSize = BLINKY_THREAD_STACK_SIZE;
@@ -180,6 +176,10 @@ static blt_bool checkIfResetLoop(void) {
 	return ((wd_counter > maxWdRebootCounter) ||
 			(sw_counter > maxSwRebootCounter));
 }
+
+#ifndef OPENBLT_BOARD_EARLY_INIT
+#define OPENBLT_BOARD_EARLY_INIT FALSE
+#endif
 
 #if OPENBLT_BOARD_EARLY_INIT
 extern "C" {

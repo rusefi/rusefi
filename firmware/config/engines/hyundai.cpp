@@ -19,7 +19,7 @@ https://rusefi.com/docs/pinouts/hellen/hellen154hyundai/
 #include "hyundai_pb_canned.cpp"
 
 static void set201xHyundai() {
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 	setPPSCalibration(0.73f, 4.0f, 0.34f, 1.86f);
 #else
 	setPPSCalibration(0.73, 4.0, 0.74, 2.28);
@@ -109,7 +109,7 @@ void setHyundaiPb() {
     engineConfiguration->hpfpValvePin = Gpio::H144_OUT_IO6; // E2
 #endif // HW_HELLEN_4CHAN
 
-#if HW_PROTEUS && EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
 	engineConfiguration->highPressureFuel.hwChannel = PROTEUS_IN_ANALOG_VOLT_4;
 	setCommonNTCSensorParameters(&engineConfiguration->clt);
 	setCommonNTCSensorParameters(&engineConfiguration->iat);
@@ -136,7 +136,7 @@ void setHyundaiPb() {
 #endif // HW_PROTEUS
 	engineConfiguration->startStopButtonMode = PI_DEFAULT;
 
-#if HW_PROTEUS || HW_HELLEN_4CHAN
+#if defined(HW_PROTEUS) || defined(HW_HELLEN_4CHAN)
 	setLuaScript( GET_BIT_RANGE_LSB TWO_BYTES_LSB PRINT_ARRAY SET_TWO_BYTES_LSB HYUNDAI_SUM_NIBBLES R"(
 
 GDI4_BASE_ADDRESS = 0xBB20
@@ -255,7 +255,7 @@ end
 static void commonGenesisCoupe() {
 	set201xHyundai();
 
-#if HW_HELLEN_HYUNDAI
+#if defined(HW_HELLEN_HYUNDAI)
 	cannedprimeBins();
 	cannedprimeValues();
 	cannedcltIdleCorrBins();

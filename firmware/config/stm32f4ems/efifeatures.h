@@ -14,6 +14,18 @@
 
 #define EFI_GPIO_HARDWARE TRUE
 
+#ifndef MODULE_DTC_MANAGER
+#define MODULE_DTC_MANAGER FALSE
+#endif
+
+#ifndef EFI_AUX_SERIAL
+#define EFI_AUX_SERIAL FALSE
+#endif
+
+#ifndef EFI_AUX_VALVES
+#define EFI_AUX_VALVES FALSE
+#endif
+
 #ifndef EFI_HIP_9011
 #define EFI_HIP_9011 FALSE
 #endif
@@ -151,7 +163,9 @@
 #define EFI_CLOCK_LOCKS TRUE
 #endif
 
-//#define EFI_UART_ECHO_TEST_MODE TRUE
+#ifndef EFI_UART_ECHO_TEST_MODE
+#define EFI_UART_ECHO_TEST_MODE FALSE
+#endif
 
 /**
  * Build-in logic analyzer support. Logic analyzer viewer is one of the java console panes.
@@ -364,13 +378,13 @@
 #define EFI_UDS FALSE
 #endif
 
-#if !defined(EFI_CAN_SERIAL) && EFI_CAN_SUPPORT
-#define EFI_CAN_SERIAL TRUE
+#ifndef EFI_CAN_SERIAL
+#define EFI_CAN_SERIAL EFI_CAN_SUPPORT
 #endif
 
-#if !defined(EFI_CAN_GPIO) && EFI_CAN_SUPPORT
+#ifndef EFI_CAN_GPIO
 // see CAN_PIN_0
-#define EFI_CAN_GPIO TRUE
+#define EFI_CAN_GPIO EFI_CAN_SUPPORT
 #endif
 
 #ifndef EFI_WIDEBAND_FIRMWARE_UPDATE
@@ -621,4 +635,52 @@
 
 #ifndef EFI_MISFIRE_DETECTION
 #define EFI_MISFIRE_DETECTION FALSE
+#endif
+
+#ifndef DEBUG_PWM
+#define DEBUG_PWM FALSE
+#endif
+
+#ifndef EFI_ADC3_SLOW
+#define EFI_ADC3_SLOW FALSE
+#endif
+
+#ifndef EFI_HAS_RESET
+#define EFI_HAS_RESET FALSE
+#endif
+
+#ifndef EFI_ONBOARD_MEMS_LIS2DH12
+#define EFI_ONBOARD_MEMS_LIS2DH12 FALSE
+#endif
+
+#ifndef EFI_ONBOARD_MEMS_LIS2DW12
+#define EFI_ONBOARD_MEMS_LIS2DW12 FALSE
+#endif
+
+#ifndef EFI_ONBOARD_MEMS_LIS302DL
+#define EFI_ONBOARD_MEMS_LIS302DL FALSE
+#endif
+
+#ifndef EFI_ONBOARD_MEMS_LIS3DSH
+#define EFI_ONBOARD_MEMS_LIS3DSH FALSE
+#endif
+
+#ifndef EFI_PRINTF_FUEL_DETAILS
+#define EFI_PRINTF_FUEL_DETAILS FALSE
+#endif
+
+#ifndef EFI_TS_PRIMARY_IS_SERIAL
+#define EFI_TS_PRIMARY_IS_SERIAL FALSE
+#endif
+
+#ifndef EFI_TS_SECONDARY_IS_SERIAL
+#define EFI_TS_SECONDARY_IS_SERIAL FALSE
+#endif
+
+#ifndef HAL_USE_USB_CDC_2
+#define HAL_USE_USB_CDC_2 FALSE
+#endif
+
+#ifndef EFI_SOFTWARE_KNOCK
+#define EFI_SOFTWARE_KNOCK FALSE
 #endif

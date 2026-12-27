@@ -59,7 +59,7 @@ struct mc33810_config {
 	brain_pin_e			maxi;
 };
 
-#if EFI_PROD_CODE && !EFI_BOOTLOADER && (BOARD_MC33810_COUNT > 0)
+#if EFI_PROD_CODE && !defined(EFI_BOOTLOADER) && (BOARD_MC33810_COUNT > 0)
 
 #include "gpio_ext.h"
 #include "mc33810_state_generated.h"
@@ -159,6 +159,6 @@ constexpr mc33810_state_s* mc33810getLiveData(size_t idx) {
 void mc33810_req_init();
 int getMc33810maxDwellTimer(mc33810maxDwellTimer_e value);
 
-#endif // EFI_PROD_CODE && !EFI_BOOTLOADER && (BOARD_MC33810_COUNT > 0)
+#endif // EFI_PROD_CODE && !defined(EFI_BOOTLOADER) && (BOARD_MC33810_COUNT > 0)
 
 int mc33810_add(brain_pin_e base, unsigned int index, const mc33810_config *cfg);

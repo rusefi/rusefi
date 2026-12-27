@@ -26,8 +26,6 @@
 #include <ch.hpp>
 #endif /* __cplusplus */
 
-#define hasOsPanicError() (FALSE)
-
 // need to fight 32bit int overflow
 
 #define MY_US2ST(x) ((x) / 10)

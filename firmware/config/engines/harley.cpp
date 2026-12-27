@@ -55,7 +55,7 @@ void setHarley() {
 
 	setCustomMap(/*lowValue*/ 20, /*mapLowValueVoltage*/ 0.79f, /*highValue*/ 101.3f, /*mapHighValueVoltage*/ 4);
 
-#if HW_PROTEUS && EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
     engineConfiguration->acrPin = Gpio::PROTEUS_IGN_8;
     engineConfiguration->acrPin2 = Gpio::PROTEUS_IGN_9;
 

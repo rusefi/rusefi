@@ -103,3 +103,146 @@
 #define EFI_TCU TRUE
 
 #define ROTATIONAL_IDLE_CONTROLLER TRUE
+
+// Features disabled in host tests unless explicitly enabled by the build.
+#ifndef BOARD_ADS7128_COUNT
+#define BOARD_ADS7128_COUNT 0
+#endif
+#ifndef BOARD_TLE8888_COUNT
+#define BOARD_TLE8888_COUNT 0
+#endif
+#ifndef DEBUG_PWM
+#define DEBUG_PWM FALSE
+#endif
+#ifndef EFI_ACTIVE_CONFIGURATION_IN_FLASH
+#define EFI_ACTIVE_CONFIGURATION_IN_FLASH FALSE
+#endif
+#ifndef EFI_ADC3_SLOW
+#define EFI_ADC3_SLOW FALSE
+#endif
+#ifndef EFI_BACKUP_SRAM
+#define EFI_BACKUP_SRAM FALSE
+#endif
+#ifndef EFI_BLUETOOTH_SETUP
+#define EFI_BLUETOOTH_SETUP FALSE
+#endif
+#ifndef EFI_BOSCH_YAW
+#define EFI_BOSCH_YAW FALSE
+#endif
+#ifndef EFI_CAN_SERIAL
+#define EFI_CAN_SERIAL FALSE
+#endif
+#ifndef EFI_CAN_SUPPORT
+#define EFI_CAN_SUPPORT FALSE
+#endif
+#ifndef EFI_CDM_INTEGRATION
+#define EFI_CDM_INTEGRATION FALSE
+#endif
+#ifndef EFI_CLOCK_LOCKS
+#define EFI_CLOCK_LOCKS FALSE
+#endif
+#ifndef EFI_DAC
+#define EFI_DAC FALSE
+#endif
+#ifndef EFI_ETHERNET
+#define EFI_ETHERNET FALSE
+#endif
+#ifndef EFI_FILE_LOGGING
+#define EFI_FILE_LOGGING FALSE
+#endif
+#ifndef EFI_HD_ACR
+#define EFI_HD_ACR FALSE
+#endif
+#ifndef EFI_HELLA_OIL
+#define EFI_HELLA_OIL FALSE
+#endif
+#ifndef EFI_I2C_SUPPORT
+#define EFI_I2C_SUPPORT FALSE
+#endif
+#ifndef EFI_IDLE_PID_CIC
+#define EFI_IDLE_PID_CIC FALSE
+#endif
+#ifndef EFI_LOGIC_ANALYZER
+#define EFI_LOGIC_ANALYZER FALSE
+#endif
+#ifndef EFI_MAX_31855
+#define EFI_MAX_31855 FALSE
+#endif
+#ifndef EFI_MC33816
+#define EFI_MC33816 FALSE
+#endif
+#ifndef EFI_ONBOARD_MEMS
+#define EFI_ONBOARD_MEMS FALSE
+#endif
+#ifndef EFI_RTC
+#define EFI_RTC FALSE
+#endif
+#ifndef EFI_SOFTWARE_KNOCK
+#define EFI_SOFTWARE_KNOCK FALSE
+#endif
+#ifndef EFI_STORAGE_INT_FLASH
+#define EFI_STORAGE_INT_FLASH FALSE
+#endif
+#ifndef EFI_STORAGE_MFS
+#define EFI_STORAGE_MFS FALSE
+#endif
+#ifndef EFI_STORAGE_SD
+#define EFI_STORAGE_SD FALSE
+#endif
+#ifndef EFI_TUNER_STUDIO_VERBOSE
+#define EFI_TUNER_STUDIO_VERBOSE FALSE
+#endif
+#ifndef EFI_UART_GPS
+#define EFI_UART_GPS FALSE
+#endif
+#ifndef EFI_USB_SERIAL
+#define EFI_USB_SERIAL FALSE
+#endif
+#ifndef EFI_USE_OPENBLT
+#define EFI_USE_OPENBLT FALSE
+#endif
+#ifndef EFI_VVT_PID
+#define EFI_VVT_PID FALSE
+#endif
+#ifndef EFI_WIDEBAND_FIRMWARE_UPDATE
+#define EFI_WIDEBAND_FIRMWARE_UPDATE FALSE
+#endif
+#ifndef EFI_WIFI
+#define EFI_WIFI FALSE
+#endif
+#ifndef EFI_WS2812
+#define EFI_WS2812 FALSE
+#endif
+#ifndef HAL_TRIGGER_USE_ADC
+#define HAL_TRIGGER_USE_ADC FALSE
+#endif
+#ifndef HAL_TRIGGER_USE_PAL
+#define HAL_TRIGGER_USE_PAL FALSE
+#endif
+#ifndef HAL_USE_ADC
+#define HAL_USE_ADC FALSE
+#endif
+#ifndef HAL_USE_CAN
+#define HAL_USE_CAN FALSE
+#endif
+#ifndef HAL_USE_I2C
+#define HAL_USE_I2C FALSE
+#endif
+#ifndef HAL_USE_PAL
+#define HAL_USE_PAL FALSE
+#endif
+#ifndef HAL_USE_PWM
+#define HAL_USE_PWM FALSE
+#endif
+#ifndef HAL_USE_SERIAL
+#define HAL_USE_SERIAL FALSE
+#endif
+#ifndef HAL_USE_SPI
+#define HAL_USE_SPI FALSE
+#endif
+#ifndef HAL_USE_UART
+#define HAL_USE_UART FALSE
+#endif
+#ifndef TRIGGER_EXTREME_LOGGING
+#define TRIGGER_EXTREME_LOGGING FALSE
+#endif

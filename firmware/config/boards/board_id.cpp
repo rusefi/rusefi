@@ -19,7 +19,7 @@ board_id_t getBoardId() {
 		return custom_board_getBoardId.value()();
 	}
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
     if (engineConfiguration->engineType == engine_type_e::MAVERICK_X3) {
         // a way to test harness patch cord
         return STATIC_BOARD_ID_PROTEUS_CANAM;
@@ -46,7 +46,7 @@ board_id_t getBoardId() {
     }
 #endif
 
-#if HW_HELLEN_8CHAN
+#if defined(HW_HELLEN_8CHAN)
     if (engineConfiguration->engineType == engine_type_e::GM_SBC) {
         // a way to test harness patch cord
         return STATIC_BOARD_ID_PLATINUM_SBC;
@@ -61,21 +61,21 @@ board_id_t getBoardId() {
     }
 #endif
 
-#if HW_HELLEN_UAEFI121
+#if defined(HW_HELLEN_UAEFI121)
     if (engineConfiguration->engineType == engine_type_e::GM_SBC) {
         // a way to test harness patch cord
         return STATIC_BOARD_ID_UAEFU121_SBC;
     }
 #endif
 
-#if HW_HELLEN_UAEFI
+#if defined(HW_HELLEN_UAEFI)
     if (engineConfiguration->engineType == engine_type_e::GM_SBC_GEN4) {
         // a way to test harness patch cord
         return STATIC_BOARD_ID_UAEFI_GM_GEN4;
     }
 #endif
 
-#if HW_MICRO_RUSEFI
+#if defined(HW_MICRO_RUSEFI)
     if (engineConfiguration->engineType == engine_type_e::MERCEDES_M111) {
         return STATIC_BOARD_ID_MRE_M111;
     }
@@ -83,16 +83,16 @@ board_id_t getBoardId() {
 
 #if defined(HW_HELLEN_SKIP_BOARD_TYPE)
 	return (board_id_t)STATIC_BOARD_ID;
-#elif HW_HELLEN
+#elif defined(HW_HELLEN)
   int16_t hellenBoardId = engine->engineState.hellenBoardId;
   if (hellenBoardId != -1)
 	  return (board_id_t)hellenBoardId;
-	#if STATIC_BOARD_ID
+	#if defined(STATIC_BOARD_ID) && STATIC_BOARD_ID
 	  return (board_id_t)STATIC_BOARD_ID;
 	#else
 	  return -2;
 	#endif
-#elif STATIC_BOARD_ID
+#elif defined(STATIC_BOARD_ID) && STATIC_BOARD_ID
 // should STATIC_BOARD_ID simply have priority over hellen board id? what's the use-case of HW_HELLEN with STATIC_BOARD_ID?
 	return (board_id_t)STATIC_BOARD_ID;
 #else
