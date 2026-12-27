@@ -57,6 +57,10 @@ IIdleController::TargetInfo IdleController::getTargetRpm(float clt) {
   // Higher exit than entry to add some hysteresis to avoid bouncing around upper threshold
  	float exitRpm = target + 1.5f * rpmUpperLimit;
 
+	// Ghost Cam random wander moves only the closed-loop setpoint: entry/exit thresholds stay put,
+	// otherwise a random step could drop the Idle state and kill Ghost Cam. Zero while not active.
+	target += engine->module<GhostCam>().unmock().getRpmOffset();
+
  	// Ramp the target down from the RPM at idle entry to normal over a few seconds
   if (engineConfiguration->idleReturnTargetRamp) {
  		float timeSinceIdleEntry = m_timeInIdlePhase.getElapsedSeconds();
@@ -310,7 +314,9 @@ float IdleController::getIdleTimingAdjustment(float rpm, float targetRpm, Phase 
 	if (m_lastGhostCamActive) {
 		// Ghost Cam replaces the normal idle timing scheme (PID or modeled flow) with its own
 		// PID; m_timingPid was re-initialised with the ghostCamTimingPid gains on activation.
-		return m_timingPid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f);
+		// The random wander is added after the PID so it is not limited by the PID min/max.
+		return m_timingPid.getOutput(targetRpm, rpm, FAST_CALLBACK_PERIOD_MS / 1000.0f)
+			+ engine->module<GhostCam>().unmock().getTimingOffset();
 	}
 
 	if (engineConfiguration->modeledFlowIdle) {

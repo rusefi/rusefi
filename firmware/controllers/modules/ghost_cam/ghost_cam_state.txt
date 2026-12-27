@@ -5,5 +5,7 @@ struct_no_prefix ghost_cam_state_s
 	bit isGhostCamActive;active
 	bit ghostCamSwitchState;switch state
 	bit luaGhostCamState;Lua trigger
+	int16_t ghostCamRpmOffset;random RPM offset;"rpm", 1, 0, -500, 500, 0
+	float ghostCamTimingOffset;random timing offset;"deg", 1, 0, -20, 20, 1
 
 end_struct

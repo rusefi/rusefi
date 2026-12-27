@@ -9,3 +9,6 @@ float ghostCamTargetAfr;Ghost Cam: AFR target override. Short term trim stays ac
 float ghostCamIntakeCamAngle;Ghost Cam: VVT intake cam target override. Cam overlap is the primary lope mechanism on VVT engines.;"deg", 1, 0, -60, 60, 1
 float ghostCamExhaustCamAngle;Ghost Cam: VVT exhaust cam target override.;"deg", 1, 0, -60, 60, 1
 pid_s ghostCamTimingPid;Ghost Cam: idle ignition timing PID used in place of the normal idle timing PID while active. Output is degrees of advance per rpm of error.
+uint8_t autoscale ghostCamRandomRpm;Ghost Cam: random wander of the idle RPM target. A new offset within +/- this value is drawn at random intervals, which breaks up the regular rhythm of the lope. 0 disables.;"rpm", 10, 0, 0, 500, 0
+uint8_t autoscale ghostCamRandomTiming;Ghost Cam: random ignition timing wander added on top of the Ghost Cam timing PID output. A new offset within +/- this value is drawn at random intervals. 0 disables.;"deg", 0.1, 0, 0, 20, 1
+uint16_t ghostCamRandomPeriod;Ghost Cam: longest time one pair of random offsets is held. Each hold lasts a random 25% to 100% of this value.;"ms", 1, 0, 20, 5000, 0
