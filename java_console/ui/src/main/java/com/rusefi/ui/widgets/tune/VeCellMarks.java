@@ -6,6 +6,7 @@ import javax.swing.Icon;
 import javax.swing.UIManager;
 import java.awt.*;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
 import java.awt.geom.GeneralPath;
 
 /**
@@ -241,6 +242,53 @@ final class VeCellMarks {
     }
 
     /**
+     * [tag:ve_result_card] Takes the squares {@link #paint} gives this cell's badge and its shape or fill circle out of
+     * an area in the cell's own pixels.
+     */
+    static void cutOut(Area area, VeTableCells.Table table, int row, int col, int width, int height, Ink ink,
+                       float unit) {
+        int marks = table.marks[row][col];
+        if ((marks & CORNER_MARKS) != 0) {
+            int badge = badge(width, height, ink, unit);
+            if (badge >= px(unit, LEAST_PAINTED)) {
+                area.subtract(new Area(new Rectangle(width - badge, 0, badge, badge)));
+            }
+        }
+        int shapes = marks & ~CORNER_MARKS & ~(1 << VeTableCells.Mark.WRITTEN.ordinal());
+        if (shapes != 0 || table.builds[row][col] || table.fill[row][col] > 0) {
+            int side = shape(width, height, ink, unit);
+            if (side >= px(unit, LEAST_PAINTED)) {
+                int patch = px(unit, INSET) + side + px(unit, GAP);
+                area.subtract(new Area(new Rectangle(0, 0, patch, patch)));
+            }
+        }
+    }
+
+    /** The hatch's distance between two lines at 100 %, across the cell. */
+    static final int HATCH_STEP = 6;
+
+    /**
+     * [tag:ve_cell_need] Slanted lines over a cell of this size at 0, 0, half strong in the cell's text colour: it
+     * cannot be tuned now. Painted before the marks, whose patches stay clear of it.
+     */
+    static void hatch(Graphics2D g, int width, int height, Color text, float unit) {
+        Object antialias = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        Stroke stroke = g.getStroke();
+        Shape clip = g.getClip();
+        g.clipRect(0, 0, width, height);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(faded(text, HALF));
+        g.setStroke(stroke(unit, false));
+        int step = px(unit, HATCH_STEP);
+        for (int x = step / 2; x < width + height; x += step) {
+            g.drawLine(x, 0, x - height, height);
+        }
+        g.setStroke(stroke);
+        g.setClip(clip);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, antialias);
+    }
+
+    /**
      * [tag:ve_fill_mark] The fill mark in this square: a circle outline in the cell's text colour and a pie filled
      * clockwise from twelve o'clock with this share, all in the same colour, so it reads in grey and in print.
      */
@@ -442,6 +490,64 @@ final class VeCellMarks {
     /** The legend's picture of a cell changed since Start: its thin frame. */
     static Icon changedIcon() {
         return new MarkIcon(null);
+    }
+
+    /** [tag:ve_cell_need] The legend's picture of a look of the To do view: a small cell as the table paints it. */
+    static Icon icon(VeCellNeed.Look look) {
+        return look == VeCellNeed.Look.DONE ? icon(VeTableCells.Mark.DONE) : new LookIcon(look);
+    }
+
+    private static final class LookIcon implements Icon {
+        private final VeCellNeed.Look look;
+
+        LookIcon(VeCellNeed.Look look) {
+            this.look = look;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                Color ink = c != null ? c.getForeground() : UIManager.getColor("Label.foreground");
+                ink = ink != null ? ink : Color.BLACK; // [tag:fixed_color] fallback without a theme
+                int side = getIconWidth();
+                g2.translate(x, y);
+                if (look == VeCellNeed.Look.STILL_OFF) {
+                    // Rich on the left with a minus, lean on the right with a plus, as the numbers and colours say it.
+                    int half = side / 2;
+                    int line = UIScale.scale(1);
+                    int arm = Math.max(1, (half - 2 * line) / 2);
+                    g2.setColor(VeCellGrid.leaner());
+                    g2.fillRect(0, 0, half, side);
+                    g2.setColor(CalibrationColorPalette.foreground(VeCellGrid.leaner()));
+                    g2.fillRect(half / 2 - arm + line, side / 2, 2 * arm - line, line);
+                    g2.setColor(VeCellGrid.richer());
+                    g2.fillRect(half, 0, side - half, side);
+                    g2.setColor(CalibrationColorPalette.foreground(VeCellGrid.richer()));
+                    g2.fillRect(half + half / 2 - arm, side / 2, 2 * arm, line);
+                    g2.fillRect(half + half / 2 - line, side / 2 - arm + line, line, 2 * arm);
+                } else if (look == VeCellNeed.Look.RIDE_MORE) {
+                    g2.setColor(VeCellGrid.dataFill());
+                    g2.fillRect(0, 0, side, side);
+                } else if (look == VeCellNeed.Look.CANNOT) {
+                    hatch(g2, side, side, ink, UIScale.getUserScaleFactor());
+                }
+                g2.setColor(faded(ink, HALF)); // [tag:fixed_color] text colour, half strong
+                frame(g2, 0, UIScale.scale(1), side, side);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return UIScale.scale(ICON);
+        }
+
+        @Override
+        public int getIconHeight() {
+            return getIconWidth();
+        }
     }
 
     private static final class MarkIcon implements Icon {

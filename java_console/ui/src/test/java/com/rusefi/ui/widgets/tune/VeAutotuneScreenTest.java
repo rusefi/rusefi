@@ -51,8 +51,10 @@ class VeAutotuneScreenTest {
         assertEquals(learning, steady.update(waiting("throttle moving"), 10.6), "the time starts again");
         assertEquals(learning, steady.update(waiting("throttle moving"), 11.0));
         assertEquals(waiting("throttle moving"), steady.update(waiting("throttle moving"), 11.1));
-        // Working shows again at once.
-        assertEquals(learning, steady.update(learning, 11.2));
+        // Once shown it stays a second, so that it can be read; then working shows again.
+        assertEquals(waiting("throttle moving"), steady.update(learning, 11.2));
+        assertEquals(waiting("throttle moving"), steady.update(learning, 12.0));
+        assertEquals(learning, steady.update(learning, 12.1));
         // A reason shown once held; then others alternate faster than half a second: the old reason goes once it has
         // not applied for half a second.
         VeStatus.Line coolant = waiting("coolant below 60 C");
@@ -96,6 +98,54 @@ class VeAutotuneScreenTest {
         assertEquals(VeStatus.CHANGING, shown.text);
     }
 
+    /** A waiting text stays for {@link VeStatus#SHOWN_SECONDS}, also over another wait; what must be seen passes. */
+    @Test
+    void aWaitingTextOnceShownStaysASecondButNothingUrgentWaitsForIt() {
+        VeStatus.Line learning = new VeStatus.Line(VeStatus.Level.WORKING, "learning");
+        VeStatus.Line cut = VeStatus.Line.atOnce(VeStatus.Level.WAITING, "waiting: fuel cut");
+        VeStatus.Steady steady = new VeStatus.Steady();
+        steady.update(learning, 1);
+        assertEquals(cut, steady.update(cut, 1.1), "at once");
+        assertEquals(cut, steady.update(learning, 1.2), "one short cut can still be read");
+        // Another reason holds for its half second meanwhile: it shows once the first had its second.
+        assertEquals(cut, steady.update(waiting("throttle moving"), 1.4));
+        assertEquals(cut, steady.update(waiting("throttle moving"), 2.0));
+        assertEquals(waiting("throttle moving"), steady.update(waiting("throttle moving"), 2.1));
+        VeStatus.Line[] urgent = {new VeStatus.Line(VeStatus.Level.DANGER, VeAutotunePane.LEAN_ADDING),
+            new VeStatus.Line(VeStatus.Level.ACTION, "no wideband reading: check the sensor"),
+            VeStatus.Line.atOnce(VeStatus.Level.WAITING, "waiting: engine stopped"),
+            new VeStatus.Line(VeStatus.Level.IDLE, "stopped")};
+        for (VeStatus.Line line : urgent) {
+            VeStatus.Steady shown = new VeStatus.Steady();
+            shown.update(cut, 5);
+            assertEquals(line, shown.update(line, 5.1), line.text);
+        }
+        // The clock stepped back: nothing holds.
+        steady.reset();
+        steady.update(cut, 50);
+        assertEquals(learning, steady.update(learning, 3));
+    }
+
+    /** Readings are set aside from the first frame of a cut or an enrichment: the card says so from then on. */
+    @Test
+    void aCutAndAccelerationEnrichmentShowOnTheCardAtOnce() throws Exception, IniParsingException {
+        SwingUtilities.invokeAndWait(() -> {
+            for (String[] reason : new String[][]{{"fuelCutReason", "waiting: fuel cut"},
+                {"sparkCutReason", "waiting: ignition cut"}, {"tpsAccelFuel", "waiting: acceleration enrichment"}}) {
+                VeAutotuneLivePaneTest.Rig rig = rigOrFail(new Node());
+                rig.frames(lean(), 1);
+                rig.pane.start.doClick();
+                rig.frames(lean(), 3);
+                assertEquals("learning", rig.pane.statusStrip.textForUnitTest(REAR), reason[0]);
+                Map<String, Double> aside = lean();
+                assertTrue(aside.containsKey(reason[0]), reason[0]);
+                aside.put(reason[0], 4.0);
+                rig.frames(aside, 0.1);
+                assertEquals(reason[1], rig.pane.statusStrip.textForUnitTest(REAR), "on the first such frame");
+            }
+        });
+    }
+
     @Test
     void theCylinderLinesTellWorkingFromWaitingAndDangerByLevel() throws Exception, IniParsingException {
         SwingUtilities.invokeAndWait(() -> {
@@ -121,7 +171,7 @@ class VeAutotuneScreenTest {
             assertEquals("waiting: coolant below 60 C", rig.pane.statusStrip.textForUnitTest(REAR));
             assertTrue(rig.pane.liveActive(), "waiting never stops live tuning");
             rig.frames(lean(), 0.3);
-            assertEquals("learning", rig.pane.statusStrip.textForUnitTest(REAR), "working shows at once");
+            assertEquals("learning", rig.pane.statusStrip.textForUnitTest(REAR), "the wait showed for its second");
             rig.pane.start.doClick();
             rig.frames(lean(), 0.2);
             assertEquals(VeStatus.Level.IDLE, rig.pane.statusStrip.levelForUnitTest(REAR));
@@ -154,14 +204,14 @@ class VeAutotuneScreenTest {
     }
 
     @Test
-    void theMainButtonAlwaysOpensTheStartWindowAndStopEndsCollectingToo() throws Exception, IniParsingException {
+    void startAsksTheChooserAndStopEndsCollectingToo() throws Exception, IniParsingException {
         SwingUtilities.invokeAndWait(() -> {
             VeAutotuneLivePaneTest.Rig rig = rigOrFail(new Node());
             rig.frames(lean(), 1);
             assertEquals(VeAutotunePane.START, rig.pane.start.getText());
             rig.choice = null;
             rig.pane.start.doClick();
-            assertNotNull(rig.windowText, "the Start window opened");
+            assertNotNull(rig.windowText, "the chooser was asked");
             assertFalse(rig.pane.liveActive());
             assertFalse(rig.pane.collect.isSelected());
             assertEquals("Live tuning cancelled. Nothing changed.", rig.pane.liveState.getText());
@@ -251,7 +301,12 @@ class VeAutotuneScreenTest {
             first.frames(lean(), 1);
             first.pane.preview.doClick();
             assertTrue(first.pane.collect.isSelected());
+            assertTrue(first.pane.introCard.isVisible(), "a preview is no session yet");
+            first.pane.start.doClick();
+            assertTrue(first.pane.liveActive(), first.notes.toString());
             assertFalse(first.pane.introCard.isVisible(), "a session started: it has done its job");
+            first.pane.start.doClick();
+            assertFalse(first.pane.liveActive());
             first.pane.howItWorks.doClick();
             assertTrue(first.pane.introCard.isVisible(), "How it works brings it back");
             first.pane.introCard.dontShow.doClick();
@@ -320,12 +375,18 @@ class VeAutotuneScreenTest {
             rig.pane.start.doClick();
             rig.frames(lean(), 12);
             String text = rig.pane.sessionText();
-            assertTrue(text.matches("Rear: [1-9]\\d* changed, \\d+ done, \\d+ needs? more data;  Front: .*"), text);
-            assertTrue(text.endsWith(VeAutotunePane.NOT_BURNED + " press Burn to ECU in Tuning to keep it."),
-                text);
+            assertTrue(text.matches("Rear: [1-9]\\d* changed, \\d+ done; Front: \\d+ changed, \\d+ done\\."), text);
+            assertFalse(text.contains(VeAutotunePane.NOT_BURNED), text);
+            // The live line says how many cells; how many writes that took is in Details.
+            assertTrue(rig.pane.liveState.getText().startsWith("Live tuning: 2 cells changed."),
+                rig.pane.liveState.getText());
+            assertTrue(rig.pane.detailsText().contains("  Live tuning wrote " + rig.pane.writer.session.writes
+                + (rig.pane.writer.session.writes == 1 ? " time" : " times") + " this session\n"),
+                rig.pane.detailsText());
+            assertEquals("2 cells not burned yet. Stop or Burn to ECU keeps them.", rig.pane.burnState.getText());
             rig.context.publishTuneBurn(rig.ecu.working.clone());
-            assertFalse(rig.pane.sessionText().contains(VeAutotunePane.NOT_BURNED), rig.pane.sessionText());
-            assertEquals(rig.pane.sessionText(), rig.pane.sessionLine.getText(), "a Burn shows at once");
+            assertEquals("Burned", rig.pane.burnState.getText(), "a Burn shows at once");
+            assertEquals(rig.pane.sessionText(), rig.pane.sessionLine.getText());
         });
     }
 
@@ -449,11 +510,13 @@ class VeAutotuneScreenTest {
     private static void withLargeFont(Runnable body) {
         Font normal = UIManager.getFont("Label.font");
         Font base = normal != null ? normal : new JLabel().getFont();
-        UIManager.put("Label.font", new javax.swing.plaf.FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
+        // Null when the font was the look and feel's own: that value put back would stay over every later theme.
+        Object own = UIManager.put("Label.font",
+            new javax.swing.plaf.FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
         try {
             body.run();
         } finally {
-            UIManager.put("Label.font", normal);
+            UIManager.put("Label.font", own);
         }
     }
 
@@ -462,71 +525,88 @@ class VeAutotuneScreenTest {
         row.doLayout();
         FontMetrics metrics = row.text.getFontMetrics(row.text.getFont());
         List<String> lines = row.text.wrapped(metrics, row.text.getWidth());
-        assertTrue(lines.size() <= VeStatusStrip.SENTENCE_LINES, what + ": " + lines);
+        // [tag:ve_sentence_lines] Two lines, more only in a font that runs wider than those of Windows.
+        int most = VeTestFonts.noWiderThanOnWindows(VeStatusStrip.Row.base()) ? 2
+            : Math.max(VeStatusStrip.SENTENCE_LINES, row.text.reservedLines());
+        assertTrue(lines.size() <= most, what + ": " + lines);
         assertFalse(lines.get(lines.size() - 1).endsWith(VeMessageArea.MORE), what + ": " + lines);
         assertEquals(row.sentence.getText().replaceAll(" +", " "), String.join(" ", lines), what);
     }
 
     @Test
     void everyProblemLineFitsA1280PixelScreenAt150Percent() throws Exception {
-        SwingUtilities.invokeAndWait(() -> withLargeFont(() -> {
-            String[] problems = {VeAutotunePane.LEAN_ADDING, VeAutotunePane.LEAN_NO_MORE,
-                VeAutotunePane.TRIMS_CHANGED_LINE};
-            // At 150 % a 1280 pixel screen gives the narrow arrangement: the cards between the live numbers and two
-            // targets in the strip above the table. On a wider screen the cards stack in the column at the right.
-            // Either way the sentence keeps the full-width lines' 1.45 x bold font and wraps whole within its lines.
-            for (boolean wide : new boolean[]{false, true}) {
-                VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
-                cockpit.cylinders.setRows(Arrays.asList("Front", "Rear"));
-                cockpit.target.show(Arrays.asList(target("Front"), target("Rear")));
-                cockpit.setWide(wide);
-                cockpit.setSize(wide ? VeCockpit.WIDTH * 3 / 2 : 1280 - 24 - 16, 1);
-                cockpit.setSize(cockpit.getWidth(), wide ? 700 : cockpit.getPreferredSize().height);
-                cockpit.doLayout();
-                VeStatusStrip strip = cockpit.cylinders;
+        SwingUtilities.invokeAndWait(() -> withLargeFont(VeAutotuneScreenTest::everyProblemLineFits));
+        VeTestFonts.inTheConsole(() -> withLargeFont(VeAutotuneScreenTest::everyProblemLineFits));
+    }
+
+    private static void everyProblemLineFits() {
+        boolean usual = VeTestFonts.noWiderThanOnWindows(UIManager.getFont("Label.font"));
+        String[] problems = {VeAutotunePane.LEAN_ADDING, VeAutotunePane.LEAN_NO_MORE,
+            VeAutotunePane.TRIMS_CHANGED_LINE};
+        // At 150 % a 1280 pixel screen gives the narrow arrangement: the cards between the live numbers and two
+        // targets in the strip above the table. On a wider screen the cards stack in the column at the right.
+        // Either way the sentence keeps the full-width lines' 1.45 x bold font and wraps whole within its lines.
+        for (boolean wide : new boolean[]{false, true}) {
+            VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
+            cockpit.cylinders.setRows(Arrays.asList("Front", "Rear"));
+            cockpit.target.show(Arrays.asList(target("Front"), target("Rear")));
+            cockpit.setWide(wide);
+            // The column's own width: 150 % of it in a 12 point font, a little more in Linux's 13.
+            cockpit.setSize(wide ? Math.round(VeCockpit.WIDTH * VeCellTarget.unit()) : 1280 - 24 - 16, 1);
+            cockpit.setSize(cockpit.getWidth(), wide ? 700 : cockpit.getPreferredSize().height);
+            cockpit.doLayout();
+            VeStatusStrip strip = cockpit.cylinders;
+            strip.doLayout();
+            float base = UIManager.getFont("Label.font").getSize2D();
+            for (String problem : problems) {
+                strip.show(0, new VeStatus.Line(VeStatus.Level.DANGER, problem),
+                    new VeStatusStrip.Reading("AFR", "15.4", "12.7"));
+                VeStatusStrip.Row row = strip.rows.get(0);
+                String where = (wide ? "column: " : "strip: ") + problem;
+                assertWhole(row, where);
+                if (usual) {
+                    assertEquals(2, row.text.reservedLines(), where + ": two lines kept");
+                }
+                // At least as large and bold as the full-width status lines were ([tag:ve_status_sentence_scale]).
+                assertTrue(row.text.getFont().getSize2D() >= 1.45f * base - 0.01f, where);
+                assertTrue(row.text.getFont().isBold(), where);
+                assertTrue(row.name.getFont().getSize2D() >= 1.45f * base - 0.01f, where);
+                // Light on the strong colour: the loudest card of the pane.
+                assertEquals(VeStatusStrip.background(VeStatus.Level.DANGER), row.text.getForeground(), where);
+                assertEquals(VeStatusStrip.foreground(VeStatus.Level.DANGER),
+                    VeStatusStrip.fill(VeStatus.Level.DANGER), where);
+            }
+            if (!wide) {
+                // Low as well as narrow, the cards take the full width over the table with one sentence line, or
+                // in a wider font those the longest problem needs: every problem fits them whole, at the same size.
+                strip.setInline(true);
+                strip.setSize(1280 - 24 - 16, strip.getPreferredSize().height);
                 strip.doLayout();
-                float base = UIManager.getFont("Label.font").getSize2D();
+                boolean oneLine = true;
                 for (String problem : problems) {
                     strip.show(0, new VeStatus.Line(VeStatus.Level.DANGER, problem),
                         new VeStatusStrip.Reading("AFR", "15.4", "12.7"));
                     VeStatusStrip.Row row = strip.rows.get(0);
-                    String where = (wide ? "column: " : "strip: ") + problem;
-                    assertWhole(row, where);
-                    // At least as large and bold as the full-width status lines were ([tag:ve_status_sentence_scale]).
-                    assertTrue(row.text.getFont().getSize2D() >= 1.45f * base - 0.01f, where);
-                    assertTrue(row.text.getFont().isBold(), where);
-                    assertTrue(row.name.getFont().getSize2D() >= 1.45f * base - 0.01f, where);
-                    // Light on the strong colour: the loudest card of the pane.
-                    assertEquals(VeStatusStrip.background(VeStatus.Level.DANGER), row.text.getForeground(), where);
-                    assertEquals(VeStatusStrip.foreground(VeStatus.Level.DANGER),
-                        VeStatusStrip.fill(VeStatus.Level.DANGER), where);
+                    row.doLayout();
+                    FontMetrics metrics = row.text.getFontMetrics(row.text.getFont());
+                    oneLine &= metrics.stringWidth(problem) <= row.text.getWidth() - 4;
+                    assertWhole(row, "full width: " + problem);
+                    int lines = row.text.wrapped(metrics, row.text.getWidth()).size();
+                    assertTrue(lines <= (usual ? 1 : row.text.reservedLines()), "full width: " + problem);
+                    assertTrue(row.text.getFont().getSize2D() >= 1.45f * base - 0.01f, problem);
                 }
-                if (!wide) {
-                    // Low as well as narrow, the cards take the full width over the table with one sentence line:
-                    // every problem fits it whole, at the same size.
-                    strip.setInline(true);
-                    strip.setSize(1280 - 24 - 16, strip.getPreferredSize().height);
-                    strip.doLayout();
-                    for (String problem : problems) {
-                        strip.show(0, new VeStatus.Line(VeStatus.Level.DANGER, problem),
-                            new VeStatusStrip.Reading("AFR", "15.4", "12.7"));
-                        VeStatusStrip.Row row = strip.rows.get(0);
-                        row.doLayout();
-                        assertWhole(row, "full width: " + problem);
-                        assertEquals(1, row.text.wrapped(row.text.getFontMetrics(row.text.getFont()),
-                            row.text.getWidth()).size(), "full width: " + problem);
-                        assertTrue(row.text.getFont().getSize2D() >= 1.45f * base - 0.01f, problem);
-                    }
-                    assertEquals(strip.inlineHeight(), strip.getPreferredSize().height, "one line kept");
-                    strip.setInline(false);
+                if (usual || oneLine) {
+                    assertEquals(1, strip.rows.get(0).text.reservedLines(), "one line kept");
                 }
-                strip.setRows(Collections.emptyList());
-                strip.doLayout();
-                strip.showGeneral(VeAutotunePane.generalLine(VeAutotunePane.NO_TUNE));
-                assertEquals(VeAutotunePane.NOT_CONNECTED, strip.textForUnitTest(0));
-                assertWhole(strip.rows.get(0), VeAutotunePane.NOT_CONNECTED);
+                assertEquals(strip.inlineHeight(), strip.getPreferredSize().height, "no problem grows the cards");
+                strip.setInline(false);
             }
-        }));
+            strip.setRows(Collections.emptyList());
+            strip.doLayout();
+            strip.showGeneral(VeAutotunePane.generalLine(VeAutotunePane.NO_TUNE));
+            assertEquals(VeAutotunePane.NOT_CONNECTED, strip.textForUnitTest(0));
+            assertWhole(strip.rows.get(0), VeAutotunePane.NOT_CONNECTED);
+        }
     }
 
     static VeCellTarget.Target target(String name) {
@@ -534,86 +614,9 @@ class VeAutotuneScreenTest {
     }
 
     @Test
-    void theStartWindowKeepsItsButtonsOnALowScreen() throws Exception {
-        SwingUtilities.invokeAndWait(() -> withLargeFont(() -> {
-            String text = VeLiveWindow.text(VeLimits.DEFAULTS, "from 75 kPa", true, false, true, false);
-            boolean[] chosen = {true, true};
-            List<String> tables = Arrays.asList("Rear VE Table", "Front VE Table");
-            JComponent tall = VeLiveWindow.content(tables, chosen, text, 4000);
-            int whole = tall.getPreferredSize().height;
-            // A 720 pixel screen less the taskbar, the title bar, the buttons and the borders.
-            int room = 720 - 40 - 255;
-            assertTrue(whole > room, "the whole text is taller than that: " + whole);
-            JComponent low = VeLiveWindow.content(tables, chosen, text, room);
-            assertTrue(low.getPreferredSize().height <= room, low.getPreferredSize().height + " > " + room);
-            JScrollPane scroll = (JScrollPane) low.getComponent(1);
-            assertTrue(scroll.getViewport().getView().getPreferredSize().height > scroll.getPreferredSize().height,
-                "the text scrolls");
-            JPanel boxes = (JPanel) low.getComponent(0);
-            ((JCheckBox) boxes.getComponent(1)).doClick();
-            assertArrayEquals(new boolean[]{true, false}, chosen);
-            assertTrue(VeLiveWindow.html(text).contains("+50&nbsp;%"), "a number keeps its unit on its line");
-        }));
-    }
-
-    /**
-     * [tag:ve_keep_armed_learns_no_trims] The Start window of a kept session whose tune learns trims, with learned trims:
-     * the longest trim paragraph ({@link VeLiveWindow#TRIMS_KEPT}) still shows with the first one, without scrolling, on
-     * a low screen at 150 %, and the window keeps its buttons.
-     */
-    @Test
-    void theKeptTrimParagraphShowsWithoutScrollingOnALowScreen() throws Exception {
-        SwingUtilities.invokeAndWait(() -> withLargeFont(() -> {
-            VeLiveWindow.Suspended off = new VeLiveWindow.Suspended(true, true, true, true);
-            String text = VeLiveWindow.text(VeLimits.DEFAULTS, "from 75 kPa", VeLiveWindow.Trims.LEARNED, false, false,
-                false, false, true, off, true, "");
-            assertTrue(text.contains(VeLiveWindow.TRIMS_KEPT), text);
-            boolean[] chosen = {true, true};
-            List<String> tables = Arrays.asList("Rear VE Table", "Front VE Table");
-            int room = 720 - 40 - 255;
-            JComponent low = VeLiveWindow.content(tables, chosen, text, room);
-            assertTrue(low.getPreferredSize().height <= room, low.getPreferredSize().height + " > " + room);
-            JScrollPane scroll = (JScrollPane) low.getComponent(1);
-            String[] parts = text.split("\n\n");
-            JComponent firstTwo = VeLiveWindow.content(tables, chosen, parts[0] + "\n\n" + parts[1], 4000);
-            JComponent boxes = (JComponent) low.getComponent(0);
-            int shown = firstTwo.getPreferredSize().height - boxes.getPreferredSize().height;
-            assertTrue(shown <= scroll.getPreferredSize().height, "the first two paragraphs take " + shown
-                + " px of the " + scroll.getPreferredSize().height + " px shown: " + parts[1]);
-        }));
-    }
-
-    /**
-     * [tag:ve_wait_for_warm] The Start window with the most text: a kept session, learned trims, closed loop on, the
-     * faster idle setting on, and warm-up enrichment that live tuning waits for with hot intake air on top. It keeps
-     * its buttons and shows its first two paragraphs without scrolling on a low screen at 150 %.
-     */
-    @Test
-    void theStartWindowWithTheWarmUpWaitStillFitsALowScreen() throws Exception {
-        SwingUtilities.invokeAndWait(() -> withLargeFont(() -> {
-            VeLiveWindow.Suspended off = new VeLiveWindow.Suspended(true, true, true, true);
-            String enrichment = VeEnrichment.of(1.04, 1.05).withWaitSetting(true).startSentence();
-            assertTrue(enrichment.contains(VeSettingsSection.WAIT_FOR_WARM_TEXT), enrichment);
-            assertTrue(enrichment.contains("live tuning will keep this extra fuel"), "the IAT part: " + enrichment);
-            String text = VeLiveWindow.text(VeLimits.DEFAULTS, "from 75 kPa", VeLiveWindow.Trims.LEARNED, false, false,
-                false, true, true, off, true, VeLiveWindow.TrimLoad.OTHER, enrichment);
-            assertTrue(text.contains(enrichment), text);
-            boolean[] chosen = {true, true};
-            List<String> tables = Arrays.asList("Rear VE Table", "Front VE Table");
-            int room = 720 - 40 - 255;
-            JComponent low = VeLiveWindow.content(tables, chosen, text, room);
-            assertTrue(low.getPreferredSize().height <= room, low.getPreferredSize().height + " > " + room);
-            JScrollPane scroll = (JScrollPane) low.getComponent(1);
-            String[] parts = text.split("\n\n");
-            JComponent firstTwo = VeLiveWindow.content(tables, chosen, parts[0] + "\n\n" + parts[1], 4000);
-            JComponent boxes = (JComponent) low.getComponent(0);
-            int shown = firstTwo.getPreferredSize().height - boxes.getPreferredSize().height;
-            assertTrue(shown <= scroll.getPreferredSize().height, "the first two paragraphs take " + shown
-                + " px of the " + scroll.getPreferredSize().height + " px shown: " + parts[1]);
-            System.out.println("most text: whole " + VeLiveWindow.content(tables, chosen, text, 4000)
-                .getPreferredSize().height + " px, shown " + low.getPreferredSize().height + " of " + room
-                + " px, first two paragraphs " + shown + " of " + scroll.getPreferredSize().height + " px");
-        }));
+    void aNumberKeepsItsUnitOnItsLine() {
+        String text = VeLiveWindow.text(VeLimits.DEFAULTS, "from 75 kPa", true, false, true, false);
+        assertTrue(VeLiveWindow.html(text).contains("+50&nbsp;%"), "a number keeps its unit on its line");
     }
 
     @Test

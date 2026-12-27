@@ -36,7 +36,7 @@ class VeApplyWindowTest {
         assertEquals(VeApplyWindow.TRIMS + ".", content.trims);
         assertEquals(Arrays.asList("Only 2 cells change. The cells around them keep their values, so check the table "
             + "for steps."), content.warnings);
-        assertEquals("The new VE goes to the ECU now, not burned. Ride to check it, then press Burn to ECU in Tuning to keep it. After the "
+        assertEquals("The new VE goes to the ECU now, not burned. Ride to check it, then press Burn to ECU to keep it. After the "
             + "Burn the ECU is asked to save the cleared trims; with an SD card it saves them once USB is unplugged with "
             + "the ignition on. Press Burn to ECU before switching the ignition off: the ECU may save the cleared trims by itself, "
             + "and then the old VE would run without them.", content.next);
@@ -49,7 +49,7 @@ class VeApplyWindowTest {
         assertEquals("Rear VE Table: not changed by this ride", nothing.tableLines.get(0));
         assertNull(nothing.trims);
         assertEquals(Arrays.asList("The ride data changes no cell."), nothing.warnings);
-        assertEquals("The new VE goes to the ECU now, not burned. Ride to check it, then press Burn to ECU in Tuning to keep it.",
+        assertEquals("The new VE goes to the ECU now, not burned. Ride to check it, then press Burn to ECU to keep it.",
             nothing.next);
     }
 }

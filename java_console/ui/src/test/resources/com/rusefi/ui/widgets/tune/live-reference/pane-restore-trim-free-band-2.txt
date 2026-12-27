@@ -1,0 +1,221 @@
+limits step_percent 50.0000/4049000000000000 step_leaner_high_load_percent 50.0000/4049000000000000 session_percent 50.0000/4049000000000000 session_leaner_high_load_percent 50.0000/4049000000000000 step_richer_high_load_percent 50.0000/4049000000000000 session_richer_high_load_percent 50.0000/4049000000000000 high load kPa 75.0000/4052c00000000000 leave alone within 2.0000/4000000000000000 lugging true 1300.0000/4094500000000000 55.0000/404b800000000000
+trims asked t 0.1200/3fbeb851eb851eb8
+t 0.1200/3fbeb851eb851eb8 tab "" "" counts [[0, 0, 0], [0, 0, 0]]
+press Start t 2.0400/400051eb851eb854
+state t 2.1600/400147ae147ae14a RUNNING "Live tuning: 0 cells changed."
+trims asked t 2.1600/400147ae147ae14a
+t 2.1600/400147ae147ae14a tab "Live tuning: 0 cells changed." "" counts [[0, 0, 0], [0, 0, 0]]
+status t 2.6400/40051eb851eb8522 Rear c1 r1 NO_DATA -> LOW_DATA
+status t 2.6400/40051eb851eb8522 Front c1 r1 NO_DATA -> LOW_DATA
+t 2.6400/40051eb851eb8522 tab "Live tuning: 0 cells changed." "" counts [[0, 0, 1], [0, 0, 1]]
+status t 2.7600/4006147ae147ae18 Rear c1 r1 LOW_DATA -> UPDATED
+status t 2.7600/4006147ae147ae18 Front c1 r1 LOW_DATA -> UPDATED
+t 2.7600/4006147ae147ae18 tab "Live tuning: 0 cells changed." "" counts [[0, 1, 0], [0, 1, 0]]
+edit 1 t 3.6000/400cccccccccccd2 Rear c1 r1 50.0000/4049000000000000 -> 55.0000/404b800000000000
+edits 1 taken true undo steps 1
+sent t 3.6000/400cccccccccccd2 [Rear c1 r1 55.0000/404b800000000000 factor 1.0992/3ff1962271a25d54]
+state t 3.6000/400cccccccccccd2 UPLOADING "Live tuning: 0 cells changed."
+taken t 3.9600/400fae147ae147b4 write 1, written cells 1
+state t 3.9600/400fae147ae147b4 RUNNING "Live tuning: 1 cell changed."
+status t 3.9600/400fae147ae147b4 Rear c1 r1 UPDATED -> LOW_DATA
+trims asked t 3.9600/400fae147ae147b4
+t 3.9600/400fae147ae147b4 tab "Live tuning: 1 cell changed." "1 cell not burned yet. Stop or Burn to ECU keeps it." counts [[0, 0, 1], [0, 1, 0]]
+edit 2 t 4.6800/4012b851eb851ebc Front c1 r1 60.0000/404e000000000000 -> 55.2000/404b99999999999a
+edits 2 taken true undo steps 1
+sent t 4.6800/4012b851eb851ebc [Front c1 r1 55.2000/404b99999999999a factor 0.9201/3fed71c4fdb06081]
+state t 4.6800/4012b851eb851ebc UPLOADING "Live tuning: 1 cell changed."
+status t 4.6800/4012b851eb851ebc Rear c1 r1 LOW_DATA -> WITHIN_DEADBAND
+t 4.6800/4012b851eb851ebc tab "Live tuning: 1 cell changed." "1 cell not burned yet. Stop or Burn to ECU keeps it." counts [[1, 0, 0], [0, 1, 0]]
+taken t 5.0400/401428f5c28f5c2d write 2, written cells 2
+state t 5.0400/401428f5c28f5c2d RUNNING "Live tuning: 2 cells changed."
+status t 5.0400/401428f5c28f5c2d Front c1 r1 UPDATED -> LOW_DATA
+hash t 5.0400/401428f5c28f5c2d 2ee50f784efd13e0
+t 5.0400/401428f5c28f5c2d tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 0, 0], [0, 0, 1]]
+status t 5.7600/40170a3d70a3d70f Front c1 r1 LOW_DATA -> WITHIN_DEADBAND
+t 5.7600/40170a3d70a3d70f tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 0, 0], [1, 0, 0]]
+status t 8.1600/402051eb851eb853 Rear c2 r1 NO_DATA -> LOW_DATA
+status t 8.1600/402051eb851eb853 Front c2 r1 NO_DATA -> LOW_DATA
+t 8.1600/402051eb851eb853 tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 0, 1], [1, 0, 1]]
+status t 8.2800/40208f5c28f5c28f Rear c2 r1 LOW_DATA -> UPDATED
+status t 8.2800/40208f5c28f5c28f Front c2 r1 LOW_DATA -> UPDATED
+t 8.2800/40208f5c28f5c28f tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 1, 0], [1, 1, 0]]
+edit 3 t 8.6400/402147ae147ae143 Rear c2 r1 52.0000/404a000000000000 -> 57.1000/404c8ccccccccccd
+edits 3 taken true undo steps 1
+sent t 8.6400/402147ae147ae143 [Rear c2 r1 57.1000/404c8ccccccccccd factor 1.0983/3ff192b4c3baeb5d]
+state t 8.6400/402147ae147ae143 UPLOADING "Live tuning: 2 cells changed."
+taken t 9.0000/4021fffffffffff7 write 3, written cells 3
+state t 9.0000/4021fffffffffff7 RUNNING "Live tuning: 3 cells changed."
+status t 9.0000/4021fffffffffff7 Rear c2 r1 UPDATED -> LOW_DATA
+trims asked t 9.0000/4021fffffffffff7
+t 9.0000/4021fffffffffff7 tab "Live tuning: 3 cells changed." "3 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 0, 1], [1, 1, 0]]
+edit 4 t 9.7200/402370a3d70a3d5f Front c2 r1 62.0000/404f000000000000 -> 57.1000/404c8ccccccccccd
+edits 4 taken true undo steps 1
+sent t 9.7200/402370a3d70a3d5f [Front c2 r1 57.1000/404c8ccccccccccd factor 0.9210/3fed790c56696250]
+state t 9.7200/402370a3d70a3d5f UPLOADING "Live tuning: 3 cells changed."
+status t 9.7200/402370a3d70a3d5f Rear c2 r1 LOW_DATA -> WITHIN_DEADBAND
+t 9.7200/402370a3d70a3d5f tab "Live tuning: 3 cells changed." "3 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 0], [1, 1, 0]]
+taken t 10.0800/402428f5c28f5c13 write 4, written cells 4
+state t 10.0800/402428f5c28f5c13 RUNNING "Live tuning: 4 cells changed."
+status t 10.0800/402428f5c28f5c13 Front c2 r1 UPDATED -> LOW_DATA
+hash t 10.0800/402428f5c28f5c13 faed68fb530739f3
+t 10.0800/402428f5c28f5c13 tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 0], [1, 0, 1]]
+status t 10.8000/402599999999997b Front c2 r1 LOW_DATA -> WITHIN_DEADBAND
+t 10.8000/402599999999997b tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 0], [2, 0, 0]]
+hand edit t 11.1600/402651eb851eb82f
+edit 5 t 11.1600/402651eb851eb82f Rear c4 r3 72.0000/4052000000000000 -> 70.0000/4051800000000000
+edits 5 taken true undo steps 2
+state t 11.2800/40268f5c28f5c26b PAUSED "Paused: Tuning is sending your edit to the ECU."
+t 11.2800/40268f5c28f5c26b tab "Paused: Tuning is sending your edit to the ECU." "5 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 0], [2, 0, 0]]
+state t 11.5200/40270a3d70a3d6e3 RUNNING "Live tuning: 4 cells changed."
+t 11.5200/40270a3d70a3d6e3 tab "Live tuning: 4 cells changed." "5 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 0], [2, 0, 0]]
+press Restore t 13.2000/402a66666666662b
+edit 6 t 13.2000/402a66666666662b Rear c0 r0 40.0000/4044000000000000 -> 38.5000/4043400000000000
+edit 6 t 13.2000/402a66666666662b Rear c1 r0 42.0000/4045000000000000 -> 40.4000/4044333333333334
+edit 6 t 13.2000/402a66666666662b Rear c2 r0 44.0000/4046000000000000 -> 42.3000/4045266666666667
+edit 6 t 13.2000/402a66666666662b Rear c3 r0 46.0000/4047000000000000 -> 44.2000/404619999999999a
+edit 6 t 13.2000/402a66666666662b Rear c4 r0 48.0000/4048000000000000 -> 46.2000/404719999999999a
+edit 6 t 13.2000/402a66666666662b Rear c0 r1 48.0000/4048000000000000 -> 46.2000/404719999999999a
+edit 6 t 13.2000/402a66666666662b Rear c1 r1 55.0000/404b800000000000 -> 48.1000/40480ccccccccccd
+edit 6 t 13.2000/402a66666666662b Rear c2 r1 57.1000/404c8ccccccccccd -> 50.0000/4049000000000000
+edit 6 t 13.2000/402a66666666662b Rear c3 r1 54.0000/404b000000000000 -> 51.9000/4049f33333333334
+edit 6 t 13.2000/402a66666666662b Rear c4 r1 56.0000/404c000000000000 -> 53.8000/404ae66666666667
+edit 6 t 13.2000/402a66666666662b Rear c0 r2 56.0000/404c000000000000 -> 53.8000/404ae66666666667
+edit 6 t 13.2000/402a66666666662b Rear c1 r2 58.0000/404d000000000000 -> 55.8000/404be66666666667
+edit 6 t 13.2000/402a66666666662b Rear c2 r2 60.0000/404e000000000000 -> 57.7000/404cd9999999999a
+edit 6 t 13.2000/402a66666666662b Rear c3 r2 62.0000/404f000000000000 -> 59.6000/404dcccccccccccd
+edit 6 t 13.2000/402a66666666662b Rear c4 r2 64.0000/4050000000000000 -> 61.5000/404ec00000000000
+edit 6 t 13.2000/402a66666666662b Rear c0 r3 64.0000/4050000000000000 -> 61.5000/404ec00000000000
+edit 6 t 13.2000/402a66666666662b Rear c1 r3 66.0000/4050800000000000 -> 63.5000/404fc00000000000
+edit 6 t 13.2000/402a66666666662b Rear c2 r3 68.0000/4051000000000000 -> 65.4000/405059999999999a
+edit 6 t 13.2000/402a66666666662b Rear c3 r3 70.0000/4051800000000000 -> 67.3000/4050d33333333333
+edit 6 t 13.2000/402a66666666662b Rear c4 r3 70.0000/4051800000000000 -> 67.3000/4050d33333333333
+edit 6 t 13.2000/402a66666666662b Front c0 r0 50.0000/4049000000000000 -> 49.0000/4048800000000000
+edit 6 t 13.2000/402a66666666662b Front c1 r0 52.0000/404a000000000000 -> 51.0000/4049800000000000
+edit 6 t 13.2000/402a66666666662b Front c2 r0 54.0000/404b000000000000 -> 52.9000/404a733333333334
+edit 6 t 13.2000/402a66666666662b Front c3 r0 56.0000/404c000000000000 -> 54.9000/404b733333333334
+edit 6 t 13.2000/402a66666666662b Front c4 r0 58.0000/404d000000000000 -> 56.9000/404c733333333334
+edit 6 t 13.2000/402a66666666662b Front c0 r1 58.0000/404d000000000000 -> 56.9000/404c733333333334
+edit 6 t 13.2000/402a66666666662b Front c1 r1 55.2000/404b99999999999a -> 58.8000/404d666666666667
+edit 6 t 13.2000/402a66666666662b Front c2 r1 57.1000/404c8ccccccccccd -> 60.8000/404e666666666667
+edit 6 t 13.2000/402a66666666662b Front c3 r1 64.0000/4050000000000000 -> 62.7000/404f59999999999a
+edit 6 t 13.2000/402a66666666662b Front c4 r1 66.0000/4050800000000000 -> 64.7000/40502ccccccccccd
+edit 6 t 13.2000/402a66666666662b Front c0 r2 66.0000/4050800000000000 -> 64.7000/40502ccccccccccd
+edit 6 t 13.2000/402a66666666662b Front c1 r2 68.0000/4051000000000000 -> 66.7000/4050accccccccccd
+edit 6 t 13.2000/402a66666666662b Front c2 r2 70.0000/4051800000000000 -> 68.6000/4051266666666667
+edit 6 t 13.2000/402a66666666662b Front c3 r2 72.0000/4052000000000000 -> 70.6000/4051a66666666667
+edit 6 t 13.2000/402a66666666662b Front c4 r2 74.0000/4052800000000000 -> 72.5000/4052200000000000
+edit 6 t 13.2000/402a66666666662b Front c0 r3 74.0000/4052800000000000 -> 72.5000/4052200000000000
+edit 6 t 13.2000/402a66666666662b Front c1 r3 76.0000/4053000000000000 -> 74.5000/4052a00000000000
+edit 6 t 13.2000/402a66666666662b Front c2 r3 78.0000/4053800000000000 -> 76.5000/4053200000000000
+edit 6 t 13.2000/402a66666666662b Front c3 r3 80.0000/4054000000000000 -> 78.4000/405399999999999a
+edit 6 t 13.2000/402a66666666662b Front c4 r3 82.0000/4054800000000000 -> 80.4000/405419999999999a
+edits 6 taken true undo steps 3
+state t 13.3200/402aa3d70a3d7067 RESTORING "Restoring the starting VE."
+trims asked t 13.3200/402aa3d70a3d7067
+t 13.3200/402aa3d70a3d7067 tab "The ECU holds the learned trims that Start moved into the VE again (it restarted and loaded them), so the VE from before they were moved is written back: fuel is as at Start.  Restoring the starting VE." "40 cells not burned yet. Press Burn to ECU to keep them." counts [[0, 2, 0], [1, 1, 0]]
+state t 13.5600/402b1eb851eb84df RESTORED "The VE from before the learned trims were moved is back in the ECU, and the ECU holds those trims again, so fuel is as at Start. Live tuning stopped."
+status t 13.5600/402b1eb851eb84df Rear c1 r1 WITHIN_DEADBAND -> NO_DATA
+status t 13.5600/402b1eb851eb84df Rear c2 r1 WITHIN_DEADBAND -> NO_DATA
+status t 13.5600/402b1eb851eb84df Front c1 r1 WITHIN_DEADBAND -> NO_DATA
+status t 13.5600/402b1eb851eb84df Front c2 r1 WITHIN_DEADBAND -> NO_DATA
+t 13.5600/402b1eb851eb84df tab "The ECU holds the learned trims that Start moved into the VE again (it restarted and loaded them), so the VE from before they were moved is written back: fuel is as at Start.  The VE from before the learned trims were moved is back in the ECU, and the ECU holds those trims again, so fuel is as at Start. Live tuning stopped." "40 cells not burned yet. Press Burn to ECU to keep them." counts [[0, 0, 0], [0, 0, 0]]
+status t 14.1600/402c51eb851eb80b Rear c2 r1 NO_DATA -> LOW_DATA
+status t 14.1600/402c51eb851eb80b Front c2 r1 NO_DATA -> LOW_DATA
+t 14.1600/402c51eb851eb80b tab "The ECU holds the learned trims that Start moved into the VE again (it restarted and loaded them), so the VE from before they were moved is written back: fuel is as at Start.  The VE from before the learned trims were moved is back in the ECU, and the ECU holds those trims again, so fuel is as at Start. Live tuning stopped." "40 cells not burned yet. Press Burn to ECU to keep them." counts [[0, 0, 1], [0, 0, 1]]
+status t 14.2800/402c8f5c28f5c247 Rear c2 r1 LOW_DATA -> UPDATED
+status t 14.2800/402c8f5c28f5c247 Front c2 r1 LOW_DATA -> UPDATED
+t 14.2800/402c8f5c28f5c247 tab "The ECU holds the learned trims that Start moved into the VE again (it restarted and loaded them), so the VE from before they were moved is written back: fuel is as at Start.  The VE from before the learned trims were moved is back in the ECU, and the ECU holds those trims again, so fuel is as at Start. Live tuning stopped." "40 cells not burned yet. Press Burn to ECU to keep them." counts [[0, 1, 0], [0, 1, 0]]
+hash t 15.1200/402e3d70a3d709eb 57148277368aac7f
+end t 15.2400/402e7ae147ae1427
+end edits 6 undo steps 3 burns 0 keep-armed 0
+end writer RESTORED in flight false active false "The VE from before the learned trims were moved is back in the ECU, and the ECU holds those trims again, so fuel is as at Start. Live tuning stopped."
+end paces sent at 13.2000/402a66666666662b added at 8.6400/402147ae147ae143 -inf ticked at 15.2400/402e7ae147ae1427 tables apart false waiting none
+end session writes 4 written cells 4 changed cells 40 = 20 + 20 any hand edited true
+end trims Rear fresh false wanted since nan unread s nan mismatch false other load false
+end trims Front fresh false wanted since nan unread s nan mismatch false other load false
+end summary Rear: 20 cells changed, largest -3.9 %
+end summary Front: 20 cells changed, largest -2.0 %
+end table Rear updates 239 flagged learned s 0 removal stop null rejected s DATA_GAP 1.0400/3ff0a3d70a3d7040 TRANSIENT 0.8000/3fe9999999999988 ECU_VE_MISMATCH 0.1200/3fbeb851eb851e40 VE_CHANGED 1.3600/3ff5c28f5c28f570
+end cell Rear c0 r0 ve 38.5000/4043400000000000 NO_DATA changed data cleared change -0.0375/bfa3333333333330 new 38.5000/4043400000000000 | data hits 0 | fresh same
+end cell Rear c1 r0 ve 40.4000/4044333333333334 NO_DATA changed data cleared change -0.0381/bfa3813813813800 new 40.4000/4044333333333334 | data hits 0 | fresh same
+end cell Rear c2 r0 ve 42.3000/4045266666666667 NO_DATA changed data cleared change -0.0386/bfa3c8253c8253c0 new 42.3000/4045266666666667 | data hits 0 | fresh same
+end cell Rear c3 r0 ve 44.2000/404619999999999a NO_DATA changed data cleared change -0.0391/bfa408e78356d130 new 44.2000/404619999999999a | data hits 0 | fresh same
+end cell Rear c4 r0 ve 46.2000/404719999999999a NO_DATA changed data cleared change -0.0375/bfa3333333333330 new 46.2000/404719999999999a | data hits 0 | fresh same
+end cell Rear c0 r1 ve 46.2000/404719999999999a NO_DATA changed data cleared change -0.0375/bfa3333333333330 new 46.2000/404719999999999a | data hits 0 | fresh same
+end cell Rear c1 r1 ve 48.1000/40480ccccccccccd NO_DATA changed data cleared change -0.0380/bfa374bc6a7ef9d0 new 48.1000/40480ccccccccccd fuel ratio 0.8745/3febfc46bfc46bfd | data hits 0 | fresh same
+end cell Rear c2 r1 ve 50.0000/4049000000000000 UPDATED changed data cleared change -0.0385/bfa3b13b13b13b10 new 57.2000/404c99999999999a wanted 14.4862/402cf8f3b682b580 need 14.4862/402cf8f3b682b580 since change 1.2000/3ff33333333332c0 last 14.7600/402d851eb851eb37 fuel ratio 0.8757/3fec056149f9b92a due share 3.0000/4007ffffffffff70 | data hits 30 weight 30.0000/403dffffffffff4c own 30.0000/403dffffffffff4c all 30.0000/403dffffffffff4c factor 1.1449/3ff2515b2d522300 spread 0.0031/3f69b2f5dc6486b9 s 1.2000/3ff33333333332c0 real s 1.2000/3ff33333333332c0 | fresh same | lean same last 14.7600/402d851eb851eb37
+end cell Rear c3 r1 ve 51.9000/4049f33333333334 NO_DATA changed data cleared change -0.0389/bfa3e93e93e93e80 new 51.9000/4049f33333333334 | data hits 0 | fresh same
+end cell Rear c4 r1 ve 53.8000/404ae66666666667 NO_DATA changed data cleared change -0.0393/bfa41d41d41d41d0 new 53.8000/404ae66666666667 | data hits 0 | fresh same
+end cell Rear c0 r2 ve 53.8000/404ae66666666667 NO_DATA changed data cleared change -0.0393/bfa41d41d41d41d0 new 53.8000/404ae66666666667 | data hits 0 | fresh same
+end cell Rear c1 r2 ve 55.8000/404be66666666667 NO_DATA changed data cleared change -0.0379/bfa36bb25136bb20 new 55.8000/404be66666666667 | data hits 0 | fresh same
+end cell Rear c2 r2 ve 57.7000/404cd9999999999a NO_DATA changed data cleared change -0.0383/bfa3a06d3a06d3a0 new 57.7000/404cd9999999999a | data hits 0 | fresh same
+end cell Rear c3 r2 ve 59.6000/404dcccccccccccd NO_DATA changed data cleared change -0.0387/bfa3d1c13d1c13d0 new 59.6000/404dcccccccccccd | data hits 0 | fresh same
+end cell Rear c4 r2 ve 61.5000/404ec00000000000 NO_DATA changed data cleared change -0.0391/bfa4000000000000 new 61.5000/404ec00000000000 | data hits 0 | fresh same
+end cell Rear c0 r3 ve 61.5000/404ec00000000000 NO_DATA changed data cleared high load change -0.0391/bfa4000000000000 new 61.5000/404ec00000000000 | data hits 0 | fresh same
+end cell Rear c1 r3 ve 63.5000/404fc00000000000 NO_DATA changed data cleared high load change -0.0379/bfa364d9364d9360 new 63.5000/404fc00000000000 | data hits 0 | fresh same
+end cell Rear c2 r3 ve 65.4000/405059999999999a NO_DATA changed data cleared high load change -0.0382/bfa3939393939380 new 65.4000/405059999999999a | data hits 0 | fresh same
+end cell Rear c3 r3 ve 67.3000/4050d33333333333 NO_DATA changed data cleared high load change -0.0386/bfa3bfa2608c6f30 new 67.3000/4050d33333333333 | data hits 0 | fresh same
+end cell Rear c4 r3 ve 67.3000/4050d33333333333 NO_DATA changed data cleared high load hand edited change -0.0386/bfa3bfa2608c6f30 new 67.3000/4050d33333333333 | data hits 0 | fresh same
+end table Front updates 238 flagged learned s 0 removal stop null rejected s DATA_GAP 1.0400/3ff0a3d70a3d7040 TRANSIENT 0.8000/3fe9999999999988 ECU_VE_MISMATCH 0.1200/3fbeb851eb851e40 VE_CHANGED 1.3600/3ff5c28f5c28f570
+end cell Front c0 r0 ve 49.0000/4048800000000000 NO_DATA changed data cleared change -0.0200/bf947ae147ae1480 new 49.0000/4048800000000000 | data hits 0 | fresh same
+end cell Front c1 r0 ve 51.0000/4049800000000000 NO_DATA changed data cleared change -0.0192/bf93b13b13b13b20 new 51.0000/4049800000000000 | data hits 0 | fresh same
+end cell Front c2 r0 ve 52.9000/404a733333333334 NO_DATA changed data cleared change -0.0204/bf94dbf86a314da0 new 52.9000/404a733333333334 | data hits 0 | fresh same
+end cell Front c3 r0 ve 54.9000/404b733333333334 NO_DATA changed data cleared change -0.0196/bf941d41d41d41c0 new 54.9000/404b733333333334 | data hits 0 | fresh same
+end cell Front c4 r0 ve 56.9000/404c733333333334 NO_DATA changed data cleared change -0.0190/bf936bb25136bb00 new 56.9000/404c733333333334 | data hits 0 | fresh same
+end cell Front c0 r1 ve 56.9000/404c733333333334 NO_DATA changed data cleared change -0.0190/bf936bb25136bb00 new 56.9000/404c733333333334 | data hits 0 | fresh same
+end cell Front c1 r1 ve 58.8000/404d666666666667 NO_DATA changed data cleared change -0.0200/bf947ae147ae1460 new 58.8000/404d666666666667 fuel ratio 1.0652/3ff10b21642c8591 | data hits 0 | fresh same
+end cell Front c2 r1 ve 60.8000/404e666666666667 UPDATED changed data cleared change -0.0194/bf93d1c13d1c13c0 new 57.1000/404c8ccccccccccd wanted -6.1675/c018ab8320f41c3a need -6.1675/c018ab8320f41c3a since change 1.2000/3ff33333333332c0 last 14.7600/402d851eb851eb37 fuel ratio 1.0648/3ff1096a41750409 due share 3.0000/4007ffffffffff70 | data hits 30 weight 30.0000/403dffffffffff4c own 30.0000/403dffffffffff4c all 30.0000/403dffffffffff4c factor 0.9383/3fee06c24f48a195 spread 0.0030/3f6863550ebea3c7 s 1.2000/3ff33333333332c0 real s 1.2000/3ff33333333332c0 | fresh same | lean same last 14.7600/402d851eb851eb37
+end cell Front c3 r1 ve 62.7000/404f59999999999a NO_DATA changed data cleared change -0.0203/bf94ccccccccccc0 new 62.7000/404f59999999999a | data hits 0 | fresh same
+end cell Front c4 r1 ve 64.7000/40502ccccccccccd NO_DATA changed data cleared change -0.0197/bf942b7142b71420 new 64.7000/40502ccccccccccd | data hits 0 | fresh same
+end cell Front c0 r2 ve 64.7000/40502ccccccccccd NO_DATA changed data cleared change -0.0197/bf942b7142b71420 new 64.7000/40502ccccccccccd | data hits 0 | fresh same
+end cell Front c1 r2 ve 66.7000/4050accccccccccd NO_DATA changed data cleared change -0.0191/bf93939393939380 new 66.7000/4050accccccccccd | data hits 0 | fresh same
+end cell Front c2 r2 ve 68.6000/4051266666666667 NO_DATA changed data cleared change -0.0200/bf947ae147ae1460 new 68.6000/4051266666666667 | data hits 0 | fresh same
+end cell Front c3 r2 ve 70.6000/4051a66666666667 NO_DATA changed data cleared change -0.0194/bf93e93e93e93e80 new 70.6000/4051a66666666667 | data hits 0 | fresh same
+end cell Front c4 r2 ve 72.5000/4052200000000000 NO_DATA changed data cleared change -0.0203/bf94c1bacf914c20 new 72.5000/4052200000000000 | data hits 0 | fresh same
+end cell Front c0 r3 ve 72.5000/4052200000000000 NO_DATA changed data cleared high load change -0.0203/bf94c1bacf914c20 new 72.5000/4052200000000000 | data hits 0 | fresh same
+end cell Front c1 r3 ve 74.5000/4052a00000000000 NO_DATA changed data cleared high load change -0.0197/bf9435e50d794360 new 74.5000/4052a00000000000 | data hits 0 | fresh same
+end cell Front c2 r3 ve 76.5000/4053200000000000 NO_DATA changed data cleared high load change -0.0192/bf93b13b13b13b20 new 76.5000/4053200000000000 | data hits 0 | fresh same
+end cell Front c3 r3 ve 78.4000/405399999999999a NO_DATA changed data cleared high load change -0.0200/bf947ae147ae1460 new 78.4000/405399999999999a | data hits 0 | fresh same
+end cell Front c4 r3 ve 80.4000/405419999999999a NO_DATA changed data cleared high load change -0.0195/bf93fb013fb013e0 new 80.4000/405419999999999a | data hits 0 | fresh same
+end shown Rear c0 r0 VE "38.5" CHANGE "-3.7" ERROR "" DATA "0.0"
+end shown Rear c1 r0 VE "40.4" CHANGE "-3.8" ERROR "" DATA "0.0"
+end shown Rear c2 r0 VE "42.3" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c3 r0 VE "44.2" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c4 r0 VE "46.2" CHANGE "-3.7" ERROR "" DATA "0.0"
+end shown Rear c0 r1 VE "46.2" CHANGE "-3.7" ERROR "" DATA "0.0"
+end shown Rear c1 r1 VE "48.1" CHANGE "-3.8" ERROR "" DATA "0.0"
+end shown Rear c2 r1 VE "50.0" CHANGE "-3.8" ERROR "+10.1" DATA "1.2"
+end shown Rear c3 r1 VE "51.9" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c4 r1 VE "53.8" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c0 r2 VE "53.8" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c1 r2 VE "55.8" CHANGE "-3.8" ERROR "" DATA "0.0"
+end shown Rear c2 r2 VE "57.7" CHANGE "-3.8" ERROR "" DATA "0.0"
+end shown Rear c3 r2 VE "59.6" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c4 r2 VE "61.5" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c0 r3 VE "61.5" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c1 r3 VE "63.5" CHANGE "-3.8" ERROR "" DATA "0.0"
+end shown Rear c2 r3 VE "65.4" CHANGE "-3.8" ERROR "" DATA "0.0"
+end shown Rear c3 r3 VE "67.3" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Rear c4 r3 VE "67.3" CHANGE "-3.9" ERROR "" DATA "0.0"
+end shown Front c0 r0 VE "49.0" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c1 r0 VE "51.0" CHANGE "-1.9" ERROR "" DATA "0.0"
+end shown Front c2 r0 VE "52.9" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c3 r0 VE "54.9" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c4 r0 VE "56.9" CHANGE "-1.9" ERROR "" DATA "0.0"
+end shown Front c0 r1 VE "56.9" CHANGE "-1.9" ERROR "" DATA "0.0"
+end shown Front c1 r1 VE "58.8" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c2 r1 VE "60.8" CHANGE "-1.9" ERROR "-8.0" DATA "1.2"
+end shown Front c3 r1 VE "62.7" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c4 r1 VE "64.7" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c0 r2 VE "64.7" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c1 r2 VE "66.7" CHANGE "-1.9" ERROR "" DATA "0.0"
+end shown Front c2 r2 VE "68.6" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c3 r2 VE "70.6" CHANGE "-1.9" ERROR "" DATA "0.0"
+end shown Front c4 r2 VE "72.5" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c0 r3 VE "72.5" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c1 r3 VE "74.5" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c2 r3 VE "76.5" CHANGE "-1.9" ERROR "" DATA "0.0"
+end shown Front c3 r3 VE "78.4" CHANGE "-2.0" ERROR "" DATA "0.0"
+end shown Front c4 r3 VE "80.4" CHANGE "-2.0" ERROR "" DATA "0.0"
+end ram [-24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -127, 1, -108, 1, -89, 1, -70, 1, -50, 1, -50, 1, -31, 1, -12, 1, 7, 2, 26, 2, 26, 2, 46, 2, 65, 2, 84, 2, 103, 2, 103, 2, 123, 2, -114, 2, -95, 2, -95, 2, -22, 1, -2, 1, 17, 2, 37, 2, 57, 2, 57, 2, 76, 2, 96, 2, 115, 2, -121, 2, -121, 2, -101, 2, -82, 2, -62, 2, -43, 2, -43, 2, -23, 2, -3, 2, 16, 3, 36, 3, -24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, 14, 0, 0, 4, 0, 0, 1, 0]
+end tune [-24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -127, 1, -108, 1, -89, 1, -70, 1, -50, 1, -50, 1, -31, 1, -12, 1, 7, 2, 26, 2, 26, 2, 46, 2, 65, 2, 84, 2, 103, 2, 103, 2, 123, 2, -114, 2, -95, 2, -95, 2, -22, 1, -2, 1, 17, 2, 37, 2, 57, 2, 57, 2, 76, 2, 96, 2, 115, 2, -121, 2, -121, 2, -101, 2, -82, 2, -62, 2, -43, 2, -43, 2, -23, 2, -3, 2, 16, 3, 36, 3, -24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, 14, 0, 0, 4, 0, 0, 1, 0]

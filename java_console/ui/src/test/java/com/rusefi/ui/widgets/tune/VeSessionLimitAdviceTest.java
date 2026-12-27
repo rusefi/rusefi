@@ -73,6 +73,36 @@ class VeSessionLimitAdviceTest {
         }
     }
 
+    /** [tag:ve_result_card] The result card says lean or rich where the cell box's line does, from the same number. */
+    @Test
+    void theCardsNumberIsTheOneOfTheCellBox() throws IniParsingException {
+        boolean[] seen = new boolean[3];
+        for (double[] truth : new double[][]{{1.3, 1.68}, {0.8, 0.45}}) {
+            double[] now = {truth[0]};
+            VeLiveDyno dyno = new VeLiveDyno(63, (c, rpm, load) -> now[0], 0.3);
+            dyno.limit(VeLimits.DEFAULTS);
+            VeLiveDyno.Scenario hold = VeLiveDyno.hold(1, 2);
+            dyno.run(hold, 5);
+            dyno.startLive();
+            dyno.run(hold, 20);
+            now[0] = truth[1];
+            for (int i = 0; i < 300; i++) {
+                dyno.run(hold, 0.1);
+                VeCellProposal cell = dyno.session.proposal(0, 1, 2);
+                if (cell.status != VeCellProposal.Status.SESSION_LIMIT || VeCockpit.lastStep(cell)) {
+                    continue;
+                }
+                double error = VeTableCells.stillOffError(dyno.session.tunes.get(0), 1, 2, dyno.session.proposal(0, 1, 2));
+                String line = VeTableCells.sessionLimitLine(VeTestCells.of(dyno.session, VeLimits.DEFAULTS).source(), 0,
+                    1, 2, cell);
+                assertEquals(error > 0, line.contains("lean"), error + ": " + line);
+                assertEquals(error < 0, line.contains("rich"), error + ": " + line);
+                seen[Double.isNaN(error) ? 0 : error > 0 ? 1 : 2] = true;
+            }
+        }
+        assertTrue(seen[0] && seen[1] && seen[2], "no number, lean and rich: " + java.util.Arrays.toString(seen));
+    }
+
     /** The mark's tooltip says only what the mark means: unchanged. */
     @Test
     void theMarksTooltipIsUnchanged() {

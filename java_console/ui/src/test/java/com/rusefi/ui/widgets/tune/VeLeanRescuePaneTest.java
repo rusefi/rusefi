@@ -354,7 +354,17 @@ class VeLeanRescuePaneTest {
             true, true, "");
         assertTrue(off.contains("Closed loop keeps correcting while live tuning writes (\"Suspend corrections after VE "
             + "edits\" is off). Live tuning counts the ECU's short-term and long-term corrections in what it "
-            + "measures."), off);
+            + "measures. For dyno tuning, switch it on in the tune before Start: the ECU then holds closed loop off "
+            + "while the tab writes."), off);
+        // Exactly where the closed loop goes on correcting: not with the setting on, nor with closed loop off.
+        for (boolean[] state : new boolean[][]{{true, false, true}, {false, true, true}, {false, false, true},
+                {false, false, false}}) {
+            String details = VeAutotunePane.closedLoopState(state[0], state[1], state[2], true);
+            assertEquals(state[0], details.contains(" For dyno tuning, switch it on in the tune before Start: the "
+                + "ECU then holds closed loop off while the tab writes."), details);
+        }
+        assertFalse(VeLiveWindow.text(VeOldLimits.LIMITS, "from 75 kPa", VeLiveWindow.Trims.NONE, false, false, false,
+            false, true, "").contains("For dyno tuning"));
         assertTrue(off.contains(VeLiveWindow.CLEARS_TRIMS), off);
         // Details where no session keeps the suspend armed (a remote session): old trims wait only where they would be
         // cleared.
@@ -717,18 +727,34 @@ class VeLeanRescuePaneTest {
         SwingUtilities.invokeAndWait(() -> {
             VeAutotuneLivePaneTest.Rig rig = rigOrFail(new double[][][]{trims(-0.18), trims(0)}, new Node());
             rig.ecu.load = VeLtftTrims.Load.UNPROVEN;
-            rig.confirmAnswer = true;
             Map<String, Double> starved = starved(0.22, -0.18);
             rig.frames(starved, 1);
             rig.pane.start.doClick();
             assertTrue(rig.pane.liveActive(), rig.pane.liveState.getText());
             rig.frames(starved, 5);
             assertTrue(rig.ecu.trimWrites.isEmpty());
-            assertTrue(rig.pane.detailsText().contains("Waiting: the ECU may still load its stored trims later."),
-                rig.pane.detailsText());
+            assertTrue(rig.pane.detailsText().contains("Waiting: old trims can be cleared once the engine has run for a "
+                + "few seconds."), rig.pane.detailsText());
             rig.ecu.load = VeLtftTrims.Load.LOADED;
             rig.frames(starved, 4);
             assertEquals(16, rig.ecu.trimWrites.size());
+
+            // The pane's own rule: the wait for the stored trims timed out and the ECU learned since. It ran, so the
+            // trims it shows are the real ones, and nobody is asked.
+            VeAutotuneLivePaneTest.Rig ran = rigOrFail(new double[][][]{trims(-0.18), trims(0)}, new Node());
+            ran.ecu.loads = ran.pane::trimLoad;
+            Map<String, Double> learned = starved(0.22, -0.18);
+            learned.put(VeLtftTrims.LOAD_PENDING, 0.0);
+            learned.put(VeLtftTrims.LOAD_ERROR, 1.0);
+            learned.put(VeLtftTrims.SD_PRESENT, 1.0);
+            learned.put(VeLtftTrims.HITS, 5.0);
+            ran.confirmAnswer = true;
+            ran.frames(learned, 1);
+            ran.pane.start.doClick();
+            assertTrue(ran.pane.liveActive(), ran.pane.liveState.getText());
+            ran.frames(learned, 5);
+            assertEquals(16, ran.ecu.trimWrites.size(), ran.pane.detailsText());
+            assertNull(ran.confirmText);
         });
     }
 

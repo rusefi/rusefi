@@ -390,10 +390,11 @@ class VeReversionHighLoadTest {
 
     @Test
     void aHeldCellWhoseLeanReadingsAreStillTooFewSaysItIsCollecting() throws IniParsingException {
-        // Flagged on-target readings hold the clean data; three flagged lean ones are too few to add fuel yet.
+        // Flagged on-target readings hold the clean data; one flagged lean one (2.5 samples: a 0.1 s reading at high
+        // load counts the time it covers, [tag:ve_high_load_real_time]) is too few to add fuel yet.
         VeAutotune tune = rear(VeOldLimits.LIMITS);
         learn(tune, 3000, 90, 1.0, 10, true);
-        learn(tune, 3000, 90, 1.12, 3, true);
+        learn(tune, 3000, 90, 1.12, 1, true);
         assertEquals(VeCellProposal.Status.REVERSION_HELD,
             tune.cleanProposal(HIGH_ROW, COLUMN, 0, false, true, VeOldLimits.LIMITS).status);
         // In a warning row the cell is not held from fuel: it collects, as the LEAN card's "adding fuel" says.
@@ -750,48 +751,42 @@ class VeReversionHighLoadTest {
     private static final Map<String, Double> SHIFTED_SHORTFALL = new HashMap<>();
 
     static {
-        // 3/1 is 0.42 % leaner (70.7 against 71.0) from 65.458 s, where before's third addition there is larger.
-        SHIFTED_SHORTFALL.put("high-load pulls, reversion at high load", 0.00423);
-        // Before's 3/3 loses fuel at 50.330 s (83.1 -> 82.5) and its data since that write, which the reversion reads
-        // lean, add 3.9 % at 66.478 s (85.7); the rule's run does not take that fuel out and keeps 83.1, more than
-        // before for those 16 s and 3.03 % less from 66.478 s (1.2 % less after before's removal to 84.1 at 67.498 s).
-        SHIFTED_SHORTFALL.put("high-load pulls, reversion at high load, STFT", 0.03034);
-        // The front's 3/1 gets 0.5 % at 136.984 s where before gets 3.6 % at 137.084 s (SMALLER_FIRST_ADDITIONS): 2.85 %
-        // less fuel until the rule's run adds the rest at 138.984 s.
-        SHIFTED_SHORTFALL.put("every cell, reversion at high load, STFT", 0.02851);
+        // 3/1 is 1.11 % leaner (71.3 against 72.1) from 65.458 s, where before's later additions there are larger.
+        SHIFTED_SHORTFALL.put("high-load pulls, reversion at high load", 0.01110);
+        // The rule's run takes fuel out of 2/1 at 50.330 s and 51.330 s (58.8 -> 58.1), which before does not: 1.19 %
+        // less from 66.478 s (58.1 against 58.8).
+        SHIFTED_SHORTFALL.put("high-load pulls, reversion at high load, STFT", 0.01191);
+        // The rear's 3/3 is 0.36 % leaner (83.7 against 84.0) from 152.484 s until the next addition (SHIFTED_REMOVALS).
+        SHIFTED_SHORTFALL.put("every cell, reversion at high load, STFT", 0.00358);
     }
 
     /**
-     * The removals measured to come sooner or to leave a cell leaner than with the hold as it was, each {scenario,
-     * cylinder, row, col, time, VE after}, all in the scenario with every cell and reversion at high load. The rear's
-     * high-load additions go out at other moments than before's, which moves the decisions' pace, so the front's 3/3
-     * loses the same fuel (80.0 -> 78.4) 0.3 s sooner, at 148.684 s against 148.984 s: only a shift. The rule's run
-     * adds more to the rear's 3/3 (83.6 at 147.984 s against 83.5, 86.4 at 149.284 s against 86.3), and its clean
-     * data take it back 0.2 below before's at the same moments (85.3 at 151.484 s against 85.5, 83.6 at 152.484 s
-     * against 83.8) until the next addition. In the high-load pulls with reversion and STFT both runs add to the
-     * rear's 3/3 at 66.478 s and take fuel out of its 3/4 in the same decision, the rule's run 0.1 more (84.1 -> 83.5
-     * against 84.1 -> 83.6): its data differ by the other writes' moments. In the high-load
-     * pulls with reversion the rear's 3/3 loses fuel at 67.498 s in both runs, from 89.4, to 87.8 against 87.9: its
-     * data differ by the other writes' moments.
+     * The removals measured to come sooner, to leave a cell leaner than with the hold as it was, or that the cell does
+     * not get with the hold, each {scenario, cylinder, row, col, time, VE after}. In the scenario with every cell and
+     * reversion at high load the rule's run adds more to the rear's 3/3 (83.6 at 147.984 s against 83.5), and its
+     * clean data take it back 0.3 below before's at the same moments (85.4 at 151.484 s against 85.7, 83.7 at
+     * 152.484 s against 84.0) until the next addition. In the high-load pulls with reversion and STFT the rule's run
+     * adds more to the rear's 3/1 (68.2 at 15.218 s against 67.9, up to 70.0 at 51.630 s against 68.5), and the
+     * readings its 70 kPa neighbour 2/1 shares with it take fuel out of 2/1 (58.8 -> 58.5 at 50.330 s, -> 58.1 at
+     * 51.330 s), which before does not do; its 3/2 loses fuel at 67.498 s in both runs, to 84.1 against 84.3: its data
+     * differ by the other writes' moments. In the high-load pulls with reversion the rear's 2/3 loses less fuel 0.5 s
+     * sooner (62.0 -> 61.5 at 49.330 s against 62.0 -> 60.7 at 49.830 s).
      */
     private static final Object[][] SHIFTED_REMOVALS = {
-        {"high-load pulls, reversion at high load", 0, 3, 3, 67.498, 87.8},
-        {"high-load pulls, reversion at high load, STFT", 0, 3, 4, 66.478, 83.5},
-        {"every cell, reversion at high load, STFT", 1, 3, 3, 148.684, 78.4},
-        {"every cell, reversion at high load, STFT", 0, 3, 3, 151.484, 85.3},
-        {"every cell, reversion at high load, STFT", 0, 3, 3, 152.484, 83.6},
+        {"every cell, reversion at high load, STFT", 0, 3, 3, 151.484, 85.4},
+        {"every cell, reversion at high load, STFT", 0, 3, 3, 152.484, 83.7},
+        {"high-load pulls, reversion at high load, STFT", 0, 2, 1, 50.330, 58.5},
+        {"high-load pulls, reversion at high load, STFT", 0, 2, 1, 51.330, 58.1},
+        {"high-load pulls, reversion at high load, STFT", 0, 3, 2, 67.498, 84.1},
+        {"high-load pulls, reversion at high load", 0, 2, 3, 49.330, 61.5},
     };
 
     /**
      * [tag:ve_removal_waits_for_since_write] The first differences measured to add less than the hold as it was, each
-     * {scenario, cylinder, row, col, time, VE after}. In the scenario with every cell and reversion at high load the
-     * front's 3/1 is no longer leaned at 136.084 s on its kept data in either run. The rule's run then adds 0.5 % at
-     * 136.984 s on all of its data, the flagged readings counted ([tag:ve_reversion_adds_fuel]), where the run with
-     * the hold waits 0.1 s and adds 3.6 % on its readings since the last write; the rule's run adds the rest at
-     * 138.984 s (SHIFTED_SHORTFALL). Before the waiting rule both runs took fuel out at 136.084 s first.
+     * {scenario, cylinder, row, col, time, VE after}: none. In every scenario the rule's first different write adds at
+     * least before's fuel.
      */
     private static final Object[][] SMALLER_FIRST_ADDITIONS = {
-        {"every cell, reversion at high load, STFT", 0, 3, 1, 136.984, 81.8},
     };
 
     private static boolean shiftedRemoval(String scenario, Write removal, List<Write> old) {
@@ -823,8 +818,8 @@ class VeReversionHighLoadTest {
      * ([tag:ve_reversion_below_warning_rows]).
      */
     private static final int[][] FROZEN = {
-        {47, 879585844}, {47, 1837840082}, {30, 108786125}, {70, 134115069}, {41, -2139735396}, {31, -1111339234},
-        {28, 24271163}, {50, -1072682256}, {0, 0}};
+        {47, -1989514395}, {47, 1360247044}, {30, 108786125}, {72, 1659339217}, {45, 89595652}, {32, 351679941},
+        {32, -1113309211}, {50, -1246645752}, {0, 0}};
 
     /**
      * The scenarios write exactly the recorded writes ({@link #FROZEN}): a record, not a rule, so that any change to

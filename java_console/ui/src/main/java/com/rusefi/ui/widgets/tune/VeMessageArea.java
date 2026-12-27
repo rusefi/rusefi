@@ -19,7 +19,7 @@ final class VeMessageArea extends JComponent {
     static final int MAX_LINES = 8;
     private int lines;
     /** The most lines the space grows to. */
-    private final int maxLines;
+    private int maxLines;
     /** See {@link #setFixedToolTip}. */
     private String fixedTip;
     /** See {@link #setSeparator}. */
@@ -177,6 +177,17 @@ final class VeMessageArea extends JComponent {
         }
     }
 
+    /** The lines the space keeps at least and the most it grows to. */
+    void setLines(int reserved, int most) {
+        int next = Math.max(1, most);
+        if (next != maxLines) {
+            maxLines = next;
+            revalidate();
+            repaint();
+        }
+        setReservedLines(reserved);
+    }
+
     int reservedLines() {
         return lines;
     }
@@ -290,7 +301,7 @@ final class VeMessageArea extends JComponent {
     }
 
     /** {@link #wrapped(FontMetrics, int)} of another text. */
-    private List<String> wrapped(String text, FontMetrics metrics, int width) {
+    List<String> wrapped(String text, FontMetrics metrics, int width) {
         List<String> out = new ArrayList<>();
         if (text.isEmpty() || width <= 0) {
             return out;

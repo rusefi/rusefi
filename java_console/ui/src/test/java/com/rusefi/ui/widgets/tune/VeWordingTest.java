@@ -30,10 +30,11 @@ class VeWordingTest {
     /**
      * The writes of one scripted session (lean, on target, rich, lean at high load, the engine stopped, Stop, Reset
      * data, Restore), every VE write with its time and both tables, as the earlier write digests are taken. Recorded on the
-     * tree before the wording changes: they change no write.
+     * tree before the wording changes: they change no write. The lean high-load cell takes its whole need in one write
+     * at 43.1 s, as its 0.1 s readings count the time they cover ([tag:ve_high_load_real_time]).
      */
-    static final int WRITES = 9;
-    static final int DIGEST = 1538624246;
+    static final int WRITES = 8;
+    static final int DIGEST = 1963943099;
 
     @Test
     void theWordingChangesNoWrite() throws Exception, IniParsingException {
@@ -184,8 +185,7 @@ class VeWordingTest {
             rig.frames(VeAutotuneLivePaneTest.leanAt(rig, 3000, 70, 2, 2, 1.08), 12);
             rig.stopped();
             String text = rig.pane.liveState.getText();
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Live tuning: (\\d+) cells? changed in (\\d+) "
-                + "writes?\\.").matcher(text);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Live tuning: (\\d+) cells? changed\\.").matcher(text);
             assertTrue(m.find(), text);
             int changed = Integer.parseInt(m.group(1));
             assertEquals(changedCells(ini, rig), changed, text);
@@ -630,14 +630,14 @@ class VeWordingTest {
             assertFalse(rig.pane.liveActive());
             String text = rig.pane.liveState.getText();
             assertTrue(text.contains("Rear: no cell changed"), text);
-            assertFalse(text.contains("Switching the ignition off"), "the ECU holds no change yet: " + text);
+            assertEquals("", rig.pane.burnState.getText(), "the ECU holds no change yet");
             // The ECU's RAM takes the write after Stop.
             rig.ecu.ram = rig.ecu.working.clone();
             rig.ecu.upload = true;
             rig.frames(lean(), 1);
             text = rig.pane.liveState.getText();
             assertTrue(text.contains("This session: Rear: 1 cell changed"), "the write landed: " + text);
-            assertTrue(text.contains("in 2 cells (changed since the console connected)"), text);
+            assertEquals("2 cells not burned yet. Press Burn to ECU to keep them.", rig.pane.burnState.getText());
         });
     }
 }

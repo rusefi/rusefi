@@ -20,8 +20,8 @@ final class VeLimitsPanel extends JPanel {
     /** How {@link #problem()} begins. */
     static final String FIX = "Fix the change limits first";
     /**
-     * [tag:ve_band_live] Live tuning writes with the limits its Start window showed; only the leave-alone band, which
-     * the Start window does not name and which never holds back fuel for a lean cell at high load, can change.
+     * [tag:ve_band_live] Live tuning writes with the limits in force at Start; only the leave-alone band, which
+     * What Start does does not name and which never holds back fuel for a lean cell at high load, can change.
      */
     static final String LOCKED = "Live tuning is writing with these limits. Press Stop to change them. The leave-alone "
         + "band can change now and takes effect at once.";

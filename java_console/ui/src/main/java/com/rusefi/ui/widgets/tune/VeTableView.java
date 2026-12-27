@@ -11,6 +11,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -19,7 +20,7 @@ import java.util.Map;
 import java.util.function.LongSupplier;
 
 /**
- * VE Autotune's tables: which cylinder (Rear, Front or Both), which view (VE, Change %, AFR error, Data), a legend of the cell
+ * VE Autotune's tables: which cylinder (Rear, Front or Both), which view (VE, Change %, AFR error, Data, To do), a legend of the cell
  * marks with their counts, and locking of cells. Both cylinders sit side by side when every value stays readable,
  * one above the other when the height allows it, and otherwise Both is unavailable and says why. The choices are
  * saved with the pane's settings. Locks are kept per table until the console closes or {@link #forgetLocks} (an ECU
@@ -92,6 +93,11 @@ final class VeTableView extends JPanel {
     /** The Change % view's two-sided scale: "Less fuel", the colours from orange through 0 to blue, "more fuel". */
     final JLabel changeKey = new JLabel(LESS_FUEL, new ScaleIcon(), SwingConstants.LEADING);
     static final String CHANGED = "Changed";
+    /** [tag:ve_cell_need] The To do view's five looks with their counts, in place of the scale's key. */
+    final Map<VeCellNeed.Look, JLabel> needLegend = new EnumMap<>(VeCellNeed.Look.class);
+    /** The one tooltip of {@link #needLegend}: why a cell is hatched. */
+    static final String CANNOT_TIP = "Locked, in the lugging corner with no data, at its session limit, or its table "
+        + "is not being tuned.";
     final JPanel legendPanel = new JPanel(new WrapLayout(FlowLayout.TRAILING, 10, 0));
     final JPanel area = new JPanel(new Arrangement());
     /** Says in the empty area where the tables come from, quietly, while there are none. */
@@ -157,6 +163,13 @@ final class VeTableView extends JPanel {
         changeKey.getAccessibleContext().setAccessibleName(LESS_FUEL + " to " + MORE_FUEL);
         changeKey.setVisible(false);
         legendPanel.add(changeKey);
+        for (VeCellNeed.Look look : VeCellNeed.Look.values()) {
+            JLabel label = new JLabel(look.label + " 0", VeCellMarks.icon(look), SwingConstants.LEADING);
+            needLegend.put(look, label);
+            legendPanel.add(label);
+            label.setVisible(false);
+        }
+        needLegend.get(VeCellNeed.Look.CANNOT).setToolTipText(CANNOT_TIP);
         for (VeTableCells.Mark mark : VeTableCells.Mark.values()) {
             if (mark == VeTableCells.Mark.WRITTEN) {
                 legendPanel.add(changedLegend);
@@ -168,7 +181,7 @@ final class VeTableView extends JPanel {
             label.setVisible(false);
         }
         // One row when the choices and the whole legend fit, else two; marks coming and going never change that.
-        choices = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 0));
+        choices = new JPanel(new ChoicesLayout());
         choices.add(cylinderSwitch);
         choices.add(new SegmentedControl(viewButtons.toArray(new JToggleButton[0])));
         choices.add(caption);
@@ -291,6 +304,7 @@ final class VeTableView extends JPanel {
         grids.clear();
         area.removeAll();
         active = null;
+        alone = 0;
         cells = source == null || source.count() == 0 ? null : new VeTableCells(source, clock);
         if (cells != null) {
             for (int t = 0; t < source.count(); t++) {
@@ -391,6 +405,9 @@ final class VeTableView extends JPanel {
                 label.setVisible(false);
             }
             changedLegend.setVisible(false);
+            for (JLabel label : needLegend.values()) {
+                label.setVisible(false);
+            }
             return;
         }
         boolean scale = cells.refresh((table, row, col) -> grids.get(table).cellChanged(row, col));
@@ -484,8 +501,10 @@ final class VeTableView extends JPanel {
             if (!text.equals(label.getText())) {
                 label.setText(text);
             }
-            if (label.isVisible() != (count > 0)) {
-                label.setVisible(count > 0);
+            // [tag:ve_cell_need] The To do view's own "Done" counts the same cells.
+            boolean show = count > 0 && !(mark == VeTableCells.Mark.DONE && view == VeTableCells.View.TODO);
+            if (label.isVisible() != show) {
+                label.setVisible(show);
             }
         }
         int changed = 0;
@@ -500,6 +519,22 @@ final class VeTableView extends JPanel {
         }
         if (changedLegend.isVisible() != (changed > 0)) {
             changedLegend.setVisible(changed > 0);
+        }
+        for (Map.Entry<VeCellNeed.Look, JLabel> entry : needLegend.entrySet()) {
+            int count = 0;
+            for (VeCellGrid grid : grids) {
+                if (grid.isVisible()) {
+                    count += cells.count(grid.index, entry.getKey());
+                }
+            }
+            JLabel label = entry.getValue();
+            String look = entry.getKey().label + " " + count;
+            if (!look.equals(label.getText())) {
+                label.setText(look);
+            }
+            if (label.isVisible() != (view == VeTableCells.View.TODO)) {
+                label.setVisible(view == VeTableCells.View.TODO);
+            }
         }
     }
 
@@ -571,9 +606,10 @@ final class VeTableView extends JPanel {
                 return sinceStart ? "Fuel change since Start, %" + (handEdited ? " (" + HAND_EDITED_NOTE + ")" : "")
                     : "Fuel change Apply would make, %";
             case ERROR:
+            case TODO:
                 return "AFR error, % (+ = lean)";
             case DATA:
-                return "Steady data per cell, seconds";
+                return "Steady data since each cell's last change, seconds";
             default:
                 return sinceStart || !proposes ? "VE in the ECU now" : "VE after Apply";
         }
@@ -607,6 +643,44 @@ final class VeTableView extends JPanel {
         area.repaint();
     }
 
+    /** The table that shows while Both is chosen and does not fit: the rear one, or the one with the cells to show. */
+    private int alone;
+
+    /**
+     * [tag:ve_result_card] Switches to the To do view and outlines these cells, one list of stored {row, col} per table;
+     * selects nothing. A table that shows alone gives way to the other one only when it has none of the cells. The
+     * tables are laid out later: then {@link #showOutlined} scrolls.
+     */
+    void showCells(List<List<int[]>> cells) {
+        setView(VeTableCells.View.TODO);
+        for (VeCellGrid grid : grids) {
+            grid.outline(cells.get(grid.index));
+        }
+        int other = 1 - shown;
+        if (shown >= 0 && grids.size() == 2 && cells.get(shown).isEmpty() && !cells.get(other).isEmpty()) {
+            if (BOTH.equals(choice)) {
+                alone = other;
+                area.revalidate();
+            } else {
+                choose(String.valueOf(other));
+            }
+        }
+    }
+
+    /** [tag:ve_result_card] Brings an outlined cell into view in each table shown; once the tables are laid out. */
+    void showOutlined() {
+        for (VeCellGrid grid : shownGrids()) {
+            grid.showOutlined();
+        }
+    }
+
+    /** [tag:ve_result_card] No cell is outlined any more. */
+    void clearOutline() {
+        for (VeCellGrid grid : grids) {
+            grid.outline(Collections.emptyList());
+        }
+    }
+
     /** What the area shows: a cylinder's index, or -1 for both. */
     int shown() {
         return shown;
@@ -629,9 +703,50 @@ final class VeTableView extends JPanel {
     /** Columns a test's small table counts as having in addition, to stand for a usual 24-column one. */
     int extraColumnsForUnitTest;
 
-    /** The width the choices need on their row. */
+    /**
+     * The width the choices need on their row, without the "To do" button: the button takes part in no decision about
+     * the arrangement, the caption makes room for it ({@link ChoicesLayout}).
+     */
     int choicesWidth() {
-        return choices.getPreferredSize().width;
+        return choices.getPreferredSize().width - views.get(VeTableCells.View.TODO).getPreferredSize().width;
+    }
+
+    /** The part of {@link #choicesWidth} the caption gives way with ({@link ChoicesLayout}). */
+    int captionWidth() {
+        return caption.isVisible() ? caption.getPreferredSize().width : 0;
+    }
+
+    /** The width of the legend with every mark, for tests. */
+    int widestLegendForUnitTest() {
+        return ((Bar) bar).widestLegend();
+    }
+
+    /** The choices in one row. Where the row is narrower than they are, only the caption gives way and ends in "...". */
+    private final class ChoicesLayout extends FlowLayout {
+        ChoicesLayout() {
+            super(FlowLayout.LEADING, 8, 0);
+        }
+
+        @Override
+        public void layoutContainer(Container target) {
+            int missing = preferredLayoutSize(target).width - target.getWidth();
+            if (missing <= 0) {
+                super.layoutContainer(target);
+                return;
+            }
+            Insets insets = target.getInsets();
+            int height = target.getHeight() - insets.top - insets.bottom;
+            int x = insets.left + getHgap();
+            for (Component part : target.getComponents()) {
+                if (!part.isVisible()) {
+                    continue;
+                }
+                Dimension size = part.getPreferredSize();
+                int width = part == caption ? Math.max(0, size.width - missing) : size.width;
+                part.setBounds(x, insets.top + (height - size.height) / 2, width, size.height);
+                x += width + getHgap();
+            }
+        }
     }
 
     /** The height of the choices and the legend above the tables. */
@@ -762,9 +877,9 @@ final class VeTableView extends JPanel {
     /**
      * The choices on the left and the legend on the right in one row, or the legend in a second row when the widest
      * legend (every mark shown) does not fit beside the choices: the height depends on the width only, and without
-     * tables there is no legend row.
+     * tables there is no legend row. The "To do" button and its view's labels take no part in that.
      */
-    private static final class Bar extends JPanel {
+    private final class Bar extends JPanel {
         private final JComponent choices;
         private final JPanel legend;
         /** False while there are no tables: the legend then keeps no row of its own. */
@@ -778,12 +893,15 @@ final class VeTableView extends JPanel {
             add(legend);
         }
 
-        /** Every mark shown with a three-digit count. */
+        /** Every mark shown with a three-digit count; the To do view's labels take the place of the scale's key. */
         private int widestLegend() {
             int width = 0;
             int count = 0;
             for (Component component : legend.getComponents()) {
                 JLabel mark = (JLabel) component;
+                if (needLegend.containsValue(mark)) {
+                    continue;
+                }
                 String text = mark.getText();
                 int digits = text.length() - text.replaceAll("[0-9]+$", "").length();
                 FontMetrics metrics = mark.getFontMetrics(mark.getFont());
@@ -794,6 +912,18 @@ final class VeTableView extends JPanel {
             return width + (count + 1) * flow.getHgap();
         }
 
+        /** The labels that show, in one line: the layout's own preferred width is that of its rows now. */
+        private int shownLegend() {
+            int hgap = ((FlowLayout) legend.getLayout()).getHgap();
+            int width = hgap;
+            for (Component label : legend.getComponents()) {
+                if (label.isVisible()) {
+                    width += label.getPreferredSize().width + hgap;
+                }
+            }
+            return width;
+        }
+
         void setLegendRow(boolean legendRow) {
             if (this.legendRow != legendRow) {
                 this.legendRow = legendRow;
@@ -802,7 +932,7 @@ final class VeTableView extends JPanel {
         }
 
         private boolean oneRow(int width) {
-            return !legendRow || choices.getPreferredSize().width + widestLegend() <= width;
+            return !legendRow || choicesWidth() + widestLegend() <= width;
         }
 
         private int rowHeight() {
@@ -839,8 +969,13 @@ final class VeTableView extends JPanel {
             int width = getWidth();
             int row = rowHeight();
             int left = Math.min(width, choices.getPreferredSize().width);
+            boolean oneRow = oneRow(width);
+            if (oneRow) {
+                // The caption gives way before a mark is pushed out, by the "To do" button's width at most.
+                left = Math.min(width, Math.max(choicesWidth(), Math.min(left, width - shownLegend())));
+            }
             choices.setBounds(0, 0, left, row);
-            if (oneRow(width)) {
+            if (oneRow) {
                 legend.setBounds(left, 0, width - left, row);
             } else {
                 legend.setBounds(0, row + 4, width, legendHeight());
@@ -906,7 +1041,7 @@ final class VeTableView extends JPanel {
                 }
             }
             boolean both = BOTH.equals(choice) && grids.size() == 2 && why == null;
-            int index = both ? -1 : BOTH.equals(choice) ? 0 : Math.min(Integer.parseInt(choice), grids.size() - 1);
+            int index = both ? -1 : BOTH.equals(choice) ? alone : Math.min(Integer.parseInt(choice), grids.size() - 1);
             shown = index;
             sideBySide = both && side;
             cylinders[2].setEnabled(grids.size() == 2 && why == null);

@@ -368,7 +368,8 @@ class VeTrimLiveLoopTest {
         assertTrue(closedLoop.contains(VeLiveWindow.CLOSED_LOOP_ON), closedLoop);
         assertFalse(closedLoop.contains("Turn that setting"), closedLoop);
         assertFalse(closedLoop.contains("overshoot"), closedLoop);
-        assertFalse(closedLoop.contains("closed loop off"), closedLoop);
+        // The ECU holds it off by itself with that setting on: the window never says to turn it off in the tune.
+        assertFalse(closedLoop.replace(VeLiveWindow.CLOSED_LOOP_ON, "").contains("closed loop off"), closedLoop);
     }
 
     @Test

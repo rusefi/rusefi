@@ -228,6 +228,19 @@ class VeTrimDebtTest {
             + VeTrimDebtCheck.CLEARED_ALL + " The ECU was asked to save the cleared trims.", rig.check.message());
     }
 
+    /** The save command is refused: this tab's Burn asks again, Tuning's sends nothing where nothing was written. */
+    @Test
+    void aRefusedSaveOfTheClearedTrimsNamesThisTabsBurn() {
+        Rig rig = new Rig(VeApplySequenceTest.FakeEcu.copy(OLD));
+        rig.ecu.saveWorks = false;
+        rig.check.start(0);
+        assertFalse(rig.debt.saved);
+        assertTrue(rig.check.mayStillOwe());
+        assertEquals("The ECU had loaded its old learned trims again on a burned VE that already contains them. "
+            + VeTrimDebtCheck.CLEARED_ALL + " The ECU did not take the command to save them: press Burn to ECU on "
+            + "this tab to try again.", rig.check.message());
+    }
+
     @Test
     void zeroTrimsWhileTheEcuMayStillLoadItsStoredOnesSettleNothing() {
         Rig pending = new Rig(new double[][][]{trims(0), trims(0)});
@@ -241,14 +254,70 @@ class VeTrimDebtTest {
             pending.check.message());
         Rig unproven = new Rig(new double[][][]{trims(0), trims(0)});
         unproven.ecu.load = VeLtftTrims.Load.UNPROVEN;
-        unproven.check.start(0);
-        // Checked again on the next connection; what is owed stays.
+        unproven.check.start(0, true);
+        // Checked again once the engine has run; what is owed stays.
         assertEquals(VeTrimDebtCheck.Phase.DONE, unproven.check.phase());
         assertNull(unproven.check.result());
         assertFalse(unproven.check.mayStillOwe());
         assertEquals(0, unproven.ecu.resets);
-        assertTrue(unproven.check.message().startsWith("The ECU could not load its stored learned trims when it "
-            + "started"), unproven.check.message());
+        assertEquals("An earlier Apply moved learned trims into the VE. The ECU's learned trims are checked once the "
+            + "engine has run for a few seconds with this tab open.", unproven.check.message());
+        assertTrue(unproven.check.waitsForRun());
+        assertFalse(pending.check.waitsForRun());
+    }
+
+    /** [tag:ve_trim_load] Zeros asked for before the engine ran may miss the stored trims, whenever they arrive. */
+    @Test
+    void anAnswerAskedForBeforeTheRunIsNotJudged() throws Exception, com.rusefi.ini.reader.IniParsingException {
+        double[][][] zeros = {trims(0), trims(0)};
+        Rig rig = new Rig(VeApplySequenceTest.FakeEcu.copy(zeros));
+        rig.ecu.load = VeLtftTrims.Load.UNPROVEN;
+        rig.ecu.holdStartRead = true;
+        rig.check.start(0, true);
+        rig.ecu.load = VeLtftTrims.Load.LOADED;
+        rig.ecu.heldStartRead.accept(VeApplySequenceTest.FakeEcu.copy(zeros));
+        assertEquals(VeTrimDebtCheck.Phase.DONE, rig.check.phase());
+        assertNull(rig.check.result());
+        assertFalse(rig.check.mayStillOwe());
+        assertTrue(rig.check.waitsForRun());
+
+        Rig back = new Rig(VeApplySequenceTest.FakeEcu.copy(OLD));
+        back.ecu.holdStartRead = true;
+        back.check.start(0, true);
+        back.ecu.holdStartRead = false;
+        back.ecu.heldStartRead.accept(VeApplySequenceTest.FakeEcu.copy(OLD));
+        assertEquals(VeTrimDebt.Check.CLEAR, back.check.result());
+        assertFalse(back.check.waitsForRun());
+
+        // In the tab: the engine runs while the answer is on its way, so the check runs again.
+        com.opensr5.ini.IniFileModel ini = VeAutotuneTestModel.ini();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            VeAutotuneLivePaneTest.Rig tab = new VeAutotuneLivePaneTest.Rig(ini,
+                VeAutotuneTestModel.ltftCorrecting(VeAutotuneTestModel.image(true)), VeApplySequenceTest.FakeEcu.copy(OLD));
+            tab.ecu.loads = tab.pane::trimLoad;
+            tab.stopped();
+            tab.pane.moveTrims.doClick();
+            assertEquals(VeApplySequence.Phase.APPLIED, tab.pane.sequence.phase(), tab.pane.applyState.getText());
+            tab.context.publishTuneBurn(tab.ecu.working.clone());
+            int resets = tab.ecu.resets;
+            tab.ecu.connection = new Object();
+            tab.frames(VeAutotuneLivePaneTest.boot(), 0.3);
+            tab.ecu.holdStartRead = true;
+            tab.pane.refresh();
+            VeTrimDebtCheck first = tab.pane.debtCheck;
+            assertTrue(first.busy(), tab.pane.applyState.getText());
+            Consumer<double[][][]> answer = tab.ecu.heldStartRead;
+            tab.frames(VeAutotuneLivePaneTest.gaveUp(VeAutotuneTestModel.frame(true, 1000, 30, 1, 1)), 2.3);
+            tab.ecu.holdStartRead = false;
+            answer.accept(VeApplySequenceTest.FakeEcu.copy(zeros));
+            assertTrue(first.waitsForRun());
+            tab.ecu.trims = VeApplySequenceTest.FakeEcu.copy(OLD);
+            tab.pane.refresh();
+            tab.pane.refresh();
+            assertNotSame(first, tab.pane.debtCheck, "a second check");
+            assertEquals(VeTrimDebt.Check.CLEAR, tab.pane.debtCheck.result(), tab.pane.applyState.getText());
+            assertEquals(resets + 1, tab.ecu.resets);
+        });
     }
 
     @Test
@@ -274,7 +343,7 @@ class VeTrimDebtTest {
         cleared.check.start(0);
         assertEquals(VeTrimDebt.Check.NOT_BACK, cleared.check.result());
         assertEquals(0, cleared.ecu.resets);
-        assertTrue(cleared.check.message().endsWith("The cleared trims are saved after the next Burn to ECU."),
+        assertTrue(cleared.check.message().endsWith("The cleared trims are saved after the next Burn to ECU on this tab."),
             cleared.check.message());
     }
 
@@ -351,6 +420,8 @@ class VeTrimDebtTest {
         silent.check.start(0);
         silent.check.tick(VeApplySequence.ANSWER_SECONDS + 1);
         assertEquals(VeTrimDebtCheck.Phase.FAILED, silent.check.phase());
+        assertEquals("The ECU did not answer while its learned trims were checked. Check the connection; they are checked "
+            + "again.", silent.check.message());
     }
 
     /** The in-between VE of a split move: the moved value where it is higher, the trim-free one where it is lower. */

@@ -56,6 +56,14 @@ final class VeAutotune {
      */
     static final double FAST_WEIGHT = 10;
     /**
+     * [tag:ve_locked_share] The largest share of a reading, by interpolation weight, that may sit on locked cells for
+     * the reading to change the unlocked cells around it. A locked cell cannot answer, so a reading that sits mostly on
+     * locked cells stays off whatever its unlocked cells get, and each of them takes the whole error: without this limit
+     * they are corrected again and again, far past what the engine needs. Rich and lean count alike; the locked cells
+     * themselves take their data as ever, and with no cell locked nothing is held back ({@link #spread}).
+     */
+    static final double MAX_LOCKED_SHARE = 0.25;
+    /**
      * The smallest change worth writing (with a narrower leave-alone band, that band) and the band a lean reading in a
      * high-load row never goes past ({@link #doneWithin}), whatever the operator's band
      * ({@link VeLimits#DEFAULT_DONE_WITHIN_PERCENT}).
@@ -129,7 +137,10 @@ final class VeAutotune {
     final VeCellStatistics leanStats;
     /** Per cell, the time of the newest point {@link #leanStats} learned there; NaN while none did. */
     private final double[][] leanLastData;
-    /** Running time of flagged readings learned in {@link #guardedRows} all the same ([tag:ve_reversion_adds_fuel]). */
+    /**
+     * Running time of flagged readings learned in {@link #guardedRows} all the same ([tag:ve_reversion_adds_fuel]),
+     * without the share the lock rule holds back ([tag:ve_locked_share]).
+     */
     double reversionLearnedSeconds;
     /** Harness seam: false keeps the reversion hold at high load as it was before [tag:ve_reversion_adds_fuel]. */
     private boolean reversionAddsFuel = true;
@@ -219,6 +230,8 @@ final class VeAutotune {
     private final double[][] fuelRatio;
     /** Per cell, from when on the ECU ran the cell's current VE; points before that around it are not learned. */
     private final double[][] changedAt;
+    /** Cells whose data a write or a hand edit cleared since this tune was read ({@link #dataCleared}); Apply too. */
+    private final boolean[][] dataCleared;
     /** Cells edited outside VE Autotune that the ECU may not run yet. */
     private final List<int[]> edited = new ArrayList<>();
     /** Where and since when the operating point holds still, and its average; NaN before the first point. */
@@ -268,6 +281,7 @@ final class VeAutotune {
         cellAppliedTrim = new double[ve.y.length][ve.x.length];
         fuelRatio = new double[ve.y.length][ve.x.length];
         changedAt = new double[ve.y.length][ve.x.length];
+        dataCleared = new boolean[ve.y.length][ve.x.length];
         for (int row = 0; row < ve.y.length; row++) {
             Arrays.fill(lastData[row], Double.NaN);
             Arrays.fill(leanLastData[row], Double.NaN);
@@ -622,10 +636,12 @@ final class VeAutotune {
             // lower part is learned as clean, its upper part as in a warning row.
             double learned = passed ? spread(ve.xValue(at), ve.yValue(at), clean, seconds, time, lowLoad, leanFlagged,
                 reversion) : 0;
+            // [tag:ve_locked_share] What the lock rule holds back is neither learned nor set aside for reversion.
+            double held = passed ? heldBackShare(ve.xValue(at), ve.yValue(at), reason != null) : 0;
             if (reason == null) {
-                reversionLearnedSeconds += leanFlagged ? seconds : 0;
+                reversionLearnedSeconds += leanFlagged ? seconds * (1 - held) : 0;
             } else {
-                rejectSeconds[reason.ordinal()] += seconds * Math.max(0, 1 - learned - below);
+                rejectSeconds[reason.ordinal()] += seconds * Math.max(0, 1 - learned - below - held);
                 reversionLearnedSeconds += seconds * learned;
             }
         }
@@ -940,7 +956,8 @@ final class VeAutotune {
     }
 
     /**
-     * Spreads one point over the four cells around it with the ECU's interpolation weights.
+     * Spreads one point over the four cells around it with the ECU's interpolation weights. A point that sits more
+     * than {@link #MAX_LOCKED_SHARE} on locked cells is unused data for its unlocked cells ([tag:ve_locked_share]).
      * @param leanFlagged a flagged reading that asks for more fuel: {@link #leanStats} learn it where
      *                    {@link #learnsLeanFlagged} ([tag:ve_reversion_adds_fuel])
      * @param flagged the exhaust reversion check flagged the point: where it is learned all the same, below the warning
@@ -952,17 +969,19 @@ final class VeAutotune {
         updates++;
         TableRebin.Bin row = TableRebin.bin(y, ve.y);
         TableRebin.Bin column = TableRebin.bin(x, ve.x);
-        double[] square = new double[VeCellStatistics.QUADS];
-        for (int part = 0; part < square.length; part++) {
-            int dy = part / 2;
-            int dx = part % 2;
-            square[part] = (dy == 0 ? 1 - row.fraction : row.fraction) * (dx == 0 ? 1 - column.fraction : column.fraction);
-        }
+        double[] square = square(row, column);
+        boolean lockedHolds = heldByLocks(x, y);
         double learnedFlagged = 0;
         for (int dy = 0; dy < 2; dy++) {
             for (int dx = 0; dx < 2; dx++) {
                 int part = dy * 2 + dx;
                 double corner = square[part];
+                if (lockedHolds && !locked[row.index + dy][column.index + dx]) {
+                    // [tag:ve_locked_share] The reading sits too much on locked cells to say what this one needs.
+                    stats.addUnused(row.index + dy, column.index + dx, part, corner, seconds, false);
+                    leanStats.addUnused(row.index + dy, column.index + dx, part, corner, seconds, false);
+                    continue;
+                }
                 // [tag:ve_reversion_below_warning_rows] Below the warning rows a flagged point is learned as clean.
                 VeRejectReason base = all == VeRejectReason.REVERSION && !guardedRows(limits)[row.index + dy] ? null
                     : all;
@@ -998,6 +1017,58 @@ final class VeAutotune {
             }
         }
         return learnedFlagged;
+    }
+
+    /** The interpolation weight of each of the four cells around a point, in part order. */
+    private static double[] square(TableRebin.Bin row, TableRebin.Bin column) {
+        double[] square = new double[VeCellStatistics.QUADS];
+        for (int part = 0; part < square.length; part++) {
+            int dy = part / 2;
+            int dx = part % 2;
+            square[part] = (dy == 0 ? 1 - row.fraction : row.fraction) * (dx == 0 ? 1 - column.fraction : column.fraction);
+        }
+        return square;
+    }
+
+    /**
+     * [tag:ve_locked_share] The lock rule holds a reading at this point back from the unlocked cells around it: more
+     * than {@link #MAX_LOCKED_SHARE} of its weight sits on locked cells of this table. {@link #spread} learns by it, and
+     * the LEAN card says by it that no fuel is added ({@link VeLiveGuard#leanHeldByLocks}).
+     */
+    boolean heldByLocks(double x, double y) {
+        TableRebin.Bin row = TableRebin.bin(y, ve.y);
+        TableRebin.Bin column = TableRebin.bin(x, ve.x);
+        double[] square = square(row, column);
+        double share = 0;
+        for (int part = 0; part < square.length; part++) {
+            if (square[part] > 0 && locked[row.index + part / 2][column.index + part % 2]) {
+                share += square[part];
+            }
+        }
+        return share > MAX_LOCKED_SHARE;
+    }
+
+    /**
+     * [tag:ve_locked_share] The share of a point's weight on the unlocked cells the lock rule holds it back from; 0 when
+     * it does not hold the point back.
+     * @param guardedOnly counts only cells of the {@link #guardedRows}
+     */
+    private double heldBackShare(double x, double y, boolean guardedOnly) {
+        if (!heldByLocks(x, y)) {
+            return 0;
+        }
+        TableRebin.Bin row = TableRebin.bin(y, ve.y);
+        TableRebin.Bin column = TableRebin.bin(x, ve.x);
+        double[] square = square(row, column);
+        boolean[] guarded = guardedRows(limits);
+        double share = 0;
+        for (int part = 0; part < square.length; part++) {
+            int cellRow = row.index + part / 2;
+            if (!locked[cellRow][column.index + part % 2] && (!guardedOnly || guarded[cellRow])) {
+                share += square[part];
+            }
+        }
+        return share;
     }
 
     /**
@@ -1078,6 +1149,7 @@ final class VeAutotune {
         }
         for (int[] cell : cleared) {
             changedAt[cell[0]][cell[1]] = since;
+            dataCleared[cell[0]][cell[1]] = true;
             lastData[cell[0]][cell[1]] = Double.NaN;
             leanLastData[cell[0]][cell[1]] = Double.NaN;
             // [tag:ve_trim_other_load] The cell's data starts again, and so does its record.
@@ -1114,6 +1186,7 @@ final class VeAutotune {
                 }
             }
             changedAt[cell[0]][cell[1]] = Double.POSITIVE_INFINITY;
+            dataCleared[cell[0]][cell[1]] = true;
             edited.add(cell);
         }
         int cleared = 0;
@@ -1121,6 +1194,7 @@ final class VeAutotune {
             for (int col = 0; col < ve.x.length; col++) {
                 if (clear[row][col]) {
                     cleared++;
+                    dataCleared[row][col] |= stats.summary(row, col).time > 0;
                     stats.clear(row, col);
                     leanStats.clear(row, col);
                     lastData[row][col] = Double.NaN;
@@ -1316,7 +1390,7 @@ final class VeAutotune {
         return Double.isFinite(factor) ? null : VeRejectReason.FACTOR_RANGE;
     }
 
-    /** [tag:ve_lug_filter] The Start window's sentence for these limits; empty where the load is not MAP. */
+    /** [tag:ve_lug_filter] The sentence for these limits in What Start does; empty where the load is not MAP. */
     String lugSentence(VeLimits limits) {
         return mapBased ? limits.lugSentence() : "";
     }
@@ -1422,6 +1496,16 @@ final class VeAutotune {
         for (int row = 0; row < target.values.length && row < now.length; row++) {
             System.arraycopy(now[row], 0, target.values[row], 0, Math.min(now[row].length, target.values[row].length));
         }
+    }
+
+    /** [tag:ve_start_at_once] The learner's own target table, [load row][RPM column] as shown; for reading only. */
+    Double[][] targetValues() {
+        return target.values;
+    }
+
+    /** The INI name of the target table's values: tables with the same one use one target table. */
+    String targetField() {
+        return target.field.getName();
     }
 
     /**
@@ -1928,9 +2012,30 @@ final class VeAutotune {
         return stats.summary(row, col).flaggedShare();
     }
 
+    /**
+     * This table is {@code before} read again because the tab itself wrote it (Apply, a move of the trims): the cells
+     * it wrote and those that held data say that it was cleared, and what was cleared before still says so.
+     */
+    void clearedByRereading(VeAutotune before) {
+        for (int row = 0; row < ve.y.length; row++) {
+            for (int col = 0; col < ve.x.length; col++) {
+                dataCleared[row][col] |= before.dataCleared[row][col] || before.stats.summary(row, col).time > 0
+                    || !ve.values[row][col].equals(before.ve.values[row][col]);
+            }
+        }
+    }
+
     /** The cell's VE changed since this tune was loaded, by a write or by hand: its data restarted then. */
     boolean everChanged(int row, int col) {
         return changedAt[row][col] != Double.NEGATIVE_INFINITY;
+    }
+
+    /**
+     * The cell's data was cleared since this tune was read: by a write, Apply's too, or by a hand edit in the cell or,
+     * where it held data, beside it. Display only.
+     */
+    boolean dataCleared(int row, int col) {
+        return dataCleared[row][col];
     }
 
     /**

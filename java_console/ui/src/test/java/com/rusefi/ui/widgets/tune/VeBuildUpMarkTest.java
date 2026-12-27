@@ -209,7 +209,8 @@ class VeBuildUpMarkTest {
             "below the minimum weight: no number for the change");
         assertEquals("Collecting · data 12 %", VeCockpit.detail(source, REAR, 1, 3, VeTableCells.View.DATA),
             "too little data to say it is inside the band");
-        assertEquals("", VeCockpit.detail(source, REAR, 2, 0, VeTableCells.View.CHANGE), "done: the status says it");
+        assertEquals("Average 0.2 % lean · band ± 0.5 %", VeCockpit.detail(source, REAR, 2, 0, VeTableCells.View.CHANGE),
+            "done: what it judged");
         assertEquals("", VeCockpit.detail(source, REAR, 3, 4, VeTableCells.View.CHANGE), "no data");
         assertEquals("Wants +2.0 % · data 40 % · (+0.020 λ)",
             VeCockpit.detail(source, REAR, 2, 2, VeTableCells.View.ERROR),

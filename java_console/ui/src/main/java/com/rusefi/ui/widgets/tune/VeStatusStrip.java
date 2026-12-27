@@ -12,9 +12,10 @@ import java.util.Objects;
 /**
  * One card per cylinder in the cockpit, always at the same place and large enough to read from a step away: an icon
  * whose shape says the level, the cylinder, its measured AFR or lambda large with the target next to it, and one short
- * sentence that wraps to at most {@link #SENTENCE_LINES} lines inside the card. The space for those lines is always
- * kept, so nothing moves when the sentence changes; a longer one ends with "…" and the tooltip, the accessible
- * description and the Details window have all of it. The level colours the whole card; a problem or something the
+ * sentence that wraps to at most {@link #SENTENCE_LINES} lines inside the card, or as many as a problem's sentence needs
+ * in a wider font ([tag:ve_sentence_lines]). The space for those lines is always kept, so nothing moves when the
+ * sentence changes; a longer one ends with "…" and the tooltip, the accessible description and the Details window have
+ * all of it. The level colours the whole card; a problem or something the
  * operator must do also frames it. Without cylinders the first card says what the pane waits for. It always keeps at
  * least two cards so that nothing next to it moves.
  * <p>
@@ -47,8 +48,16 @@ final class VeStatusStrip extends JPanel {
     static final float TARGET_SCALE = 1.1f;
     /** The target's number in the column, beside the large reading: at least half its size. */
     static final float TARGET_SCALE_COLUMN = 1.6f;
-    /** Lines the sentence may take; their space is always kept. */
+    /** Lines the sentence may take; their space is always kept. A wide font keeps more ({@link #fitLines}). */
     static final int SENTENCE_LINES = 2;
+    /**
+     * The longest problem in the console's bold font on Windows, as a multiple of the font's size. The cards' lines were
+     * laid out for it; a font that runs wider gets the lines it needs.
+     */
+    private static final double CONSOLE_FONT_WIDTH = 26.2;
+    /** What the operator must read whole at once, whatever the font: the kept lines are measured by these. */
+    private static final String[] PROBLEMS = {VeAutotunePane.LEAN_ADDING, VeAutotunePane.LEAN_NO_MORE,
+        VeAutotunePane.TRIMS_CHANGED_LINE};
     private static final int MIN_ROWS = 2;
     /** Space between two cards at 100 %. */
     static final int GAP = 6;
@@ -57,6 +66,18 @@ final class VeStatusStrip extends JPanel {
     private boolean horizontal;
     /** Side by side with the reading on one line: the full-width cards over the table on a low screen. */
     private boolean inline;
+    /** Counts lines only; never shown. */
+    private final VeMessageArea ruler = new VeMessageArea(1);
+    /** The cards' widths the lines are measured at, see {@link #setWidths}; 0 while no cockpit gave them. */
+    private int columnWidth;
+    private int stripWidth;
+    private int inlineWidth;
+    /** [tag:ve_sentence_lines] The sentence lines kept in the column, in the strip and at full width. */
+    private int columnLines = SENTENCE_LINES;
+    private int stripLines = SENTENCE_LINES;
+    private int inlineLines = 1;
+    /** What the lines were measured for last. */
+    private List<Object> linesFor = new ArrayList<>();
 
     VeStatusStrip() {
         super(new GridLayout(0, 1, 0, 0));
@@ -122,25 +143,150 @@ final class VeStatusStrip extends JPanel {
         return inline;
     }
 
-    /** The cards' height side by side as the strip shows them, two sentence lines kept, whatever they say now. */
+    /**
+     * The cards' widths in each arrangement, whichever shows now.
+     * @param column in the column
+     * @param strip  in the strip above the table; 0 where the pane is too narrow for more than the usual lines
+     * @param inline over the table; 0 there too
+     */
+    void setWidths(int column, int strip, int inline) {
+        columnWidth = column;
+        stripWidth = strip;
+        inlineWidth = inline;
+        fitLines();
+    }
+
+    /** The sentence lines the strip above the table keeps in this font; the one general card has no problem to say. */
+    int stripLines() {
+        fitLines();
+        return isGeneral() ? SENTENCE_LINES : stripLines;
+    }
+
+    /**
+     * [tag:ve_sentence_lines] How many sentence lines each arrangement keeps, so that every problem reads whole at its
+     * full size in any font. They follow the widths and the font, never the sentence shown, so nothing moves when a
+     * problem comes. The console's font on Windows keeps {@link #SENTENCE_LINES}, and one over the table; a wider font
+     * ({@link #widerThanConsole}) the lines it needs, in a strip those from {@link VeCockpit#STRIP_WHOLE_FROM} on.
+     */
+    private void fitLines() {
+        Font base = Row.base();
+        List<Object> now = new ArrayList<>();
+        now.add(base);
+        now.add(VeCellTarget.unit());
+        int column = columnWidth > 0 ? columnWidth : Math.max(getWidth(), Row.px(VeCockpit.NARROWEST)
+            - 2 * Row.px(VeCockpit.PAD));
+        now.add(column);
+        now.add(stripWidth);
+        now.add(inlineWidth);
+        now.add(isGeneral());
+        now.add(horizontal);
+        now.add(inline);
+        int names = 0;
+        for (Row row : rows) {
+            now.add(row);
+            names = Math.max(names, row.name.getFontMetrics(row.name.getFont()).stringWidth(row.name.getText()));
+        }
+        now.add(names);
+        if (now.equals(linesFor)) {
+            return;
+        }
+        linesFor = now;
+        FontMetrics sentence = getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() * SENTENCE_SCALE));
+        FontMetrics unit = getFontMetrics(base.deriveFont(Font.PLAIN, base.getSize2D()));
+        FontMetrics target = getFontMetrics(base.deriveFont(Font.PLAIN, base.getSize2D() * TARGET_SCALE));
+        columnLines = SENTENCE_LINES;
+        stripLines = SENTENCE_LINES;
+        inlineLines = 1;
+        if (widerThanConsole(base)) {
+            columnLines = lines(sentence, column - Row.px(12) - Row.px(10), columnLines);
+            // Side by side: the card's margins, icon, name and reading leave the rest to the sentence.
+            int taken = Row.px(14) + Row.px(10) + Math.round(base.getSize2D() * SENTENCE_SCALE) + 4 + Row.px(6) + names
+                + 2 * Row.px(12);
+            int targetWidth = target.stringWidth("target 88.8");
+            int strip = taken + Math.max(targetWidth, numbers(base, READING_SCALE_STRIP, unit));
+            if (stripWidth > 0) {
+                stripLines = lines(sentence, stripWidth - strip, stripLines);
+                inlineLines = lines(sentence, inlineWidth - taken - targetWidth - Row.px(10)
+                    - numbers(base, READING_SCALE_INLINE, unit), inlineLines);
+            }
+        }
+        int kept = isGeneral() ? inline ? 1 : SENTENCE_LINES : inline ? inlineLines : horizontal ? stripLines
+            : columnLines;
+        for (Row row : rows) {
+            row.text.setLines(kept, Math.max(SENTENCE_LINES, kept));
+        }
+    }
+
+    /** Whether a font runs wider than the console's on Windows, at any size: see {@link #CONSOLE_FONT_WIDTH}. */
+    static boolean widerThanConsole(Font base) {
+        return problemWidth(base) > CONSOLE_FONT_WIDTH;
+    }
+
+    /** The longest problem's width in this font's bold, as a multiple of the size. */
+    static double problemWidth(Font base) {
+        return widthInSizes(base, Font.BOLD, PROBLEMS);
+    }
+
+    /**
+     * The widest of these texts as a multiple of the font's size: a property of the font alone, measured at one size
+     * and without hinting, so neither the console's scale nor the smoothing of the text changes it.
+     */
+    static double widthInSizes(Font base, int style, String... texts) {
+        Font font = base.deriveFont(style, 100f);
+        java.awt.font.FontRenderContext exact = new java.awt.font.FontRenderContext(null, true, true);
+        double width = 0;
+        for (String text : texts) {
+            width = Math.max(width, font.getStringBounds(text, exact).getWidth() / 100);
+        }
+        return width;
+    }
+
+    private int numbers(Font base, float scale, FontMetrics unit) {
+        return getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() * scale)).stringWidth("88.8") + Row.px(4)
+            + unit.stringWidth("AFR");
+    }
+
+    /** The lines the longest problem takes at this width, at least this many. */
+    private int lines(FontMetrics metrics, int width, int least) {
+        int lines = least;
+        for (String problem : PROBLEMS) {
+            lines = Math.max(lines, ruler.wrapped(problem, metrics, width).size());
+        }
+        return lines;
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        fitLines();
+        return super.getPreferredSize();
+    }
+
+    @Override
+    public void doLayout() {
+        fitLines();
+        super.doLayout();
+    }
+
+    /** The cards' height side by side as the strip shows them, their sentence lines kept, whatever they say now. */
     int stripHeight() {
         Font base = Row.base();
         FontMetrics sentence = getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() * SENTENCE_SCALE));
         FontMetrics value = getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() * READING_SCALE_STRIP));
         FontMetrics target = getFontMetrics(base.deriveFont(Font.PLAIN, base.getSize2D() * TARGET_SCALE));
         int reading = value.getHeight() + target.getHeight() - Row.px(4);
-        int card = Math.max(reading, SENTENCE_LINES * sentence.getHeight()) + 2 * Row.px(3);
+        int card = Math.max(reading, stripLines() * sentence.getHeight()) + 2 * Row.px(3);
         int n = rows.size();
         return n * card + (n - 1) * Math.round(GAP_STRIP * VeCellTarget.unit());
     }
 
-    /** The cards' height side by side, the reading on one line and one sentence line kept, whatever they say now. */
+    /** The cards' height at full width, the reading on one line and its sentence lines kept, whatever they say now. */
     int inlineHeight() {
+        fitLines();
         Font base = Row.base();
         FontMetrics sentence = getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() * SENTENCE_SCALE));
         FontMetrics value = getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() * READING_SCALE_INLINE));
         int icon = Math.round(base.getSize2D() * SENTENCE_SCALE) + 4;
-        int card = Math.max(Math.max(icon, sentence.getHeight()), value.getHeight()) + 2 * Row.px(3);
+        int card = Math.max(Math.max(icon, inlineLines * sentence.getHeight()), value.getHeight()) + 2 * Row.px(3);
         int n = rows.size();
         return n * card + (n - 1) * Math.round(GAP_STRIP * VeCellTarget.unit());
     }
@@ -351,7 +497,6 @@ final class VeStatusStrip extends JPanel {
         void setInline(boolean inline) {
             if (this.inline != inline) {
                 this.inline = inline;
-                text.setReservedLines(inline ? 1 : SENTENCE_LINES);
                 fonts();
                 invalidate();
             }
@@ -489,7 +634,7 @@ final class VeStatusStrip extends JPanel {
                 }
                 int width = Math.max(0, to - from);
                 // The lines it takes, in the middle of the card; their room stays the same.
-                int used = Math.max(1, Math.min(SENTENCE_LINES, text.wrapped(metrics, width).size()))
+                int used = Math.max(1, Math.min(text.maxLines(), text.wrapped(metrics, width).size()))
                     * metrics.getHeight();
                 text.setBounds(from, top + (bottom - top - used) / 2, width, sentence);
             } else if (name.getText().isEmpty() && reading.now.isEmpty()) {

@@ -10,20 +10,23 @@ import java.util.List;
 
 /**
  * Before the first session: a checklist that ticks itself and three sentences on how to ride, on a card like the
- * cockpit's, with a small caption. It never blocks: there is nothing to tick by hand. "Don't show again" is remembered;
- * "How it works" brings it back.
+ * cockpit's, with a small caption, and below both what to know before Start ([tag:ve_start_at_once]). It never blocks:
+ * there is nothing to tick by hand. "Don't show again" is remembered; "How it works" brings it back.
  * <p>
- * The caption row holds "Don't show again" and Hide, so they always show. Below it the checklist and the ride
- * sentences sit side by side, the sentences wrapped in the width left beside the checklist. Given less height than
- * that needs ({@link #heightFor}), the checklist and the sentences scroll inside the card instead of being cut.
+ * The caption row holds "What Start does", "Don't show again" and Hide, so they always show. Below it the checklist and
+ * the ride sentences sit side by side, the sentences wrapped in the width left beside the checklist, and under them the
+ * lines of {@link VeStartLines} at the full width. Given less height than that needs ({@link #heightFor}), all of it
+ * scrolls inside the card instead of being cut.
  */
 final class VeIntroCard extends JPanel {
-    static final String HIDDEN_KEY = "intro_hidden";
+    /** [tag:ve_start_at_once] Not "intro_hidden": who ticked that saw a card without the lines on Start. */
+    static final String HIDDEN_KEY = "intro_hidden_2";
     static final String TITLE = "Before you start";
     static final String HOW_TO_RIDE_TITLE = "How to ride";
     static final String[] HOW_TO_RIDE = {
         "Hold RPM and load steady for a few seconds in each area; every cell learns from steady running only.",
         "Open the throttle gently: sudden changes are not learned.",
+        "If a card turns red and says LEAN, back off the throttle.",
     };
     /** The checklist takes at most this share of the width; the ride sentences keep the rest. */
     static final double CHECKS_SHARE = 0.55;
@@ -52,12 +55,18 @@ final class VeIntroCard extends JPanel {
     final JPanel checks = new JPanel(new GridLayout(0, 1, 0, UIScale.scale(2)));
     final JCheckBox dontShow = new JCheckBox("Don't show again");
     final JButton hide = new JButton("Hide");
+    /** Opens the full text on Start; shown with {@link #facts} only. */
+    final JButton whatStartDoes = new JButton("What Start does");
     final JLabel caption = new JLabel(TITLE);
     private final JLabel heading = new JLabel(HOW_TO_RIDE_TITLE);
     /** The same heading in the caption row, over the ride sentences, where it fits beside the caption and the buttons. */
     final JLabel headingUp = new JLabel(HOW_TO_RIDE_TITLE);
     private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, UIScale.scale(GAP), 0));
     private final List<VeMessageArea> ride = new ArrayList<>();
+    /** [tag:ve_start_at_once] What to know before Start, one line each under both columns; spare ones are hidden. */
+    private final List<VeMessageArea> facts = new ArrayList<>();
+    /** The labels {@link #facts} follow, in the same order. */
+    private final List<JLabel> factTexts = new ArrayList<>();
     private final List<JLabel> lines = new ArrayList<>();
     private final JPanel header = new JPanel(new BorderLayout(UIScale.scale(GAP), 0));
     private final Content content = new Content();
@@ -80,6 +89,8 @@ final class VeIntroCard extends JPanel {
         hide.addActionListener(e -> closed.run());
         hide.getAccessibleContext().setAccessibleName("Hide the checklist");
         dontShow.setOpaque(false);
+        whatStartDoes.setVisible(false);
+        buttons.add(whatStartDoes);
         buttons.add(dontShow);
         buttons.add(hide);
         header.add(buttons, BorderLayout.EAST);
@@ -131,7 +142,30 @@ final class VeIntroCard extends JPanel {
         return "true".equalsIgnoreCase(settings.getProperty(HIDDEN_KEY, "false"));
     }
 
-    void show(List<Item> items) {
+    /**
+     * @param items the checklist
+     * @param lines what to know before Start ({@link VeStartLines#facts}); empty for a tab without VE tables
+     */
+    void show(List<Item> items, List<String> lines) {
+        while (facts.size() < lines.size()) {
+            JLabel text = new JLabel();
+            VeMessageArea line = new VeMessageArea(1, 3, text);
+            factTexts.add(text);
+            facts.add(line);
+            content.add(line);
+        }
+        for (int i = 0; i < facts.size(); i++) {
+            String text = i < lines.size() ? lines.get(i) : "";
+            if (!text.equals(factTexts.get(i).getText())) {
+                factTexts.get(i).setText(text);
+            }
+            facts.get(i).setVisible(!text.isEmpty());
+        }
+        whatStartDoes.setVisible(!lines.isEmpty());
+        show(items);
+    }
+
+    private void show(List<Item> items) {
         while (lines.size() < items.size()) {
             JLabel line = new JLabel();
             lines.add(line);
@@ -156,6 +190,17 @@ final class VeIntroCard extends JPanel {
             line.getAccessibleContext().setAccessibleName((item.ok ? "Done: " : "To do: ") + item.text);
         }
         revalidate();
+    }
+
+    /** The lines under the columns, each with a line end. */
+    String factsForUnitTest() {
+        StringBuilder text = new StringBuilder();
+        for (VeMessageArea line : facts) {
+            if (line.isVisible()) {
+                text.append(line.text()).append('\n');
+            }
+        }
+        return text.toString();
     }
 
     String textForUnitTest() {
@@ -240,7 +285,10 @@ final class VeIntroCard extends JPanel {
         }
     }
 
-    /** The checklist at the left (at most {@link #CHECKS_SHARE} of the width), the ride sentences wrapped beside it. */
+    /**
+     * The checklist at the left (at most {@link #CHECKS_SHARE} of the width), the ride sentences wrapped beside it, and
+     * {@link #facts} under both at the full width.
+     */
     private final class Content extends JPanel implements Scrollable {
         Content() {
             super(null);
@@ -266,11 +314,21 @@ final class VeIntroCard extends JPanel {
             int rideWidth = Math.max(1, width - checksWidth(width) - UIScale.scale(COLUMNS_GAP));
             int rideHeight = up ? 0 : heading.getPreferredSize().height;
             for (VeMessageArea line : ride) {
-                FontMetrics metrics = line.getFontMetrics(line.getFont());
-                int count = Math.max(1, Math.min(line.maxLines(), line.wrapped(metrics, rideWidth).size()));
-                rideHeight += UIScale.scale(2) + count * metrics.getHeight();
+                rideHeight += UIScale.scale(2) + heightOf(line, rideWidth);
             }
-            return Math.max(checks.getPreferredSize().height, rideHeight);
+            int height = Math.max(checks.getPreferredSize().height, rideHeight);
+            for (VeMessageArea line : facts) {
+                if (line.isVisible()) {
+                    height += UIScale.scale(2) + heightOf(line, Math.max(1, width));
+                }
+            }
+            return height;
+        }
+
+        /** The height of a sentence's own lines, wrapped at this width. */
+        private int heightOf(VeMessageArea line, int width) {
+            FontMetrics metrics = line.getFontMetrics(line.getFont());
+            return Math.max(1, Math.min(line.maxLines(), line.wrapped(metrics, width).size())) * metrics.getHeight();
         }
 
         @Override
@@ -292,10 +350,18 @@ final class VeIntroCard extends JPanel {
             y += headingHeight;
             for (VeMessageArea line : ride) {
                 y += UIScale.scale(2);
-                FontMetrics metrics = line.getFontMetrics(line.getFont());
-                int count = Math.max(1, Math.min(line.maxLines(), line.wrapped(metrics, rideWidth).size()));
-                line.setBounds(x, y, rideWidth, count * metrics.getHeight());
-                y += count * metrics.getHeight();
+                int height = heightOf(line, rideWidth);
+                line.setBounds(x, y, rideWidth, height);
+                y += height;
+            }
+            y = Math.max(y, checks.getPreferredSize().height);
+            for (VeMessageArea line : facts) {
+                if (line.isVisible()) {
+                    y += UIScale.scale(2);
+                    int height = heightOf(line, width);
+                    line.setBounds(0, y, width, height);
+                    y += height;
+                }
             }
         }
 

@@ -9,6 +9,10 @@ import javax.swing.*;
 import javax.swing.plaf.FontUIResource;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 
 import static com.rusefi.ui.widgets.tune.VeAutotuneTestModel.frame;
 import static com.rusefi.ui.widgets.tune.VeTableViewTest.METRIC;
@@ -31,85 +35,123 @@ class VeCellGridLookTest {
 
     @Test
     void rowsAndTheFontFollowTheRoomAndNeverTheData() throws Exception {
-        onEdt(() -> {
-            VeTableViewTest.Fake fake = new VeTableViewTest.Fake();
-            VeTableViewTest.Clock clock = new VeTableViewTest.Clock();
-            VeTableView view = rear(fake, clock);
-            VeCellGrid grid = view.grids.get(REAR);
-            JTable table = grid.table;
-            float normal = table.getFont().getSize2D();
+        onEdt(VeCellGridLookTest::checkRowsAndTheFontFollowTheRoom);
+        VeTestFonts.inTheConsole(() -> checked(VeCellGridLookTest::checkRowsAndTheFontFollowTheRoom));
+    }
 
-            // Just the readable size: rows and font as small as they get.
+    /** For a theme's runner, which takes no checked exception. */
+    private static void checked(VeTableViewTest.Body body) {
+        try {
+            body.run();
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static void checkRowsAndTheFontFollowTheRoom() throws Throwable {
+        VeTableViewTest.Fake fake = new VeTableViewTest.Fake();
+        VeTableViewTest.Clock clock = new VeTableViewTest.Clock();
+        VeTableView view = rear(fake, clock);
+        VeCellGrid grid = view.grids.get(REAR);
+        JTable table = grid.table;
+        float normal = table.getFont().getSize2D();
+
+        // Just the readable size: rows and font as small as they get, at the height the view asks for as well.
+        view.setSize(grid.readable().width + 4, view.getPreferredSize().height);
+        layout(view);
+        assertEquals(grid.minRow, table.getRowHeight(), "the preferred height");
+        assertEquals(normal, grid.cellFont().getSize2D(), 0.01);
+        justReadable(view, grid);
+        assertEquals(grid.minRow, table.getRowHeight());
+        assertEquals(normal, grid.cellFont().getSize2D(), 0.01);
+        assertEquals(1f, grid.look(), 0.001);
+
+        // Plenty of room: rows and the font grow, within their largest size, and the widest value still fits. The
+        // width keeps the choices and the whole legend in one row.
+        view.setSize(1800, 900);
+        layout(view);
+        int row = table.getRowHeight();
+        assertTrue(row > grid.minRow && row <= VeCellGrid.MAX_ROW_FACTOR * grid.minRow, "row " + row);
+        float size = grid.cellFont().getSize2D();
+        assertTrue(size > normal && size <= normal * VeCellGrid.MAX_FONT + 0.5f, "font " + size);
+        assertTrue(size <= row * VeCellGrid.FONT_SHARE + 0.5, size + " in a row of " + row);
+        int column = table.getColumnModel().getColumn(1).getWidth() - table.getIntercellSpacing().width;
+        int text = table.getFontMetrics(grid.cellFont()).stringWidth(VeCellGrid.WIDEST_CHANGE);
+        Insets padding = grid.paddingForUnitTest();
+        // The widest value between the frames' edges; a digit's own room at its right may reach the edge.
+        assertTrue(text + padding.left + padding.right <= column + 2, text + " in " + column + " " + padding);
+        assertTrue(padding.left >= VeCellMarks.edge(grid.unit()), "clear of the frames at the left");
+        assertTrue(grid.ringRadius() > TuningTableView.LIVE_DOT_RADIUS * UIScale.getUserScaleFactor(),
+            "the ring grows with the cells");
+        // The columns share the width equally.
+        for (int col = 2; col < table.getColumnCount(); col++) {
+            assertTrue(Math.abs(table.getColumnModel().getColumn(col).getWidth()
+                - table.getColumnModel().getColumn(1).getWidth()) <= 1, "column " + col);
+        }
+
+        // Data, marks, writes and the running point repaint cells but never resize them.
+        Font font = grid.cellFont();
+        fake.feed(2000, 50, 1.1);
+        fake.feed(3000, 70, 1.0);
+        fake.live = true;
+        fake.sinceStart = new double[2][4][5];
+        view.cells().invalidate();
+        view.refresh();
+        fake.tunes.get(REAR).ve.values[1][1] = 52.5;
+        fake.stamp++;
+        view.refresh();
+        view.setPoints(frame(METRIC, 2500, 60, 1.0, 1.0));
+        clock.now += 500;
+        view.refresh();
+        assertEquals(row, table.getRowHeight());
+        assertSame(font, grid.cellFont());
+        layout(view);
+        assertEquals(row, table.getRowHeight(), "the same room, the same rows");
+        assertSame(font, grid.cellFont());
+
+        // A larger console font (scale or theme) makes the readable size larger too.
+        int minRow = grid.minRow;
+        int minColumn = grid.minColumn;
+        FontUIResource larger = new FontUIResource(table.getFont().deriveFont(table.getFont().getSize2D() * 1.5f));
+        // Null when a font was the look and feel's own: that value put back would stay over every later theme.
+        Object tableFont = UIManager.put("Table.font", larger);
+        Object header = UIManager.put("TableHeader.font", larger);
+        try {
+            SwingUtilities.updateComponentTreeUI(view);
+            // The view asks for its height at the width it has: 1800, where the legend shares the choices' row. In
+            // a wide enough font it has its own there too; then the height asked for has the room of the hidden
+            // title to spare, a few pixels a row.
+            boolean ownRow = view.choicesHeight() > view.choices.getPreferredSize().height;
             view.setSize(grid.readable().width + 4, view.getPreferredSize().height);
             layout(view);
-            assertEquals(grid.minRow, table.getRowHeight());
-            assertEquals(normal, grid.cellFont().getSize2D(), 0.01);
-            assertEquals(1f, grid.look(), 0.001);
-
-            // Plenty of room: rows and the font grow, within their largest size, and the widest value still fits. The
-            // width keeps the choices and the whole legend in one row.
-            view.setSize(1800, 900);
-            layout(view);
-            int row = table.getRowHeight();
-            assertTrue(row > grid.minRow && row <= VeCellGrid.MAX_ROW_FACTOR * grid.minRow, "row " + row);
-            float size = grid.cellFont().getSize2D();
-            assertTrue(size > normal && size <= normal * VeCellGrid.MAX_FONT + 0.5f, "font " + size);
-            assertTrue(size <= row * VeCellGrid.FONT_SHARE + 0.5, size + " in a row of " + row);
-            int column = table.getColumnModel().getColumn(1).getWidth() - table.getIntercellSpacing().width;
-            int text = table.getFontMetrics(grid.cellFont()).stringWidth(VeCellGrid.WIDEST_CHANGE);
-            Insets padding = grid.paddingForUnitTest();
-            // The widest value between the frames' edges; a digit's own room at its right may reach the edge.
-            assertTrue(text + padding.left + padding.right <= column + 2, text + " in " + column + " " + padding);
-            assertTrue(padding.left >= VeCellMarks.edge(grid.unit()), "clear of the frames at the left");
-            assertTrue(grid.ringRadius() > TuningTableView.LIVE_DOT_RADIUS * UIScale.getUserScaleFactor(),
-                "the ring grows with the cells");
-            // The columns share the width equally.
-            for (int col = 2; col < table.getColumnCount(); col++) {
-                assertTrue(Math.abs(table.getColumnModel().getColumn(col).getWidth()
-                    - table.getColumnModel().getColumn(1).getWidth()) <= 1, "column " + col);
-            }
-
-            // Data, marks, writes and the running point repaint cells but never resize them.
-            Font font = grid.cellFont();
-            fake.feed(2000, 50, 1.1);
-            fake.feed(3000, 70, 1.0);
-            fake.live = true;
-            fake.sinceStart = new double[2][4][5];
-            view.cells().invalidate();
-            view.refresh();
-            fake.tunes.get(REAR).ve.values[1][1] = 52.5;
-            fake.stamp++;
-            view.refresh();
-            view.setPoints(frame(METRIC, 2500, 60, 1.0, 1.0));
-            clock.now += 500;
-            view.refresh();
-            assertEquals(row, table.getRowHeight());
-            assertSame(font, grid.cellFont());
-            layout(view);
-            assertEquals(row, table.getRowHeight(), "the same room, the same rows");
-            assertSame(font, grid.cellFont());
-
-            // A larger console font (scale or theme) makes the readable size larger too.
-            int minRow = grid.minRow;
-            int minColumn = grid.minColumn;
-            Font tableFont = UIManager.getFont("Table.font");
-            Font header = UIManager.getFont("TableHeader.font");
-            Font base = table.getFont();
-            try {
-                UIManager.put("Table.font", new FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
-                UIManager.put("TableHeader.font", new FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
-                SwingUtilities.updateComponentTreeUI(view);
-                view.setSize(grid.readable().width + 4, view.getPreferredSize().height);
-                layout(view);
-                assertTrue(grid.minRow > minRow && grid.minColumn > minColumn, grid.minRow + " " + grid.minColumn);
-                assertEquals(grid.minRow, table.getRowHeight());
+            if (!ownRow || VeTestFonts.noWiderThanOnWindows(table.getFont())) {
+                assertEquals(grid.minRow, table.getRowHeight(), "the preferred height, larger font");
                 assertEquals(table.getFont().getSize2D(), grid.cellFont().getSize2D(), 0.01);
-            } finally {
-                UIManager.put("Table.font", tableFont);
-                UIManager.put("TableHeader.font", header);
-                SwingUtilities.updateComponentTreeUI(view);
             }
-        });
+            justReadable(view, grid);
+            assertTrue(grid.minRow > minRow && grid.minColumn > minColumn, grid.minRow + " " + grid.minColumn);
+            assertEquals(grid.minRow, table.getRowHeight());
+            assertEquals(table.getFont().getSize2D(), grid.cellFont().getSize2D(), 0.01);
+        } finally {
+            UIManager.put("Table.font", tableFont);
+            UIManager.put("TableHeader.font", header);
+            SwingUtilities.updateComponentTreeUI(view);
+        }
+    }
+
+    /**
+     * The size that shows every column and row at its smallest, and no more: whether the legend takes a row of its own
+     * at this width depends on the font, so the height is taken at the width.
+     */
+    private static void justReadable(VeTableView view, VeCellGrid grid) {
+        view.setSize(grid.readable().width + 4, 900);
+        layout(view);
+        JScrollPane scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, grid.table);
+        view.setSize(view.getWidth(), view.heightFor(grid.table.getRowCount())
+            - scroll.getHorizontalScrollBar().getPreferredSize().height);
+        layout(view);
     }
 
     @Test
@@ -357,6 +399,217 @@ class VeCellGridLookTest {
         return image;
     }
 
+    private static void view(VeTableView view, VeTableCells.View shown) {
+        view.setView(shown);
+        view.refresh();
+    }
+
+    private static boolean same(BufferedImage a, BufferedImage b) {
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static BufferedImage lowerRight(BufferedImage image) {
+        int x = image.getWidth() / 2;
+        int y = image.getHeight() / 2;
+        return image.getSubimage(x, y, image.getWidth() - x, image.getHeight() - y);
+    }
+
+    /** Pixels of the image that are not exactly this colour. */
+    private static int others(BufferedImage image, Color colour) {
+        int count = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (image.getRGB(x, y) != colour.getRGB()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /** [tag:ve_cell_need] A tick, a number, a light fill, a blank and a hatch: no look is told by its colour alone. */
+    @Test
+    void eachToDoLookReadsWithoutColourInBothThemes() throws Exception {
+        for (boolean dark : new boolean[]{false, true}) {
+            withTheme(dark, () -> {
+                String theme = dark ? "dark " : "light ";
+                VeTableViewTest.Fake fake;
+                try {
+                    fake = new VeTableViewTest.Fake();
+                } catch (com.rusefi.ini.reader.IniParsingException e) {
+                    throw new AssertionError(e);
+                }
+                fake.feed(2000, 50, 1.1);
+                fake.feed(3000, 70, 1.0);
+                for (int i = 0; i < 2; i++) {
+                    assertTrue(fake.tunes.get(REAR).sample(frame(METRIC, 5000, 30, 1.0, 1.0), true));
+                }
+                fake.tunes.get(REAR).setLocked(3, 4, true);
+                VeTableView view = rear(fake, new VeTableViewTest.Clock());
+                view(view, VeTableCells.View.TODO);
+                VeCellGrid grid = view.grids.get(REAR);
+                VeTableCells.Table cells = view.cells().tables[REAR];
+                Color plain = CalibrationColorPalette.middle();
+                Dimension size = new Dimension(2 * grid.minColumn, 2 * grid.minRow);
+
+                assertEquals(VeCellNeed.Look.DONE, cells.need[2][2].look);
+                assertEquals("", grid.cellText(2, 2), theme);
+                BufferedImage done = paintCell(grid, 2, 2, size);
+                int badge = VeCellMarks.badge(size.width, size.height, grid.inkForUnitTest(1, 3, size.width,
+                    size.height), grid.unit());
+                int[] inside = badgeInside(done, size, badge, VeCellMarks.px(grid.unit(), VeCellMarks.DONE_LINE),
+                    VeCellMarks.done(), CalibrationColorPalette.foreground(VeCellMarks.done()));
+                assertTrue(inside[0] >= 2 && inside[1] >= 1, theme + "the badge with its tick");
+                assertNotEquals(plain, grid.cellColour(2, 2), theme + "green");
+
+                assertEquals(VeCellNeed.Look.STILL_OFF, cells.need[1][1].look);
+                assertEquals("+10.0", grid.cellText(1, 1), theme);
+                Color off = grid.cellColour(1, 1);
+                BufferedImage number = paintCell(grid, 1, 1, size);
+                view(view, VeTableCells.View.ERROR);
+                assertEquals("+10.0", grid.cellText(1, 1), theme);
+                assertEquals(grid.cellColour(1, 1), off, theme + "the AFR error view's colour");
+                assertTrue(same(paintCell(grid, 1, 1, size), number), theme + "painted as in the AFR error view");
+                view(view, VeTableCells.View.TODO);
+
+                assertEquals(VeCellNeed.Look.RIDE_MORE, cells.need[0][4].look);
+                assertEquals("", grid.cellText(0, 4), theme);
+                assertNotEquals(plain, grid.cellColour(0, 4), theme + "a light fill");
+                assertNotEquals(grid.cellColour(2, 2), grid.cellColour(0, 4), theme);
+
+                assertSame(VeCellNeed.NONE, cells.need[3][0]);
+                assertEquals(plain, grid.cellColour(3, 0), theme);
+                assertEquals(0, others(paintCell(grid, 3, 0, size), plain), theme + "blank");
+
+                assertEquals(VeCellNeed.Look.CANNOT, cells.need[3][4].look);
+                assertEquals(plain, grid.cellColour(3, 4), theme);
+                BufferedImage hatched = paintCell(grid, 3, 4, size);
+                int lines = 0;
+                for (int y = size.height / 2; y < size.height; y++) {
+                    for (int x = size.width / 2; x < size.width; x++) {
+                        lines += hatched.getRGB(x, y) != plain.getRGB() ? 1 : 0;
+                    }
+                }
+                int quarter = (size.height - size.height / 2) * (size.width - size.width / 2);
+                assertTrue(lines > quarter / 20 && lines < quarter * 2 / 3, theme + "hatched: " + lines + " of "
+                    + quarter);
+                // The padlock's patch: the cell's colour left of the shape, where no hatch line runs.
+                int side = VeCellMarks.shape(size.width, size.height, grid.inkForUnitTest(0, 5, size.width,
+                    size.height), grid.unit());
+                int patch = VeCellMarks.px(grid.unit(), VeCellMarks.INSET) + side;
+                assertTrue(side > 7, theme + side);
+                for (int y = 0; y < patch; y++) {
+                    assertEquals(plain.getRGB(), hatched.getRGB(0, y), theme + "the padlock's patch at " + y);
+                }
+                // The hatch is the To do view's alone: elsewhere a lock changes nothing below the padlock.
+                Map<VeTableCells.View, BufferedImage> locked = new EnumMap<>(VeTableCells.View.class);
+                for (VeTableCells.View other : VeTableCells.View.values()) {
+                    if (other != VeTableCells.View.TODO) {
+                        view(view, other);
+                        assertEquals(VeCellNeed.Look.CANNOT, cells.need[3][4].look, theme + other);
+                        locked.put(other, lowerRight(paintCell(grid, 3, 4, size)));
+                    }
+                }
+                view(view, VeTableCells.View.TODO);
+                fake.tunes.get(REAR).setLocked(3, 4, false);
+                view.cells().invalidate();
+                view.refresh();
+                assertEquals(0, others(paintCell(grid, 3, 4, size), plain), theme + "blank again after Unlock");
+                assertEquals(4, locked.size());
+                for (Map.Entry<VeTableCells.View, BufferedImage> other : locked.entrySet()) {
+                    view(view, other.getKey());
+                    assertTrue(same(other.getValue(), lowerRight(paintCell(grid, 3, 4, size))),
+                        theme + "no hatch in the view " + other.getKey());
+                }
+            });
+        }
+    }
+
+    /** [tag:ve_cell_need] A screen reader hears the look, then the number, then the marks; Done is said once. */
+    @Test
+    void theAccessibleNameLeadsWithTheLook() throws Exception {
+        onEdt(() -> {
+            VeTableViewTest.Fake fake = new VeTableViewTest.Fake();
+            fake.feed(2000, 50, 1.1);
+            fake.feed(3000, 70, 1.0);
+            fake.tunes.get(REAR).setLocked(3, 4, true);
+            VeTableView view = rear(fake, new VeTableViewTest.Clock());
+            view(view, VeTableCells.View.TODO);
+            VeCellGrid grid = view.grids.get(REAR);
+            String[] names = new String[4];
+            int[][] cells = {{2, 2}, {1, 1}, {3, 0}, {3, 4}};
+            for (int i = 0; i < 4; i++) {
+                names[i] = grid.table.prepareRenderer(grid.table.getCellRenderer(3 - cells[i][0], cells[i][1] + 1),
+                    3 - cells[i][0], cells[i][1] + 1).getAccessibleContext().getAccessibleName();
+            }
+            assertEquals("Done", names[0]);
+            assertTrue(names[1].startsWith("Still off, +10.0"), names[1]);
+            assertEquals("No data yet", names[2]);
+            assertEquals("Cannot be tuned now, Locked", names[3]);
+        });
+    }
+
+    /** [tag:ve_cell_need] Dots, the frame of a write and the touched mark show where the AFR error view shows them. */
+    @Test
+    void theMarksOfTheToDoViewAreThoseOfTheAfrErrorView() throws Exception {
+        onEdt(() -> {
+            VeTableViewTest.Fake fake = new VeTableViewTest.Fake();
+            VeTableViewTest.Clock clock = new VeTableViewTest.Clock();
+            // On target next to cell 1/1: cell 1/2 has a number, 0.0, and no data of its own.
+            fake.feed(2400, 58, 1.0);
+            VeTableView view = rear(fake, clock);
+            view.refresh();
+            VeCellGrid grid = view.grids.get(REAR);
+            VeTableCells.Table cells = view.cells().tables[REAR];
+            Dimension size = new Dimension(2 * grid.minColumn, 2 * grid.minRow);
+            assertEquals(VeCellNeed.Look.RIDE_MORE, cells.need[1][2].look);
+            assertEquals("0.0", cells.text(VeTableCells.View.ERROR, 1, 2));
+            assertFalse(cells.builds[1][2]);
+            assertEquals(0, cells.fill[1][2], 0);
+            view(view, VeTableCells.View.TODO);
+            assertEquals(0, others(paintCell(grid, 1, 2, size), grid.cellColour(1, 2)), "no circle, no new mark");
+
+            // Changed since Start, on a cell with a number and on a blank one.
+            cells.sinceStart = true;
+            cells.change[1][2] = 5;
+            cells.change[3][4] = 5;
+            for (VeTableCells.View shown : new VeTableCells.View[]{VeTableCells.View.ERROR, VeTableCells.View.TODO}) {
+                view(view, shown);
+                cells.sinceStart = true;
+                cells.change[1][2] = 5;
+                cells.change[3][4] = 5;
+                double dots = edgeProfile(paintCell(grid, 1, 2, size), grid.cellColour(1, 2), size)[0];
+                assertTrue(dots > 0.3 && dots < 0.7, shown + ": dots " + dots);
+                assertEquals(0, edgeProfile(paintCell(grid, 3, 4, size), grid.cellColour(3, 4), size)[0], 0,
+                    shown + ": none on a blank cell");
+                cells.writtenAt[1][2] = clock.now;
+                cells.writtenAt[3][4] = clock.now;
+                double frame = edgeProfile(paintCell(grid, 1, 2, size), grid.cellColour(1, 2), size)[0];
+                assertTrue(frame > 0.9, shown + ": the frame of a write " + frame);
+                assertEquals(0, edgeProfile(paintCell(grid, 3, 4, size), grid.cellColour(3, 4), size)[0], 0,
+                    shown + ": none on a blank cell");
+                cells.writtenAt[1][2] = Long.MIN_VALUE;
+                cells.writtenAt[3][4] = Long.MIN_VALUE;
+                cells.change[1][2] = 0;
+                cells.change[3][4] = 0;
+                int marks = cells.marks[1][2];
+                cells.marks[1][2] |= 1 << VeTableCells.Mark.TOUCHED.ordinal();
+                assertTrue(others(paintCell(grid, 1, 2, new Dimension(size)), grid.cellColour(1, 2)) > 10,
+                    shown + ": the touched triangle");
+                Color corner = new Color(paintCell(grid, 1, 2, size).getRGB(size.width - 2, 1));
+                assertTrue(near(corner, CalibrationColorPalette.foreground(grid.cellColour(1, 2))), shown + " " + corner);
+                cells.marks[1][2] = marks;
+            }
+        });
+    }
+
     private static boolean near(Color a, Color b) {
         return Math.abs(a.getRed() - b.getRed()) + Math.abs(a.getGreen() - b.getGreen())
             + Math.abs(a.getBlue() - b.getBlue()) < 30;
@@ -503,18 +756,47 @@ class VeCellGridLookTest {
     void noMarkNorFrameEverCoversAValue() throws Exception {
         onEdt(() -> {
             checkNothingCoversTheValue(1f);
-            Font tableFont = UIManager.getFont("Table.font");
-            Font header = UIManager.getFont("TableHeader.font");
+            Font base = new JTable().getFont();
+            FontUIResource larger = new FontUIResource(base.deriveFont(base.getSize2D() * 1.5f));
+            // Null when a font was the look and feel's own: that value put back would stay over every later theme.
+            Object tableFont = UIManager.put("Table.font", larger);
+            Object header = UIManager.put("TableHeader.font", larger);
             try {
-                Font base = new JTable().getFont();
-                UIManager.put("Table.font", new FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
-                UIManager.put("TableHeader.font", new FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
                 checkNothingCoversTheValue(1.5f);
             } finally {
                 UIManager.put("Table.font", tableFont);
                 UIManager.put("TableHeader.font", header);
             }
         });
+    }
+
+    /**
+     * The same in fonts whose 3, 4, 5, 7 and 9 hang below the line (Georgia, Constantia) or whose digits are drawn a
+     * pixel taller than their outline (Arial Narrow), those the machine has; the cells grow where the digits need it.
+     */
+    @Test
+    void noMarkCoversAValueWhoseDigitsHangOrStandTaller() throws Exception {
+        List<String> installed = Arrays.asList(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+            .getAvailableFontFamilyNames());
+        int checked = 0;
+        for (String family : new String[]{"Georgia", "Constantia", "Arial Narrow", "Verdana", "DejaVu Sans"}) {
+            if (!installed.contains(family)) {
+                continue;
+            }
+            checked++;
+            onEdt(() -> {
+                FontUIResource font = new FontUIResource(family, Font.PLAIN, 12);
+                Object tableFont = UIManager.put("Table.font", font);
+                Object header = UIManager.put("TableHeader.font", font);
+                try {
+                    checkNothingCoversTheValue(1f);
+                } finally {
+                    UIManager.put("Table.font", tableFont);
+                    UIManager.put("TableHeader.font", header);
+                }
+            });
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(checked > 0, "none of these fonts here");
     }
 
     private static void checkNothingCoversTheValue(float scale) throws Throwable {
@@ -541,6 +823,11 @@ class VeCellGridLookTest {
                     room == null ? view.getPreferredSize().height : room.height);
                 layout(view);
                 int shownRow = cells.rows - 1 - 1;
+                if (room == null && grid.table.getRowHeight() != grid.minRow) {
+                    // Higher rows than the smallest in this font: the padding is made for the row's height.
+                    justReadable(view, grid);
+                    assertEquals(grid.minRow, grid.table.getRowHeight(), "the smallest rows");
+                }
                 Dimension size = room == null ? new Dimension(grid.minColumn - 1, grid.minRow - 1)
                     : grid.table.getCellRect(shownRow, 3, false).getSize();
                 String at = scale + " " + shown + " " + size.width + "x" + size.height + " look " + grid.look();
@@ -672,7 +959,9 @@ class VeCellGridLookTest {
                 if (point != points[0]) {
                     for (boolean top : new boolean[]{true, false}) {
                         // Columns with the white core in the rows it may fall on, up to two lines in from the
-                        // edge: the dashes cover about half of them.
+                        // edge: the dashes cover about half of them. Where a dash starts depends on the cell's
+                        // width, so a thin one may lose a pixel at both ends to smoothing: in the cells of a wide font
+                        // (31 of 89 columns in Verdana and Georgia at 12 points) that is what must stay.
                         int white = 0;
                         for (int x = block.x; x < block.x + block.width; x++) {
                             for (int in = 0; in <= 2 * line; in++) {
@@ -683,7 +972,10 @@ class VeCellGridLookTest {
                                 }
                             }
                         }
-                        assertTrue(white > block.width * 0.35, "the outline's " + (top ? "top" : "bottom") + ": "
+                        float wide = grid.fedWidthForUnitTest();
+                        double share = VeTestFonts.noWiderThanOnWindows(table.getFont()) ? 0.35
+                            : Math.min(0.35, (2.5 * wide - 2) / (4.5 * wide));
+                        assertTrue(white > block.width * share, "the outline's " + (top ? "top" : "bottom") + ": "
                             + white + " of " + block.width + " under the point " + point[0] + "/" + point[1]);
                     }
                 }
@@ -705,7 +997,8 @@ class VeCellGridLookTest {
                         assertTrue(inside.contains(box), text + ": " + box + " inside " + inside);
                         assertEquals(inside.x, box.x, text + ": from the inside's left " + box);
                         assertEquals(inside.width, box.width, text + ": across the whole inside " + box);
-                        assertEquals(baseline, box.y + box.height, text + ": down to the baseline " + box);
+                        assertEquals(baseline + grid.hangingForUnitTest(), box.y + box.height,
+                            text + ": down to the baseline, or as far as the digits hang below it " + box);
                         assertTrue(box.height >= metrics.getAscent() / 2, text + ": the digits' height " + box);
                         Color background = grid.cellColour(row, col);
                         int digits = 0;
@@ -769,6 +1062,393 @@ class VeCellGridLookTest {
                     }
                     grid.setPoint(Double.NaN, Double.NaN, clock.now += 10_000);
                 }
+            });
+        }
+    }
+
+    /** [tag:ve_result_card] The outline is a frame inside the cell's edge; the digits and the neighbours stay. */
+    @Test
+    void anOutlinedCellShowsItsFrameInBothThemes() throws Exception {
+        for (boolean dark : new boolean[]{false, true}) {
+            withTheme(dark, () -> {
+                VeTableViewTest.Fake fake;
+                try {
+                    fake = new VeTableViewTest.Fake();
+                } catch (com.rusefi.ini.reader.IniParsingException e) {
+                    throw new AssertionError(e);
+                }
+                VeTableView view = rear(fake, new VeTableViewTest.Clock());
+                VeCellGrid grid = view.grids.get(REAR);
+                view.setSize(view.readableWidth() + 40, view.heightFor(4) + 40);
+                VeTableViewTest.layout(view);
+                JTable table = grid.table;
+                BufferedImage before = paintTable(table);
+                grid.outline(java.util.Collections.singletonList(new int[]{1, 2}));
+                BufferedImage after = paintTable(table);
+                Rectangle cell = table.getCellRect(2, 3, false);
+                int unit = Math.round(grid.unit());
+                Rectangle digits = new Rectangle(cell);
+                digits.grow(-3 * unit, -3 * unit);
+                Color ink = CalibrationColorPalette.foreground(grid.cellColour(1, 2));
+                int frame = 0;
+                for (int y = 0; y < table.getHeight(); y++) {
+                    for (int x = 0; x < table.getWidth(); x++) {
+                        if (before.getRGB(x, y) != after.getRGB(x, y)) {
+                            assertTrue(cell.contains(x, y) && !digits.contains(x, y), dark + ": " + x + "/" + y);
+                            assertEquals(ink.getRGB(), after.getRGB(x, y));
+                            frame++;
+                        }
+                    }
+                }
+                assertTrue(frame > 2 * (cell.width + cell.height), dark + ": " + frame);
+                grid.outline(java.util.Collections.emptyList());
+                assertTrue(same(before, paintTable(table)), "gone");
+            });
+        }
+    }
+
+    /**
+     * [tag:ve_result_card] An outlined cell keeps all it shows, in cells as small as a 1366x768 screen at 100 % and a
+     * 1920x1080 one at 150 % give them.
+     */
+    @Test
+    void anOutlinedCellKeepsAllItShows() throws Exception, com.rusefi.ini.reader.IniParsingException {
+        com.opensr5.ini.IniFileModel ini = VeResultCardPaneTest.largeIni();
+        for (boolean dark : new boolean[]{false, true}) {
+            withTheme(dark, () -> {
+                String theme = dark ? "dark " : "light ";
+                String[] keys = {"Label.font", "Table.font", "TableHeader.font"};
+                Object[] fonts = new Object[keys.length];
+                for (int i = 0; i < keys.length; i++) {
+                    // The theme's own fonts: one that another test of this JVM left lies over every later theme.
+                    fonts[i] = UIManager.put(keys[i], null);
+                }
+                try {
+                    checkOutlined(ini, new Dimension(1350, 643), theme + "1366x768");
+                    Font base = UIManager.getFont("Label.font");
+                    for (String key : keys) {
+                        UIManager.put(key, new FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
+                    }
+                    checkOutlined(ini, new Dimension(1904, 955), theme + "1920x1080 at 150 %");
+                } finally {
+                    for (int i = 0; i < keys.length; i++) {
+                        // Null for a font of the look's own: that value put back would stay over every later theme.
+                        UIManager.put(keys[i], fonts[i]);
+                    }
+                }
+            });
+        }
+    }
+
+    private static final int BADGE = 1 << VeTableCells.Mark.DONE.ordinal();
+    private static final int TOUCHED = 1 << VeTableCells.Mark.TOUCHED.ordinal();
+    private static final int AT_LIMIT = 1 << VeTableCells.Mark.SESSION_LIMIT.ordinal();
+
+    private static void checkOutlined(com.opensr5.ini.IniFileModel ini, Dimension pane, String at) {
+        VeAutotuneLivePaneTest.Rig rig = new VeAutotuneLivePaneTest.Rig(ini, VeResultCardPaneTest.largeTune(), null);
+        VeTableView view = rig.pane.tableView;
+        VeCellGrid grid = view.grids.get(REAR);
+        view.cylinders[REAR].doClick();
+        rig.pane.setSize(pane);
+        layout(rig.pane);
+        layout(rig.pane);
+        VeAutotune tune = rig.pane.tunesForUnitTest().get(REAR);
+        // Rows and columns as stored, 250 rpm and 5 kPa apart; the last number is how many readings the cell has.
+        double[][] cells = {{2, 2, 1.0, 0}, {2, 4, 1.336, 0}, {2, 6, 1.6, 0}, {4, 2, 0.9, 0}, {4, 4, 1.0, 2},
+            {4, 6, 1.336, 0}, {6, 2, 1.336, 0}};
+        for (double[] c : cells) {
+            int readings = c[3] == 0 ? VeAutotuneTestModel.FULL_FRAMES : (int) c[3];
+            for (int i = 0; i < readings; i++) {
+                assertTrue(tune.sample(frame(METRIC, 1000 + 250 * c[1], 25 + 5 * c[0], c[2], c[2]), true),
+                    () -> "rejected: " + tune.reason);
+            }
+        }
+        tune.setLocked(8, 4, true);
+        VeTableCells.Table data = view.cells().tables[REAR];
+        for (VeTableCells.View shown : VeTableCells.View.values()) {
+            view.cells().invalidate();
+            view(view, shown);
+            data.sinceStart = false;
+            if (shown == VeTableCells.View.TODO) {
+                assertEquals(VeCellNeed.Look.DONE, data.need[2][2].look);
+                assertEquals("+33.6", grid.cellText(2, 4));
+                assertEquals(">+45", grid.cellText(2, 6));
+                assertEquals("-10.0", grid.cellText(4, 2));
+                assertEquals(VeCellNeed.Look.RIDE_MORE, data.need[4][4].look);
+                assertEquals(VeCellNeed.Look.NO_DATA, data.need[8][2].look);
+                assertEquals(VeCellNeed.Look.CANNOT, data.need[8][4].look);
+            }
+            assertTrue(grid.shownWhole(7), at + ": the columns fit");
+            assertTrue(grid.look() < 1.3, at + ": small cells " + grid.look());
+            String what = at + " " + shown + " ";
+            data.marks[2][2] = BADGE;
+            data.builds[2][2] = false;
+            data.fill[2][2] = 0;
+            keepsAll(grid, data, 2, 2, what + "done");
+            keepsAll(grid, data, 2, 4, what + "still off");
+            keepsAll(grid, data, 2, 6, what + "over the edge");
+            keepsAll(grid, data, 4, 2, what + "rich");
+            for (double fill : new double[]{0, 0.5, 1}) {
+                data.marks[4][4] = 0;
+                data.builds[4][4] = true;
+                data.fill[4][4] = fill;
+                keepsAll(grid, data, 4, 4, what + "ride more " + fill);
+            }
+            data.marks[4][6] = TOUCHED;
+            keepsAll(grid, data, 4, 6, what + "touched");
+            data.marks[6][2] = 0;
+            data.change[6][2] = 33.6;
+            data.sinceStart = true;
+            keepsAll(grid, data, 6, 2, what + "changed");
+            if (shown != VeTableCells.View.CHANGE) {
+                // The dots of a change on the cell's outermost line, and the done cell's green there.
+                assertTrue(outerLine(outlinedCell(grid, 6, 2), outlinedWithout(grid, data, 6, 2), null) > 0.25,
+                    what + "changed still differs");
+            }
+            data.sinceStart = false;
+            assertTrue(outerLine(outlinedCell(grid, 2, 2), outlinedWithout(grid, data, 2, 2), VeCellMarks.done()) > 0.5,
+                what + "done still has its frame");
+            keepsAll(grid, data, 8, 2, what + "no data yet");
+            // The cells of "Look at these first": after Stop at the session limit, mostly written in the session.
+            int own = data.marks[2][4];
+            boolean builds = data.builds[2][4];
+            double fill = data.fill[2][4];
+            data.builds[2][4] = false;
+            data.fill[2][4] = 0;
+            for (int marks : new int[]{AT_LIMIT, AT_LIMIT | TOUCHED}) {
+                data.marks[2][4] = marks;
+                keepsAll(grid, data, 2, 4, what + "at the limit " + marks);
+            }
+            data.marks[2][4] = own;
+            data.builds[2][4] = builds;
+            data.fill[2][4] = fill;
+            // Cannot be tuned now, hatched in the To do view: locked, for a reason without a shape, at the limit.
+            int locked = data.marks[8][4];
+            assertEquals(1 << VeTableCells.Mark.LOCKED.ordinal(), locked);
+            for (int marks : new int[]{locked, 0, AT_LIMIT}) {
+                data.marks[8][4] = marks;
+                keepsAll(grid, data, 8, 4, what + "cannot be tuned " + marks);
+            }
+            data.marks[8][4] = locked;
+        }
+    }
+
+    /** The whole table's picture of one cell, outlined. */
+    private static BufferedImage outlinedCell(VeCellGrid grid, int row, int col) {
+        grid.outline(java.util.Collections.singletonList(new int[]{row, col}));
+        BufferedImage image = paintTable(grid.table);
+        grid.outline(java.util.Collections.emptyList());
+        return cellOf(grid, image, row, col);
+    }
+
+    private static BufferedImage cellOf(VeCellGrid grid, BufferedImage table, int row, int col) {
+        Rectangle r = grid.table.getCellRect(grid.table.getRowCount() - 1 - row, col + 1, false);
+        return table.getSubimage(r.x, r.y, r.width, r.height);
+    }
+
+    private static BufferedImage outlinedWithout(VeCellGrid grid, VeTableCells.Table data, int row, int col) {
+        int marks = data.marks[row][col];
+        boolean since = data.sinceStart;
+        data.marks[row][col] = 0;
+        data.sinceStart = false;
+        try {
+            return outlinedCell(grid, row, col);
+        } finally {
+            data.marks[row][col] = marks;
+            data.sinceStart = since;
+        }
+    }
+
+    /** The share of the cell's outermost line that differs, only where it is near this colour unless null. */
+    private static double outerLine(BufferedImage cell, BufferedImage without, Color colour) {
+        int differ = 0;
+        int count = 0;
+        for (int y = 0; y < cell.getHeight(); y++) {
+            for (int x = 0; x < cell.getWidth(); x++) {
+                if (x > 0 && y > 0 && x < cell.getWidth() - 1 && y < cell.getHeight() - 1) {
+                    continue;
+                }
+                count++;
+                if (cell.getRGB(x, y) != without.getRGB(x, y)
+                        && (colour == null || near(new Color(cell.getRGB(x, y)), colour))) {
+                    differ++;
+                }
+            }
+        }
+        return differ / (double) count;
+    }
+
+    /** The cell as painted now, its text left out or not. */
+    private static BufferedImage paintValue(VeCellGrid grid, int row, int col, Dimension size, boolean text) {
+        JTable table = grid.table;
+        int shown = table.getRowCount() - 1 - row;
+        JLabel cell = (JLabel) table.prepareRenderer(table.getCellRenderer(shown, col + 1), shown, col + 1);
+        if (!text) {
+            cell.setText("");
+        }
+        cell.setSize(size);
+        BufferedImage image = new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        try {
+            cell.paint(g);
+        } finally {
+            g.dispose();
+        }
+        return image;
+    }
+
+    /**
+     * The outline changes no pixel of the cell's value, nor one beside it, none of its fill circle, its status shape,
+     * its tick's badge and its touched corner, nothing further inside the cell than its frames reach (a hatch stays
+     * there), and shows on every side. Which pixels those are, the cell painted with and without that part tells.
+     */
+    private static void keepsAll(VeCellGrid grid, VeTableCells.Table data, int row, int col, String what) {
+        BufferedImage before = cellOf(grid, paintTable(grid.table), row, col);
+        BufferedImage after = outlinedCell(grid, row, col);
+        Dimension size = new Dimension(before.getWidth(), before.getHeight());
+        int marks = data.marks[row][col];
+        boolean builds = data.builds[row][col];
+        double fill = data.fill[row][col];
+        boolean since = data.sinceStart;
+        int badge = (marks & (BADGE | TOUCHED)) == 0 ? 0 : VeCellMarks.badge(size.width, size.height, grid.inkForUnitTest(
+            grid.table.getRowCount() - 1 - row, col + 1, size.width, size.height), grid.unit());
+        BufferedImage all = paintValue(grid, row, col, size, true);
+        data.marks[row][col] = 0;
+        BufferedImage noBadge = paintValue(grid, row, col, size, true);
+        data.marks[row][col] = marks & (BADGE | TOUCHED);
+        BufferedImage noShape = paintValue(grid, row, col, size, true);
+        data.marks[row][col] = marks;
+        data.builds[row][col] = false;
+        data.fill[row][col] = 0;
+        BufferedImage noFill = paintValue(grid, row, col, size, true);
+        data.marks[row][col] = 0;
+        data.sinceStart = false;
+        BufferedImage value = paintValue(grid, row, col, size, true);
+        BufferedImage noValue = paintValue(grid, row, col, size, false);
+        data.marks[row][col] = marks;
+        data.builds[row][col] = builds;
+        data.fill[row][col] = fill;
+        data.sinceStart = since;
+        int valuePixels = 0;
+        int fillPixels = 0;
+        int shapePixels = 0;
+        int reach = VeCellMarks.edge(grid.unit());
+        // The console's font on Windows. In some others a digit's round foot hangs a pixel below the line it stands on,
+        // so the pixel beside it is the outline's; and how much of each side a value leaves is a matter of its width.
+        boolean consoleFont = "Segoe UI".equals(grid.table.getFont().getFamily());
+        int badgePixels = 0;
+        int[] sides = new int[4];
+        boolean[][] shows = new boolean[size.height][size.width];
+        for (int y = 0; y < size.height; y++) {
+            for (int x = 0; x < size.width; x++) {
+                String pixel = what + " at " + x + "/" + y + " of " + size.width + "x" + size.height;
+                if (value.getRGB(x, y) != noValue.getRGB(x, y)) {
+                    valuePixels++;
+                    boolean strong = consoleFont
+                        && distance(new Color(value.getRGB(x, y)), new Color(noValue.getRGB(x, y))) >= 40;
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            if (dx == 0 && dy == 0 || strong && x + dx >= 0 && x + dx < size.width && y + dy >= 0
+                                    && y + dy < size.height) {
+                                assertEquals(before.getRGB(x + dx, y + dy), after.getRGB(x + dx, y + dy), pixel
+                                    + ": the value or beside it");
+                            }
+                        }
+                    }
+                }
+                if (all.getRGB(x, y) != noFill.getRGB(x, y)) {
+                    fillPixels++;
+                    assertEquals(before.getRGB(x, y), after.getRGB(x, y), pixel + ": the circle");
+                }
+                if (Math.min(Math.min(x, size.width - 1 - x), Math.min(y, size.height - 1 - y)) >= reach) {
+                    assertEquals(before.getRGB(x, y), after.getRGB(x, y), pixel + ": inside the frames");
+                }
+                if (all.getRGB(x, y) != noShape.getRGB(x, y)) {
+                    shapePixels++;
+                    assertEquals(before.getRGB(x, y), after.getRGB(x, y), pixel + ": the shape");
+                }
+                if (x >= size.width - badge && y < badge && all.getRGB(x, y) != noBadge.getRGB(x, y)) {
+                    badgePixels++;
+                    assertEquals(before.getRGB(x, y), after.getRGB(x, y), pixel + ": the corner");
+                }
+                shows[y][x] = distance(new Color(before.getRGB(x, y)), new Color(after.getRGB(x, y))) > 100;
+            }
+        }
+        assertEquals(!grid.cellText(row, col).isEmpty(), valuePixels > 20, what + ": the value " + valuePixels);
+        assertEquals(builds || fill > 0, fillPixels > 8, what + ": the circle " + fillPixels);
+        assertEquals((marks & (BADGE | TOUCHED)) != 0, badgePixels > 8, what + ": the corner " + badgePixels);
+        assertEquals((marks & ~(BADGE | TOUCHED)) != 0, shapePixels > 8, what + ": the shape " + shapePixels);
+        for (int i = 0; i < size.width; i++) {
+            boolean top = false;
+            boolean bottom = false;
+            for (int in = 0; in < reach; in++) {
+                top |= shows[in][i];
+                bottom |= shows[size.height - 1 - in][i];
+            }
+            sides[0] += top ? 1 : 0;
+            sides[1] += bottom ? 1 : 0;
+        }
+        for (int i = 0; i < size.height; i++) {
+            boolean left = false;
+            boolean right = false;
+            for (int in = 0; in < reach; in++) {
+                left |= shows[i][in];
+                right |= shows[i][size.width - 1 - in];
+            }
+            sides[2] += left ? 1 : 0;
+            sides[3] += right ? 1 : 0;
+        }
+        String outline = what + ": the outline " + java.util.Arrays.toString(sides) + " of " + size.width + "x"
+            + size.height;
+        // Half of the way round in any font.
+        int round = sides[0] + sides[1] + sides[2] + sides[3];
+        assertTrue(round >= size.width + size.height, outline);
+        if (consoleFont) {
+            for (int i = 0; i < 4; i++) {
+                assertTrue(sides[i] >= 0.25 * (i < 2 ? size.width : size.height), outline);
+            }
+            assertTrue(round >= 1.2 * (size.width + size.height), outline);
+        }
+    }
+
+    /** [tag:ve_result_card] The outline lies under the running point: it changes none of the point's own black or white. */
+    @Test
+    void theOutlineLiesUnderTheRunningPoint() throws Exception {
+        for (boolean dark : new boolean[]{false, true}) {
+            withTheme(dark, () -> {
+                VeTableViewTest.Fake fake;
+                try {
+                    fake = new VeTableViewTest.Fake();
+                } catch (com.rusefi.ini.reader.IniParsingException e) {
+                    throw new AssertionError(e);
+                }
+                VeTableViewTest.Clock clock = new VeTableViewTest.Clock();
+                VeTableView view = rear(fake, clock);
+                VeCellGrid grid = view.grids.get(REAR);
+                view.setSize(view.readableWidth() + 40, view.heightFor(4) + 40);
+                VeTableViewTest.layout(view);
+                JTable table = grid.table;
+                BufferedImage plain = paintTable(table);
+                grid.outline(java.util.Collections.singletonList(new int[]{1, 2}));
+                BufferedImage outlined = paintTable(table);
+                // The engine runs right at the outlined cell, so the fed-cell outline runs along its edge.
+                grid.setPoint(fake.tunes.get(REAR).ve.x[2], fake.tunes.get(REAR).ve.y[1], clock.now);
+                BufferedImage both = paintTable(table);
+                grid.outline(java.util.Collections.emptyList());
+                BufferedImage point = paintTable(table);
+                int crossed = 0;
+                for (int y = 0; y < table.getHeight(); y++) {
+                    for (int x = 0; x < table.getWidth(); x++) {
+                        int rgb = point.getRGB(x, y);
+                        if (rgb != plain.getRGB(x, y) && (rgb == Color.BLACK.getRGB() || rgb == Color.WHITE.getRGB())) {
+                            // The smoothed edge of a line lets a trace of what lies under it through.
+                            assertEquals(new Color(rgb).getRed(), new Color(both.getRGB(x, y)).getRed(), 8,
+                                (dark ? "dark " : "light ") + x + "/" + y);
+                            crossed += outlined.getRGB(x, y) != plain.getRGB(x, y) && outlined.getRGB(x, y) != rgb ? 1 : 0;
+                        }
+                    }
+                }
+                assertTrue(crossed > 0, dark + ": the point crosses the outline");
             });
         }
     }

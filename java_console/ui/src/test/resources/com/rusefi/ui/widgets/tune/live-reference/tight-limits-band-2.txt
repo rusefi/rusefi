@@ -1,0 +1,171 @@
+limits step_percent 5.0000/4014000000000000 step_leaner_high_load_percent 5.0000/4014000000000000 session_percent 5.0000/4014000000000000 session_leaner_high_load_percent 5.0000/4014000000000000 step_richer_high_load_percent 5.0000/4014000000000000 session_richer_high_load_percent 5.0000/4014000000000000 high load kPa 75.0000/4052c00000000000 leave alone within 2.0000/4000000000000000 lugging true 1300.0000/4094500000000000 55.0000/404b800000000000
+rpm [1000.0, 2000.0, 3000.0, 4000.0, 5000.0] load [30.0, 50.0, 70.0, 90.0]
+status t 1.6000/3ff999999999999f Rear c1 r1 NO_DATA -> LOW_DATA
+status t 1.6000/3ff999999999999f Front c1 r1 NO_DATA -> LOW_DATA
+status t 1.8000/3ffcccccccccccd3 Rear c1 r1 LOW_DATA -> LIMITED
+status t 1.8000/3ffcccccccccccd3 Front c1 r1 LOW_DATA -> LIMITED
+call Start t 2.0000/4000000000000003
+edit 1 t 2.0000/4000000000000003 Rear c1 r1 50.0000/4049000000000000 -> 52.5000/404a400000000000
+edit 1 t 2.0000/4000000000000003 Front c1 r1 60.0000/404e000000000000 -> 57.0000/404c800000000000
+sent t 2.1020/4000d0e560418921 [Rear c1 r1 52.5000/404a400000000000 factor 1.0804/3ff1498038118fee] [Front c1 r1 57.0000/404c800000000000 factor 0.8919/3fec8a65fef65535]
+state t 2.1020/4000d0e560418921 UPLOADING "Live tuning: 0 cells changed."
+edits 1 undo steps 1
+taken t 2.4080/400343958106247b write 1, written cells 2
+state t 2.4080/400343958106247b RUNNING "Live tuning: 2 cells changed."
+status t 2.4080/400343958106247b Rear c1 r1 LIMITED -> SESSION_LIMIT
+status t 2.4080/400343958106247b Front c1 r1 LIMITED -> SESSION_LIMIT
+hash t 5.0600/40143d70a3d708c4 adb13b37172fd630
+hash t 10.0180/402409374bc6a7f8 83b275a9d9ddf50a
+status t 13.1180/402a3c6a7ef9dd72 Rear c2 r1 NO_DATA -> LOW_DATA
+status t 13.1180/402a3c6a7ef9dd72 Rear c3 r1 NO_DATA -> LOW_DATA
+status t 13.1180/402a3c6a7ef9dd72 Rear c2 r2 NO_DATA -> LOW_DATA
+status t 13.1180/402a3c6a7ef9dd72 Rear c3 r2 NO_DATA -> LOW_DATA
+status t 13.1180/402a3c6a7ef9dd72 Front c2 r1 NO_DATA -> LOW_DATA
+status t 13.1180/402a3c6a7ef9dd72 Front c3 r1 NO_DATA -> LOW_DATA
+status t 13.1180/402a3c6a7ef9dd72 Front c2 r2 NO_DATA -> LOW_DATA
+status t 13.1180/402a3c6a7ef9dd72 Front c3 r2 NO_DATA -> LOW_DATA
+status t 13.6180/402b3c6a7ef9ddd0 Rear c2 r1 LOW_DATA -> UPDATED
+status t 13.6180/402b3c6a7ef9ddd0 Front c2 r1 LOW_DATA -> UPDATED
+status t 13.7180/402b6f9db22d1116 Rear c2 r1 UPDATED -> LIMITED
+status t 13.9180/402bd604189377a2 Rear c3 r1 LOW_DATA -> UPDATED
+status t 13.9180/402bd604189377a2 Rear c2 r2 LOW_DATA -> UPDATED
+status t 13.9180/402bd604189377a2 Front c2 r1 UPDATED -> LIMITED
+status t 13.9180/402bd604189377a2 Front c3 r1 LOW_DATA -> UPDATED
+status t 13.9180/402bd604189377a2 Front c2 r2 LOW_DATA -> UPDATED
+status t 14.1180/402c3c6a7ef9de2e Rear c3 r1 UPDATED -> LIMITED
+status t 14.1180/402c3c6a7ef9de2e Rear c2 r2 UPDATED -> LIMITED
+edit 2 t 14.2180/402c6f9db22d1174 Rear c2 r1 52.0000/404a000000000000 -> 54.6000/404b4ccccccccccd
+edit 2 t 14.2180/402c6f9db22d1174 Front c2 r1 62.0000/404f000000000000 -> 58.9000/404d733333333334
+sent t 14.3180/402ca2d0e56044ba [Rear c2 r1 54.6000/404b4ccccccccccd factor 1.0841/3ff1589e34ad697f] [Front c2 r1 58.9000/404d733333333334 factor 0.9323/3fedd550558b2e5e]
+state t 14.3180/402ca2d0e56044ba UPLOADING "Live tuning: 2 cells changed."
+edits 2 undo steps 1
+status t 14.4180/402cd60418937800 Rear c3 r2 LOW_DATA -> UPDATED
+status t 14.4180/402cd60418937800 Front c3 r1 UPDATED -> LIMITED
+status t 14.4180/402cd60418937800 Front c2 r2 UPDATED -> LIMITED
+status t 14.4180/402cd60418937800 Front c3 r2 LOW_DATA -> UPDATED
+taken t 14.6180/402d3c6a7ef9de8c write 2, written cells 4
+state t 14.6180/402d3c6a7ef9de8c RUNNING "Live tuning: 4 cells changed."
+status t 14.6180/402d3c6a7ef9de8c Rear c2 r1 LIMITED -> SESSION_LIMIT
+status t 14.6180/402d3c6a7ef9de8c Front c2 r1 LIMITED -> SESSION_LIMIT
+status t 14.6180/402d3c6a7ef9de8c Front c3 r1 LIMITED -> UPDATED
+status t 14.6180/402d3c6a7ef9de8c Front c2 r2 LIMITED -> UPDATED
+hash t 15.0180/402e09374bc6aba4 95f0a82676c8aa07
+status t 15.2180/402e6f9db22d1230 Front c3 r1 UPDATED -> LIMITED
+status t 15.2180/402e6f9db22d1230 Front c2 r2 UPDATED -> LIMITED
+edit 3 t 15.3180/402ea2d0e5604576 Rear c3 r1 54.0000/404b000000000000 -> 56.7000/404c59999999999a
+edit 3 t 15.3180/402ea2d0e5604576 Rear c2 r2 60.0000/404e000000000000 -> 63.0000/404f800000000000
+edit 3 t 15.3180/402ea2d0e5604576 Front c3 r1 64.0000/4050000000000000 -> 60.8000/404e666666666667
+edit 3 t 15.3180/402ea2d0e5604576 Front c2 r2 70.0000/4051800000000000 -> 66.5000/4050a00000000000
+sent t 15.4180/402ed604189378bc [Rear c3 r1 56.7000/404c59999999999a factor 1.0664/3ff10fc87de60664] [Rear c2 r2 63.0000/404f800000000000 factor 1.0664/3ff10fc87de60664] [Front c3 r1 60.8000/404e666666666667 factor 0.9486/3fee5aa41e3c5f11] [Front c2 r2 66.5000/4050a00000000000 factor 0.9486/3fee5aa41e3c5f11]
+state t 15.4180/402ed604189378bc UPLOADING "Live tuning: 4 cells changed."
+edits 3 undo steps 1
+status t 15.5180/402f09374bc6ac02 Rear c3 r2 UPDATED -> LIMITED
+taken t 15.7180/402f6f9db22d128e write 3, written cells 8
+state t 15.7180/402f6f9db22d128e RUNNING "Live tuning: 8 cells changed."
+status t 15.7180/402f6f9db22d128e Rear c3 r1 LIMITED -> SESSION_LIMIT
+status t 15.7180/402f6f9db22d128e Rear c2 r2 LIMITED -> SESSION_LIMIT
+status t 15.7180/402f6f9db22d128e Rear c3 r2 LIMITED -> UPDATED
+status t 15.7180/402f6f9db22d128e Front c3 r1 LIMITED -> SESSION_LIMIT
+status t 15.7180/402f6f9db22d128e Front c2 r2 LIMITED -> SESSION_LIMIT
+edit 4 t 16.6300/4030a147ae147cb5 Rear c3 r2 62.0000/404f000000000000 -> 64.6000/4050266666666667
+sent t 16.7320/4030bb645a1cadcc [Rear c3 r2 64.6000/4050266666666667 factor 1.0414/3ff0a98ee07ed347]
+state t 16.7320/4030bb645a1cadcc UPLOADING "Live tuning: 8 cells changed."
+edits 4 undo steps 1
+taken t 17.0380/403109ba5e354111 write 4, written cells 9
+state t 17.0380/403109ba5e354111 RUNNING "Live tuning: 9 cells changed."
+status t 17.0380/403109ba5e354111 Rear c3 r2 UPDATED -> SESSION_LIMIT
+edit 5 t 18.5680/4032916872b0216a Rear c3 r2 64.6000/4050266666666667 -> 65.1000/4050466666666667
+sent t 18.6700/4032ab851eb85281 [Rear c3 r2 65.1000/4050466666666667 factor 1.0351/3ff08fec1fba8ac3]
+state t 18.6700/4032ab851eb85281 UPLOADING "Live tuning: 9 cells changed."
+edits 5 undo steps 1
+taken t 18.9760/4032f9db22d0e5c6 write 5, written cells 10
+state t 18.9760/4032f9db22d0e5c6 RUNNING "Live tuning: 9 cells changed."
+hash t 20.0980/40341916872b01c3 c9c7310df1b681fd
+edit 6 t 20.7100/4034b5c28f5c284d Front c3 r2 72.0000/4052000000000000 -> 70.0000/4051800000000000
+sent t 20.8120/4034cfdf3b645964 [Front c3 r2 70.0000/4051800000000000 factor 0.9728/3fef2120373c3b0f]
+state t 20.8120/4034cfdf3b645964 UPLOADING "Live tuning: 9 cells changed."
+edits 6 undo steps 1
+taken t 21.1180/40351e353f7ceca9 write 6, written cells 11
+state t 21.1180/40351e353f7ceca9 RUNNING "Live tuning: 10 cells changed."
+edit 7 t 24.8920/4038e45a1cac04fc Front c3 r2 70.0000/4051800000000000 -> 68.5000/4051200000000000
+sent t 24.9940/4038fe76c8b43613 [Front c3 r2 68.5000/4051200000000000 factor 0.9775/3fef47cda4e91fa3]
+state t 24.9940/4038fe76c8b43613 UPLOADING "Live tuning: 10 cells changed."
+status t 24.9940/4038fe76c8b43613 Rear c3 r3 NO_DATA -> LOW_DATA
+status t 24.9940/4038fe76c8b43613 Front c3 r3 NO_DATA -> LOW_DATA
+edits 7 undo steps 1
+hash t 25.0960/4039189374bc672a 2caee0439933d4f0
+status t 25.1980/403932b020c49841 Rear c3 r3 LOW_DATA -> LIMITED
+status t 25.1980/403932b020c49841 Front c3 r3 LOW_DATA -> UPDATED
+taken t 25.3000/40394cccccccc958 write 7, written cells 12
+state t 25.3000/40394cccccccc958 RUNNING "Live tuning: 10 cells changed."
+status t 25.3000/40394cccccccc958 Front c2 r1 SESSION_LIMIT -> WITHIN_DEADBAND
+status t 25.3000/40394cccccccc958 Front c3 r1 SESSION_LIMIT -> LOW_DATA
+status t 25.3000/40394cccccccc958 Front c2 r2 SESSION_LIMIT -> LOW_DATA
+status t 25.3000/40394cccccccc958 Front c3 r2 UPDATED -> LOW_DATA
+edit 8 t 25.6060/40399b22d0e55c9d Rear c3 r3 70.0000/4051800000000000 -> 73.5000/4052600000000000
+sent t 25.7080/4039b53f7ced8db4 [Rear c3 r3 73.5000/4052600000000000 factor 1.1286/3ff20eb899ed8e29]
+state t 25.7080/4039b53f7ced8db4 UPLOADING "Live tuning: 10 cells changed."
+edits 8 undo steps 1
+status t 25.8100/4039cf5c28f5becb Front c3 r3 UPDATED -> LIMITED
+edit 9 t 25.9120/4039e978d4fdefe2 Front c3 r3 80.0000/4054000000000000 -> 76.0000/4053000000000000
+sent t 26.0140/403a0395810620f9 [Front c3 r3 76.0000/4053000000000000 factor 0.9456/3fee4260062c5c6b]
+taken t 26.0140/403a0395810620f9 write 8, written cells 13
+state t 26.0140/403a0395810620f9 UPLOADING "Live tuning: 11 cells changed."
+status t 26.0140/403a0395810620f9 Rear c3 r3 LIMITED -> SESSION_LIMIT
+edits 9 undo steps 1
+taken t 26.3200/403a51eb851eb43e write 9, written cells 14
+state t 26.3200/403a51eb851eb43e RUNNING "Live tuning: 12 cells changed."
+status t 26.3200/403a51eb851eb43e Front c3 r3 LIMITED -> LOW_DATA
+status t 26.9320/403aee978d4fdac8 Front c3 r3 LOW_DATA -> WITHIN_DEADBAND
+hash t 30.0940/403e1810624dcc91 5af6fe7705b0d2fa
+end t 34.1300/404110a3d70a3b1a
+end edits 9 undo steps 1 burns 0 (the dyno has none)
+end writer RUNNING in flight false active true "Live tuning: 12 cells changed."
+end paces sent at 25.9120/4039e978d4fdefe2 added at 18.5680/4032916872b0216a -inf ticked at 34.0300/404103d70a3d6e3c tables apart false waiting none
+end session writes 9 written cells 14 changed cells 12 = 6 + 6 any hand edited false
+end summary Rear: 6 cells changed, largest +5.0 %, 6 at the session limit of +5 % / -5 % per session
+end summary Front: 6 cells changed, largest -5.0 %, 1 at the session limit of +5 % / -5 % per session
+end table Rear updates 706 flagged learned s 0 removal stop null rejected s DATA_GAP 0.9980/3fefef9db22d0e5d TRANSIENT 1.2360/3ff3c6a7ef9db108 ECU_VE_MISMATCH 0.1160/3fbdb22d0e560000 VE_CHANGED 2.6940/40058d4fdf3b6068
+end cell Rear c0 r0 ve 40.0000/4044000000000000 NO_DATA
+end cell Rear c1 r0 ve 42.0000/4045000000000000 NO_DATA
+end cell Rear c2 r0 ve 44.0000/4046000000000000 NO_DATA
+end cell Rear c3 r0 ve 46.0000/4047000000000000 NO_DATA
+end cell Rear c4 r0 ve 48.0000/4048000000000000 NO_DATA
+end cell Rear c0 r1 ve 48.0000/4048000000000000 NO_DATA
+end cell Rear c1 r1 ve 52.5000/404a400000000000 SESSION_LIMIT changed data cleared at limit change 0.0500/3fa99999999999a0 new 52.5000/404a400000000000 wanted 2.8168/400688c97578e3b6 need 2.8168/400688c97578e3b6 since change 9.5220/40230b439581078c last 11.7960/4027978d4fdf3cbb fuel ratio 1.0500/3ff0cccccccccccd due share 9.2590/4022849ba5e3541f | data hits 249 weight 231.4750/406cef3333333370 own 231.4750/406cef333333336a all 231.4750/406cef333333336a factor 1.0282/3ff07360306df013 spread 0.0038/3f6f51b99b50aa56 s 9.8910/4023c83126e97a3c real s 10.2600/4024851eb851eced | fresh hits 230 weight 222.5500/406bd199999999d6 own 222.5500/406bd199999999d0 all 222.5500/406bd199999999d0 factor 1.0281/3ff0733f76d1d504 spread 0.0039/3f6fb0c4d967b187 s 9.5220/40230b439581078c real s 9.5220/40230b439581078c | lean same last 11.7960/4027978d4fdf3cbb
+end cell Rear c2 r1 ve 54.6000/404b4ccccccccccd SESSION_LIMIT changed data cleared at limit change 0.0500/3fa99999999999a0 new 54.6000/404b4ccccccccccd wanted 3.2901/400a522c7740d6c4 need 3.2901/400a522c7740d6c4 since change 8.0760/402026e978d4f632 last 23.8700/4037deb851eb8289 fuel ratio 1.0167/3ff0447632e84d3d due share 7.4565/401dd374bc6a789a | data hits 233 weight 74.5650/4052a428f5c28b60 own 74.5650/4052a428f5c28b5b all 74.5650/4052a428f5c28b5b factor 1.0329/3ff086c373066ab2 spread 0.0040/3f7032d2a2a2aef2 s 3.1784/40096d71f3625875 real s 9.5820/402329fbe76c849d | fresh hits 196 weight 68.1480/40510978d4fdef8d own 68.1480/40510978d4fdef89 all 68.1480/40510978d4fdef89 factor 1.0329/3ff086f0720f3d80 spread 0.0040/3f7068d931c6b590 s 2.9074/40074245f5ad8b7e real s 8.0760/402026e978d4f632 | lean same last 23.8700/4037deb851eb8289
+end cell Rear c3 r1 ve 56.7000/404c59999999999a SESSION_LIMIT changed data cleared at limit change 0.0500/3fa99999999999a0 new 56.7000/404c59999999999a wanted 3.2897/400a515efa624322 need 3.2897/400a515efa624322 since change 7.4140/401da7ef9db21c92 last 23.8700/4037deb851eb8289 fuel ratio 1.0240/3ff0626a1cb44860 due share 4.7856/40132474538eeefa | data hits 0 weight 47.8560/4047ed916872aab8 all 47.8560/4047ed916872aab7 factor 1.0329/3ff086bf56ed7c39 spread 0.0039/3f6fc1dfd90d0af8 s 2.0395/400050efdc9c4685 real s 9.5820/402329fbe76c849d | fresh hits 0 weight 41.7240/4044dcac0831212c all 41.7240/4044dcac08312129 factor 1.0329/3ff086eb04503e57 spread 0.0038/3f6f64a1bb70a199 s 1.7794/3ffc784230fce83d real s 7.4140/401da7ef9db21c92 | lean same last 23.8700/4037deb851eb8289
+end cell Rear c4 r1 ve 56.0000/404c000000000000 NO_DATA
+end cell Rear c0 r2 ve 56.0000/404c000000000000 NO_DATA
+end cell Rear c1 r2 ve 58.0000/404d000000000000 NO_DATA
+end cell Rear c2 r2 ve 63.0000/404f800000000000 SESSION_LIMIT changed data cleared at limit change 0.0500/3fa99999999999a0 new 63.0000/404f800000000000 wanted 3.2897/400a515efa624322 need 3.2897/400a515efa624322 since change 7.4140/401da7ef9db21c92 last 23.8700/4037deb851eb8289 fuel ratio 1.0240/3ff0626a1cb44860 due share 4.7856/40132474538eeefa | data hits 0 weight 47.8560/4047ed916872aab8 all 47.8560/4047ed916872aab7 factor 1.0329/3ff086bf56ed7c39 spread 0.0039/3f6fc1dfd90d0af8 s 2.0395/400050efdc9c4685 real s 9.5820/402329fbe76c849d | fresh hits 0 weight 41.7240/4044dcac0831212c all 41.7240/4044dcac08312129 factor 1.0329/3ff086eb04503e57 spread 0.0038/3f6f64a1bb70a199 s 1.7794/3ffc784230fce83d real s 7.4140/401da7ef9db21c92 | lean same last 23.8700/4037deb851eb8289
+end cell Rear c3 r2 ve 65.1000/4050466666666667 SESSION_LIMIT changed data cleared at limit change 0.0500/3fa99999999999a0 new 65.1000/4050466666666667 wanted 3.2771/400a3783c73bc36e need 3.2771/400a3783c73bc36e since change 5.0460/40142f1a9fbe6a7c last 23.8700/4037deb851eb8289 fuel ratio 1.0014/3ff0059493e14ed3 due share 2.4670/4003bc6a7ef9d5d6 | data hits 0 weight 24.6700/4038ab851eb84b4b all 24.6700/4038ab851eb84b4c factor 1.0328/3ff0863af49fea4f spread 0.0037/3f6e9634e68ad740 s 1.0510/3ff0d10f51ac9254 real s 9.5820/402329fbe76c849d | fresh hits 0 weight 18.9760/4032f9db22d0df47 all 18.9760/4032f9db22d0df48 factor 1.0325/3ff085373fe8269a spread 0.0036/3f6d7ac63e845913 s 0.8074/3fe9d5e4a38317a5 real s 5.0460/40142f1a9fbe6a7c | lean same last 23.8700/4037deb851eb8289
+end cell Rear c4 r2 ve 64.0000/4050000000000000 NO_DATA
+end cell Rear c0 r3 ve 64.0000/4050000000000000 NO_DATA high load
+end cell Rear c1 r3 ve 66.0000/4050800000000000 NO_DATA high load
+end cell Rear c2 r3 ve 68.0000/4051000000000000 NO_DATA high load
+end cell Rear c3 r3 ve 73.5000/4052600000000000 SESSION_LIMIT changed data cleared high load at limit change 0.0500/3fa99999999999a0 new 73.5000/4052600000000000 wanted 7.4066/401da056219819eb need 7.4066/401da056219819eb since change 7.7500/401efffffffff9ec last 33.6400/4040d1eb851eb5a7 fuel ratio 1.0500/3ff0cccccccccccd due share 20.6300/4034a147ae147651 | data hits 215 weight 206.3000/4069c999999993e5 own 206.3000/4069c999999993ec all 206.3000/4069c999999993ec factor 1.0741/3ff12f5f9af19aa3 spread 0.0040/3f70310e68587080 s 8.2520/4020810624dd2b74 real s 8.7540/4021820c49ba59f2 | fresh hits 190 weight 193.7500/406837fffffffb40 own 193.7500/406837fffffffb44 all 193.7500/406837fffffffb44 factor 1.0740/3ff12f3c617f4811 spread 0.0040/3f705cd8923e8f27 s 7.7500/401efffffffff9ec real s 7.7500/401efffffffff9ec | lean same last 33.6400/4040d1eb851eb5a7
+end cell Rear c4 r3 ve 72.0000/4052000000000000 NO_DATA high load
+end table Front updates 706 flagged learned s 0 removal stop null rejected s DATA_GAP 0.9980/3fefef9db22d0e5d TRANSIENT 1.2360/3ff3c6a7ef9db108 ECU_VE_MISMATCH 0.1180/3fbe353f7ced8d00 VE_CHANGED 2.7440/4005f3b645a1c690
+end cell Front c0 r0 ve 50.0000/4049000000000000 NO_DATA
+end cell Front c1 r0 ve 52.0000/404a000000000000 NO_DATA
+end cell Front c2 r0 ve 54.0000/404b000000000000 NO_DATA
+end cell Front c3 r0 ve 56.0000/404c000000000000 NO_DATA
+end cell Front c4 r0 ve 58.0000/404d000000000000 NO_DATA
+end cell Front c0 r1 ve 58.0000/404d000000000000 NO_DATA
+end cell Front c1 r1 ve 57.0000/404c800000000000 SESSION_LIMIT changed data cleared at limit change -0.0500/bfa99999999999a0 new 57.0000/404c800000000000 wanted -6.2617/c0190bee54b0c624 need -6.2617/c0190bee54b0c624 since change 9.5220/40230b439581078c last 11.7960/4027978d4fdf3cbb fuel ratio 0.9500/3fee666666666667 due share 23.1475/403725c28f5c2925 | data hits 249 weight 231.4750/406cef333333336e own 231.4750/406cef333333336a all 231.4750/406cef333333336a factor 0.9374/3fedff0ba74e04a1 spread 0.0031/3f69516eb9713457 s 9.8910/4023c83126e97a3c real s 10.2600/4024851eb851eced | fresh hits 230 weight 222.5500/406bd199999999d3 own 222.5500/406bd199999999d0 all 222.5500/406bd199999999d0 factor 0.9373/3fedfeb44bef8e81 spread 0.0031/3f699e02c0f79ec9 s 9.5220/40230b439581078c real s 9.5220/40230b439581078c | lean same last 11.7960/4027978d4fdf3cbb
+end cell Front c2 r1 ve 58.9000/404d733333333334 WITHIN_DEADBAND changed data cleared change -0.0500/bfa9999999999990 new 58.9000/404d733333333334 wanted -1.8693/bffde89ba859201e need -1.8693/bffde89ba859201e since change 8.4760/4020f3b645a1c282 last 23.8700/4037deb851eb8289 fuel ratio 0.9831/3fef757b10f14aa9 due share 3.1273/400904c05920fdb7 | data hits 244 weight 78.1830/40538bb645a1c637 own 78.1830/40538bb645a1c633 all 78.1830/40538bb645a1c633 factor 0.9813/3fef66de2ab68999 spread 0.0034/3f6bdb243acc7e46 s 3.3224/400a945b6c3755b4 real s 9.9820/4023f6c8b43950ed | fresh hits 207 weight 71.7660/4051f10624dd2a64 own 71.7660/4051f10624dd2a5f all 71.7660/4051f10624dd2a5f factor 0.9813/3fef666c28b386e9 spread 0.0034/3f6b8f8d6f1b9207 s 3.0514/4008692f6e8288c0 real s 8.4760/4020f3b645a1c282 | lean same last 23.8700/4037deb851eb8289
+end cell Front c3 r1 ve 60.8000/404e666666666667 LOW_DATA changed data cleared checking change -0.0500/bfa9999999999990 new 60.8000/404e666666666667 wanted -1.8664/bffddcc9096e3620 need -1.8664/bffddcc9096e3620 since change 7.8140/401f4189374bb532 last 23.8700/4037deb851eb8289 fuel ratio 0.9752/3fef34faef18f38d due share 2.0107/400015f45e0b4a23 | data hits 0 weight 50.2680/4049224dd2f1a3d7 all 50.2680/4049224dd2f1a3d9 factor 0.9813/3fef671ab302ea70 spread 0.0034/3f6ba3e40da2597b s 2.1355/4001158b827f9a04 real s 9.9820/4023f6c8b43950ed | fresh hits 0 weight 44.1360/4046116872b01a4a all 44.1360/4046116872b01a4a factor 0.9813/3fef66ec77394d3d spread 0.0033/3f6b075743960b6e s 1.8754/3ffe01797cc38f3e real s 7.8140/401f4189374bb532 | lean same last 23.8700/4037deb851eb8289
+end cell Front c4 r1 ve 66.0000/4050800000000000 NO_DATA
+end cell Front c0 r2 ve 66.0000/4050800000000000 NO_DATA
+end cell Front c1 r2 ve 68.0000/4051000000000000 NO_DATA
+end cell Front c2 r2 ve 66.5000/4050a00000000000 LOW_DATA changed data cleared checking change -0.0500/bfa99999999999a0 new 66.5000/4050a00000000000 wanted -1.8664/bffddcc9096e3620 need -1.8664/bffddcc9096e3620 since change 7.8140/401f4189374bb532 last 23.8700/4037deb851eb8289 fuel ratio 0.9752/3fef34faef18f38d due share 2.0107/400015f45e0b4a23 | data hits 0 weight 50.2680/4049224dd2f1a3d7 all 50.2680/4049224dd2f1a3d9 factor 0.9813/3fef671ab302ea70 spread 0.0034/3f6ba3e40da2597b s 2.1355/4001158b827f9a04 real s 9.9820/4023f6c8b43950ed | fresh hits 0 weight 44.1360/4046116872b01a4a all 44.1360/4046116872b01a4a factor 0.9813/3fef66ec77394d3d spread 0.0033/3f6b075743960b6e s 1.8754/3ffe01797cc38f3e real s 7.8140/401f4189374bb532 | lean same last 23.8700/4037deb851eb8289
+end cell Front c3 r2 ve 68.5000/4051200000000000 LOW_DATA changed measured again data cleared checking change -0.0486/bfa8e38e38e38e40 new 68.5000/4051200000000000 wanted -0.9117/bfed2cccf32d0305 need -1.8744/bffdfda1d69b59fe fuel ratio 0.9962/3fefe0c5441205a1 due share 0.4864/3fdf212d7731882f | data hits 0 weight 12.1600/402851eb851eb265 all 12.1600/402851eb851eb269 factor 0.9813/3fef667285f2a729 spread 0.0033/3f6ae3c0e58de174 s 0.5162/3fe08461f9f014a2 real s 9.9820/4023f6c8b43950ed | fresh hits 0 | lean same
+end cell Front c4 r2 ve 74.0000/4052800000000000 NO_DATA
+end cell Front c0 r3 ve 74.0000/4052800000000000 NO_DATA high load
+end cell Front c1 r3 ve 76.0000/4053000000000000 NO_DATA high load
+end cell Front c2 r3 ve 78.0000/4053800000000000 NO_DATA high load
+end cell Front c3 r3 ve 76.0000/4053000000000000 WITHIN_DEADBAND changed data cleared high load change -0.0500/bfa99999999999a0 new 76.0000/4053000000000000 wanted -0.5377/bfe1351ebf0e9bc8 need -0.5377/bfe1351ebf0e9bc8 since change 7.4540/401dd0e5604183dc last 33.6400/4040d1eb851eb5a7 fuel ratio 0.9500/3fee666666666666 due share 7.8780/401f83126e9786ed | data hits 204 weight 196.9500/40689e6666666169 own 196.9500/40689e666666616c all 196.9500/40689e666666616c factor 0.9946/3fefd3f2e47d4b3e spread 0.0035/3f6cd9991f8e3ff6 s 7.8780/401f83126e9786ec real s 8.3020/40209a9fbe76c4fe | fresh hits 183 weight 186.3500/40674b3333332f06 own 186.3500/40674b3333332f06 all 186.3500/40674b3333332f06 factor 0.9946/3fefd366affdc92d spread 0.0035/3f6ce45b5a19e858 s 7.4540/401dd0e5604183dc real s 7.4540/401dd0e5604183dc | lean same last 33.6400/4040d1eb851eb5a7
+end cell Front c4 r3 ve 82.0000/4054800000000000 NO_DATA high load
+end ram e803d007b80ba00f88131e00320046005a009001a401b801cc01e001e0010d022202370230023002440276028b02800280029402a802df02d002f40108021c023002440244023a024d02600294029402a8029902ad02e402e402f8020c03f8023403e803d007b80ba00f88131e00320046005a0093939393939393939393939393939393939393930e00000000000100
+end tune e803d007b80ba00f88131e00320046005a009001a401b801cc01e001e0010d022202370230023002440276028b02800280029402a802df02d002f40108021c023002440244023a024d02600294029402a8029902ad02e402e402f8020c03f8023403e803d007b80ba00f88131e00320046005a0093939393939393939393939393939393939393930e00000000000100

@@ -73,7 +73,7 @@ final class VeLiveSession {
 
     /** The tables; the same cells after a rebuild ({@link #retable}). */
     List<VeAutotune> tunes;
-    /** The limits in force for the whole session, as the Start window showed them. */
+    /** The limits in force for the whole session, as they were at Start. */
     final VeLimits limits;
     private final boolean[] writable;
     /** Per table and cell, the VE at Start: what the session limits are relative to. */
@@ -195,6 +195,18 @@ final class VeLiveSession {
         this.now = now;
     }
 
+    /** [tag:ve_trim_load] No read of the trims counts for a leaner write yet; adding fuel never waits for this. */
+    private boolean waitsForRun;
+
+    /** Set on every tick: whether a read of the trims now may be from before the ECU's stored ones landed. */
+    void waitsForRun(boolean waits) {
+        waitsForRun = waits;
+        if (waits) {
+            // The wait for a read counts from when one may be asked for.
+            Arrays.fill(trimWantedSince, Double.NaN);
+        }
+    }
+
     /**
      * A read of the ECU's learned trims came back.
      * @param trims the table's trims [row][col] as fractions; null when the read failed or does not fit the table
@@ -281,10 +293,11 @@ final class VeLiveSession {
     /**
      * Seconds since the newest usable trim read of the table was asked for (since Start while none came), once a
      * wanted read has not come usable for {@link #TRIM_UNREAD_SAY_SECONDS} or the newest read failed, and that is at
-     * least as long ago; NaN otherwise. No fuel is taken out of the table meanwhile; fuel is still added.
+     * least as long ago; NaN otherwise, and while none may be asked for yet ({@link #waitsForRun(boolean)}). No fuel is
+     * taken out of the table meanwhile; fuel is still added.
      */
     double trimsUnreadSeconds(int table) {
-        if (!trimsCounted || trimsMismatch[table] || trimsOtherLoad[table]
+        if (waitsForRun || !trimsCounted || trimsMismatch[table] || trimsOtherLoad[table]
                 || trimRead[table] != null && !(now - trimWantedSince[table] >= TRIM_UNREAD_SAY_SECONDS)) {
             return Double.NaN;
         }
@@ -403,9 +416,9 @@ final class VeLiveSession {
     /**
      * [tag:ve_trim_floor] A leaner proposal as the ECU's trim of the cell leaves it: within {@link VeTrimFloor} with
      * the row's {@link #allowance}, counted on the newest good read of the trims. Without one, or while
-     * {@link #trimsUnreadSeconds} says the reads do not come, it keeps its value marked
-     * {@link VeCellProposal.TrimHold#UNREAD}. {@link #next} writes a leaner value only with a read that is fresh and
-     * was asked for after the write became due. On another load ({@link #trimsOnOtherLoad(int, boolean)}) the trim is
+     * {@link #trimsUnreadSeconds} says the reads do not come or no read counts yet ({@link #waitsForRun(boolean)}), it
+     * keeps its value marked {@link VeCellProposal.TrimHold#UNREAD}. {@link #next} writes a leaner value only with a
+     * read that is fresh and was asked for after the write became due. On another load ({@link #trimsOnOtherLoad(int, boolean)}) the trim is
      * the one the ECU applied to the cell's readings, and no read is needed. Every other proposal is as it was.
      */
     private VeCellProposal floor(int table, int row, int col, VeCellProposal cell) {
@@ -431,7 +444,8 @@ final class VeLiveSession {
             learns = trimLearns[table];
             afterStop = !learns && learnsAfterStop;
         } else {
-            if (trimsCounted && (trimRead[table] == null || !Double.isNaN(trimsUnreadSeconds(table)))) {
+            if (trimsCounted && (waitsForRun || trimRead[table] == null
+                    || !Double.isNaN(trimsUnreadSeconds(table)))) {
                 return cell.unread(VeCellProposal.TrimHold.UNREAD);
             }
             learns = ecuRelearns(table, row, col);
@@ -739,7 +753,7 @@ final class VeLiveSession {
                     settledDueSince[t][row][col] = unsettled ? (Double.isNaN(deferred) ? this.now : deferred)
                         : Double.NaN;
                     if (waits) {
-                        if (!otherLoad && Double.isNaN(trimWantedSince[t])) {
+                        if (!otherLoad && !waitsForRun && Double.isNaN(trimWantedSince[t])) {
                             trimWantedSince[t] = this.now;
                         }
                     } else if (cell != null && !unsettled) {
@@ -1112,6 +1126,29 @@ final class VeLiveSession {
         }
     }
 
+    /**
+     * [tag:ve_changed_count] Of the {@link #changedCells()}, those whose VE in this tune is the one the session gave
+     * them. Display only.
+     */
+    int heldChanges(ConfigurationImage image) {
+        int held = 0;
+        for (int t = 0; t < tunes.size(); t++) {
+            VeAutotune tune = tunes.get(t);
+            if (image.getSize() < tune.ve.field.getOffset() + tune.ve.field.getSize()) {
+                continue;
+            }
+            Double[][] values = ConfigurationImageGetterSetter.getArrayValues(tune.ve.field, image);
+            for (int row = 0; row < tune.ve.y.length; row++) {
+                for (int col = 0; col < tune.ve.x.length; col++) {
+                    if (Math.abs(fuelChange(t, row, col)) > 1e-9 && values[row][col].equals(tune.ve.values[row][col])) {
+                        held++;
+                    }
+                }
+            }
+        }
+        return held;
+    }
+
     boolean holdsStart(@Nullable ConfigurationImage image) {
         byte[][] bytes = veBytes(image);
         return bytes != null && Arrays.deepEquals(bytes, startBytes);
@@ -1160,9 +1197,37 @@ final class VeLiveSession {
         return changed;
     }
 
+    /** [tag:ve_result_card] A cell at its session limit, with the proposal the summary judged it by. */
+    static final class LimitCell {
+        final int table;
+        final int row;
+        final int col;
+        final VeCellProposal cell;
+
+        LimitCell(int table, int row, int col, VeCellProposal cell) {
+            this.table = table;
+            this.row = row;
+            this.col = col;
+            this.cell = cell;
+        }
+    }
+
+    /** See {@link #limitCells()}. */
+    private List<LimitCell> limitCells = Collections.emptyList();
+
+    /**
+     * [tag:ve_result_card] The cells the newest {@link #summary()} counted at a session limit, for display; empty before
+     * one. Kept from its own loop, because asking for a cell's proposal once more can move its done hold
+     * ([tag:ve_done_hold]).
+     */
+    List<LimitCell> limitCells() {
+        return limitCells;
+    }
+
     /** Per table: cells whose fuel differs from Start, the largest change, and cells at a session limit. */
     List<String> summary() {
         List<String> lines = new ArrayList<>();
+        List<LimitCell> atLimit = new ArrayList<>();
         for (int t = 0; t < tunes.size(); t++) {
             VeAutotune tune = tunes.get(t);
             int changed = 0;
@@ -1177,8 +1242,10 @@ final class VeLiveSession {
                             largest = change;
                         }
                     }
-                    if (atSessionLimit(t, row, col)) {
+                    VeCellProposal cell = proposal(t, row, col);
+                    if (cell.status == VeCellProposal.Status.SESSION_LIMIT) {
                         limit++;
+                        atLimit.add(new LimitCell(t, row, col, cell));
                     }
                 }
             }
@@ -1200,6 +1267,7 @@ final class VeLiveSession {
             }
             lines.add(line);
         }
+        limitCells = Collections.unmodifiableList(atLimit);
         return Collections.unmodifiableList(lines);
     }
 
@@ -1212,7 +1280,7 @@ final class VeLiveSession {
     String noMoreFuel(int table, int row, int col) {
         VeAutotune tune = tunes.get(table);
         if (!writable(table)) {
-            return "its table was not chosen";
+            return "its table is not tuned in this session";
         }
         if (tune.isLocked(row, col)) {
             return "the cell is locked";

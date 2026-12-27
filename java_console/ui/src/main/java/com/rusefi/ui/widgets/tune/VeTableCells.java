@@ -18,7 +18,9 @@ final class VeTableCells {
         CHANGE("change", "Change %"),
         /** How far the cell still reads from its target, signed: + lean ({@link #needs}). */
         ERROR("error", "AFR error"),
-        DATA("data", "Data");
+        DATA("data", "Data"),
+        /** [tag:ve_cell_need] What each cell still needs ({@link VeCellNeed}); a number only where it is still off. */
+        TODO("todo", "To do");
 
         /** How the choice is saved. */
         final String key;
@@ -83,6 +85,11 @@ final class VeTableCells {
 
         /** Live tuning takes no more fuel out of this table in its session ({@link VeLiveSession#removalStop}). */
         default boolean takesNoFuelOut(int table) {
+            return false;
+        }
+
+        /** [tag:ve_cell_need] A live session runs and does not write this table. */
+        default boolean notChosen(int table) {
             return false;
         }
 
@@ -152,6 +159,8 @@ final class VeTableCells {
          * data.
          */
         final boolean[][] builds;
+        /** [tag:ve_cell_need] What each cell still needs, taken with everything else here. */
+        final VeCellNeed[][] need;
         private final String[][][] text;
         /** The change view shows the change since Start. */
         boolean sinceStart;
@@ -174,6 +183,10 @@ final class VeTableCells {
             inBand = new boolean[rows][cols];
             fill = new double[rows][cols];
             builds = new boolean[rows][cols];
+            need = new VeCellNeed[rows][cols];
+            for (VeCellNeed[] row : need) {
+                java.util.Arrays.fill(row, VeCellNeed.NONE);
+            }
             for (long[] row : writtenAt) {
                 java.util.Arrays.fill(row, Long.MIN_VALUE);
             }
@@ -193,6 +206,8 @@ final class VeTableCells {
                     return seconds[row][col];
                 case ERROR:
                     return error[row][col];
+                case TODO:
+                    return need[row][col].look == VeCellNeed.Look.STILL_OFF ? error[row][col] : Double.NaN;
                 default:
                     return ve[row][col];
             }
@@ -224,6 +239,8 @@ final class VeTableCells {
     private final LongSupplier clock;
     final Table[] tables;
     private final int[] updates;
+    /** Per table: it could not be learned at all when its cells were taken ({@link VeAutotune#stopMessage}). */
+    private final boolean[] stopped;
     private long computedAt = Long.MIN_VALUE;
     private long stamp;
     private boolean live;
@@ -235,6 +252,7 @@ final class VeTableCells {
         this.clock = clock;
         tables = new Table[source.count()];
         updates = new int[tables.length];
+        stopped = new boolean[tables.length];
         for (int t = 0; t < tables.length; t++) {
             VeAutotune tune = source.tune(t);
             tables[t] = new Table(tune.ve.y.length, tune.ve.x.length);
@@ -266,6 +284,7 @@ final class VeTableCells {
         boolean data = false;
         for (int t = 0; t < tables.length; t++) {
             data |= source.tune(t).updates != updates[t];
+            due |= (source.tune(t).stopMessage() != null) != stopped[t];
         }
         boolean scale = false;
         if (due || data && now - computedAt >= RECOMPUTE_MILLIS) {
@@ -295,6 +314,7 @@ final class VeTableCells {
         for (int t = 0; t < tables.length; t++) {
             VeAutotune tune = source.tune(t);
             updates[t] = tune.updates;
+            stopped[t] = tune.stopMessage() != null;
             Table table = tables[t];
             double min = Double.POSITIVE_INFINITY;
             double max = Double.NEGATIVE_INFINITY;
@@ -318,9 +338,10 @@ final class VeTableCells {
                     // [tag:ve_cell_marks] Done is this session's judgement; touched comes from the kept marks.
                     int marks = status | touchedMark(source, t, row, col);
                     boolean leaner = cell.newVe < cell.oldVe || cell.newVe == cell.oldVe && cell.wantedPercent < 0;
+                    VeCellNeed need = VeCellNeed.of(source, t, row, col, cell);
                     boolean look = viewChanged || marks != table.marks[row][col] || leaner != table.leaner[row][col]
                         || inBand != table.inBand[row][col] || fill != table.fill[row][col]
-                        || builds != table.builds[row][col];
+                        || builds != table.builds[row][col] || need != table.need[row][col];
                     if (!same(ve, table.ve[row][col])) {
                         if (live && !viewChanged && !Double.isNaN(table.ve[row][col])) {
                             table.writtenAt[row][col] = now;
@@ -334,9 +355,11 @@ final class VeTableCells {
                         table.text[View.CHANGE.ordinal()][row][col] = changeText(change);
                         look = true;
                     }
-                    if (!same(seconds, table.seconds[row][col])) {
+                    String data = dataText(seconds, tune.dataCleared(row, col));
+                    if (!same(seconds, table.seconds[row][col])
+                            || !data.equals(table.text[View.DATA.ordinal()][row][col])) {
                         table.seconds[row][col] = seconds;
-                        table.text[View.DATA.ordinal()][row][col] = dataText(seconds);
+                        table.text[View.DATA.ordinal()][row][col] = data;
                         look = true;
                     }
                     if (!same(error, table.error[row][col]) || edge != table.edge[row][col]) {
@@ -345,6 +368,9 @@ final class VeTableCells {
                         table.text[View.ERROR.ordinal()][row][col] = cellErrorText(error, edge);
                         look = true;
                     }
+                    table.need[row][col] = need;
+                    table.text[View.TODO.ordinal()][row][col] = need.look == VeCellNeed.Look.STILL_OFF
+                        ? table.text[View.ERROR.ordinal()][row][col] : "";
                     table.inBand[row][col] = inBand;
                     table.fill[row][col] = fill;
                     table.builds[row][col] = builds;
@@ -602,6 +628,19 @@ final class VeTableCells {
         return count;
     }
 
+    /** [tag:ve_cell_need] Cells of the table with this look. */
+    int count(int table, VeCellNeed.Look look) {
+        int count = 0;
+        for (VeCellNeed[] row : tables[table].need) {
+            for (VeCellNeed need : row) {
+                if (need.look == look) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     static String veText(double ve) {
         return Double.isFinite(ve) ? String.format(Locale.ROOT, "%.1f", ve) : "";
     }
@@ -614,10 +653,14 @@ final class VeTableCells {
         return String.format(Locale.ROOT, Math.abs(percent) < 99.95 ? "%+.1f" : "%+.0f", percent);
     }
 
-    /** Blank where no steady data came. */
-    static String dataText(double seconds) {
+    /**
+     * Blank where the cell holds no steady data and nothing cleared any since the tab read this tune.
+     * @param cleared the cell's data was cleared ({@link VeAutotune#dataCleared}): its seconds count again from there,
+     *                and "0.0" says so, where a blank would read as a cell without data all along
+     */
+    static String dataText(double seconds, boolean cleared) {
         if (!(seconds >= 0.05)) {
-            return "";
+            return cleared ? "0.0" : "";
         }
         return String.format(Locale.ROOT, seconds < 999.95 ? "%.1f" : "%.0f", seconds);
     }
@@ -722,7 +765,12 @@ final class VeTableCells {
 
     /** The error {@link #stillOff} words: below 0 rich, above 0 lean; NaN without a reading off target. */
     private static double stillOffError(Source source, int table, int row, int col, VeCellProposal cell) {
-        double error = error(source.tune(table), row, col, cell);
+        return stillOffError(source.tune(table), row, col, cell);
+    }
+
+    /** [tag:ve_result_card] The same number for the result card at Stop. */
+    static double stillOffError(VeAutotune tune, int row, int col, VeCellProposal cell) {
+        double error = error(tune, row, col, cell);
         return Double.isFinite(error) && Math.abs(error) >= 0.05 ? error : Double.NaN;
     }
 
@@ -1100,8 +1148,13 @@ final class VeTableCells {
             text.append("; measured ").append(edge == 0 ? errorText(error, tune.targetAt(row, col))
                 : farText(error) + " " + afrText(error, tune.targetAt(row, col), edge));
         }
-        text.append(String.format(Locale.ROOT, "; %s rpm, %s%s", VeLimits.number(tune.ve.x[col]),
-            VeLimits.number(tune.ve.y[row], tune.ve.yRatio), tune.loadUnit.isEmpty() ? "" : " " + tune.loadUnit));
-        return text.append('.').toString();
+        return text.append("; ").append(place(table, row, col)).append('.').toString();
+    }
+
+    /** Where the cell is: "3000 rpm, 60 kPa". */
+    String place(int table, int row, int col) {
+        VeAutotune tune = source.tune(table);
+        return String.format(Locale.ROOT, "%s rpm, %s%s", VeLimits.number(tune.ve.x[col]),
+            VeLimits.number(tune.ve.y[row], tune.ve.yRatio), tune.loadUnit.isEmpty() ? "" : " " + tune.loadUnit);
     }
 }

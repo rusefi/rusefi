@@ -11,7 +11,9 @@ import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -34,7 +36,7 @@ final class VeCellTarget extends JComponent {
     /** The narrowest size it stays readable at, at 100 %. */
     static final int MIN_WIDTH = 150;
     static final int MIN_HEIGHT = 140;
-    private static final int GAP = 12;
+    static final int GAP = 12;
     /** The console's normal font size at 100 %: larger fonts grow the box with them. */
     private static final float NORMAL_FONT = 12f;
     /** Where the engine is against the cell ("ON CELL", "TOWARD ..."), against the console's font. */
@@ -46,6 +48,9 @@ final class VeCellTarget extends JComponent {
      * the caption, so that the box keeps a usable height and no line below it runs over it.
      */
     static final int TIGHT_BOX = 24;
+
+    /** [tag:ve_both_done] Between the other cylinder's name and what is said of its cell. */
+    private static final String OTHER = ": ";
 
     /** What one target shows. */
     static final class Target {
@@ -72,6 +77,10 @@ final class VeCellTarget extends JComponent {
          */
         @Nullable
         final VeSteadyAim.Drawn drawn;
+        /** [tag:ve_both_done] The status where the box is too narrow for {@link #status}; empty for none. */
+        final String shortStatus;
+        /** [tag:ve_both_done] The cylinder {@link #detail} speaks of where that is not {@link #name}; else empty. */
+        final String otherName;
 
         Target(String name, VeCellAim aim, String value, @Nullable Color fill, String status,
                @Nullable VeStatus.Level statusLevel) {
@@ -80,12 +89,15 @@ final class VeCellTarget extends JComponent {
 
         Target(String name, VeCellAim aim, String value, @Nullable Color fill, String status,
                @Nullable VeStatus.Level statusLevel, String detail) {
-            this(name, aim, value, fill, status, statusLevel, detail, null);
+            this(name, aim, value, fill, status, statusLevel, detail, null, "", "");
         }
 
         private Target(String name, VeCellAim aim, String value, @Nullable Color fill, String status,
-                       @Nullable VeStatus.Level statusLevel, String detail, @Nullable VeSteadyAim.Drawn drawn) {
+                       @Nullable VeStatus.Level statusLevel, String detail, @Nullable VeSteadyAim.Drawn drawn,
+                       String shortStatus, String otherName) {
             this.drawn = drawn;
+            this.shortStatus = shortStatus;
+            this.otherName = otherName;
             this.detail = detail == null ? "" : detail;
             this.name = name == null ? "" : name;
             this.aim = aim == null ? VeCellAim.NONE : aim;
@@ -97,7 +109,15 @@ final class VeCellTarget extends JComponent {
 
         /** This target with the live point its crosshair is drawn at; a target without a point stays as it is. */
         Target withDrawn(@Nullable VeSteadyAim.Drawn drawn) {
-            return aim.hasPoint() ? new Target(name, aim, value, fill, status, statusLevel, detail, drawn) : this;
+            return aim.hasPoint() ? new Target(name, aim, value, fill, status, statusLevel, detail, drawn, shortStatus,
+                otherName) : this;
+        }
+
+        /** This target with a band for both cylinders and, when words.line is not empty, the other cylinder's line. */
+        Target forBoth(VeBothCells.Words words, String otherName) {
+            boolean line = !words.line.isEmpty();
+            return new Target(name, aim, value, fill, words.band, words.level,
+                line ? otherName + OTHER + words.line : detail, drawn, words.shortBand, line ? otherName : "");
         }
 
         /** No running point. */
@@ -113,16 +133,22 @@ final class VeCellTarget extends JComponent {
             Target other = (Target) o;
             return name.equals(other.name) && aim.equals(other.aim) && value.equals(other.value)
                 && Objects.equals(fill, other.fill) && status.equals(other.status) && statusLevel == other.statusLevel
-                && detail.equals(other.detail) && Objects.equals(drawn, other.drawn);
+                && detail.equals(other.detail) && Objects.equals(drawn, other.drawn)
+                && shortStatus.equals(other.shortStatus) && otherName.equals(other.otherName);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(name, aim, value, fill, status, statusLevel, detail, drawn);
+            return Objects.hash(name, aim, value, fill, status, statusLevel, detail, drawn, shortStatus, otherName);
         }
 
         /** What this target says in words, one part per line. */
         String text() {
+            return text(offsetsLine(aim));
+        }
+
+        /** {@link #text()} with this offsets line: the one the box shows. */
+        String text(String offsets) {
             List<String> parts = new ArrayList<>();
             if (!name.isEmpty()) {
                 parts.add(name);
@@ -131,7 +157,7 @@ final class VeCellTarget extends JComponent {
                 parts.add(aim.caption());
                 parts.add("value " + value);
                 parts.add(aim.stateText());
-                parts.add(offsetsLine(aim));
+                parts.add(offsets);
                 if (!detail.isEmpty()) {
                     parts.add(detail);
                 }
@@ -155,6 +181,7 @@ final class VeCellTarget extends JComponent {
     /** Where the last paint put each target's words for the engine's place and its status line, for tests. */
     private final List<Rectangle> states = new ArrayList<>();
     private final List<Rectangle> statuses = new ArrayList<>();
+    private final List<String> statusTexts = new ArrayList<>();
     private final List<Rectangle> details = new ArrayList<>();
     /** The detail text each target with one was given to draw, for tests. */
     private final List<String> detailTexts = new ArrayList<>();
@@ -173,10 +200,22 @@ final class VeCellTarget extends JComponent {
      * whole box; true fills the whole box with it again, field and band.
      */
     static final boolean WHOLE_BOX_FILL = false;
-    /** Repaints a second while the crosshair glides or the picture slides. */
+    /**
+     * Repaints a second at most while the crosshair glides or the picture slides; a tick that would draw the crosshair
+     * at the same pixel, with no slide running, repaints nothing.
+     */
     static final int GLIDE_PER_SECOND = 30;
+    /**
+     * The glide's timer rests when nothing visible moves: once the place the glide takes the crosshair to by its next
+     * tick is within this many pixels of where it is drawn, and no slide runs. A new frame that puts that place this
+     * far away or more starts it again. The rest of a glide too small for a tick goes on with each batch of frames,
+     * which repaints only when the crosshair's pixel changes.
+     */
+    static final double ARRIVED_PIXELS = 0.5;
     /** The display's clock in seconds; tests set their own. */
     java.util.function.DoubleSupplier clock = () -> System.nanoTime() / 1e9;
+    /** The box's window is minimised; tests set their own. */
+    java.util.function.BooleanSupplier minimised = this::windowMinimised;
     /** The pane lets the box glide: the tab shows, live data is fresh and the tab collects or tunes live. */
     private boolean gliding;
     private final Timer glide = new Timer(1000 / GLIDE_PER_SECOND, e -> glideTick());
@@ -184,6 +223,11 @@ final class VeCellTarget extends JComponent {
     private final List<VeCalmAim> calms = new ArrayList<>();
     /** Repaints the box asked for itself since it was made, for tests. */
     private int repaints;
+    /** The box's size at the last paint, and where it put each target's crosshair and whether a slide ran. */
+    @Nullable
+    private Dimension paintedSize;
+    @Nullable
+    private String paintedPicture;
     /**
      * Low on room (the strip above the table, Settings open): the offsets line is left out, the cell's line stays; the
      * accessible text keeps both.
@@ -233,16 +277,20 @@ final class VeCellTarget extends JComponent {
             : Collections.unmodifiableList(new ArrayList<>(shown));
         double now = clock.getAsDouble();
         if (next.equals(targets)) {
-            // Words that waited long enough show also when no new frame came.
-            if (tickCalms(now)) {
+            // Words that waited long enough show also when no new frame came, and so does the rest of a glide.
+            boolean said = tickCalms(now);
+            if (said) {
+                describe();
+            }
+            if (said || !sameOnScreen(now)) {
                 repaintBox();
             }
             startOrStopGlide();
             return;
         }
         boolean resized = next.size() != targets.size();
-        // A new frame of a point that stays where it is changes only the live point's time: nothing to repaint.
-        boolean quiet = !resized && sameButDrawn(next, targets) && !moving();
+        // A new frame of a point whose crosshair stays on its pixel changes only the live point: nothing to repaint.
+        boolean quiet = !resized && sameButDrawn(next, targets);
         String said = calmTexts();
         for (int i = 0; i < next.size(); i++) {
             if (i >= calms.size()) {
@@ -257,7 +305,7 @@ final class VeCellTarget extends JComponent {
             calms.remove(calms.size() - 1);
         }
         targets = next;
-        if (quiet && !moving() && said.equals(calmTexts())) {
+        if (quiet && said.equals(calmTexts()) && sameOnScreen(now)) {
             startOrStopGlide();
             return;
         }
@@ -333,13 +381,20 @@ final class VeCellTarget extends JComponent {
     }
 
     private void glideTick() {
-        tickCalms(clock.getAsDouble());
-        repaintBox();
+        double now = clock.getAsDouble();
+        boolean said = tickCalms(now);
+        if (said) {
+            describe();
+        }
+        // Nothing visible moved: the crosshair would be drawn on the same pixel and no slide runs.
+        if (said || !Objects.equals(picture(now), paintedPicture) || paintedPicture == null) {
+            repaintBox();
+        }
         startOrStopGlide();
     }
 
     private void startOrStopGlide() {
-        if (gliding && moving()) {
+        if (gliding && canBeSeen() && moving()) {
             if (!glide.isRunning()) {
                 glide.start();
             }
@@ -348,15 +403,111 @@ final class VeCellTarget extends JComponent {
         }
     }
 
-    /** Something in a box still moves toward where it goes. */
+    /**
+     * The box can be seen: neither it nor a parent is hidden (the layout hides it when Settings leave too little room)
+     * and its window is not minimised. The tab's own visibility is the pane's ({@link #setGliding}).
+     */
+    private boolean canBeSeen() {
+        for (Component c = this; c != null; c = c.getParent()) {
+            if (!c.isVisible()) {
+                return false;
+            }
+        }
+        return !minimised.getAsBoolean();
+    }
+
+    private boolean windowMinimised() {
+        for (Window window = SwingUtilities.getWindowAncestor(this); window != null; window = window.getOwner()) {
+            if (window instanceof Frame) {
+                return (((Frame) window).getExtendedState() & Frame.ICONIFIED) != 0;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        super.setVisible(visible);
+        if (glide != null) {
+            startOrStopGlide();
+        }
+    }
+
+    /**
+     * Something in a box still moves visibly: a slide runs, or the glide's next tick moves the crosshair
+     * {@link #ARRIVED_PIXELS} or more.
+     */
     private boolean moving() {
         double now = clock.getAsDouble();
         for (int i = 0; i < calms.size() && i < targets.size(); i++) {
-            if (targets.get(i).drawn != null && calms.get(i).moving(now)) {
+            VeCalmAim calm = calmOf(i);
+            if (calm == null) {
+                continue;
+            }
+            if (calm.sliding(now)) {
+                return true;
+            }
+            double[] cross = calm.crosshair(now);
+            double[] goal = calm.crosshair(now + 1.0 / GLIDE_PER_SECOND);
+            if (cross == null || goal == null) {
+                continue;
+            }
+            Rectangle field = fieldOf(i);
+            double[] at = markerAt(field, cross[0], cross[1]);
+            double[] going = markerAt(field, goal[0], goal[1]);
+            if (Math.abs(at[0] - going[0]) >= ARRIVED_PIXELS || Math.abs(at[1] - going[1]) >= ARRIVED_PIXELS) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * The field of a target as the last paint put it; before a paint at this size the whole box (at its preferred size
+     * before the layout gave it one), whose larger pixels keep the glide going rather than stop it early.
+     */
+    private Rectangle fieldOf(int index) {
+        if (getSize().equals(paintedSize) && index < boxes.size()) {
+            return boxes.get(index);
+        }
+        Dimension size = getWidth() > 0 && getHeight() > 0 ? getSize() : getPreferredSize();
+        return new Rectangle(0, 0, Math.max(1, size.width), Math.max(1, size.height));
+    }
+
+    /**
+     * What the glide changes on screen at this time: each live target's crosshair pixel and whether its picture
+     * slides (a running slide differs at every time); null before a paint at this size.
+     */
+    @Nullable
+    private String picture(double now) {
+        if (!getSize().equals(paintedSize) || boxes.size() < targets.size()) {
+            return null;
+        }
+        StringBuilder picture = new StringBuilder();
+        for (int i = 0; i < targets.size(); i++) {
+            VeCalmAim calm = calmOf(i);
+            double[] cross = calm != null ? calm.crosshair(now) : null;
+            if (cross == null) {
+                picture.append("-;");
+                continue;
+            }
+            double[] at = markerAt(boxes.get(i), cross[0], cross[1]);
+            picture.append(Math.round(at[0])).append(',').append(Math.round(at[1]));
+            if (calm.sliding(now)) {
+                picture.append(" slide ").append(now);
+            }
+            picture.append(';');
+        }
+        return picture.toString();
+    }
+
+    /**
+     * The screen shows this time's picture already: the crosshair on the same pixels and no slide; without a paint at
+     * this size, when nothing moves.
+     */
+    private boolean sameOnScreen(double now) {
+        String picture = picture(now);
+        return picture == null ? !moving() : picture.equals(paintedPicture);
     }
 
     @Override
@@ -416,10 +567,13 @@ final class VeCellTarget extends JComponent {
         getAccessibleContext().setAccessibleDescription(textForUnitTest().replace("\n", ". "));
     }
 
+    /** What the targets say in words; the offsets line as the box shows it, rounded and calmed ({@link VeCalmAim}). */
     String textForUnitTest() {
         List<String> texts = new ArrayList<>();
-        for (Target target : targets) {
-            texts.add(target.text());
+        for (int i = 0; i < targets.size(); i++) {
+            VeCalmAim calm = calmOf(i);
+            Target target = targets.get(i);
+            texts.add(calm != null ? target.text(calm.offsets()) : target.text());
         }
         return String.join("\n\n", texts);
     }
@@ -486,6 +640,11 @@ final class VeCellTarget extends JComponent {
         return statuses;
     }
 
+    /** The status line of each target with a status, as drawn last, with any "..." cut. */
+    List<String> statusTextsForUnitTest() {
+        return statusTexts;
+    }
+
     private static Font baseFont() {
         Font base = UIManager.getFont("Label.font");
         return base != null ? base : new Font(Font.DIALOG, Font.PLAIN, UIScale.scale(12));
@@ -539,6 +698,7 @@ final class VeCellTarget extends JComponent {
             bandColours.clear();
             fieldColours.clear();
             statuses.clear();
+            statusTexts.clear();
             details.clear();
             detailTexts.clear();
             offsetTexts.clear();
@@ -548,6 +708,7 @@ final class VeCellTarget extends JComponent {
             int width = getWidth() - insets.left - insets.right;
             int height = getHeight() - insets.top - insets.bottom;
             double now = clock.getAsDouble();
+            paintedSize = getSize();
             if (stacked) {
                 int slot = Math.max(1, (height - (n - 1) * gap) / n);
                 for (int i = 0; i < n; i++) {
@@ -561,6 +722,7 @@ final class VeCellTarget extends JComponent {
                         insets.top, slot, height));
                 }
             }
+            paintedPicture = picture(now);
         } finally {
             g2.dispose();
         }
@@ -576,17 +738,17 @@ final class VeCellTarget extends JComponent {
         Font base = baseFont();
         // The neighbours' axis values at the console's normal size; the cell's status the largest words here, as
         // it says whether to move on.
-        Font small = base.deriveFont(Font.PLAIN);
-        Font caption = base.deriveFont(Font.BOLD);
-        Font stateFont = base.deriveFont(Font.BOLD, base.getSize2D() * STATE_SCALE);
-        Font statusFont = base.deriveFont(Font.BOLD, base.getSize2D() * STATUS_SCALE);
+        Font small = derived(base, Font.PLAIN);
+        Font caption = derived(base, Font.BOLD);
+        Font stateFont = derived(base, Font.BOLD, base.getSize2D() * STATE_SCALE);
+        Font statusFont = derived(base, Font.BOLD, base.getSize2D() * STATUS_SCALE);
         FontMetrics statusMetrics = g.getFontMetrics(statusFont);
         FontMetrics smallMetrics = g.getFontMetrics(small);
         FontMetrics captionMetrics = g.getFontMetrics(caption);
         FontMetrics stateMetrics = g.getFontMetrics(stateFont);
         // The offsets and the detail line at the size the cards give their secondary number (the target), so that
         // they read from a metre.
-        Font line = base.deriveFont(Font.PLAIN, base.getSize2D() * LINE_SCALE);
+        Font line = derived(base, Font.PLAIN, base.getSize2D() * LINE_SCALE);
         FontMetrics lineMetrics = g.getFontMetrics(line);
         VeCellAim aim = target.aim;
         // The words, their dot and the ring's colour as calmed; the cell, the caption and the value as they come.
@@ -617,7 +779,7 @@ final class VeCellTarget extends JComponent {
         int bottom = area.y + area.height - below;
         // The neighbours' values at the edges only while the box keeps a fair size between them.
         // Room for the bold label of a neighbour the wander reaches, so marking it never cuts it.
-        int edgeWidth = g.getFontMetrics(small.deriveFont(Font.BOLD)).stringWidth("8888") + pad;
+        int edgeWidth = g.getFontMetrics(derived(small, Font.BOLD)).stringWidth("8888") + pad;
         boolean edges = bottom - top - 2 * smallMetrics.getHeight() >= 3 * smallMetrics.getHeight()
             && area.width - 2 * edgeWidth >= px(90);
         int labelWidth = edges ? edgeWidth : 0;
@@ -664,7 +826,7 @@ final class VeCellTarget extends JComponent {
             search:
             for (String candidate : titles) {
                 for (String said : words) {
-                    Font stateShown = stateMetrics.stringWidth(said) <= room ? stateFont : base.deriveFont(Font.BOLD);
+                    Font stateShown = stateMetrics.stringWidth(said) <= room ? stateFont : derived(base, Font.BOLD);
                     int stateWidth = Math.min(room, g.getFontMetrics(stateShown).stringWidth(said));
                     int left = area.x + area.width - stateWidth - swatch - pad;
                     int captionWidth = left - area.x - px(8);
@@ -761,7 +923,7 @@ final class VeCellTarget extends JComponent {
             g.setFont(small);
             g.setColor(TuningStyle.muted());
             int middle = field.y + field.height / 2;
-            Font reached = small.deriveFont(Font.BOLD);
+            Font reached = derived(small, Font.BOLD);
             edgeLabel(g, aim, VeCellAim.Side.LEFT, small, reached, mark);
             label(g, aim.neighbourText(VeCellAim.Side.LEFT), area.x, middle, labelWidth - pad, g.getFontMetrics(), -1);
             edgeLabel(g, aim, VeCellAim.Side.RIGHT, small, reached, mark);
@@ -812,18 +974,13 @@ final class VeCellTarget extends JComponent {
 
         // The marker: a ring with a see-through fill, always whole inside the cell; past the cell's edge it stays at
         // the edge, and the words below say where it is.
-        double rx = Math.max(px(8), field.width * 0.09);
-        double ry = Math.max(px(6), field.height * 0.09);
-        // Clear of the box's rounded corners too, so the ring is never cut at a corner.
-        double edge = UIScale.scale(3f) + px(4);
+        double rx = markerWidth(field);
+        double ry = markerHeight(field);
         // A live target's crosshair at its glided averaged point, else where the aim says.
         double[] cross = calm != null ? calm.crosshair(now) : null;
-        double dx = cross != null ? cross[0] : aim.dx();
-        double dy = cross != null ? cross[1] : aim.dy();
-        double mx = within(field.x + (0.5 + clamp(dx)) * field.width, field.x + rx + edge,
-            field.x + field.width - rx - edge);
-        double my = within(field.y + (0.5 - clamp(dy)) * field.height, field.y + ry + edge,
-            field.y + field.height - ry - edge);
+        double[] centre = markerAt(field, cross != null ? cross[0] : aim.dx(), cross != null ? cross[1] : aim.dy());
+        double mx = centre[0];
+        double my = centre[1];
         markers.add(new Point((int) Math.round(mx), (int) Math.round(my)));
         // The crosshair where the engine runs inside the cell.
         Color dark = Color.BLACK; // [tag:fixed_color] marker edge over any cell colour, as the table's tracer
@@ -870,7 +1027,7 @@ final class VeCellTarget extends JComponent {
         } else {
             y = bottom + pad + stateMetrics.getAscent();
             // The whole words where they fit in the smaller font, else the short ones, never cut.
-            Font smaller = base.deriveFont(Font.BOLD);
+            Font smaller = derived(base, Font.BOLD);
             String said = g.getFontMetrics(smaller).stringWidth(calmed.stateText()) <= area.width - swatch - 2 * pad
                 ? calmed.stateText() : calmed.shortStateText();
             paintState(g, calmed, said, area.x, y, area.width, swatch, pad, stateFont, base, stateMetrics, text);
@@ -878,22 +1035,40 @@ final class VeCellTarget extends JComponent {
         g.setFont(line);
         g.setColor(text);
         y += stateMetrics.getDescent() + lineMetrics.getAscent();
-        if (!compact) {
+        // Bold, so the change coming reads at a glance; smaller before it is cut.
+        Font bold = derived(line, Font.BOLD);
+        Font smaller = derived(line, Font.PLAIN, line.getSize2D() * STATUS_SMALLER);
+        FontMetrics smallerMetrics = g.getFontMetrics(smaller);
+        List<String> detail = target.detail.isEmpty() ? Collections.emptyList()
+            : detailLines(target, smallerMetrics, area.width);
+        if (!compact && detail.size() < 2) {
             // Compact, the distances from the cell go first; the cell's line stays.
             String offsets = calm != null ? calm.offsets() : offsetsLine(aim);
             offsetTexts.add(offsets);
             drawFitted(g, offsets, area.x, y, area.width, lineMetrics);
             y += lineMetrics.getDescent() + lineMetrics.getAscent();
         }
-        if (!target.detail.isEmpty()) {
-            // Bold, so the change coming reads at a glance; smaller before it is cut.
-            Font bold = line.deriveFont(Font.BOLD);
+        if (!detail.isEmpty()) {
             g.setColor(text);
-            Font smaller = line.deriveFont(Font.PLAIN, line.getSize2D() * STATUS_SMALLER);
-            String detail = fitted(target.detail, g.getFontMetrics(smaller), area.width);
-            detailTexts.add(drawShrunk(g, detail, area.x, y, area.width, bold, smaller));
-            details.add(new Rectangle(area.x, y - lineMetrics.getAscent(), area.width, lineMetrics.getAscent()
-                + lineMetrics.getDescent()));
+            Rectangle room = new Rectangle(area.x, y - lineMetrics.getAscent(), area.width, lineMetrics.getAscent()
+                + lineMetrics.getDescent());
+            if (detail.size() > 1) {
+                // Both lines in one font, the first where the distances from the cell stand else.
+                Font shown = smaller;
+                FontMetrics boldMetrics = g.getFontMetrics(bold);
+                if (boldMetrics.stringWidth(detail.get(0)) <= area.width
+                    && boldMetrics.stringWidth(detail.get(1)) <= area.width) {
+                    shown = bold;
+                }
+                drawShrunk(g, detail.get(0), area.x, y, area.width, shown, smaller);
+                y += lineMetrics.getDescent() + lineMetrics.getAscent();
+                drawShrunk(g, detail.get(1), area.x, y, area.width, shown, smaller);
+                detailTexts.add(String.join(" ", detail));
+                room.add(new Rectangle(area.x, y - lineMetrics.getAscent(), area.width, room.height));
+            } else {
+                detailTexts.add(drawShrunk(g, detail.get(0), area.x, y, area.width, bold, smaller));
+            }
+            details.add(room);
         }
         paintStatus(g, target, area, y + lineMetrics.getDescent(), statusMetrics, statusFont);
     }
@@ -907,7 +1082,7 @@ final class VeCellTarget extends JComponent {
         g.setColor(text);
         stateWords.add(words);
         drawShrunk(g, words, x + swatch + pad, baseline, width - swatch - pad, stateFont,
-            base.deriveFont(Font.BOLD));
+            derived(base, Font.BOLD));
         states.add(new Rectangle(x, baseline - stateMetrics.getAscent(), width, stateMetrics.getAscent()
             + stateMetrics.getDescent()));
     }
@@ -944,12 +1119,22 @@ final class VeCellTarget extends JComponent {
         g.setColor(text);
         // A status too wide for the box takes a smaller font before it is cut, so its action stays readable.
         int width = area.x + area.width - x - pad;
-        Font shown = metrics.stringWidth(target.status) <= width ? font
-            : font.deriveFont(font.getSize2D() * STATUS_SMALLER);
+        // [tag:ve_both_done] A band for both cylinders says its short words before it is cut.
+        Font smaller = derived(font, font.getStyle(), font.getSize2D() * STATUS_SMALLER);
+        String said = target.shortStatus.isEmpty() || metrics.stringWidth(target.status) <= width
+            || g.getFontMetrics(smaller).stringWidth(target.status) <= width ? target.status : target.shortStatus;
+        Font shown = metrics.stringWidth(said) <= width ? font : smaller;
+        int needed = g.getFontMetrics(shown).stringWidth(said);
+        if (needed > width && wideFont(baseFont())) {
+            // [tag:ve_wide_font] Smaller still, down to the size of the box's smallest words, before it is cut.
+            float least = baseFont().getSize2D() * LINE_SCALE * STATUS_SMALLER;
+            float size = (float) Math.floor(2 * smaller.getSize2D() * width / needed) / 2;
+            shown = derived(font, font.getStyle(), Math.max(least, size));
+        }
         FontMetrics shownMetrics = g.getFontMetrics(shown);
         g.setFont(shown);
-        drawFitted(g, target.status, x, y + pad / 2 + (height - pad / 2 - metrics.getHeight()) / 2
-            + metrics.getAscent(), width, shownMetrics);
+        statusTexts.add(drawFitted(g, said, x, y + pad / 2 + (height - pad / 2 - metrics.getHeight()) / 2
+            + metrics.getAscent(), width, shownMetrics));
     }
 
     /** The font and colour of a neighbour's label: bold in the colour of "TOWARD" where the wander reaches it. */
@@ -1023,6 +1208,27 @@ final class VeCellTarget extends JComponent {
             field.y - (int) Math.round(bins[1] * field.height), field.width, field.height);
     }
 
+    private double markerWidth(Rectangle field) {
+        return Math.max(px(8), field.width * 0.09);
+    }
+
+    private double markerHeight(Rectangle field) {
+        return Math.max(px(6), field.height * 0.09);
+    }
+
+    /**
+     * The marker's centre in pixels for a crosshair at these bins from the field's middle: inside the cell, clear of
+     * the box's rounded corners so the ring is never cut at a corner; past the cell's edge it stays at the edge.
+     */
+    private double[] markerAt(Rectangle field, double dx, double dy) {
+        double edge = UIScale.scale(3f) + px(4);
+        double rx = markerWidth(field);
+        double ry = markerHeight(field);
+        return new double[]{within(field.x + (0.5 + clamp(dx)) * field.width, field.x + rx + edge,
+            field.x + field.width - rx - edge), within(field.y + (0.5 - clamp(dy)) * field.height,
+            field.y + ry + edge, field.y + field.height - ry - edge)};
+    }
+
     private static double within(double value, double low, double high) {
         return high < low ? (low + high) / 2 : Math.max(low, Math.min(high, value));
     }
@@ -1036,11 +1242,11 @@ final class VeCellTarget extends JComponent {
      * most the largest size given.
      */
     private static Font fitted(Font base, Rectangle box, Graphics2D g, float largest) {
-        Font bold = base.deriveFont(Font.BOLD);
+        Font bold = derived(base, Font.BOLD);
         int width = Math.max(1, g.getFontMetrics(bold).stringWidth("888.8"));
         float byWidth = bold.getSize2D() * box.width * 0.72f / width;
         float byHeight = box.height * 0.30f;
-        return bold.deriveFont(Math.max(base.getSize2D(), Math.min(largest, Math.min(byWidth, byHeight))));
+        return derived(bold, Font.BOLD, Math.max(base.getSize2D(), Math.min(largest, Math.min(byWidth, byHeight))));
     }
 
     /** The text centred in the box, cut with "..." when it is wider than the box. */
@@ -1074,7 +1280,7 @@ final class VeCellTarget extends JComponent {
 
     /**
      * The cell box's line as it fits this width in this font: a bracket after the last part ({@link VeCockpit#PARTS},
-     * the AFR difference) is left out first, then the leading word ("Wants ", "Collecting · "), then the change, so a
+     * the AFR difference) is left out first, then the leading word ("Wants ", "Collecting · ", "Average "), then the change, so a
      * narrow box never cuts the data share.
      */
     static String fitted(String detail, FontMetrics metrics, int width) {
@@ -1084,7 +1290,7 @@ final class VeCellTarget extends JComponent {
             shown = shown.substring(0, bracket);
         }
         if (metrics.stringWidth(shown) > width) {
-            for (String lead : new String[]{"Wants ", "Collecting" + VeCockpit.PARTS}) {
+            for (String lead : new String[]{"Wants ", "Collecting" + VeCockpit.PARTS, VeCockpit.AVERAGE}) {
                 if (shown.startsWith(lead)) {
                     shown = shown.substring(lead.length());
                     break;
@@ -1097,6 +1303,89 @@ final class VeCellTarget extends JComponent {
             shown = shown.substring(share + VeCockpit.PARTS.length());
         }
         return shown;
+    }
+
+    /** The longest lines a cell gets, a session limit's and a lugging filter's: what {@link #wideFont} measures by. */
+    private static final String[] LONGEST_LINES = {"Session limit, more than 45 % lean - Stop, then Start",
+        VeLimits.DEFAULTS.withLugFilter(true, 2999.99, 74.99).lugCellLine()};
+    /**
+     * Their width in the console's plain font on Windows, Segoe UI, is 23.417 times the font's size, and the column's
+     * box on a 1280 pixel screen just has the room. Arial (23.570) still fits there; Georgia (23.714) does not.
+     */
+    private static final double CONSOLE_LINE_WIDTH = 23.6;
+    /** The font asked about last and the answer: the box asks at every paint. The event thread only. */
+    private static Font wideAsked;
+    private static boolean wideAnswer;
+
+    /**
+     * [tag:ve_wide_font] A font whose longest lines run wider than the console's on Windows, so that the column's
+     * narrowest box cannot show each on one line in the smaller size: a line then takes the distances' line too, and a
+     * status shrinks further, before it is cut. By the font alone ({@link VeStatusStrip#widthInSizes}), never by the
+     * widths in this box, which jump with the console's scale and the text's smoothing.
+     */
+    static boolean wideFont(Font base) {
+        if (!base.equals(wideAsked)) {
+            wideAnswer = VeStatusStrip.widthInSizes(base, Font.PLAIN, LONGEST_LINES) > CONSOLE_LINE_WIDTH;
+            wideAsked = base;
+        }
+        return wideAnswer;
+    }
+
+    /**
+     * The target's line as this box shows it: shortened to one line ({@link #fitted}, {@link #fittedOther}), or in a
+     * wide font on two lines in place of the distances from the cell; where the box has no second line (compact), what
+     * comes after its dash goes in one piece.
+     */
+    private List<String> detailLines(Target target, FontMetrics smaller, int width) {
+        boolean other = !target.otherName.isEmpty();
+        String one = other ? fittedOther(target.otherName, target.detail, smaller, width)
+            : fitted(target.detail, smaller, width);
+        if (wideFont(baseFont())) {
+            String whole = other ? target.detail : one;
+            if (!compact && smaller.stringWidth(whole) > width) {
+                int dash = whole.indexOf(DASH);
+                String[] halves = dash > 0 ? new String[]{whole.substring(0, dash + 2), whole.substring(dash + 3)}
+                    : halves(whole, smaller, width);
+                if (smaller.stringWidth(halves[0]) <= width && smaller.stringWidth(halves[1]) <= width) {
+                    return Arrays.asList(halves);
+                }
+            }
+            if (!other && smaller.stringWidth(one) > width && one.indexOf(DASH) > 0) {
+                one = one.substring(0, one.indexOf(DASH));
+            }
+        }
+        return Collections.singletonList(one);
+    }
+
+    /** Between what a line says and what to do about it. */
+    private static final String DASH = " - ";
+
+    /** As many words as fit on the first line, never ending between a number and its unit, then the rest. */
+    private static String[] halves(String text, FontMetrics metrics, int width) {
+        String kept = VeMessageArea.unbroken(text);
+        int split = -1;
+        for (int at = kept.indexOf(' '); at > 0 && metrics.stringWidth(text.substring(0, at)) <= width;
+             at = kept.indexOf(' ', at + 1)) {
+            split = at;
+        }
+        return split < 0 ? new String[]{text, ""} : new String[]{text.substring(0, split), text.substring(split + 1)};
+    }
+
+    /**
+     * [tag:ve_both_done] The other cylinder's line as it fits this width in this font; its name never goes. What
+     * follows the name is shortened as the cell's own line is ({@link #fitted}); then what comes after its dash goes,
+     * then its last part ({@link VeCockpit#PARTS}). Each goes in one piece, so no half of an instruction stays.
+     */
+    static String fittedOther(String otherName, String detail, FontMetrics metrics, int width) {
+        String name = otherName + OTHER;
+        String said = detail.substring(name.length());
+        said = fitted(said, metrics, width - (metrics.stringWidth(detail) - metrics.stringWidth(said)));
+        for (int cut : new int[]{said.indexOf(DASH), said.lastIndexOf(VeCockpit.PARTS)}) {
+            if (cut > 0 && cut < said.length() && metrics.stringWidth(name + said) > width) {
+                said = said.substring(0, cut);
+            }
+        }
+        return name + said;
     }
 
     /**
@@ -1126,5 +1415,38 @@ final class VeCellTarget extends JComponent {
 
     private static Color mix(Color base, Color over, double share) {
         return CalibrationColorPalette.mix(base, over, share);
+    }
+
+    /**
+     * [tag:ve_box_fonts] The box's derived fonts, each made once: in the console's font on Windows every deriveFont to
+     * another style makes a new font inside Java that stays in memory until the heap fills. The event thread only.
+     */
+    private static final Map<List<Object>, Font> DERIVED = new HashMap<>();
+    /** Sizes follow the box's own while a window is dragged larger: start over rather than keep them all. */
+    static final int DERIVED_KEPT = 100;
+
+    static int derivedFontsForTests() {
+        return DERIVED.size();
+    }
+
+    /** As {@code font.deriveFont(style)} gives it, which is not at the font's own size where that is not a whole one. */
+    static Font derived(Font font, int style) {
+        List<Object> key = Arrays.asList(font, style);
+        Font known = DERIVED.get(key);
+        return known != null ? known : keep(key, font.deriveFont(style));
+    }
+
+    static Font derived(Font font, int style, float size) {
+        List<Object> key = Arrays.asList(font, style, size);
+        Font known = DERIVED.get(key);
+        return known != null ? known : keep(key, font.deriveFont(style, size));
+    }
+
+    private static Font keep(List<Object> key, Font made) {
+        if (DERIVED.size() >= DERIVED_KEPT) {
+            DERIVED.clear();
+        }
+        DERIVED.put(key, made);
+        return made;
     }
 }

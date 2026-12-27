@@ -295,8 +295,6 @@ final class VeSteadyAim {
      * median: the crosshair does not swap between two places when the engine moves. Immutable.
      */
     static final class Drawn {
-        /** Bins from the newest reading at which the drawn point counts as there: nothing moves any more. */
-        static final double SETTLED_BINS = 0.003;
         /** Counts the fresh starts of the aim: another run is no place to glide from. */
         final int run;
         /** The newest frame's time, on the frames' clock. */
@@ -333,15 +331,6 @@ final class VeSteadyAim {
             Double x = rpmAxis.position(values[0]);
             Double y = loadAxis.position(values[1]);
             return x == null || y == null ? null : new double[]{x, y};
-        }
-
-        /** The drawn point has reached the newest reading by this time. */
-        boolean settled(double at) {
-            double[] now = at(at);
-            Double x = rpmAxis.position(heldRpm);
-            Double y = loadAxis.position(heldLoad);
-            return now == null || x == null || y == null
-                || Math.abs(now[0] - x) < SETTLED_BINS && Math.abs(now[1] - y) < SETTLED_BINS;
         }
 
         @Override

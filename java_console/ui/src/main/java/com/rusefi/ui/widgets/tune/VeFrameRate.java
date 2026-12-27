@@ -8,7 +8,8 @@ import java.util.Locale;
  * the pane says: the learning counts frames by its own rule and nothing here changes it. While the VE Autotune tab, Gauges
  * or Tuning is the tab on screen the console polls only the channels asked for, every 50 ms (up to 20 frames a second,
  * fewer when the link cannot keep up); on any other tab, and while it records a full data log, it reads every channel
- * every 100 ms (about 9 frames a second). Slower frames fill cells more slowly.
+ * every 100 ms (about 9 frames a second). Slower frames fill cells more slowly; in the high-load rows a frame counts
+ * the time it covers up to 0.12 s ([tag:ve_high_load_real_time]), so there only frames slower than that do.
  * <p>
  * The line does not flicker: it shows after {@link #SLOW_SECONDS} below {@link #SLOW_RATE} and goes only at
  * {@link #CLEAR_RATE} or more, and the number it says follows a smoothed rate and moves only once that is
@@ -107,7 +108,17 @@ final class VeFrameRate {
         if (!slow) {
             return "";
         }
-        return String.format(Locale.ROOT, "Live data arrives %d times a second: cells fill more slowly.%s",
-            said, fullLog ? " Recording a full data log slows it." : "");
+        return String.format(Locale.ROOT, "Live data %d a second: %s fill slowly.%s", said,
+            highLoadKeepsPace(said) ? "cells below high load" : "cells",
+            fullLog ? " The full data log slows it." : "");
+    }
+
+    /**
+     * [tag:ve_high_load_real_time] At this rate a high-load reading still counts all the time it covers (up to
+     * {@link VeCellStatistics#TIME_WEIGHTED_MAX_SAMPLES} samples), so only the cells below high load fill more slowly.
+     */
+    static boolean highLoadKeepsPace(long perSecond) {
+        return perSecond > 0 && 1.0 / (perSecond - 0.5)
+            <= VeCellStatistics.TIME_WEIGHTED_MAX_SAMPLES * VeCellStatistics.SAMPLE_SECONDS;
     }
 }

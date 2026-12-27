@@ -90,7 +90,9 @@ final class VeLtftTrims {
     static final String LOAD_ERROR = "ltftLoadError";
     static final String HITS = "ltftCntHit";
     static final String SD_PRESENT = "sd_present";
-    static final String[] LOAD_CHANNELS = {LOAD_PENDING, LOAD_ERROR, HITS, SD_PRESENT};
+    /** Seconds since the ECU started. */
+    static final String UPTIME = "seconds";
+    static final String[] LOAD_CHANNELS = {LOAD_PENDING, LOAD_ERROR, HITS, SD_PRESENT, UPTIME};
 
     /** Whether the trims in the ECU's RAM are the stored ones, as far as the console can tell. */
     enum Load {
@@ -99,8 +101,8 @@ final class VeLtftTrims {
         /** The ECU is still reading its stored trims. */
         PENDING,
         /**
-         * The read timed out and may still arrive later: with USB holding the SD card, the stored trims load once
-         * USB is unplugged, on top of a VE tuned without them.
+         * The ECU gave up its wait for the stored trims, and nothing shows yet that they landed: no read showed them,
+         * and the engine has not been seen to run on this connection.
          */
         UNPROVEN
     }
@@ -108,7 +110,9 @@ final class VeLtftTrims {
     /**
      * After the firmware gives up waiting for the stored trims (5 s after engine start) it runs with zero trims,
      * but the read request stays queued and runs whenever the storage becomes free. A late load is proven when a
-     * trim is not zero although nothing was learned since start, or when there is no SD card to load from.
+     * trim is not zero although nothing was learned since start, or when there is no SD card to load from. The firmware
+     * never clears ltftLoadError, so with the error on this rule alone cannot see a load of zeros or one followed by
+     * learning; {@link Proof} also counts the engine having run.
      * @param latest the newest live frame
      * @param trims the trims last read, or null
      */
@@ -124,6 +128,11 @@ final class VeLtftTrims {
         if (VeAutotuneFrame.value(latest, SD_PRESENT) == 0) {
             return Load.LOADED;
         }
+        return shown(latest, trims) ? Load.LOADED : Load.UNPROVEN;
+    }
+
+    /** Some trim is not zero although nothing was learned since start: the stored trims have landed. */
+    private static boolean shown(java.util.Map<String, Double> latest, @Nullable double[][][] trims) {
         boolean anyTrim = false;
         for (double[][] bank : trims == null ? new double[0][][] : trims) {
             for (double[] row : bank) {
@@ -132,7 +141,7 @@ final class VeLtftTrims {
                 }
             }
         }
-        return anyTrim && VeAutotuneFrame.value(latest, HITS) == 0 ? Load.LOADED : Load.UNPROVEN;
+        return anyTrim && VeAutotuneFrame.value(latest, HITS) == 0;
     }
 
     /**
@@ -141,12 +150,105 @@ final class VeLtftTrims {
      * connection. So a proof holds for the whole connection, also after a reset zeroed the trims and the hit count, or
      * learning raised it. The firmware sets ltftLoadError on nearly every power-up with an SD card, because its 5 s
      * wait is counted from an engine start that has not happened, while the card registers later.
+     * One read of the stored trims is queued per power-up. A flash chip serves it within a second of ignition on, so
+     * once the engine has run ({@link #RUN_SECONDS}, or a hit counted) the trims the ECU shows are the real ones, for
+     * the whole connection. The one case this does not cover: a board that keeps its trims on the SD card alone while
+     * USB holds the card; accepted.
      */
     static final class Proof {
         @Nullable
         private Object provenOn;
         @Nullable
         private Object acceptedOn;
+        /** [tag:ve_trim_load] The engine counts as run after this long at {@link VeLeanRescue#MIN_RPM} or more. */
+        static final double RUN_SECONDS = 2;
+        /** A longer step between two frames starts the run again: what happened in it was not seen. */
+        static final double RUN_GAP_SECONDS = LiveChannelFeed.STALE_MILLIS / 1000.0;
+        /** The engine has run on this connection. */
+        @Nullable
+        private Object ranOn;
+        /** A read on this connection showed stored trims that had landed. */
+        @Nullable
+        private Object landedOn;
+        @Nullable
+        private Object runningOn;
+        private double runningSince;
+        private double runningLast;
+        @Nullable
+        private Object uptimeOn;
+        private double uptime;
+        private int restarts;
+
+        /**
+         * One live frame.
+         * @return whether the engine counts as run on this connection from this frame on, and did not before
+         */
+        boolean frame(VeAutotuneFrame frame, @Nullable Object connection) {
+            if (connection == null || frame.values.isEmpty()) {
+                return false;
+            }
+            double up = frame.get(UPTIME);
+            if (connection == uptimeOn && up < uptime) {
+                // The ECU restarted on a link that outlived it.
+                forget();
+            }
+            if (!Double.isNaN(up)) {
+                uptimeOn = connection;
+                uptime = up;
+            }
+            if (frame.get(LOAD_PENDING) >= 0.5) {
+                // The ECU powered up again and queued a new read.
+                forget();
+                return false;
+            }
+            boolean running = frame.get(VeSampleGates.RPM) >= VeLeanRescue.MIN_RPM;
+            double step = frame.time - runningLast;
+            if (!running) {
+                runningOn = null;
+            } else if (connection != runningOn || !(step >= 0 && step <= RUN_GAP_SECONDS)) {
+                runningOn = connection;
+                runningSince = frame.time;
+            }
+            runningLast = frame.time;
+            // The ECU counts a hit only while it learns, so only once the engine ran.
+            boolean ran = frame.get(HITS) > 0 || running && frame.time - runningSince >= RUN_SECONDS;
+            if (connection == ranOn || !ran) {
+                return false;
+            }
+            ranOn = connection;
+            return true;
+        }
+
+        /** Counts what {@link #forget} was told: trims read at another count are of a power-up before. */
+        int restarts() {
+            return restarts;
+        }
+
+        /** The ECU restarted: what was known, and every read of the trims so far, is about the power-up before. */
+        void forget() {
+            restarts++;
+            provenOn = null;
+            acceptedOn = null;
+            ranOn = null;
+            landedOn = null;
+            runningOn = null;
+        }
+
+        /**
+         * A read of the trims taken now may be from before the stored ones landed: the ECU gave up its wait for them
+         * (ltftLoadError), the engine has not run on this connection, and no read showed them. Also without an SD card,
+         * as a flash chip serves them only once the ignition is on.
+         */
+        boolean beforeRun(java.util.Map<String, Double> latest, @Nullable Object connection) {
+            return connection != null && connection != ranOn && connection != landedOn
+                && VeAutotuneFrame.value(latest, LOAD_ERROR) >= 0.5;
+        }
+
+        private void landed(java.util.Map<String, Double> latest, @Nullable double[][][] trims, Object connection) {
+            if (!latest.isEmpty() && shown(latest, trims)) {
+                landedOn = connection;
+            }
+        }
 
         /**
          * @param latest the newest live frame; an empty one proves nothing
@@ -157,10 +259,14 @@ final class VeLtftTrims {
             if (connection == null) {
                 return load;
             }
+            if (load != Load.PENDING) {
+                landed(latest, trims, connection);
+            }
             if (load == Load.LOADED && !latest.isEmpty()) {
                 provenOn = connection;
             }
-            return load == Load.UNPROVEN && (connection == provenOn || connection == acceptedOn) ? Load.LOADED : load;
+            return load == Load.UNPROVEN && (connection == provenOn || connection == ranOn || connection == acceptedOn)
+                ? Load.LOADED : load;
         }
 
         /**
@@ -172,15 +278,20 @@ final class VeLtftTrims {
             if (connection == null || load == Load.PENDING) {
                 return false;
             }
+            landed(latest, trims, connection);
             if (load == Load.LOADED && !latest.isEmpty()) {
                 provenOn = connection;
             }
-            return connection == provenOn;
+            return connection == provenOn || connection == ranOn;
         }
 
         /** The user chose to go on on this connection although a load may still land later. */
         void accept(@Nullable Object connection) {
             acceptedOn = connection;
+        }
+
+        boolean accepted(@Nullable Object connection) {
+            return connection != null && connection == acceptedOn;
         }
     }
 

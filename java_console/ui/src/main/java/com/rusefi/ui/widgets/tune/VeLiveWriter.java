@@ -112,6 +112,13 @@ final class VeLiveWriter {
         return held;
     }
 
+    /** Puts the VE of the session's last write that the ECU took into this image. */
+    void restoreLastTaken(ConfigurationImage image) {
+        if (expected != null) {
+            session.restore(image, withoutFlight(expected));
+        }
+    }
+
     /** Least time between two writes. */
     static final double WRITE_INTERVAL = 1.0;
     /** A write the ECU's RAM does not hold after this long stops live writing. */
@@ -426,7 +433,7 @@ final class VeLiveWriter {
         if (!ramHolds) {
             // An edit of the operator's that Tuning is still sending is no restart of the ECU.
             pause(EDIT_IN_TRANSIT.equals(hold) ? EDIT_IN_TRANSIT : reconnected || state == State.PAUSED
-                ? "Paused: the ECU no longer runs the VE live tuning wrote; it may have restarted. Press Burn to ECU "
+                ? "Paused: the ECU no longer runs the VE live tuning wrote; it may have restarted. Press Burn to ECU, "
                 + "or Write to ECU in Tuning, or press Restore starting VE."
                 : "Paused: the ECU does not run the working tune.");
             // [tag:ve_keep_armed] Still armed: it sends the bytes the console's copy of the RAM holds, which the link
@@ -817,15 +824,14 @@ final class VeLiveWriter {
     }
 
     /**
-     * [tag:ve_changed_count] "Live tuning: 33 cells changed in 17 writes.": the cells changed are the session line's
-     * "changed" summed over the tables ({@link VeLiveSession#changedCells}), never a count of re-writes.
+     * [tag:ve_changed_count] "Live tuning: 33 cells changed.": the cells changed are the session line's "changed"
+     * summed over the tables ({@link VeLiveSession#changedCells}), never a count of re-writes; Details has the writes.
      */
     private String running() {
-        return running(session.changedCells(), session.writes);
+        return running(session.changedCells());
     }
 
-    static String running(int changed, int writes) {
-        return String.format(Locale.ROOT, "Live tuning: %d %s changed in %d %s.", changed,
-            changed == 1 ? "cell" : "cells", writes, writes == 1 ? "write" : "writes");
+    static String running(int changed) {
+        return String.format(Locale.ROOT, "Live tuning: %d %s changed.", changed, changed == 1 ? "cell" : "cells");
     }
 }

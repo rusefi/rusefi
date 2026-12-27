@@ -134,6 +134,31 @@ class VeAutotuneApplyPaneTest {
         });
     }
 
+    private static String data(Rig rig, int row, int col) {
+        return rig.pane.tableView.textForUnitTest(0, VeTableCells.View.DATA, row, col);
+    }
+
+    /**
+     * Apply to ECU clears the data of the cells it writes: they read "0.0" as after a live write, and a cell that never
+     * ran stays blank. Reset data makes every cell blank again.
+     */
+    @Test
+    void aCellWrittenByApplySaysThatItsDataWasCleared() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
+        SwingUtilities.invokeAndWait(() -> {
+            Rig rig = new Rig(ini, VeAutotuneTestModel.image(METRIC));
+            rig.collect();
+            assertNotEquals("", data(rig, 1, 1));
+            assertEquals("", data(rig, 3, 4));
+            rig.pane.apply.doClick();
+            assertEquals(VeApplySequence.Phase.APPLIED, rig.pane.sequence.phase());
+            assertEquals("0.0", data(rig, 1, 1));
+            assertEquals("", data(rig, 3, 4), "it never ran");
+            rig.pane.reset.doClick();
+            assertEquals("", data(rig, 1, 1), "Reset data");
+        });
+    }
+
     @Test
     void movingTrimsNeedsTheEngineStopped() throws Exception, IniParsingException {
         IniFileModel ini = VeAutotuneTestModel.ini();
@@ -506,5 +531,47 @@ class VeAutotuneApplyPaneTest {
         assertEquals(VeLtftTrims.Load.LOADED, proof.load(failed, zero, connection));
         assertEquals(VeLtftTrims.Load.UNPROVEN, proof.load(failed, zero, new Object()), "another connection");
         assertEquals(VeLtftTrims.Load.LOADED, proof.load(loaded, zero, new Object()));
+    }
+
+    /** [tag:ve_trim_load] Apply asks only while the console has not seen the engine run since the ECU started. */
+    @Test
+    void applyBeforeTheEngineRanAsksAndAfterItDoesNot() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
+        SwingUtilities.invokeAndWait(() -> {
+            for (double card : new double[]{1, 0}) {
+                java.util.Map<String, Double> boot = VeAutotuneLivePaneTest.boot();
+                boot.put(VeLtftTrims.SD_PRESENT, card);
+                java.util.Map<String, Double> running =
+                    VeAutotuneLivePaneTest.gaveUp(frame(METRIC, 1000, 30, 1.0, 1.0));
+                running.put(VeLtftTrims.SD_PRESENT, card);
+                Rig rig = new Rig(ini, correcting());
+                String[] asked = new String[1];
+                rig.pane.confirm = (parent, text) -> {
+                    asked[0] = text;
+                    return false;
+                };
+                rig.ecu.loads = rig.pane::trimLoad;
+                rig.collect();
+                rig.ecu.connection = new Object();
+                rig.ecu.trims = new double[][][]{trims(0), trims(0)};
+                rig.pane.showFrame(boot);
+                rig.pane.apply.doClick();
+                assertEquals(VeLiveWindow.UNPROVEN, asked[0], "card " + card);
+                assertTrue(asked[0].startsWith("The console cannot tell yet whether the ECU has loaded its stored learned "
+                    + "trims: it has not seen the engine run for a few seconds since the ECU last started."), asked[0]);
+                assertEquals("Nothing changed. Let the engine run for a few seconds with this tab open, stop it, leave the "
+                    + "ignition on, then try again.", last(rig.notes));
+                assertEquals(0, rig.ecu.edits);
+
+                for (int i = 0; i <= 22; i++) {
+                    rig.pane.showFrame(running);
+                }
+                rig.pane.showFrame(boot);
+                asked[0] = null;
+                rig.pane.apply.doClick();
+                assertNull(asked[0]);
+                assertEquals(VeApplySequence.Phase.APPLIED, rig.pane.sequence.phase(), rig.notes.toString());
+            }
+        });
     }
 }

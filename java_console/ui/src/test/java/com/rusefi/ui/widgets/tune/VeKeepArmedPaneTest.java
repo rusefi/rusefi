@@ -603,7 +603,7 @@ class VeKeepArmedPaneTest {
         assertTrue(texts.details.contains("Closed loop: off in the tune, so its trims do not move."), texts.toString());
         // G6: nothing to keep off, nothing sent; the texts are the ones the tool showed before.
         assertEquals(0, texts.keptWrites, texts.toString());
-        assertEquals("Live tuning: 0 cells changed in 0 writes.", texts.status);
+        assertEquals("Live tuning: 0 cells changed.", texts.status);
         assertEquals("Closed loop: off in the tune, so its trims do not move. | \"Suspend corrections after VE edits\" "
             + "is on, but nothing it turns off is on in this tune.", texts.details);
         assertEquals("Stopped. This session: Rear: no cell changed; Front: no cell changed. Nothing was changed.",

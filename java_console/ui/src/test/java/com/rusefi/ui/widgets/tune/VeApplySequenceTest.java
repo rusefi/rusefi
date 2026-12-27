@@ -51,6 +51,17 @@ class VeApplySequenceTest {
         VeLtftTrims.Load load = VeLtftTrims.Load.LOADED;
         /** When set, answers {@link #trimLoad} instead of {@link #load}, as the console does. */
         java.util.function.Function<double[][][], VeLtftTrims.Load> loads;
+        /** When set, the ECU takes the tab's burn at once and this hears of the burned tune; else it has no burn. */
+        Consumer<ConfigurationImage> burner;
+
+        @Override
+        public void burn(Consumer<String> failed) {
+            if (burner == null) {
+                VeApplySequence.Ecu.super.burn(failed);
+            } else {
+                burner.accept(working.clone());
+            }
+        }
 
         FakeEcu(ConfigurationImage image, double[][][] trims) {
             working = image.clone();
@@ -113,10 +124,22 @@ class VeApplySequenceTest {
             return !running;
         }
 
+        /**
+         * [tag:ve_start_at_once] The one trim read of Start, Move trims or Apply stays on the link until the test hands
+         * {@link #heldStartRead} its answer. The pane's own reads outside a session come here too, so a test sets it
+         * right before the press.
+         */
+        boolean holdStartRead;
+        Consumer<double[][][]> heldStartRead;
+
         @Override
         public void readTrims(Consumer<double[][][]> result) {
             reads++;
             log.add("read");
+            if (holdStartRead) {
+                heldStartRead = result;
+                return;
+            }
             if (link != null) {
                 link.submit("read", Link.READ_PIECES, null, () -> result.accept(readWorks ? copy(trims) : null), null);
                 return;

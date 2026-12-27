@@ -97,18 +97,17 @@ class VeLeanRescueDynoTest {
         assertEquals(9, record.cleared, "rows 1 to 3, columns 2 to 4: clipped at the top and the right");
         assertEquals(Boolean.TRUE, record.saved);
         // No trim is left: what remains is the VE's own error. After the clear the cell's own readings move it a step
-        // either way, as the fast rule and the kept data follow the wideband's noise ([tag:ve_fast_rule]): -0.86 %
-        // here, the last removal (69.8 -> 69.4 at 42.674 s) going by the readings since the cell's write, which read
-        // rich on that noise ([tag:ve_removal_waits_for_since_write]). One-sided: a key cycle that leaves the
-        // full-throttle cell more than 1 % lean fails.
+        // either way, as the fast rule and the kept data follow the wideband's noise ([tag:ve_fast_rule]): -0.3 %
+        // here. A removal goes by the readings since the cell's write ([tag:ve_removal_waits_for_since_write]).
+        // One-sided: a key cycle that leaves the full-throttle cell more than 1 % lean fails.
         assertEquals(with.veAfterKey, with.fuelAfterKey, 1e-9, "no trim after the key cycle");
         assertTrue(with.fuelAfterKey >= -0.01 && with.fuelAfterKey <= 0.02, "fuel after the key " + with.fuelAfterKey);
         assertTrue(with.leanAfter < 0.5, "lean after the key cycle: " + with.leanAfter);
         // The cleared trim lets the VE's own rich and lean readings move it by a step or two either way: a few tenths
-        // of a second more than 2 % lean at most: 0.10 s here (1.318 s against 1.222 s), where the written cell's
-        // additions are the larger of its two ([tag:ve_kept_data_never_holds_fuel]) and so follow its noise a little
-        // further (0.28 s with the fresh data alone deciding them).
-        assertTrue(with.leanBefore <= without.leanBefore + 0.410 + 1e-9, with.leanBefore + " vs "
+        // of a second more than 2 % lean at most: 0.62 s here (1.842 s against 1.222 s), where the written cell's
+        // additions are the larger of its two ([tag:ve_kept_data_never_holds_fuel]) and its 20-a-second readings count
+        // the time they cover ([tag:ve_high_load_real_time]), so its writes follow its noise further.
+        assertTrue(with.leanBefore <= without.leanBefore + 0.630 + 1e-9, with.leanBefore + " vs "
             + without.leanBefore);
         onlyZeroIntoNegative(with.dyno);
         // The VE was right and stays right: the clear makes it read rich for a moment, not leaner.

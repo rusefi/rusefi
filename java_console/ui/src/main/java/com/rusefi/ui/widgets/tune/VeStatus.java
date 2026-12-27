@@ -35,6 +35,8 @@ final class VeStatus {
 
     /** A waiting reason shorter than this is not shown: it would only flicker. */
     static final double STEADY_SECONDS = 0.5;
+    /** A waiting text, once shown, stays this long, also over "learning": a shorter one cannot be read. */
+    static final double SHOWN_SECONDS = 1;
     /** Shown when the cylinder waits for longer than that but the reason keeps changing. */
     static final String CHANGING = "waiting: conditions keep changing, hold RPM and throttle steady";
 
@@ -60,8 +62,8 @@ final class VeStatus {
         }
 
         /**
-         * [tag:ve_engine_stopped] Shown as soon as it applies, past the anti-flicker: a fact such as the engine
-         * stopped, which never flickers and must not wait behind "learning" or {@link #CHANGING}.
+         * [tag:ve_engine_stopped] Shown as soon as it applies, past the anti-flicker: a fact that must not wait
+         * behind "learning" or {@link #CHANGING}, such as the engine stopped, a cut or an enrichment.
          */
         boolean atOnce;
 
@@ -92,7 +94,9 @@ final class VeStatus {
     }
 
     /**
-     * Keeps a waiting reason off the screen until it held for {@link #STEADY_SECONDS}; every other level shows at once.
+     * Keeps a waiting reason off the screen until it held for {@link #STEADY_SECONDS}, and a waiting text on it for
+     * {@link #SHOWN_SECONDS}: "learning" and another ordinary waiting reason come only after that. A problem, what the
+     * operator must do, live tuning not running and every {@link Line#atOnce} line show at once.
      * Waiting for that long with a reason that keeps changing shows {@link #CHANGING}, also in place of a waiting reason
      * shown before that has not applied for that long.
      */
@@ -105,9 +109,31 @@ final class VeStatus {
         private double waitingSince = Double.NaN;
         /** When the line shown last applied. */
         private double shownSeen = Double.NaN;
+        /** When the text shown came on screen. */
+        private double shownAt = Double.NaN;
 
         /** @param time seconds on the data's clock */
         Line update(Line next, double time) {
+            Line before = shown;
+            Line line = steadied(next, time);
+            if (before == null || !before.text.equals(line.text)) {
+                shownAt = time;
+            }
+            return line;
+        }
+
+        /** The text shown is a waiting one that has not been on screen for {@link #SHOWN_SECONDS} yet. */
+        private boolean stays(double time) {
+            return shown != null && shown.level == Level.WAITING && time >= shownAt
+                && time - shownAt < SHOWN_SECONDS - 1e-9;
+        }
+
+        private Line steadied(Line next, double time) {
+            if (next.level == Level.WORKING && stays(time)) {
+                candidate = null;
+                waitingSince = Double.NaN;
+                return shown;
+            }
             if (next.level != Level.WAITING || next.atOnce || !Double.isFinite(time)) {
                 candidate = null;
                 waitingSince = next.level == Level.WAITING ? time : Double.NaN;
@@ -124,6 +150,9 @@ final class VeStatus {
             if (candidate == null || !candidate.text.equals(next.text) || time < candidateSince) {
                 candidate = next;
                 candidateSince = time;
+            }
+            if (stays(time) && !next.text.equals(shown.text)) {
+                return shown;
             }
             if (shown == null || time - candidateSince >= STEADY_SECONDS - 1e-9) {
                 shown = next;
@@ -145,6 +174,7 @@ final class VeStatus {
             candidate = null;
             waitingSince = Double.NaN;
             shownSeen = Double.NaN;
+            shownAt = Double.NaN;
         }
     }
 }

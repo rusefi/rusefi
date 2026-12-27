@@ -1,12 +1,20 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.opensr5.ConfigurationImage;
+import com.opensr5.ini.IniFileMetaInfoImpl;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.RawIniFile;
 import com.rusefi.core.preferences.storage.Node;
+import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.ini.reader.IniParsingException;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
 import java.awt.*;
+import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -248,7 +256,8 @@ public class VeCockpitTest {
         });
     }
 
-    private static final Pattern COUNTS = Pattern.compile("Done\u00a0(\\d+) · Changing\u00a0(\\d+) · Collecting\u00a0(\\d+)");
+    private static final Pattern COUNTS = Pattern.compile("Done\u00a0(\\d+) · Changing\u00a0(\\d+) · Collecting\u00a0(\\d+)"
+        + " · No\u00a0data\u00a0yet\u00a0(\\d+)");
 
     private static int[] counts(VeAutotunePane pane) {
         Matcher m = COUNTS.matcher(pane.cockpit.countsForUnitTest());
@@ -276,11 +285,15 @@ public class VeCockpitTest {
         SwingUtilities.invokeAndWait(() -> {
             rear[0] = counts(pane);
             String session = pane.sessionLine.getText();
-            Matcher said = Pattern.compile("Rear: \\d+ changed, (\\d+) done, (\\d+) needs? more data").matcher(session);
+            Matcher said = Pattern.compile("Rear: \\d+ changed, (\\d+) done[;.]").matcher(session);
             assertTrue(said.find(), session);
             assertEquals(Integer.parseInt(said.group(1)), rear[0][0], session);
-            assertEquals(Integer.parseInt(said.group(2)), rear[0][2], session);
             assertTrue(rear[0][1] > 0 || rear[0][0] > 0, "the cells ridden count");
+            // Every cell with data is one of the three: with Details' count of them, Collecting is checked as well.
+            Matcher held = Pattern.compile("  (.+): (\\d+) cells with data").matcher(pane.detailsText());
+            assertTrue(held.find(), pane.detailsText());
+            assertTrue(rear[0][2] > 0, "some cells collect");
+            assertEquals(Integer.parseInt(held.group(2)) - rear[0][0] - rear[0][1], rear[0][2], pane.detailsText());
         });
         choose(pane, FRONT);
         int[][] front = new int[1][];
@@ -296,8 +309,13 @@ public class VeCockpitTest {
     }
 
     /** One cell's proposal and session for {@link VeCockpit#cellStatus}. */
-    private static VeTableCells.Source source(VeCellProposal cell, double sinceStart) {
+    private static VeTableCells.Source source(VeCellProposal cell, double sinceStart, double dueShare) {
         return new VeTableCells.Source() {
+            @Override
+            public double dueShare(int table, int row, int col) {
+                return dueShare;
+            }
+
             @Override
             public int count() {
                 return 1;
@@ -340,7 +358,11 @@ public class VeCockpitTest {
     }
 
     private static VeCockpit.CellStatus status(VeCellProposal cell, double sinceStart) {
-        return VeCockpit.cellStatus(source(cell, sinceStart), 0, 0, 0);
+        return status(cell, sinceStart, Double.NaN);
+    }
+
+    private static VeCockpit.CellStatus status(VeCellProposal cell, double sinceStart, double dueShare) {
+        return VeCockpit.cellStatus(source(cell, sinceStart, dueShare), 0, 0, 0);
     }
 
     @Test
@@ -349,10 +371,15 @@ public class VeCockpitTest {
         assertEquals("Done - move on", done.text);
         assertEquals(VeStatus.Level.WORKING, done.level);
         assertEquals("Collecting", status(cell(VeCellProposal.Status.LOW_DATA, 50, 50), 0).text);
-        assertEquals("Changing next", status(cell(VeCellProposal.Status.UPDATED, 50, 51.55), 0).text);
+        assertEquals("More fuel next", status(cell(VeCellProposal.Status.UPDATED, 50, 51.55), 0).text);
         assertEquals("Changing with Apply", status(cell(VeCellProposal.Status.UPDATED, 50, 49), Double.NaN).text);
-        assertEquals("Changing later", status(cell(VeCellProposal.Status.UPDATED, 50, 49), 0).text);
-        assertEquals("Changing next", status(cell(VeCellProposal.Status.LIMITED, 50, 52.5), 0).text);
+        assertEquals("Less fuel soon", status(cell(VeCellProposal.Status.UPDATED, 50, 49), 0).text);
+        assertEquals("More fuel next", status(cell(VeCellProposal.Status.LIMITED, 50, 52.5), 0).text);
+        // All of its data is there: the removal is due and waits for the point to hold still or to be far from the
+        // cell. No "move on": the cell next to it does not release it (VeDueRemovalWaitsTest).
+        assertEquals("Less fuel soon", status(cell(VeCellProposal.Status.UPDATED, 50, 49), 0, 0.99).text);
+        assertEquals("Less fuel due", status(cell(VeCellProposal.Status.UPDATED, 50, 49), 0, 1).text);
+        assertEquals("More fuel next", status(cell(VeCellProposal.Status.UPDATED, 50, 51), 0, 1).text);
         VeCockpit.CellStatus limit = status(cell(VeCellProposal.Status.LIMITED, 50, 50), 0);
         assertEquals("Limit reached - move on", limit.text);
         assertEquals(VeStatus.Level.ACTION, limit.level);
@@ -377,8 +404,9 @@ public class VeCockpitTest {
             assertEquals("61.3", cockpit.load.value.getText());
             assertEquals("kPa", cockpit.load.unit.getText());
             assertEquals("", cockpit.countsForUnitTest(), "no counts without data");
-            cockpit.showCounts(new int[]{3, 4, 5});
-            assertEquals("Done\u00a03 · Changing\u00a04 · Collecting\u00a05", cockpit.countsForUnitTest());
+            cockpit.showCounts(new int[]{3, 4, 5}, 6);
+            assertEquals("Done\u00a03 · Changing\u00a04 · Collecting\u00a05 · No\u00a0data\u00a0yet\u00a06",
+                cockpit.countsForUnitTest());
             assertEquals(VeLiveWindow.html(VeCockpit.COUNTS_TIP), cockpit.counts.getToolTipText(),
                 "the tooltip explains the counts");
             assertEquals(cockpit.countsForUnitTest(), cockpit.counts.text());
@@ -389,11 +417,13 @@ public class VeCockpitTest {
     private static void withLargeFont(Runnable body) {
         Font normal = UIManager.getFont("Label.font");
         Font base = normal != null ? normal : new JLabel().getFont();
-        UIManager.put("Label.font", new javax.swing.plaf.FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
+        // Null when the font was the look and feel's own: that value put back would stay over every later theme.
+        Object own = UIManager.put("Label.font",
+            new javax.swing.plaf.FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
         try {
             body.run();
         } finally {
-            UIManager.put("Label.font", normal);
+            UIManager.put("Label.font", own);
         }
     }
 
@@ -603,29 +633,40 @@ public class VeCockpitTest {
      */
     @Test
     void notConnectedTheStripKeepsNoEmptyRoomAndTheChecklistShowsWhole() throws Exception {
-        SwingUtilities.invokeAndWait(() -> withLargeFont(() -> {
-            VeAutotunePane pane = new VeAutotunePane(new com.rusefi.ui.UIContext(), VeOldLimits.node());
-            pane.refresh();
-            pane.statusStrip.updateUI();
-            pane.cockpit.updateUI();
-            assertTrue(pane.introCard.isVisible());
-            sized(pane, 1256, 532);
-            assertFalse(pane.cockpitWide());
-            assertEquals(1, pane.statusStrip.shownRowsForUnitTest(), "one general card");
-            VeCockpit cockpit = pane.cockpit;
-            int tallest = Math.max(pane.statusStrip.getPreferredSize().height,
-                Math.max(cockpit.rpm.getPreferredSize().height, cockpit.load.getPreferredSize().height));
-            Insets insets = cockpit.getInsets();
-            assertEquals(tallest + insets.top + insets.bottom, cockpit.getHeight(), "as high as its tallest part");
-            assertEquals(cockpit.rpm.getY(), cockpit.load.getY(), "the live numbers side by side");
-            assertEquals(pane.tableView.choices.getPreferredSize().height, pane.tableView.choicesHeight(),
-                "no legend row without tables");
-            assertTrue(pane.introCard.getHeight() >= pane.introCard.heightFor(pane.introCard.getWidth()),
-                pane.introCard.getHeight() + " < " + pane.introCard.heightFor(pane.introCard.getWidth()));
-            JScrollPane scroll = pane.introCard.scroll;
-            assertTrue(scroll.getViewport().getView().getHeight() <= scroll.getViewport().getHeight(), "no scrolling");
-            assertTrue(pane.tableView.getHeight() >= pane.tableView.choicesHeight(), "the choices stay in view");
-        }));
+        SwingUtilities.invokeAndWait(() -> withLargeFont(VeCockpitTest::notConnectedTheChecklistShowsWhole));
+        VeTestFonts.inTheConsole(() -> withLargeFont(VeCockpitTest::notConnectedTheChecklistShowsWhole));
+    }
+
+    private static void notConnectedTheChecklistShowsWhole() {
+        VeAutotunePane pane = new VeAutotunePane(new com.rusefi.ui.UIContext(), VeOldLimits.node());
+        pane.refresh();
+        pane.statusStrip.updateUI();
+        pane.cockpit.updateUI();
+        assertTrue(pane.introCard.isVisible());
+        sized(pane, 1256, 532);
+        assertFalse(pane.cockpitWide());
+        assertEquals(1, pane.statusStrip.shownRowsForUnitTest(), "one general card");
+        VeCockpit cockpit = pane.cockpit;
+        int tallest = Math.max(pane.statusStrip.getPreferredSize().height,
+            Math.max(cockpit.rpm.getPreferredSize().height, cockpit.load.getPreferredSize().height));
+        Insets insets = cockpit.getInsets();
+        assertEquals(tallest + insets.top + insets.bottom, cockpit.getHeight(), "as high as its tallest part");
+        assertEquals(cockpit.rpm.getY(), cockpit.load.getY(), "the live numbers side by side");
+        assertEquals(pane.tableView.choices.getPreferredSize().height, pane.tableView.choicesHeight(),
+            "no legend row without tables");
+        assertTrue(pane.tableView.getHeight() >= pane.tableView.choicesHeight(), "the choices stay in view");
+        JScrollPane scroll = pane.introCard.scroll;
+        int missing = pane.introCard.heightFor(pane.introCard.getWidth()) - pane.introCard.getHeight();
+        if (missing > 0 && !VeTestFonts.noWiderThanOnWindows(UIManager.getFont("Label.font"))) {
+            // A font that needs more than the screen has: the card has all the room but the choices', and scrolls.
+            assertEquals(pane.tableView.choicesHeight(), pane.tableView.getHeight(), "short by " + missing
+                + " with room left in the table area");
+            assertTrue(scroll.getVerticalScrollBar().isVisible(), "what does not fit scrolls inside the card");
+        } else {
+            assertTrue(missing <= 0, "the checklist is short of " + missing + " pixels");
+            assertTrue(scroll.getViewport().getView().getHeight() <= scroll.getViewport().getHeight(),
+                "no scrolling");
+        }
     }
 
     @Test
@@ -664,7 +705,7 @@ public class VeCockpitTest {
     void theCountsNeverEndOrStartALineWithTheirSeparator() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
-            cockpit.showCounts(new int[]{12, 2, 121});
+            cockpit.showCounts(new int[]{12, 2, 121}, 249);
             VeMessageArea counts = cockpit.counts;
             FontMetrics metrics = counts.getFontMetrics(counts.getFont());
             int whole = metrics.stringWidth(counts.text());
@@ -672,7 +713,7 @@ public class VeCockpitTest {
                 for (String line : counts.wrapped(metrics, width)) {
                     assertFalse(line.startsWith(VeCockpit.SEPARATOR) || line.endsWith(VeCockpit.SEPARATOR),
                         width + ": '" + line + "'");
-                    assertFalse(line.matches(".*(Done|Changing|Collecting)$"), "a count keeps its number: " + line);
+                    assertFalse(line.matches(".*(Done|Changing|Collecting|No|data|yet)$"), "a count keeps its number: " + line);
                 }
             }
             assertEquals(1, counts.wrapped(metrics, whole).size());
@@ -681,35 +722,243 @@ public class VeCockpitTest {
 
     @Test
     void onALowScreenTheCardsGoOverTheTableAndTheTableKeepsRows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> withLargeFont(VeCockpitTest::onALowScreen));
+    }
+
+    /** The same in a font a sixth wider than the machine's. */
+    @Test
+    void onALowScreenAWiderFontKeepsTheCardsOverTheTableToo() throws Exception {
         SwingUtilities.invokeAndWait(() -> withLargeFont(() -> {
-            VeAutotuneLivePaneTest.Rig rig = rig();
-            rig.frames(lean(), 1);
-            VeAutotunePane pane = rig.pane;
-            pane.start.doClick();
-            rig.frames(lean(), 2);
-            leanAtFullLoad(rig);
-            // The tab on a 1280 x 720 screen at 150 %.
-            sized(pane, 1256, 532);
-            assertTrue(pane.cockpitLow(), "the strip would leave the table only a few rows");
-            Rectangle cards = in(pane, pane.statusStrip);
-            Rectangle table = in(pane, pane.tableView);
-            Rectangle column = in(pane, pane.cockpit);
-            assertEquals(pane.body.getWidth(), cards.width, "the cards take the full width");
-            assertTrue(cards.y + cards.height <= table.y && cards.y + cards.height <= column.y);
-            assertTrue(column.x >= table.x + table.width, "the live numbers and the target beside the table");
-            for (VeStatusStrip.Row row : pane.statusStrip.rows) {
-                assertEquals(in(pane, row), visible(pane, row), "every card shows whole");
+            Font font = UIManager.getFont("Label.font");
+            Object large = UIManager.put("Label.font", new javax.swing.plaf.FontUIResource(
+                font.deriveFont(java.awt.geom.AffineTransform.getScaleInstance(1.16, 1))));
+            try {
+                onALowScreen();
+            } finally {
+                UIManager.put("Label.font", large);
             }
-            assertWhole(pane.statusStrip.rows.get(REAR), "the lean warning, whole on one line");
-            assertEquals(in(pane, pane.cockpit.rpm), visible(pane, pane.cockpit.rpm));
-            assertEquals(in(pane, pane.cockpit.counts), visible(pane, pane.cockpit.counts));
-            assertTrue(table.height >= pane.tableView.heightFor(2), "the table keeps rows: " + table.height
-                + " < " + pane.tableView.heightFor(2));
-            // A tall pane goes back to the strip, the cards back into the cockpit.
-            sized(pane, 1256, 1200);
-            assertFalse(pane.cockpitLow());
-            assertSame(pane.cockpit, pane.statusStrip.getParent());
-            assertFalse(pane.statusStrip.isInline());
         }));
+    }
+
+    private static void onALowScreen() {
+        VeAutotuneLivePaneTest.Rig rig = rig();
+        rig.frames(lean(), 1);
+        VeAutotunePane pane = rig.pane;
+        pane.start.doClick();
+        rig.frames(lean(), 2);
+        leanAtFullLoad(rig);
+        // The tab on a 1280 x 720 screen at 150 %.
+        sized(pane, 1256, 532);
+        assertTrue(pane.cockpitLow(), "the strip would leave the table only a few rows");
+        Rectangle cards = in(pane, pane.statusStrip);
+        Rectangle table = in(pane, pane.tableView);
+        Rectangle column = in(pane, pane.cockpit);
+        assertEquals(pane.body.getWidth(), cards.width, "the cards take the full width");
+        assertTrue(cards.y + cards.height <= table.y && cards.y + cards.height <= column.y);
+        assertTrue(column.x >= table.x + table.width, "the live numbers and the target beside the table");
+        for (VeStatusStrip.Row row : pane.statusStrip.rows) {
+            assertEquals(in(pane, row), visible(pane, row), "every card shows whole");
+        }
+        assertWhole(pane.statusStrip.rows.get(REAR), "the lean warning, whole on one line");
+        assertEquals(in(pane, pane.cockpit.rpm), visible(pane, pane.cockpit.rpm));
+        assertEquals(in(pane, pane.cockpit.counts), visible(pane, pane.cockpit.counts));
+        assertTrue(table.height >= pane.tableView.heightFor(2), "the table keeps rows: " + table.height
+            + " < " + pane.tableView.heightFor(2));
+        // A tall pane goes back to the strip, the cards back into the cockpit.
+        sized(pane, 1256, 1200);
+        assertFalse(pane.cockpitLow());
+        assertSame(pane.cockpit, pane.statusStrip.getParent());
+        assertFalse(pane.statusStrip.isInline());
+    }
+
+    private static final int BIG_COLS = 24;
+    private static final int BIG_ROWS = 16;
+    private static final int BIG_CELLS = BIG_COLS * BIG_ROWS;
+    private static final int BIG_LOAD = 4 + 2 * BIG_COLS;
+    private static final int BIG_REAR = BIG_LOAD + 2 * BIG_ROWS;
+    private static final int BIG_FRONT = BIG_REAR + 2 * BIG_CELLS;
+    private static final int BIG_TARGET = BIG_FRONT + 2 * BIG_CELLS;
+
+    /** Two VE tables of 24 RPM columns by 16 load rows, as large as a usual tune's: what the layout is measured with. */
+    private static IniFileModel bigIni() {
+        String filter = "filter = minRPMFilter, \"Minimum RPM\", RPMValue, <, 500, , true\n";
+        String text = "[MegaTune]\nsignature = \"rusEFI test big tables\"\n[Constants]\nendianness = little\nnPages = 1\n"
+            + "pageSize = " + (BIG_TARGET + BIG_CELLS) + "\npageReadCommand = \"R%2i%2o%2c\"\npage = 1\n"
+            + "useLambdaOnInterface = bits, U32, 0, [0:0], \"AFR\", \"Lambda\"\n"
+            + "veRpmBins = array, U16, 4, [24], \"RPM\", 1, 0, 0, 18000, 0\n"
+            + "veLoadBins = array, U16, " + BIG_LOAD + ", [16], \"kPa\", 1, 0, 0, 650, 0\n"
+            + "veTable = array, U16, " + BIG_REAR + ", [24x16], \"%\", 0.1, 0, 0, 999, 1\n"
+            + "ve2Table = array, U16, " + BIG_FRONT + ", [24x16], \"%\", 0.1, 0, 0, 999, 1\n"
+            + "lambdaTable = array, U08, " + BIG_TARGET + ", [24x16], \"afr\", 0.1, 0, 0, 25, 1\n"
+            + "[OutputChannels]\nochBlockSize = 24\nRPMValue = scalar, U16, 0, \"RPM\", 1, 0\n"
+            + "Gego = scalar, U16, 10, \"%\", 0.01, 0\nafrGasolineScale = scalar, U16, 12, \"AFR\", 0.001, 0\n"
+            + "veTableYAxis = scalar, U16, 14, \"kPa\", 0.01, 0\n"
+            + "[TableEditor]\ntable = veTableTbl, veTableMap, \"Rear VE Table\", 1\n"
+            + "xBins = veRpmBins, RPMValue\nyBins = veLoadBins, veTableYAxis\nzBins = veTable\n"
+            + "table = ve2TableTbl, ve2TableMap, \"Front VE Table\", 1\n"
+            + "xBins = veRpmBins, RPMValue\nyBins = veLoadBins, veTableYAxis\nzBins = ve2Table\n"
+            + "table = target, targetMap, \"Target\", 1\n"
+            + "xBins = veRpmBins, RPMValue\nyBins = veLoadBins, veTableYAxis\nzBins = lambdaTable\n"
+            + "[VeAnalyze]\nveAnalyzeMap = veTableTbl, target, afrGasolineScale, Gego, { 1 }\n" + filter
+            + "veAnalyzeMap = ve2TableTbl, target, afrGasolineScale, Gego, { 1 }\n" + filter;
+        try {
+            RawIniFile raw = IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+            return IniFileReaderUtil.readIniFile(raw, "", new IniFileMetaInfoImpl(raw));
+        } catch (IniParsingException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static ConfigurationImage bigImage() {
+        ByteBuffer buffer = ByteBuffer.allocate(BIG_TARGET + BIG_CELLS).order(ByteOrder.LITTLE_ENDIAN);
+        for (int col = 0; col < BIG_COLS; col++) {
+            buffer.putShort(4 + 2 * col, (short) (800 + 250 * col));
+        }
+        for (int row = 0; row < BIG_ROWS; row++) {
+            buffer.putShort(BIG_LOAD + 2 * row, (short) (25 + 5 * row));
+        }
+        for (int i = 0; i < BIG_CELLS; i++) {
+            buffer.putShort(BIG_REAR + 2 * i, (short) (700 + i % 300));
+            buffer.putShort(BIG_FRONT + 2 * i, (short) (700 + i % 300));
+            buffer.put(BIG_TARGET + i, (byte) 140);
+        }
+        return new ConfigurationImage(buffer.array(), ByteOrder.LITTLE_ENDIAN);
+    }
+
+    /** A pane with the 24 x 16 tables, or with the test's small ones and data; Both chosen, the checklist hidden. */
+    private static VeAutotunePane layoutPane(boolean big) {
+        VeAutotuneLivePaneTest.Rig rig;
+        if (big) {
+            rig = new VeAutotuneLivePaneTest.Rig(bigIni(), bigImage(), null, new Node());
+        } else {
+            rig = rig();
+            rig.frames(lean(), 1);
+        }
+        VeAutotunePane pane = rig.pane;
+        assertEquals(2, pane.tableView.tableCount());
+        VeCellGrid grid = pane.tableView.grids.get(0);
+        assertEquals(big ? BIG_COLS : 5, grid.table.getColumnCount() - 1);
+        if (!big) {
+            pane.tableView.extraColumnsForUnitTest = 24 - (grid.table.getColumnCount() - 1);
+        }
+        pane.introCard.setVisible(false);
+        return pane;
+    }
+
+    /** What the pane shows: both tables or one cylinder, and where the cockpit is. */
+    private static String arrangement(VeAutotunePane pane, int width, int height) {
+        sized(pane, width, height);
+        int shown = pane.tableView.shown();
+        return (shown < 0 ? "both" : "one " + shown) + " " + (pane.cockpitWide() ? "column" : pane.cockpitLow() ? "low"
+            : "strip");
+    }
+
+    /**
+     * What every window of the tests shows, taken from the layout without the view button "To do": the button and the
+     * fourth count take Both, a cylinder or an arrangement from no window. Per size: 24 x 16 tables, the same with
+     * the large font, the small tables, the same with the large font. The last is the lowest pane this wide that shows
+     * both 24 x 16 tables at the normal font.
+     */
+    private static final String[][] ARRANGEMENTS = {
+        {"1580x760", "one 0 column", "one 0 strip", "both column", "both strip"},
+        {"1904x955", "one 0 column", "one 0 column", "both column", "both column"},
+        {"1350x643", "one 0 column", "one 0 strip", "both column", "both strip"},
+        {"1264x595", "one 0 column", "one 0 strip", "both column", "both strip"},
+        {"1256x532", "one 0 column", "one 0 low", "both column", "both low"},
+        {"1000x600", "one 0 strip", "one 0 strip", "both strip", "both strip"},
+        {"700x760", "one 0 strip", "one 0 strip", "both strip", "both strip"},
+        {"1256x1200", "both column", "one 0 strip", "both column", "both strip"},
+        {"2000x480", "one 0 column", "one 0 column", "both column", "both column"},
+        {"1500x900", "one 0 column", "one 0 strip", "both column", "both strip"},
+        {"1900x1000", "both column", "one 0 column", "both column", "both column"},
+        {"1576x712", "one 0 column", "one 0 strip", "both column", "both strip"},
+        {"1580x700", "one 0 column", "one 0 strip", "both column", "both strip"},
+        {"1000x700", "one 0 strip", "one 0 strip", "both strip", "both strip"},
+        {"2560x1300", "both column", "both column", "both column", "both column"},
+        {"1256x1446", "both column", "both strip", "both column", "both strip"},
+        {"1100x1085", "both strip", "one 0 strip", "both strip", "both strip"}
+    };
+
+    @Test
+    void theToDoButtonTakesBothFromNoWindow() throws Exception {
+        VeCellGridLookTest.withTheme(false, () -> {
+            // The theme's own fonts: a test that puts a font back leaves it over every later theme of this JVM.
+            for (String font : new String[]{"Label.font", "Table.font", "TableHeader.font"}) {
+                UIManager.put(font, null);
+            }
+            VeAutotunePane[] panes = new VeAutotunePane[4];
+            panes[0] = layoutPane(true);
+            panes[2] = layoutPane(false);
+            withLargeFont(() -> {
+                panes[1] = layoutPane(true);
+                panes[3] = layoutPane(false);
+            });
+            // Every arrangement was measured for the console's font on Windows, Segoe UI.
+            Font console = new JTable().getFont();
+            org.junit.jupiter.api.Assumptions.assumeTrue("Segoe UI".equals(console.getFamily()),
+                "measured for Segoe UI, not " + console);
+            StringBuilder wrong = new StringBuilder();
+            for (String[] line : ARRANGEMENTS) {
+                int width = Integer.parseInt(line[0].split("x")[0]);
+                int height = Integer.parseInt(line[0].split("x")[1]);
+                String[] now = new String[4];
+                now[0] = arrangement(panes[0], width, height);
+                now[2] = arrangement(panes[2], width, height);
+                withLargeFont(() -> {
+                    now[1] = arrangement(panes[1], width, height);
+                    now[3] = arrangement(panes[3], width, height);
+                });
+                for (int i = 0; i < 4; i++) {
+                    if (!now[i].equals(line[i + 1])) {
+                        wrong.append(line[0]).append(" pane ").append(i).append(": ").append(now[i]).append(" not ")
+                            .append(line[i + 1]).append("\n");
+                    }
+                }
+            }
+            assertEquals("", wrong.toString());
+        });
+    }
+
+    @Test
+    void theCountsTooltipNamesNoDataYet() {
+        assertTrue(VeCockpit.COUNTS_TIP.endsWith("just changed and being measured again). No data yet: cells with no "
+            + "steady reading that riding can still fill."), VeCockpit.COUNTS_TIP);
+    }
+
+    /** [tag:ve_fixed_status_height] The counts never move the table, and their text is whole. */
+    @Test
+    void theCountsLineKeepsItsHeightWhateverItCounts() throws Exception {
+        VeCellGridLookTest.withTheme(false, () -> {
+            Runnable check = () -> {
+                VeAutotunePane pane = layoutPane(true);
+                for (int[] size : new int[][]{{1580, 760}, {1264, 595}, {1000, 600}}) {
+                    String where = size[0] + "x" + size[1];
+                    java.awt.Rectangle[][] bounds = new java.awt.Rectangle[2][];
+                    for (int i = 0; i < 2; i++) {
+                        int n = i == 0 ? 0 : 384;
+                        pane.cockpit.showCounts(new int[]{n, n, n}, n);
+                        sized(pane, size[0], size[1]);
+                        VeMessageArea counts = pane.cockpit.counts;
+                        FontMetrics metrics = counts.getFontMetrics(counts.getFont());
+                        int inside = counts.getWidth() - counts.getInsets().left - counts.getInsets().right;
+                        int lines = counts.wrapped(metrics, inside).size();
+                        assertTrue(lines * metrics.getHeight() <= counts.getHeight(), where + ": whole, " + lines);
+                        for (String line : counts.wrapped(metrics, inside)) {
+                            assertTrue(metrics.stringWidth(line) <= inside, where + ": '" + line + "'");
+                        }
+                        // The number of lines is measured for the console's font on Windows, Segoe UI.
+                        if (i == 1 && !pane.cockpitWide() && !pane.cockpitLow()
+                            && "Segoe UI".equals(counts.getFont().getFamily())) {
+                            assertEquals(2, lines, where + ": two lines in the strip");
+                        }
+                        bounds[i] = new java.awt.Rectangle[]{counts.getBounds(), pane.tableView.getBounds()};
+                    }
+                    assertEquals(bounds[0][0], bounds[1][0], where + ": the counts");
+                    assertEquals(bounds[0][1], bounds[1][1], where + ": the table");
+                }
+            };
+            check.run();
+            withLargeFont(check);
+        });
     }
 }

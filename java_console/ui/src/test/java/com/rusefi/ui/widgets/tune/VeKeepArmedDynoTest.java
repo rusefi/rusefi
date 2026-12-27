@@ -161,7 +161,10 @@ class VeKeepArmedDynoTest {
         assertArrayEquals(dyno.table0(dyno.start), dyno.table0(dyno.ecu.ram), "no value changed");
     }
 
-    /** A write to the front table alone does not start the ECU's 20 s: without keep-armed it is never suspended. */
+    /**
+     * This model's ECU has the stock {@code isTouchingVe}: a write to the front table alone does not start its 20 s, so
+     * without keep-armed it is never suspended. A board can cover the front table as well.
+     */
     @Test
     void aSessionThatOnlyChangesFrontTableCellsStaysArmed() throws IniParsingException {
         for (boolean keepArmed : new boolean[]{true, false}) {

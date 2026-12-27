@@ -617,7 +617,7 @@ class VeKeepArmedTest {
         assertEquals(0, dyno.ecu.undoSteps, "no undo step");
         assertEquals(0, dyno.session.writes);
         assertEquals(0, dyno.session.writtenCells);
-        assertEquals("Live tuning: 0 cells changed in 0 writes.", dyno.writer.message());
+        assertEquals("Live tuning: 0 cells changed.", dyno.writer.message());
         assertTrue(dyno.session.holdsStart(dyno.ecu.working()), "the working tune is the one from Start");
         assertTrue(dyno.writer.holdsLastWrite(dyno.ecu.working()));
         assertEquals(1, dyno.history()[0][0][0].size(), "the RAM never held another value there");

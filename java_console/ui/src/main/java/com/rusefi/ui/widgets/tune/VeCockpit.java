@@ -20,6 +20,11 @@ final class VeCockpit extends JPanel {
     static final int NARROWEST = 280;
     /** The pane is wide from this width at 100 %: the cockpit is a column at the right, else a strip above the table. */
     static final int WIDE_FROM = 1100;
+    /**
+     * [tag:ve_sentence_lines] In a font wider than the console's on Windows, the narrowest pane at 100 % whose strip, or
+     * cards at full width, keep the lines every problem needs; in a narrower pane the table needs that height more.
+     */
+    static final int STRIP_WHOLE_FROM = 700;
     /** The spacing grid at 100 %. */
     static final int SMALL = 4;
     static final int GAP = 8;
@@ -49,11 +54,13 @@ final class VeCockpit extends JPanel {
     /** Room for five digits: some engines rev past 9 999 rpm. */
     final Tile rpm = new Tile("RPM", "88888");
     final Tile load = new Tile("Load", "888.8");
-    /** Done, changing and collecting cells of the table(s) shown. */
+    /** Done, changing and collecting cells of the table(s) shown, and those with no data yet. */
     final JLabel countsText = new JLabel();
     final VeMessageArea counts = new VeMessageArea(1, 3, countsText);
     /** Separates the counts; never left at the end or the start of a wrapped line. */
     static final String SEPARATOR = "\u00b7";
+    /** The largest count the line keeps room for: the cells of a 24 x 16 table. */
+    private static final int MOST_CELLS = 384;
     private boolean wide = true;
     /** See {@link #setArrangement}. */
     private boolean side;
@@ -61,6 +68,8 @@ final class VeCockpit extends JPanel {
     private Insets columnInsets = new Insets(0, 0, 0, 0);
     /** The width the table leaves for the column; see {@link #setRoom}. */
     private int room = Integer.MAX_VALUE;
+    /** The width the strip or the cards over the table have; see {@link #setStripRoom}. */
+    private int stripRoom;
 
     VeCockpit(VeStatusStrip cylinders) {
         super(null);
@@ -73,17 +82,20 @@ final class VeCockpit extends JPanel {
         add(counts);
         counts.setTextStyle(Font.PLAIN, 0.92f);
         counts.setSeparator(SEPARATOR);
+        // [tag:ve_fixed_status_height] The height comes from this text, never from the numbers shown.
+        counts.setKeepsHeight(true);
+        counts.setReserveText(countsText(new int[]{MOST_CELLS, MOST_CELLS, MOST_CELLS}, MOST_CELLS));
         counts.setFixedToolTip(VeLiveWindow.html(COUNTS_TIP));
         rpm.getAccessibleContext().setAccessibleName("RPM");
         load.getAccessibleContext().setAccessibleName("Load");
         getAccessibleContext().setAccessibleName("Live numbers");
         style();
-        showCounts(null);
+        showCounts(null, 0);
     }
 
     static final String COUNTS_TIP = "Cells of the table shown, both tables in the Both view: done (within the target), "
         + "changing (the next update or Apply changes them) and collecting (not enough steady data yet, or just "
-        + "changed and being measured again).";
+        + "changed and being measured again). No data yet: cells with no steady reading that riding can still fill.";
 
     @Override
     public void updateUI() {
@@ -174,8 +186,9 @@ final class VeCockpit extends JPanel {
             + counts.getPreferredSize().height;
     }
 
-    /** The strip's height when it holds the cards with two sentence lines, whatever they say now. */
+    /** The strip's height when it holds the cards with their sentence lines, whatever they say now. */
     int stripHeightWithCards() {
+        ((Arrangement) getLayout()).measureCards();
         return Math.max(((Arrangement) getLayout()).liveColumnHeight(), cylinders.stripHeight());
     }
 
@@ -190,6 +203,7 @@ final class VeCockpit extends JPanel {
      * ([tag:ve_cockpit_column_floor]).
      */
     int columnFloor(boolean withTarget) {
+        ((Arrangement) getLayout()).measureCards();
         Insets insets = columnInsets;
         int tiles = Math.max(rpm.getPreferredSize().height, load.getPreferredSize().height);
         return insets.top + tiles + px(GAP) + cylinders.getPreferredSize().height + px(GAP)
@@ -207,6 +221,11 @@ final class VeCockpit extends JPanel {
     /** The width the table leaves beside it for the column, gap taken; the column is {@link #NARROWEST} below that. */
     void setRoom(int room) {
         this.room = room;
+    }
+
+    /** [tag:ve_sentence_lines] The full width, that of the strip and of the cards over the table. */
+    void setStripRoom(int stripRoom) {
+        this.stripRoom = stripRoom;
     }
 
     /** The strip's height above the table. */
@@ -240,14 +259,27 @@ final class VeCockpit extends JPanel {
         return String.format(Locale.ROOT, kpa ? "%.1f" : "%.2f", shown);
     }
 
-    /** @param cells done, changing and collecting cells; null without tables */
-    void showCounts(@Nullable int[] cells) {
-        // A count keeps its number on its line; a line breaks only between two counts.
-        String text = cells == null ? "" : String.format(Locale.ROOT, "Done\u00a0%d %s Changing\u00a0%d %s "
-            + "Collecting\u00a0%d", cells[0], SEPARATOR, cells[1], SEPARATOR, cells[2]);
+    /**
+     * @param cells done, changing and collecting cells; null without tables
+     * @param noData [tag:ve_cell_need] cells with no data yet that riding can fill
+     */
+    void showCounts(@Nullable int[] cells, int noData) {
+        String text = cells == null ? "" : countsText(cells, noData);
         if (!text.equals(countsText.getText())) {
             countsText.setText(text);
         }
+    }
+
+    /** A count keeps its number on its line; a line breaks only between two counts. */
+    static String countsText(int[] cells, int noData) {
+        return String.format(Locale.ROOT, "Done\u00a0%d %s Changing\u00a0%d %s ", cells[0], SEPARATOR, cells[1],
+            SEPARATOR) + lastCounts(cells[2], noData);
+    }
+
+    /** The second line of the counts, the longer one, where they take two. */
+    private static String lastCounts(int collecting, int noData) {
+        return String.format(Locale.ROOT, "Collecting\u00a0%d %s No\u00a0data\u00a0yet\u00a0%d", collecting, SEPARATOR,
+            noData);
     }
 
     String countsForUnitTest() {
@@ -375,6 +407,7 @@ final class VeCockpit extends JPanel {
                     + target.getMinimumSize().height + insets.bottom);
             }
             if (wide) {
+                measureCards();
                 int tiles = Math.max(rpm.getPreferredSize().height, load.getPreferredSize().height);
                 int inner = columnWidth() - insets.left - insets.right;
                 int height = tiles + gap + cylinders.getPreferredSize().height + gap + targetHeight(inner) + gap
@@ -413,9 +446,14 @@ final class VeCockpit extends JPanel {
             return cylinders.isGeneral();
         }
 
+        /** The live numbers' column in the strip, wide enough for the counts below them in two lines. */
         private int liveWidth() {
-            return flat() ? rpm.getPreferredSize().width + px(GAP) + load.getPreferredSize().width
-                : Math.max(rpm.getPreferredSize().width, load.getPreferredSize().width);
+            if (flat()) {
+                return rpm.getPreferredSize().width + px(GAP) + load.getPreferredSize().width;
+            }
+            FontMetrics metrics = counts.getFontMetrics(counts.getFont());
+            return Math.max(metrics.stringWidth(lastCounts(MOST_CELLS, MOST_CELLS)),
+                Math.max(rpm.getPreferredSize().width, load.getPreferredSize().width));
         }
 
         /**
@@ -431,8 +469,28 @@ final class VeCockpit extends JPanel {
                 + 2 * metrics.getHeight();
         }
 
+        /** The target boxes' width in a strip of this width. */
+        private int stripTargetWidth(int width, int n) {
+            return (int) Math.min(n * px(VeCellTarget.WIDTH) + (n - 1) * px(VeCellTarget.GAP),
+                Math.max(n * px(VeCellTarget.MIN_WIDTH) * 0.75, width * STRIP_TARGET_SHARE));
+        }
+
+        /** [tag:ve_sentence_lines] Tells the cards how wide each arrangement makes them. */
+        void measureCards() {
+            int column = columnWidth() - columnInsets.left - columnInsets.right;
+            int width = stripRoom > 0 ? stripRoom : getWidth();
+            if (width < px(STRIP_WHOLE_FROM)) {
+                cylinders.setWidths(column, 0, 0);
+                return;
+            }
+            // As with two target boxes, so the lines stay when the second one shows or goes.
+            int targets = stripTargetWidth(width, Math.max(2, target.targets().size()));
+            cylinders.setWidths(column, width - liveWidth() - 2 * px(GAP) - targets, width);
+        }
+
         /** The strip's height: the cards, or the live numbers with the counts below when those are taller. */
         int stripHeight() {
+            measureCards();
             return Math.max(cylinders.getPreferredSize().height, liveColumnHeight());
         }
 
@@ -461,6 +519,7 @@ final class VeCockpit extends JPanel {
                 return;
             }
             if (wide) {
+                measureCards();
                 int tiles = Math.max(rpm.getPreferredSize().height, load.getPreferredSize().height);
                 int half = (width - gap) / 2;
                 rpm.setBounds(left, top, half, tiles);
@@ -495,8 +554,7 @@ final class VeCockpit extends JPanel {
             int live = liveWidth();
             int n = Math.max(1, target.targets().size());
             target.setStacked(false);
-            int targetWidth = (int) Math.min(target.getPreferredSize().width,
-                Math.max(n * px(VeCellTarget.MIN_WIDTH) * 0.75, width * STRIP_TARGET_SHARE));
+            int targetWidth = stripTargetWidth(width, n);
             target.setVisible(true);
             target.setBounds(left + width - targetWidth, top, targetWidth, height);
             int tile = rpm.getPreferredSize().height;
@@ -554,10 +612,16 @@ final class VeCockpit extends JPanel {
     /** A leaner write the ECU's trims never let go: they do not match the table's cells. */
     static final String TRIMS_MISMATCH = "Trims do not fit - fuel only added";
     static final String LOCKED = "Locked";
-    /** A cell live tuning adds fuel to at its next write. */
-    static final String CHANGING_NEXT = "Changing next";
-    /** A cell live tuning takes fuel out of once the point holds still or the engine moved on. */
-    static final String CHANGING_LATER = "Changing later";
+    /** A cell live tuning changes at its next write: it adds fuel, or its change rounds to nothing yet. */
+    static final String MORE_NEXT = "More fuel next";
+    static final String LESS_NEXT = "Less fuel next";
+    /** A cell live tuning takes fuel out of, while its data still comes in. */
+    static final String LESS_SOON = "Less fuel soon";
+    /**
+     * ... with all of its data there: the removal goes out once the point holds still, or once the engine is away from
+     * the cell and every cell next to it. No "move on": running in the next cell keeps it waiting.
+     */
+    static final String LESS_DUE = "Less fuel due";
     /** A cell Apply changes. */
     static final String CHANGING_WITH_APPLY = "Changing with Apply";
     /** [tag:ve_after_stop] After Stop: a cell the next Start changes. */
@@ -566,7 +630,7 @@ final class VeCockpit extends JPanel {
     static final String NO_FUEL_OUT_STATUS = "No fuel taken out - move on";
 
     /**
-     * The words of {@link VeTableCells#sentence}, shortened: "Done - move on", "Collecting", "Changing next",
+     * The words of {@link VeTableCells#sentence}, shortened: "Done - move on", "Collecting", "More fuel next",
      * "Limit reached - move on", "Held", "Trim -8 % holds it - move on", "Held by correction - move on",
      * "Trims not read - fuel only added", "No fuel taken out - move on", "Locked", "No data yet". The table's tooltip keeps the
      * sentence.
@@ -587,7 +651,7 @@ final class VeCockpit extends JPanel {
                 return new CellStatus(COLLECTING, VeStatus.Level.WAITING);
             case SESSION_LIMIT:
                 // [tag:ve_session_limit_step]
-                return lastStep(cell) ? changing(source, table, cell, session)
+                return lastStep(cell) ? changing(source, table, row, col, cell, session)
                     : new CellStatus(SESSION_LIMIT_STATUS, VeStatus.Level.ACTION);
             case LIMITED:
                 if (cell.trimHold == VeCellProposal.TrimHold.HELD) {
@@ -597,9 +661,9 @@ final class VeCockpit extends JPanel {
                 if (!(Math.abs(cell.offeredPercent) >= 0.05)) {
                     return new CellStatus(LIMIT, VeStatus.Level.ACTION);
                 }
-                return changing(source, table, cell, session);
+                return changing(source, table, row, col, cell, session);
             case UPDATED:
-                return changing(source, table, cell, session);
+                return changing(source, table, row, col, cell, session);
             case REVERSION_HELD:
                 return new CellStatus(HELD, VeStatus.Level.IDLE);
             case LOCKED:
@@ -620,25 +684,36 @@ final class VeCockpit extends JPanel {
 
     /**
      * In a live session fuel is added at the next write; fuel comes out later: once the point itself holds still,
-     * which a wandering idle may not give, or once the engine has moved on from the cell. The words say "later" and
-     * leave the tuner free to move on instead of trying to hold a wandering idle still. No number: the box's line says
-     * the change the cell wants ({@link #detail}), the tooltip what the next update or Apply writes.
+     * which a wandering idle may not give, or once the engine is away from the cell and the cells next to it. The words
+     * say which way the fuel goes, "soon" while the data comes in and "due" once it is there. No number: the box's line
+     * says the change the cell wants ({@link #detail}), the tooltip what the next update or Apply writes.
      */
-    private static CellStatus changing(VeTableCells.Source source, int table, VeCellProposal cell, boolean session) {
+    private static CellStatus changing(VeTableCells.Source source, int table, int row, int col, VeCellProposal cell,
+                                       boolean session) {
         if (VeTableCells.removalRefused(source, table, cell)) {
             // [tag:ve_fill_mark] The session refuses the removal: nothing changes here.
             return new CellStatus(NO_FUEL_OUT_STATUS, VeStatus.Level.ACTION);
         }
         // [tag:ve_after_stop] After Stop nothing is sent: what Start would do is named as that.
         return new CellStatus(!session ? CHANGING_WITH_APPLY : !source.live() ? CHANGING_WITH_START
-            : cell.offeredPercent < 0 ? CHANGING_LATER : CHANGING_NEXT, VeStatus.Level.WAITING);
+            : direction(cell, source.dueShare(table, row, col)), VeStatus.Level.WAITING);
+    }
+
+    /** @param dueShare {@link VeTableCells.Source#dueShare} */
+    private static String direction(VeCellProposal cell, double dueShare) {
+        if (cell.offeredPercent < 0) {
+            return dueShare >= 1 ? LESS_DUE : LESS_SOON;
+        }
+        // A step that rounds to nothing on the table's grid yet: the direction the data asks for.
+        return cell.newVe == cell.oldVe && cell.wantedPercent < 0 ? LESS_NEXT : MORE_NEXT;
     }
 
     /**
      * The cell box's line under the cell ([tag:ve_fill_mark]): for a cell toward which a change builds what it wants
      * and how much of its data is there, "Wants -1.2 % · data 60 %", or "Collecting · data 60 %" with too little data
      * to say; where no change builds why not ({@link #INSIDE_BAND}, {@link #CHECKING}, {@link #NO_FUEL_OUT}); for a
-     * just changed cell whose readings since read outside its band what they measure ({@link #MEASURED}). In the
+     * just changed cell whose readings since read outside its band what they measure ({@link #MEASURED}); for a done
+     * cell the average it is judged by and its band, "Average 4.4 % rich · band ± 5 %" ({@link #average}). In the
      * AFR error view the error's AFR difference at the cell's target follows in brackets, "(+0.29 AFR)": the per cent
      * is the value in the box. With nothing else to say, a touched cell's sentence ({@link VeTableCells#changedText}).
      * Parts are joined by {@link #PARTS}; empty when there is nothing to say. Display only.
@@ -656,12 +731,14 @@ final class VeCockpit extends JPanel {
             // [tag:ve_lug_filter] The cell gets no reading at this setting: the line names the setting.
             return lug;
         }
-        String progress = progress(source, table, row, col, cell);
+        double error = VeTableCells.error(tune, row, col, cell);
+        String progress = cell.status == VeCellProposal.Status.WITHIN_DEADBAND
+            ? average(error, tune.doneWithin(row, error / 100, source.limits()))
+            : progress(source, table, row, col, cell);
         if (!progress.isEmpty()) {
             parts.add(progress);
         }
-        double error = VeTableCells.error(tune, row, col, cell);
-        if (view == VeTableCells.View.ERROR && !Double.isNaN(error)) {
+        if ((view == VeTableCells.View.ERROR || view == VeTableCells.View.TODO) && !Double.isNaN(error)) {
             double target = tune.targetAt(row, col);
             // [tag:ve_range_edge] "<" or ">" where the number rests on an edge of what a reading measures.
             String afr = VeTableCells.afrText(error, target > 0 ? target : tune.desired,
@@ -695,6 +772,28 @@ final class VeCockpit extends JPanel {
     static final String MEASURED_FORMAT = MEASURED + "%+.1f %%";
     /** After {@link #MEASURED_FORMAT}: the next change waits for more data. */
     static final String MORE_DATA_FIRST = "more data first";
+
+    /** Before the average a done cell is judged by; a narrow box leaves it out first. */
+    static final String AVERAGE = "Average ";
+    /** After {@link #AVERAGE}: an error that would read 0.0 %. */
+    static final String ON_TARGET = "on target";
+    /** The leave-alone band the cell is judged by, after the average. */
+    static final String BAND = "band ± ";
+
+    /**
+     * What "Done - move on" judges, which the live reading beside it need not show: the cell's own error and the band
+     * that holds for it, "Average 4.4 % rich · band ± 5 %".
+     * @param error {@link VeTableCells#error(VeAutotune, int, int, VeCellProposal)}, + for lean
+     * @param within the band as a fraction
+     */
+    private static String average(double error, double within) {
+        if (Double.isNaN(error)) {
+            return "";
+        }
+        return AVERAGE + (Math.abs(error) < 0.05 ? ON_TARGET
+            : String.format(Locale.ROOT, "%.1f %% %s", Math.abs(error), error < 0 ? "rich" : "lean"))
+            + PARTS + BAND + VeLimits.number(within * 100) + " %";
+    }
 
     /** The build-up part of the cell box's line ({@link VeTableCells#buildUp}), else empty. */
     private static String progress(VeTableCells.Source source, int table, int row, int col, VeCellProposal cell) {
@@ -765,13 +864,14 @@ final class VeCockpit extends JPanel {
         }
         int row = aim.row();
         int col = aim.column();
-        String value = grid.cellText(row, col);
+        String value = grid.boxText(row, col);
         CellStatus status = cellStatus(source, grid.index, row, col);
         // A blank AFR error has too little data to say: never "0", which would read as on target. A cell with no
         // change is blank in the Change % view, in the table and here alike.
-        String shown = !value.isEmpty() ? value : grid.view() == VeTableCells.View.ERROR ? "-"
+        String shown = !value.isEmpty() ? value
+            : grid.view() == VeTableCells.View.ERROR || grid.view() == VeTableCells.View.TODO ? "-"
             : grid.view() == VeTableCells.View.CHANGE ? "" : "0";
-        return new VeCellTarget.Target(name, aim, shown, grid.cellColour(row, col), status.text,
+        return new VeCellTarget.Target(name, aim, shown, grid.boxColour(row, col), status.text,
             status.level, detail(source, grid.index, row, col, grid.view())).withDrawn(grid.steadyDrawn());
     }
 
@@ -783,13 +883,53 @@ final class VeCockpit extends JPanel {
     /** @param notRunning [tag:ve_engine_stopped] see {@link #targetOf(VeCellGrid, VeTableCells.Source, String, VeCellAim)} */
     static List<VeCellTarget.Target> targets(List<VeCellGrid> shown, @Nullable VeTableCells cells,
                                              @Nullable VeCellAim notRunning) {
+        return targets(shown, cells, notRunning, "");
+    }
+
+    /** @param burnNow [tag:ve_burn] what the first box's band asks for while the engine is stopped; empty for nothing */
+    static List<VeCellTarget.Target> targets(List<VeCellGrid> shown, @Nullable VeTableCells cells,
+                                             @Nullable VeCellAim notRunning, String burnNow) {
+        return targets(shown, shown, cells, notRunning, burnNow, null);
+    }
+
+    /**
+     * @param all       every VE table of the tune, shown or not
+     * @param cylinders [tag:ve_both_done] what the pane knows of the cylinders, so that a done cell's band speaks for
+     *                  both; null for each cell's own words
+     */
+    static List<VeCellTarget.Target> targets(List<VeCellGrid> shown, List<VeCellGrid> all, @Nullable VeTableCells cells,
+                                             @Nullable VeCellAim notRunning, String burnNow,
+                                             @Nullable VeBothCells.Cylinders cylinders) {
         List<VeCellTarget.Target> targets = new java.util.ArrayList<>();
         if (cells == null) {
             return targets;
         }
         for (VeCellGrid grid : shown) {
-            targets.add(targetOf(grid, cells.source(), cells.tables.length > 1 ? grid.name : "", notRunning));
+            if (notRunning != null && targets.isEmpty() && !burnNow.isEmpty()) {
+                targets.add(new VeCellTarget.Target(cells.tables.length > 1 ? grid.name : "", notRunning, "", null,
+                    burnNow, VeStatus.Level.ACTION));
+                continue;
+            }
+            targets.add(forBoth(targetOf(grid, cells.source(), cells.tables.length > 1 ? grid.name : "", notRunning),
+                grid, shown, all, cells.source(), cylinders));
         }
         return targets;
+    }
+
+    /** [tag:ve_both_done] A done cell's band for both cylinders; any other target, and on an exception, as given. */
+    private static VeCellTarget.Target forBoth(VeCellTarget.Target own, VeCellGrid grid, List<VeCellGrid> shown,
+                                               List<VeCellGrid> all, VeTableCells.Source source,
+                                               @Nullable VeBothCells.Cylinders cylinders) {
+        if (cylinders == null || all.size() != 2 || !own.aim.hasPoint() || !DONE.equals(own.status)) {
+            return own;
+        }
+        try {
+            VeCellGrid other = all.get(0) == grid ? all.get(1) : all.get(0);
+            return own.forBoth(VeBothCells.words(source, grid.name, grid.index, own.aim.row(), other.name, other.index,
+                other.steadyAim(), shown.contains(other), cylinders), other.name);
+        } catch (RuntimeException e) {
+            // Display only: the cell's own words stay.
+            return own;
+        }
     }
 }

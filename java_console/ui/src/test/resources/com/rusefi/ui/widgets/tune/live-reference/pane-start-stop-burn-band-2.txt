@@ -1,0 +1,227 @@
+limits step_percent 50.0000/4049000000000000 step_leaner_high_load_percent 50.0000/4049000000000000 session_percent 50.0000/4049000000000000 session_leaner_high_load_percent 50.0000/4049000000000000 step_richer_high_load_percent 50.0000/4049000000000000 session_richer_high_load_percent 50.0000/4049000000000000 high load kPa 75.0000/4052c00000000000 leave alone within 2.0000/4000000000000000 lugging true 1300.0000/4094500000000000 55.0000/404b800000000000
+t 0.1200/3fbeb851eb851eb8 tab "" "" counts [[0, 0, 0], [0, 0, 0]]
+press Start t 2.0400/400051eb851eb854
+state t 2.1600/400147ae147ae14a RUNNING "Live tuning: 0 cells changed."
+t 2.1600/400147ae147ae14a tab "Live tuning: 0 cells changed." "" counts [[0, 0, 0], [0, 0, 0]]
+status t 2.6400/40051eb851eb8522 Rear c1 r1 NO_DATA -> LOW_DATA
+status t 2.6400/40051eb851eb8522 Front c1 r1 NO_DATA -> LOW_DATA
+t 2.6400/40051eb851eb8522 tab "Live tuning: 0 cells changed." "" counts [[0, 0, 1], [0, 0, 1]]
+status t 2.7600/4006147ae147ae18 Rear c1 r1 LOW_DATA -> UPDATED
+status t 2.7600/4006147ae147ae18 Front c1 r1 LOW_DATA -> UPDATED
+t 2.7600/4006147ae147ae18 tab "Live tuning: 0 cells changed." "" counts [[0, 1, 0], [0, 1, 0]]
+edit 1 t 3.6000/400cccccccccccd2 Rear c1 r1 50.0000/4049000000000000 -> 55.0000/404b800000000000
+edit 1 t 3.6000/400cccccccccccd2 Front c1 r1 60.0000/404e000000000000 -> 55.2000/404b99999999999a
+edits 1 taken true undo steps 1
+sent t 3.6000/400cccccccccccd2 [Rear c1 r1 55.0000/404b800000000000 factor 1.0992/3ff1962271a25d52] [Front c1 r1 55.2000/404b99999999999a factor 0.9203/3fed72c16490976a]
+state t 3.6000/400cccccccccccd2 UPLOADING "Live tuning: 0 cells changed."
+taken t 3.9600/400fae147ae147b4 write 1, written cells 2
+state t 3.9600/400fae147ae147b4 RUNNING "Live tuning: 2 cells changed."
+status t 3.9600/400fae147ae147b4 Rear c1 r1 UPDATED -> LOW_DATA
+status t 3.9600/400fae147ae147b4 Front c1 r1 UPDATED -> LOW_DATA
+t 3.9600/400fae147ae147b4 tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[0, 0, 1], [0, 0, 1]]
+status t 4.6800/4012b851eb851ebc Rear c1 r1 LOW_DATA -> WITHIN_DEADBAND
+status t 4.6800/4012b851eb851ebc Front c1 r1 LOW_DATA -> WITHIN_DEADBAND
+t 4.6800/4012b851eb851ebc tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 0, 0], [1, 0, 0]]
+hash t 5.0400/401428f5c28f5c2d 433163be97b65872
+status t 8.0400/4020147ae147ae17 Rear c3 r1 NO_DATA -> LOW_DATA
+status t 8.0400/4020147ae147ae17 Front c3 r1 NO_DATA -> LOW_DATA
+t 8.0400/4020147ae147ae17 tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 0, 1], [1, 0, 1]]
+status t 8.1600/402051eb851eb853 Rear c3 r1 LOW_DATA -> UPDATED
+status t 8.1600/402051eb851eb853 Front c3 r1 LOW_DATA -> UPDATED
+t 8.1600/402051eb851eb853 tab "Live tuning: 2 cells changed." "2 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 1, 0], [1, 1, 0]]
+edit 2 t 8.6400/402147ae147ae143 Rear c3 r1 54.0000/404b000000000000 -> 59.3000/404da66666666667
+edit 2 t 8.6400/402147ae147ae143 Front c3 r1 64.0000/4050000000000000 -> 59.0000/404d800000000000
+edits 2 taken true undo steps 1
+sent t 8.6400/402147ae147ae143 [Rear c3 r1 59.3000/404da66666666667 factor 1.0990/3ff195603b81274d] [Front c3 r1 59.0000/404d800000000000 factor 0.9211/3fed79e8430e79d3]
+state t 8.6400/402147ae147ae143 UPLOADING "Live tuning: 2 cells changed."
+taken t 9.0000/4021fffffffffff7 write 2, written cells 4
+state t 9.0000/4021fffffffffff7 RUNNING "Live tuning: 4 cells changed."
+status t 9.0000/4021fffffffffff7 Rear c3 r1 UPDATED -> LOW_DATA
+status t 9.0000/4021fffffffffff7 Front c3 r1 UPDATED -> LOW_DATA
+t 9.0000/4021fffffffffff7 tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[1, 0, 1], [1, 0, 1]]
+status t 9.7200/402370a3d70a3d5f Rear c3 r1 LOW_DATA -> WITHIN_DEADBAND
+status t 9.7200/402370a3d70a3d5f Front c3 r1 LOW_DATA -> WITHIN_DEADBAND
+t 9.7200/402370a3d70a3d5f tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 0], [2, 0, 0]]
+hash t 10.0800/402428f5c28f5c13 7adb03b28c9baeb9
+status t 13.2000/402a66666666662b Rear c2 r1 NO_DATA -> LOW_DATA
+status t 13.2000/402a66666666662b Rear c2 r2 NO_DATA -> LOW_DATA
+status t 13.2000/402a66666666662b Rear c3 r2 NO_DATA -> LOW_DATA
+status t 13.2000/402a66666666662b Front c2 r1 NO_DATA -> LOW_DATA
+status t 13.2000/402a66666666662b Front c2 r2 NO_DATA -> LOW_DATA
+status t 13.2000/402a66666666662b Front c3 r2 NO_DATA -> LOW_DATA
+t 13.2000/402a66666666662b tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 3], [2, 0, 3]]
+status t 13.6800/402b5c28f5c28f1b Rear c2 r1 LOW_DATA -> UPDATED
+status t 13.6800/402b5c28f5c28f1b Front c2 r1 LOW_DATA -> UPDATED
+t 13.6800/402b5c28f5c28f1b tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 1, 2], [2, 1, 2]]
+status t 13.9200/402bd70a3d70a393 Rear c2 r2 LOW_DATA -> UPDATED
+status t 13.9200/402bd70a3d70a393 Front c2 r2 LOW_DATA -> UPDATED
+t 13.9200/402bd70a3d70a393 tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 2, 1], [2, 2, 1]]
+edit 3 t 14.2800/402c8f5c28f5c247 Rear c2 r1 52.0000/404a000000000000 -> 55.9000/404bf33333333334
+edit 3 t 14.2800/402c8f5c28f5c247 Front c2 r1 62.0000/404f000000000000 -> 58.1000/404d0ccccccccccd
+edits 3 taken true undo steps 1
+sent t 14.2800/402c8f5c28f5c247 [Rear c2 r1 55.9000/404bf33333333334 factor 1.0753/3ff1349a0acae34a] [Front c2 r1 58.1000/404d0ccccccccccd factor 0.9378/3fee02cbe6c30683]
+state t 14.2800/402c8f5c28f5c247 UPLOADING "Live tuning: 4 cells changed."
+status t 14.4000/402ccccccccccc83 Rear c3 r2 LOW_DATA -> UPDATED
+status t 14.4000/402ccccccccccc83 Front c3 r2 LOW_DATA -> UPDATED
+t 14.4000/402ccccccccccc83 tab "Live tuning: 4 cells changed." "4 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 3, 0], [2, 3, 0]]
+taken t 14.6400/402d47ae147ae0fb write 3, written cells 6
+state t 14.6400/402d47ae147ae0fb RUNNING "Live tuning: 6 cells changed."
+t 14.6400/402d47ae147ae0fb tab "Live tuning: 6 cells changed." "6 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 3, 0], [2, 3, 0]]
+hash t 15.1200/402e3d70a3d709eb 65293a941de24e2b
+edit 4 t 15.3600/402eb851eb851e63 Rear c2 r2 60.0000/404e000000000000 -> 63.0000/404f800000000000
+edit 4 t 15.3600/402eb851eb851e63 Front c2 r2 70.0000/4051800000000000 -> 67.1000/4050c66666666667
+edits 4 taken true undo steps 1
+sent t 15.3600/402eb851eb851e63 [Rear c2 r2 63.0000/404f800000000000 factor 1.0503/3ff0cdebe9eca078] [Front c2 r2 67.1000/4050c66666666667 factor 0.9580/3feea81e220ecb0d]
+state t 15.3600/402eb851eb851e63 UPLOADING "Live tuning: 6 cells changed."
+taken t 15.7200/402f70a3d70a3d17 write 4, written cells 8
+state t 15.7200/402f70a3d70a3d17 RUNNING "Live tuning: 8 cells changed."
+t 15.7200/402f70a3d70a3d17 tab "Live tuning: 8 cells changed." "8 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 3, 0], [2, 3, 0]]
+edit 5 t 16.4400/403070a3d70a3d40 Rear c2 r1 55.9000/404bf33333333334 -> 58.0000/404d000000000000
+edit 5 t 16.4400/403070a3d70a3d40 Front c2 r1 58.1000/404d0ccccccccccd -> 56.3000/404c266666666667
+edits 5 taken true undo steps 1
+sent t 16.4400/403070a3d70a3d40 [Rear c2 r1 58.0000/404d000000000000 factor 1.0371/3ff097d497960c4b] [Front c2 r1 56.3000/404c266666666667 factor 0.9685/3feefe05d4280ef9]
+state t 16.4400/403070a3d70a3d40 UPLOADING "Live tuning: 8 cells changed."
+taken t 16.8000/4030cccccccccc9a write 5, written cells 10
+state t 16.8000/4030cccccccccc9a RUNNING "Live tuning: 8 cells changed."
+edit 6 t 18.0000/4031ffffffffffc6 Rear c2 r1 58.0000/404d000000000000 -> 58.6000/404d4ccccccccccd
+edit 6 t 18.0000/4031ffffffffffc6 Rear c2 r2 63.0000/404f800000000000 -> 63.7000/404fd9999999999a
+edit 6 t 18.0000/4031ffffffffffc6 Rear c3 r2 62.0000/404f000000000000 -> 62.7000/404f59999999999a
+edit 6 t 18.0000/4031ffffffffffc6 Front c2 r1 56.3000/404c266666666667 -> 55.8000/404be66666666667
+edit 6 t 18.0000/4031ffffffffffc6 Front c2 r2 67.1000/4050c66666666667 -> 66.4000/405099999999999a
+edit 6 t 18.0000/4031ffffffffffc6 Front c3 r2 72.0000/4052000000000000 -> 71.3000/4051d33333333333
+edits 6 taken true undo steps 1
+sent t 18.0000/4031ffffffffffc6 [Rear c2 r1 58.6000/404d4ccccccccccd factor 1.0240/3ff0624f19d38db9] [Rear c2 r2 63.7000/404fd9999999999a factor 1.0239/3ff061ebfcdb386d] [Rear c3 r2 62.7000/404f59999999999a factor 1.0241/3ff06292e43f5e70] [Front c2 r1 55.8000/404be66666666667 factor 0.9787/3fef51ba96c8ec56] [Front c2 r2 66.4000/405099999999999a factor 0.9786/3fef50e160ee269a] [Front c3 r2 71.3000/4051d33333333333 factor 0.9788/3fef51ff6a3b5d3f]
+state t 18.0000/4031ffffffffffc6 UPLOADING "Live tuning: 8 cells changed."
+status t 18.1200/40321eb851eb84e4 Rear c2 r3 NO_DATA -> LOW_DATA
+status t 18.1200/40321eb851eb84e4 Front c2 r3 NO_DATA -> LOW_DATA
+t 18.1200/40321eb851eb84e4 tab "Live tuning: 8 cells changed." "8 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 3, 1], [2, 3, 1]]
+status t 18.2400/40323d70a3d70a02 Rear c2 r3 LOW_DATA -> UPDATED
+status t 18.2400/40323d70a3d70a02 Front c2 r3 LOW_DATA -> UPDATED
+t 18.2400/40323d70a3d70a02 tab "Live tuning: 8 cells changed." "8 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 4, 0], [2, 4, 0]]
+taken t 18.3600/40325c28f5c28f20 write 6, written cells 16
+state t 18.3600/40325c28f5c28f20 RUNNING "Live tuning: 10 cells changed."
+status t 18.3600/40325c28f5c28f20 Rear c2 r1 UPDATED -> LOW_DATA
+status t 18.3600/40325c28f5c28f20 Rear c2 r2 UPDATED -> LOW_DATA
+status t 18.3600/40325c28f5c28f20 Rear c3 r2 UPDATED -> LOW_DATA
+status t 18.3600/40325c28f5c28f20 Front c2 r1 UPDATED -> LOW_DATA
+status t 18.3600/40325c28f5c28f20 Front c2 r2 UPDATED -> LOW_DATA
+status t 18.3600/40325c28f5c28f20 Front c3 r2 UPDATED -> LOW_DATA
+t 18.3600/40325c28f5c28f20 tab "Live tuning: 10 cells changed." "10 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 1, 3], [2, 1, 3]]
+edit 7 t 18.9600/4032f5c28f5c28b6 Rear c2 r3 68.0000/4051000000000000 -> 74.7000/4052accccccccccd
+edits 7 taken true undo steps 1
+sent t 18.9600/4032f5c28f5c28b6 [Rear c2 r3 74.7000/4052accccccccccd factor 1.0981/3ff1920589522474]
+state t 18.9600/4032f5c28f5c28b6 UPLOADING "Live tuning: 10 cells changed."
+edit 8 t 19.3200/403351eb851eb810 Front c2 r3 78.0000/4053800000000000 -> 71.8000/4051f33333333333
+edits 8 taken true undo steps 1
+sent t 19.3200/403351eb851eb810 [Front c2 r3 71.8000/4051f33333333333 factor 0.9212/3fed7a12f0d90f1e]
+taken t 19.3200/403351eb851eb810 write 7, written cells 17
+state t 19.3200/403351eb851eb810 UPLOADING "Live tuning: 11 cells changed."
+status t 19.3200/403351eb851eb810 Rear c2 r3 UPDATED -> LOW_DATA
+t 19.3200/403351eb851eb810 tab "Live tuning: 11 cells changed." "11 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 4], [2, 1, 3]]
+taken t 19.6800/4033ae147ae1476a write 8, written cells 18
+state t 19.6800/4033ae147ae1476a RUNNING "Live tuning: 12 cells changed."
+status t 19.6800/4033ae147ae1476a Front c2 r3 UPDATED -> LOW_DATA
+t 19.6800/4033ae147ae1476a tab "Live tuning: 12 cells changed." "12 cells not burned yet. Stop or Burn to ECU keeps them." counts [[2, 0, 4], [2, 0, 4]]
+status t 20.0400/40340a3d70a3d6c4 Rear c2 r3 LOW_DATA -> WITHIN_DEADBAND
+hash t 20.0400/40340a3d70a3d6c4 d85fd1e504e26123
+t 20.0400/40340a3d70a3d6c4 tab "Live tuning: 12 cells changed." "12 cells not burned yet. Stop or Burn to ECU keeps them." counts [[3, 0, 3], [2, 0, 4]]
+status t 20.4000/403466666666661e Front c2 r3 LOW_DATA -> WITHIN_DEADBAND
+t 20.4000/403466666666661e tab "Live tuning: 12 cells changed." "12 cells not burned yet. Stop or Burn to ECU keeps them." counts [[3, 0, 3], [3, 0, 3]]
+press Stop t 22.2000/40363333333332e0
+burn 1 t 22.2000/40363333333332e0 tune [-24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -112, 1, -92, 1, -72, 1, -52, 1, -32, 1, -32, 1, 38, 2, 74, 2, 81, 2, 48, 2, 48, 2, 68, 2, 125, 2, 115, 2, -128, 2, -128, 2, -108, 2, -21, 2, -68, 2, -48, 2, -12, 1, 8, 2, 28, 2, 48, 2, 68, 2, 68, 2, 40, 2, 46, 2, 78, 2, -108, 2, -108, 2, -88, 2, -104, 2, -55, 2, -28, 2, -28, 2, -8, 2, -50, 2, 32, 3, 52, 3, -24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, 14, 0, 0, 0, 0, 0, 1, 0]
+state t 22.3200/403651eb851eb7fe STOPPED "Stopped. This session: Rear: 6 cells changed, largest +12.7 %; Front: 6 cells changed, largest -10.0 %."
+t 22.3200/403651eb851eb7fe tab "Stopped. This session: Rear: 6 cells changed, largest +12.7 %; Front: 6 cells changed, largest -10.0 %." "12 cells not burned yet. Press Burn to ECU to keep them." counts [[3, 0, 3], [3, 0, 3]]
+burn lands t 23.2800/403747ae147ae0ee
+t 23.4000/403766666666660c tab "Stopped. This session: Rear: 6 cells changed, largest +12.7 %; Front: 6 cells changed, largest -10.0 %." "Burned" counts [[3, 0, 3], [3, 0, 3]]
+hash t 25.0800/4039147ae147adb0 8a64c7c7b48f4354
+end t 25.3200/403951eb851eb7ec
+end edits 8 undo steps 1 burns 1 keep-armed 0
+end writer STOPPED in flight false active false "Stopped. This session: Rear: 6 cells changed, largest +12.7 %; Front: 6 cells changed, largest -10.0 %."
+end paces sent at 19.3200/403351eb851eb810 added at 18.0000/4031ffffffffffc6 -inf ticked at 25.3200/403951eb851eb7ec tables apart false waiting none
+end session writes 8 written cells 18 changed cells 12 = 6 + 6 any hand edited false
+end summary Rear: 6 cells changed, largest +12.7 %
+end summary Front: 6 cells changed, largest -10.0 %
+end table Rear updates 389 flagged learned s 0 removal stop null rejected s TRANSIENT 1.7200/3ffb851eb851eb18 ECU_VE_MISMATCH 0.1600/3fc47ae147ae1420 VE_CHANGED 3.1200/4008f5c28f5c2878
+end cell Rear c0 r0 ve 40.0000/4044000000000000 NO_DATA
+end cell Rear c1 r0 ve 42.0000/4045000000000000 NO_DATA
+end cell Rear c2 r0 ve 44.0000/4046000000000000 NO_DATA
+end cell Rear c3 r0 ve 46.0000/4047000000000000 NO_DATA
+end cell Rear c4 r0 ve 48.0000/4048000000000000 NO_DATA
+end cell Rear c0 r1 ve 48.0000/4048000000000000 NO_DATA
+end cell Rear c1 r1 ve 55.0000/404b800000000000 WITHIN_DEADBAND changed data cleared change 0.1000/3fb99999999999a0 new 55.0000/404b800000000000 wanted 0.0419/3fa5797058871e80 need 0.0419/3fa5797058871e80 since change 2.9600/4007ae147ae147b4 last 6.9200/401bae147ae147b4 fuel ratio 1.1000/3ff199999999999a due share 3.6600/400d47ae147ae148 | data hits 109 weight 91.5000/4056e00000000000 own 91.5000/4056e00000000000 all 91.5000/4056e00000000000 factor 1.0004/3ff001b7cb8c33c5 spread 0.0038/3f6f276816644ae7 s 3.6600/400d47ae147ae14f real s 4.3600/401170a3d70a3d75 | fresh hits 74 weight 74.0000/4052800000000000 own 74.0000/4052800000000000 all 74.0000/4052800000000000 factor 1.0006/3ff002a1e30b5f9c spread 0.0038/3f6f6b325a797926 s 2.9600/4007ae147ae147b4 real s 2.9600/4007ae147ae147b4 | lean same last 6.9200/401bae147ae147b4
+end cell Rear c2 r1 ve 58.6000/404d4ccccccccccd LOW_DATA changed measured again data cleared checking change 0.1269/3fc03f03f03f03f0 new 58.6000/404d4ccccccccccd wanted 0.3516/3fd68095c4e29a1c need 1.5627/3ff900a668fbc840 fuel ratio 1.0082/3ff021c65301bc85 due share 0.2250/3fcccccccccccc23 | data hits 76 weight 5.6250/40167fffffffff7b own 5.6250/40167fffffffff7b all 5.6250/40167fffffffff7b factor 1.0156/3ff04001aa028490 spread 0.0028/3f67451506513f7f s 0.2250/3fcccccccccccc2d real s 3.0400/400851eb851eb7c4 | fresh hits 0 | lean same
+end cell Rear c3 r1 ve 59.3000/404da66666666667 WITHIN_DEADBAND changed data cleared change 0.0981/3fb9203cae759210 new 59.3000/404da66666666667 wanted 0.4362/3fdbeab1dd37ba50 need 0.4362/3fdbeab1dd37ba50 since change 6.0000/4017ffffffffff72 last 17.0000/4030ffffffffffcc fuel ratio 1.0981/3ff19203cae75921 due share 4.2096/4010d6a161e4f708 | data hits 100 weight 105.2400/405a4f5c28f5c1fc own 87.0000/4055bfffffffff7c all 105.2400/405a4f5c28f5c1f0 factor 1.0044/3ff011dde279196d spread 0.0062/3f79655b8ada69d1 s 4.2096/4010d6a161e4f708 real s 7.0400/401c28f5c28f5b8e | fresh hits 74 weight 92.2400/40570f5c28f5c206 own 74.0000/40527fffffffff8c all 92.2400/40570f5c28f5c200 factor 1.0048/3ff013b4782756bb spread 0.0064/3f7a177153d38b3e s 3.6896/400d844d013a91f4 real s 6.0000/4017ffffffffff72 | lean same last 17.0000/4030ffffffffffcc
+end cell Rear c4 r1 ve 56.0000/404c000000000000 NO_DATA
+end cell Rear c0 r2 ve 56.0000/404c000000000000 NO_DATA
+end cell Rear c1 r2 ve 58.0000/404d000000000000 NO_DATA
+end cell Rear c2 r2 ve 63.7000/404fd9999999999a LOW_DATA changed measured again data cleared checking change 0.0617/3faf92c5f92c5fa0 new 63.7000/404fd9999999999a wanted 0.3653/3fd7619af8bad983 need 1.5533/3ff8da4026db81e4 fuel ratio 1.0082/3ff021c65301bc85 due share 0.2352/3fce1b089a027474 | data hits 0 weight 5.8800/4017851eb851eafb all 5.8800/4017851eb851eafb factor 1.0155/3ff03f9f5c8c6f61 spread 0.0028/3f675803eff1e6a5 s 0.2352/3fce1b089a02746d real s 3.0400/400851eb851eb7c4 | fresh hits 0 | lean same
+end cell Rear c3 r2 ve 62.7000/404f59999999999a LOW_DATA changed measured again data cleared checking change 0.0113/3f871f6171f61700 new 62.7000/404f59999999999a wanted 0.3816/3fd86c1a2675e1ff need 1.5691/3ff91aea0a0feb00 fuel ratio 1.0082/3ff021c65301bc85 due share 0.2432/3fcf212d77318f0e | data hits 0 weight 6.0800/401851eb851eb7c3 all 6.0800/401851eb851eb7c3 factor 1.0157/3ff04044e68028c0 spread 0.0030/3f689bacbf397d7e s 0.2432/3fcf212d77318f0c real s 3.0400/400851eb851eb7c4 | fresh hits 0 | lean same
+end cell Rear c4 r2 ve 64.0000/4050000000000000 NO_DATA
+end cell Rear c0 r3 ve 64.0000/4050000000000000 NO_DATA high load
+end cell Rear c1 r3 ve 66.0000/4050800000000000 NO_DATA high load
+end cell Rear c2 r3 ve 74.7000/4052accccccccccd WITHIN_DEADBAND changed data cleared high load change 0.0985/3fb9393939393940 new 74.7000/4052accccccccccd wanted 0.1761/3fc68ab5e12e81e0 need 0.1761/3fc68ab5e12e81e0 since change 2.8800/40070a3d70a3d680 last 22.2000/40363333333332e0 fuel ratio 1.0985/3ff1939393939394 due share 3.3200/400a8f5c28f5c1f1 | data hits 94 weight 83.0000/4054bfffffffff84 own 83.0000/4054bfffffffff7a all 83.0000/4054bfffffffff7a factor 1.0018/3ff00736a099fa67 spread 0.0025/3f6439ad882a9030 s 3.3200/400a8f5c28f5c1f0 real s 3.7600/400e147ae147ad60 | fresh hits 72 weight 72.0000/4051ffffffffff92 own 72.0000/4051ffffffffff90 all 72.0000/4051ffffffffff90 factor 1.0021/3ff0086acc5526eb spread 0.0024/3f63edcd5290218a s 2.8800/40070a3d70a3d680 real s 2.8800/40070a3d70a3d680 | lean same last 22.2000/40363333333332e0
+end cell Rear c3 r3 ve 70.0000/4051800000000000 NO_DATA high load
+end cell Rear c4 r3 ve 72.0000/4052000000000000 NO_DATA high load
+end table Front updates 389 flagged learned s 0 removal stop null rejected s TRANSIENT 1.7200/3ffb851eb851eb18 ECU_VE_MISMATCH 0.1600/3fc47ae147ae1420 VE_CHANGED 3.1200/4008f5c28f5c2878
+end cell Front c0 r0 ve 50.0000/4049000000000000 NO_DATA
+end cell Front c1 r0 ve 52.0000/404a000000000000 NO_DATA
+end cell Front c2 r0 ve 54.0000/404b000000000000 NO_DATA
+end cell Front c3 r0 ve 56.0000/404c000000000000 NO_DATA
+end cell Front c4 r0 ve 58.0000/404d000000000000 NO_DATA
+end cell Front c0 r1 ve 58.0000/404d000000000000 NO_DATA
+end cell Front c1 r1 ve 55.2000/404b99999999999a WITHIN_DEADBAND changed data cleared change -0.0800/bfb47ae147ae1478 new 55.2000/404b99999999999a wanted 0.0223/3f96d8ae5d412d00 need 0.0223/3f96d8ae5d412d00 since change 2.9600/4007ae147ae147b4 last 6.9200/401bae147ae147b4 fuel ratio 0.9200/3fed70a3d70a3d71 due share 3.6600/400d47ae147ae148 | data hits 109 weight 91.5000/4056e00000000000 own 91.5000/4056e00000000000 all 91.5000/4056e00000000000 factor 1.0002/3ff000e9f27e9c35 spread 0.0035/3f6cc2ee953a0225 s 3.6600/400d47ae147ae14f real s 4.3600/401170a3d70a3d75 | fresh hits 74 weight 74.0000/4052800000000000 own 74.0000/4052800000000000 all 74.0000/4052800000000000 factor 1.0002/3ff000f2c9873bd9 spread 0.0036/3f6dde983711145e s 2.9600/4007ae147ae147b4 real s 2.9600/4007ae147ae147b4 | lean same last 6.9200/401bae147ae147b4
+end cell Front c2 r1 ve 55.8000/404be66666666667 LOW_DATA changed measured again data cleared checking change -0.1000/bfb9999999999998 new 55.8000/404be66666666667 wanted -0.3142/bfd41b94f8fa3515 need -1.3964/bff6578914a43b7e fuel ratio 0.9926/3fefc345862e1b7f due share 0.2250/3fcccccccccccc23 | data hits 76 weight 5.6250/40167fffffffff7b own 5.6250/40167fffffffff7b all 5.6250/40167fffffffff7b factor 0.9860/3fef8d9bfa779869 spread 0.0028/3f673113dcb2e354 s 0.2250/3fcccccccccccc2d real s 3.0400/400851eb851eb7c4 | fresh hits 0 | lean same
+end cell Front c3 r1 ve 59.0000/404d800000000000 WITHIN_DEADBAND changed data cleared change -0.0781/bfb4000000000000 new 59.0000/404d800000000000 wanted -0.3753/bfd8058bdde14778 need -0.3753/bfd8058bdde14778 since change 6.0000/4017ffffffffff72 last 17.0000/4030ffffffffffcc fuel ratio 0.9219/3fed800000000001 due share 4.2096/4010d6a161e4f707 | data hits 100 weight 105.2400/405a4f5c28f5c1fb own 87.0000/4055bfffffffff7c all 105.2400/405a4f5c28f5c1f0 factor 0.9962/3fefe14094a68db9 spread 0.0056/3f76cc0ddb3a4607 s 4.2096/4010d6a161e4f708 real s 7.0400/401c28f5c28f5b8e | fresh hits 74 weight 92.2400/40570f5c28f5c204 own 74.0000/40527fffffffff8c all 92.2400/40570f5c28f5c200 factor 0.9958/3fefddb9d1b2a07b spread 0.0057/3f775eda3ecf60dd s 3.6896/400d844d013a91f4 real s 6.0000/4017ffffffffff72 | lean same last 17.0000/4030ffffffffffcc
+end cell Front c4 r1 ve 66.0000/4050800000000000 NO_DATA
+end cell Front c0 r2 ve 66.0000/4050800000000000 NO_DATA
+end cell Front c1 r2 ve 68.0000/4051000000000000 NO_DATA
+end cell Front c2 r2 ve 66.4000/405099999999999a LOW_DATA changed measured again data cleared checking change -0.0514/bfaa54d880bb3ee0 new 66.4000/405099999999999a wanted -0.3309/bfd52d26432e5741 need -1.4068/bff68246b5fe51f2 fuel ratio 0.9926/3fefc345862e1b7e due share 0.2352/3fce1b089a027474 | data hits 0 weight 5.8800/4017851eb851eafb all 5.8800/4017851eb851eafb factor 0.9859/3fef8cc12551f41f spread 0.0028/3f67070be3336fee s 0.2352/3fce1b089a02746d real s 3.0400/400851eb851eb7c4 | fresh hits 0 | lean same
+end cell Front c3 r2 ve 71.3000/4051d33333333333 LOW_DATA changed measured again data cleared checking change -0.0097/bf83e93e93e93ec0 new 71.3000/4051d33333333333 wanted -0.3388/bfd5aeca1d314ad7 need -1.3931/bff649fe14bee214 fuel ratio 0.9926/3fefc345862e1b80 due share 0.2432/3fcf212d77318f0d | data hits 0 weight 6.0800/401851eb851eb7c2 all 6.0800/401851eb851eb7c3 factor 0.9861/3fef8de151814d66 spread 0.0028/3f674db88c085bb1 s 0.2432/3fcf212d77318f0c real s 3.0400/400851eb851eb7c4 | fresh hits 0 | lean same
+end cell Front c4 r2 ve 74.0000/4052800000000000 NO_DATA
+end cell Front c0 r3 ve 74.0000/4052800000000000 NO_DATA high load
+end cell Front c1 r3 ve 76.0000/4053000000000000 NO_DATA high load
+end cell Front c2 r3 ve 71.8000/4051f33333333333 WITHIN_DEADBAND changed data cleared high load change -0.0795/bfb4594594594598 new 71.8000/4051f33333333333 wanted -0.0116/bf87b76b1e5c0f00 need -0.0116/bf87b76b1e5c0f00 since change 2.5200/400428f5c28f5bb0 last 22.2000/40363333333332e0 fuel ratio 0.9205/3fed74d74d74d74c due share 3.1400/40091eb851eb8486 | data hits 94 weight 78.5000/40539fffffffff89 own 78.5000/40539fffffffff84 all 78.5000/40539fffffffff84 factor 0.9999/3fefff0d24acdd99 spread 0.0031/3f696b413a341b2d s 3.1400/40091eb851eb8488 real s 3.7600/400e147ae147ad60 | fresh hits 63 weight 63.0000/404f7fffffffff43 own 63.0000/404f7fffffffff43 all 63.0000/404f7fffffffff43 factor 0.9997/3feffd755d134b9b spread 0.0029/3f680682a1cfa142 s 2.5200/400428f5c28f5bb0 real s 2.5200/400428f5c28f5bb0 | lean same last 22.2000/40363333333332e0
+end cell Front c3 r3 ve 80.0000/4054000000000000 NO_DATA high load
+end cell Front c4 r3 ve 82.0000/4054800000000000 NO_DATA high load
+end shown Rear c0 r0 VE "40.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c1 r0 VE "42.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c2 r0 VE "44.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c3 r0 VE "46.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c4 r0 VE "48.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c0 r1 VE "48.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c1 r1 VE "55.0" CHANGE "+10.0" ERROR "+0.1" DATA "3.0" DONE TOUCHED kept mark 55.0000/404b800000000000 at 3960 ms
+end shown Rear c2 r1 VE "58.6" CHANGE "+12.7" ERROR "" DATA "0.0" TOUCHED kept mark 58.6000/404d4ccccccccccd at 18360 ms
+end shown Rear c3 r1 VE "59.3" CHANGE "+9.8" ERROR "+0.5" DATA "6.0" DONE TOUCHED kept mark 59.3000/404da66666666667 at 9000 ms
+end shown Rear c4 r1 VE "56.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c0 r2 VE "56.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c1 r2 VE "58.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c2 r2 VE "63.7" CHANGE "+6.2" ERROR "" DATA "0.0" TOUCHED kept mark 63.7000/404fd9999999999a at 18360 ms
+end shown Rear c3 r2 VE "62.7" CHANGE "+1.1" ERROR "" DATA "0.0" TOUCHED kept mark 62.7000/404f59999999999a at 18360 ms
+end shown Rear c4 r2 VE "64.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c0 r3 VE "64.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c1 r3 VE "66.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c2 r3 VE "74.7" CHANGE "+9.9" ERROR "+0.2" DATA "2.9" DONE TOUCHED kept mark 74.7000/4052accccccccccd at 19320 ms
+end shown Rear c3 r3 VE "70.0" CHANGE "" ERROR "" DATA ""
+end shown Rear c4 r3 VE "72.0" CHANGE "" ERROR "" DATA ""
+end shown Front c0 r0 VE "50.0" CHANGE "" ERROR "" DATA ""
+end shown Front c1 r0 VE "52.0" CHANGE "" ERROR "" DATA ""
+end shown Front c2 r0 VE "54.0" CHANGE "" ERROR "" DATA ""
+end shown Front c3 r0 VE "56.0" CHANGE "" ERROR "" DATA ""
+end shown Front c4 r0 VE "58.0" CHANGE "" ERROR "" DATA ""
+end shown Front c0 r1 VE "58.0" CHANGE "" ERROR "" DATA ""
+end shown Front c1 r1 VE "55.2" CHANGE "-8.0" ERROR "0.0" DATA "3.0" DONE TOUCHED kept mark 55.2000/404b99999999999a at 3960 ms
+end shown Front c2 r1 VE "55.8" CHANGE "-10.0" ERROR "" DATA "0.0" TOUCHED kept mark 55.8000/404be66666666667 at 18360 ms
+end shown Front c3 r1 VE "59.0" CHANGE "-7.8" ERROR "-0.4" DATA "6.0" DONE TOUCHED kept mark 59.0000/404d800000000000 at 9000 ms
+end shown Front c4 r1 VE "66.0" CHANGE "" ERROR "" DATA ""
+end shown Front c0 r2 VE "66.0" CHANGE "" ERROR "" DATA ""
+end shown Front c1 r2 VE "68.0" CHANGE "" ERROR "" DATA ""
+end shown Front c2 r2 VE "66.4" CHANGE "-5.1" ERROR "" DATA "0.0" TOUCHED kept mark 66.4000/405099999999999a at 18360 ms
+end shown Front c3 r2 VE "71.3" CHANGE "-1.0" ERROR "" DATA "0.0" TOUCHED kept mark 71.3000/4051d33333333333 at 18360 ms
+end shown Front c4 r2 VE "74.0" CHANGE "" ERROR "" DATA ""
+end shown Front c0 r3 VE "74.0" CHANGE "" ERROR "" DATA ""
+end shown Front c1 r3 VE "76.0" CHANGE "" ERROR "" DATA ""
+end shown Front c2 r3 VE "71.8" CHANGE "-7.9" ERROR "0.0" DATA "2.5" DONE TOUCHED kept mark 71.8000/4051f33333333333 at 19680 ms
+end shown Front c3 r3 VE "80.0" CHANGE "" ERROR "" DATA ""
+end shown Front c4 r3 VE "82.0" CHANGE "" ERROR "" DATA ""
+end ram [-24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -112, 1, -92, 1, -72, 1, -52, 1, -32, 1, -32, 1, 38, 2, 74, 2, 81, 2, 48, 2, 48, 2, 68, 2, 125, 2, 115, 2, -128, 2, -128, 2, -108, 2, -21, 2, -68, 2, -48, 2, -12, 1, 8, 2, 28, 2, 48, 2, 68, 2, 68, 2, 40, 2, 46, 2, 78, 2, -108, 2, -108, 2, -88, 2, -104, 2, -55, 2, -28, 2, -28, 2, -8, 2, -50, 2, 32, 3, 52, 3, -24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, 14, 0, 0, 0, 0, 0, 1, 0]
+end tune [-24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -112, 1, -92, 1, -72, 1, -52, 1, -32, 1, -32, 1, 38, 2, 74, 2, 81, 2, 48, 2, 48, 2, 68, 2, 125, 2, 115, 2, -128, 2, -128, 2, -108, 2, -21, 2, -68, 2, -48, 2, -12, 1, 8, 2, 28, 2, 48, 2, 68, 2, 68, 2, 40, 2, 46, 2, 78, 2, -108, 2, -108, 2, -88, 2, -104, 2, -55, 2, -28, 2, -28, 2, -8, 2, -50, 2, 32, 3, 52, 3, -24, 3, -48, 7, -72, 11, -96, 15, -120, 19, 30, 0, 50, 0, 70, 0, 90, 0, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, -109, 14, 0, 0, 0, 0, 0, 1, 0]
