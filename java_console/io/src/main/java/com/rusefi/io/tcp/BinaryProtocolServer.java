@@ -162,11 +162,9 @@ public class BinaryProtocolServer {
         Objects.requireNonNull(serverSocketCreationCallback, "serverSocketCreationCallback");
         ServerSocket serverSocket = nonSecureSocketFunction.apply(port);
 
-        ServerSocketReference holder = new ServerSocketReference(serverSocket);
-
         serverSocketCreationCallback.onResult(null);
         Runnable runnable = () -> {
-            while (!holder.isClosed()) {
+            while (!serverSocket.isClosed()) {
                 // Wait for a connection
                 final Socket clientSocket;
                 try {
@@ -181,8 +179,9 @@ public class BinaryProtocolServer {
                 threadFactory.newThread(clientRunnable).start();
             }
         };
-        threadFactory.newThread(runnable).start();
-        return holder;
+        Thread acceptThread = threadFactory.newThread(runnable);
+        acceptThread.start();
+        return new ServerSocketReference(serverSocket, acceptThread);
     }
 
     @NotNull

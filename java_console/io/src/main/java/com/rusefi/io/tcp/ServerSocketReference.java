@@ -7,20 +7,39 @@ import java.net.ServerSocket;
 
 public class ServerSocketReference implements Closeable {
     private final ServerSocket serverSocket;
-    private boolean isClosed;
+    private final Thread acceptThread;
 
     public ServerSocketReference(ServerSocket serverSocket) {
+        this(serverSocket, null);
+    }
+
+    ServerSocketReference(ServerSocket serverSocket, Thread acceptThread) {
         this.serverSocket = serverSocket;
+        this.acceptThread = acceptThread;
     }
 
     @Override
     public void close() {
-        isClosed = true;
         FileUtil.close(serverSocket);
+        // A blocked accept can retain the port until it unwinds, even after close returns.
+        if (acceptThread == null || acceptThread == Thread.currentThread() || !serverSocket.isClosed()) {
+            return;
+        }
+        boolean interrupted = false;
+        while (acceptThread.isAlive()) {
+            try {
+                acceptThread.join();
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public boolean isClosed() {
-        return isClosed;
+        return serverSocket.isClosed();
     }
 
     /**
