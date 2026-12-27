@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17028">
+    <page number="0" size="17056">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -1423,6 +1423,30 @@
 </constant>
         <constant digits="0" name="gapTrackingLengthOverride" units="count">0</constant>
         <constant digits="0" name="gapVvtTrackingLengthOverride" units="count">0</constant>
+        <constant cols="1" digits="0" name="gearBasedClosedLoopBoostAdder" rows="10" units="kPa">
+         0
+         0
+         0
+         0
+         0
+         0
+         0
+         0
+         0
+         0
+</constant>
+        <constant cols="1" digits="0" name="gearBasedClosedLoopBoostLimiter" rows="10" units="kPa">
+         1200
+         1200
+         1200
+         1200
+         1200
+         1200
+         1200
+         1200
+         1200
+         1200
+</constant>
         <constant cols="1" digits="1" name="gearBasedOpenLoopBoostAdder" rows="10" units="%">
          0.0
          0.0
@@ -1434,6 +1458,18 @@
          0.0
          0.0
          0.0
+</constant>
+        <constant cols="1" digits="1" name="gearBasedOpenLoopBoostLimiter" rows="10" units="%">
+         100.0
+         100.0
+         100.0
+         100.0
+         100.0
+         100.0
+         100.0
+         100.0
+         100.0
+         100.0
 </constant>
         <constant name="gearControllerMode">"None"</constant>
         <constant name="gearDetectionRpmSourceIsInputShaftSpeed">"Engine RPM"</constant>
@@ -5758,8 +5794,8 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261226" nPages="1" signature="rusEFI master.2026.12.27.f407-discovery.4065635630" version="5.0"/>
-    <bibliography author="rusEFI 20261226" writeDate="date"/>
+    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.27.f407-discovery.1813377075" version="5.0"/>
+    <bibliography author="rusEFI 20261227" writeDate="date"/>
     <settings/>
     <userComments/>
 </msq>
