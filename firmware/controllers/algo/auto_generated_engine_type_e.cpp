@@ -1,6 +1,6 @@
 #include "global.h"
 #include "engine_type_e.h"
-// was generated automatically by rusEFI tool  from engine_type_e.h // by enum_to_string.jar tool on Sun Jul 12 11:52:18 EDT 2026
+// was generated automatically by rusEFI tool  from engine_type_e.h // by enum_to_string.jar tool on Sun Dec 27 12:09:32 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -197,12 +197,12 @@ const char *getEngine_type_e(engine_type_e value) {
 			return "TEST_ISSUE_6451";
 		case engine_type_e::TEST_ROTARY:
 			return "TEST_ROTARY";
-		case engine_type_e::TOYOTA_1NZ_FE:
-			return "TOYOTA_1NZ_FE";
 		case engine_type_e::TOYOTA_2JZ_GTE_VVTi:
 			return "TOYOTA_2JZ_GTE_VVTi";
 		case engine_type_e::UNUSED102:
 			return "UNUSED102";
+		case engine_type_e::UNUSED13:
+			return "UNUSED13";
 		case engine_type_e::UNUSED31:
 			return "UNUSED31";
 		case engine_type_e::UNUSED42:
