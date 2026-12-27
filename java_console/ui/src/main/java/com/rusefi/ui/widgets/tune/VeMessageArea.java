@@ -247,6 +247,9 @@ final class VeMessageArea extends JComponent {
         if (text == null) {
             return "";
         }
+        if (!javax.swing.plaf.basic.BasicHTML.isHTMLString(text)) {
+            return text.trim();
+        }
         return text.replaceAll("<br\\s*/?>", " ").replaceAll("<[^>]*>", "").replace("&lt;", "<").replace("&gt;", ">")
             .replace("&nbsp;", " ").replace("&amp;", "&").trim();
     }

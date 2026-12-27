@@ -100,7 +100,7 @@ class VeMessageAreaTest {
     }
 
     @Test
-    void tooltipCurrentlyLosesPlainComparisonsAfterAnOverride() throws Exception {
+    void tooltipPreservesPlainComparisonsAfterAnOverride() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JLabel label = new JLabel("First");
             VeMessageArea area = new VeMessageArea(1, label);
@@ -108,7 +108,7 @@ class VeMessageAreaTest {
             label.setText("Load < 30 % & RPM > 800");
             assertEquals("Override", area.getToolTipText());
             area.setFixedToolTip(null);
-            assertTrue(area.getToolTipText().contains("Load  800"));
+            assertTrue(area.getToolTipText().contains("Load &lt; 30&nbsp;% &amp; RPM &gt; 800"));
             label.setText("");
             assertNull(area.getToolTipText());
         });
