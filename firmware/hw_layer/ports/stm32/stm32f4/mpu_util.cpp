@@ -39,7 +39,7 @@ uintptr_t getFlashAddrFirstCopy() {
 		return 0x080E0000;
 	}
 
-#if EFI_FLASH_USE_1500_OF_2MB
+#ifdef EFI_FLASH_USE_1500_OF_2MB
 	/* 2 Mb devices */
 	/* Sector 23, 128K */
 	return 0x081E0000;
@@ -60,7 +60,7 @@ uintptr_t getFlashAddrSecondCopy() {
 		return 0x080C0000;
 	}
 
-#if EFI_FLASH_USE_1500_OF_2MB
+#ifdef EFI_FLASH_USE_1500_OF_2MB
 	/* 2 Mb devices */
 	/* Sector 22, 128K */
 	return 0x081C0000;

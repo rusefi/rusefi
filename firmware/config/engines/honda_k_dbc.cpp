@@ -8,7 +8,7 @@
 #include "honda_k_dbc.h"
 #include "table_helper.h"
 
-#if HW_PROTEUS & EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
 #include "proteus_meta.h"
 #endif // HW_PROTEUS
 
@@ -74,7 +74,7 @@ void setHondaK() {
  * HONDA_K
  */
 
-#if HW_PROTEUS & EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
 	strcpy(engineConfiguration->vehicleName, "test");
 //	engineConfiguration->triggerInputPins[0] = PROTEUS_DIGITAL_2; // crank
 //	engineConfiguration->camInputs[0] = PROTEUS_DIGITAL_4; // intake

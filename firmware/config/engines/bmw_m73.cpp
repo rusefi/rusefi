@@ -81,7 +81,7 @@
 #include "electronic_throttle.h"
 #endif // EFI_ELECTRONIC_THROTTLE_BODY
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 #include "proteus_meta.h"
 #endif // HW_PROTEUS
 
@@ -173,7 +173,7 @@ void setBMW_M73_TwoCoilUnitTest() {
  * white#24: red      : TPS#1
  *
  */
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 void setEngineBMW_M73_Proteus() {
 	m73engine();
 

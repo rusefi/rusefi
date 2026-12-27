@@ -120,19 +120,19 @@ void applyEngineType(engine_type_e engineType) {
 		break;
 #endif //EFI_TCU
 
-#if defined(HW_SUBARU_2011) || defined(HW_HELLEN_8CHAN) || HW_PROTEUS
+#if defined(HW_SUBARU_2011) || defined(HW_HELLEN_8CHAN) || defined(HW_PROTEUS)
 	case engine_type_e::SUBARU_2011:
 	  setSubaru2011();
 		break;
 #endif
 
-#if HW_MICRO_RUSEFI || HW_PROTEUS
+#if defined(HW_MICRO_RUSEFI) || defined(HW_PROTEUS)
 	case engine_type_e::MERCEDES_M111:
 		setMercedesM111EngineConfiguration();
 		break;
 #endif
 
-#if HW_MICRO_RUSEFI
+#if defined(HW_MICRO_RUSEFI)
 	case engine_type_e::MRE_VW_B6:
 		setMreVwPassatB6();
 		break;
@@ -163,7 +163,7 @@ void applyEngineType(engine_type_e engineType) {
 	  fuelBenchMode();
 		break;
 
-#if HW_PROTEUS || HW_HELLEN_4CHAN || HW_HELLEN_8CHAN || HW_HELLEN_4K_GDI
+#if defined(HW_PROTEUS) || defined(HW_HELLEN_4CHAN) || defined(HW_HELLEN_8CHAN) || defined(HW_HELLEN_4K_GDI)
 	case engine_type_e::FORD_ECOBOOST:
 	  setFordEcoboost();
 		break;
@@ -172,14 +172,14 @@ void applyEngineType(engine_type_e engineType) {
 	  break;
 #endif
 
-#if HW_PROTEUS || HW_HELLEN_HONDA
+#if defined(HW_PROTEUS) || defined(HW_HELLEN_HONDA)
 	case engine_type_e::HONDA_K:
 		setHondaK();
 		break;
 #endif
 
 #ifndef HW_SMALL_CAN_BOARD
-#if HW_HELLEN
+#if defined(HW_HELLEN)
 	case engine_type_e::MAZDA_MIATA_NA96:
 		setMazdaMiata96();
 		break;
@@ -200,13 +200,13 @@ void applyEngineType(engine_type_e engineType) {
 		break;
 #endif
 
-#if HW_PROTEUS || HW_HELLEN
+#if defined(HW_PROTEUS) || defined(HW_HELLEN)
 	case engine_type_e::HARLEY:
 		setHarley();
 		break;
 #endif
 
-#if HW_PROTEUS || HW_HELLEN
+#if defined(HW_PROTEUS) || defined(HW_HELLEN)
 	case engine_type_e::POLARIS_RZR:
 	case engine_type_e::MAVERICK_X3:
 	    setMaverickX3();
@@ -230,7 +230,7 @@ void applyEngineType(engine_type_e engineType) {
 	  setGmSbcGen5();
 		break;
 
-#if defined(HW_HELLEN_UAEFI) || defined(HW_HELLEN_UAEFI121) || defined(HW_HELLEN_SUPER_UAEFI) || defined(HW_HELLEN_8CHAN) || HW_PROTEUS || EFI_SIMULATOR
+#if defined(HW_HELLEN_UAEFI) || defined(HW_HELLEN_UAEFI121) || defined(HW_HELLEN_SUPER_UAEFI) || defined(HW_HELLEN_8CHAN) || defined(HW_PROTEUS) || EFI_SIMULATOR
 	case engine_type_e::GM_SBC_GEN3:
 	case engine_type_e::GM_SBC_GEN4:
 		setGmLs4();
@@ -241,7 +241,7 @@ void applyEngineType(engine_type_e engineType) {
 #endif
 #endif // HW_SMALL_CAN_BOARD
 
-#if HW_PROTEUS || EFI_SIMULATOR
+#if defined(HW_PROTEUS) || EFI_SIMULATOR
     case engine_type_e::WASTEGATE_PROTEUS_TEST:
         proteusDcWastegateTest();
         break;
@@ -335,7 +335,7 @@ void applyEngineType(engine_type_e engineType) {
 	    setHondaCivicBcm();
         break;
 #endif // HW_HELLEN
-#if defined(HW_NUCLEO_F767) || defined(HW_NUCLEO_H743) || defined(HW_FRANKENSO) || HW_PROTEUS || EFI_SIMULATOR
+#if defined(HW_NUCLEO_F767) || defined(HW_NUCLEO_H743) || defined(HW_FRANKENSO) || defined(HW_PROTEUS) || EFI_SIMULATOR
     // used in HW CI
 	case engine_type_e::VW_ABA:
 		setVwAba();

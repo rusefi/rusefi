@@ -23,7 +23,7 @@
 #include "start_stop.h"
 #include "tinymt32.h" // TL,DR: basic implementation of 'random'
 
-#if EFI_PROD_CODE && HW_HELLEN
+#if EFI_PROD_CODE && defined(HW_HELLEN)
 #include "hellen_meta.h"
 #endif
 
@@ -1173,7 +1173,7 @@ extern int luaCommandCounters[LUA_BUTTON_COUNT];
 */
 #endif // EFI_PROD_CODE
 
-#if EFI_PROD_CODE && HW_HELLEN
+#if EFI_PROD_CODE && defined(HW_HELLEN)
 	hooks.add( "hellenEnablePower", [](lua_State*) {
 		hellenEnableEn("Lua");
 		return 0;

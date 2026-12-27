@@ -203,7 +203,7 @@ MRE_INJ_1, // green
 MRE_INJ_2, // white
 MRE_INJ_3, // blue
 MRE_INJ_4, //
-#if HW_MICRO_RUSEFI
+#if defined(HW_MICRO_RUSEFI)
 MRE_AV9_REUSE, // brown boost control
 MRE_LS_1, // VVT
 MRE_LS_2, // SC clutch

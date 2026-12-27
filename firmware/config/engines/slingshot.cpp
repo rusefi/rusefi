@@ -24,7 +24,7 @@ void setSlingshot() {
 	// GM TMAP is recommended
 	setCustomMap(/*lowValue*/ 20, 0.3f, 250, 4.65f);
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
   engineConfiguration->triggerInputPins[0] = PROTEUS_VR_1;
   engineConfiguration->camInputs[0] = PROTEUS_DIGITAL_2;
   engineConfiguration->brakePedalPin = PROTEUS_DIGITAL_1;

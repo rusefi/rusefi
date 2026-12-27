@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <rusefi/true_false.h>
+#include "efifeatures.h"
 #include "../../../firmware/hw_layer/ports/at32/at32_reset_cause.h"
 #include "gpio/l9779_spi.h"
 #include "gpio/l9779_startup.h"

@@ -16,7 +16,7 @@
 #define ADC_FAST_DEVICE ADCD2
 #endif
 
-#ifdef EFI_SOFTWARE_KNOCK
+#if EFI_SOFTWARE_KNOCK
 #include "knock_config.h"
 #endif
 
@@ -447,7 +447,7 @@ adcsample_t getFastAdc(AdcToken token) {
 
 #endif // EFI_USE_FAST_ADC
 
-#ifdef EFI_SOFTWARE_KNOCK
+#if EFI_SOFTWARE_KNOCK
 
 static void knockCompletionCallback(ADCDriver*) {
 	// Knock conversions are linear, so the callback is the completion event.
@@ -500,7 +500,7 @@ static const ADCConversionGroup adcConvGroupCh1 = {
 };
 
 // Not all boards have a second channel - configure it if it exists
-#if KNOCK_HAS_CH2
+#if defined(KNOCK_HAS_CH2) && KNOCK_HAS_CH2
 static const ADCConversionGroup adcConvGroupCh2 = {
 	.circular = FALSE,
 	.num_channels = 1,
@@ -523,7 +523,7 @@ static const ADCConversionGroup adcConvGroupCh2 = {
 #endif // KNOCK_HAS_CH2
 
 const ADCConversionGroup* getKnockConversionGroup(uint8_t channelIdx) {
-#if KNOCK_HAS_CH2
+#if defined(KNOCK_HAS_CH2) && KNOCK_HAS_CH2
 	if (channelIdx == 1) {
 		return &adcConvGroupCh2;
 	}
@@ -603,7 +603,7 @@ void portInitAdc() {
 	}
 #endif
 
-#ifdef EFI_SOFTWARE_KNOCK
+#if EFI_SOFTWARE_KNOCK
 	adcStart(&KNOCK_ADC, nullptr);
 #endif // EFI_SOFTWARE_KNOCK
 

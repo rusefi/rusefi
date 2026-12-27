@@ -111,7 +111,7 @@ void setGmSbc() {
 	engineConfiguration->camInputs[1] = Gpio::Unassigned;
 #endif // HW_HELLEN_SUPER_UAEFI
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
     // tan wire with a black trace - "HEI B", plug pin B
     ignOverride->pin = Gpio::PROTEUS_IGN_12;
 	engineConfiguration->fanPin = Gpio::Unassigned;

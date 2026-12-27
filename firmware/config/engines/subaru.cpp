@@ -109,7 +109,7 @@ void setSubaru2011() {
 	engineConfiguration->firingOrder = FO_1_3_2_4;
 	engineConfiguration->injectionMode = IM_SEQUENTIAL;
 
-#if HW_PROTEUS && EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
 	setProteusEtbIO();
   engineConfiguration->triggerInputPins[0] = PROTEUS_VR_1;
   engineConfiguration->camInputs[0] = PROTEUS_DIGITAL_1;

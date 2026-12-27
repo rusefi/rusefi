@@ -36,7 +36,7 @@ void setGmLs4() {
       engineConfiguration->etb.maxValue = 90;
 
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 	engineConfiguration->etbFunctions[1] = DC_None;
 
 	setPPSInputs(PROTEUS_IN_ANALOG_VOLT_2, PROTEUS_IN_ANALOG_VOLT_11);

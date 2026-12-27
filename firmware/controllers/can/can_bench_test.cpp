@@ -54,7 +54,7 @@ static bool qcDirectPinControlMode = false;
 void setHwQcMode() {
 #if EFI_PROD_CODE
   qcDirectPinControlMode = true;
-#if HW_HELLEN
+#if defined(HW_HELLEN)
         if (!getHellenBoardEnabled()) {
             hellenEnableEn("HW QC");
         }

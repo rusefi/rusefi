@@ -10,11 +10,11 @@
 #include "thermistors.h"
 #include "defaults.h"
 
-#if HW_PROTEUS
+#if defined(HW_PROTEUS)
 #include "proteus_meta.h"
 #endif // HW_PROTEUS
 
-#if HW_MICRO_RUSEFI
+#if defined(HW_MICRO_RUSEFI)
 #include "mre_meta.h"
 #endif // HW_MICRO_RUSEFI
 
@@ -29,7 +29,7 @@ void setMercedesM111EngineConfiguration() {
 	engineConfiguration->canVssNbcType = W202;
 	engineConfiguration->canNbcType = CAN_BUS_W202_C180;
 
-#if HW_HELLEN
+#if defined(HW_HELLEN)
 	engineConfiguration->enableSoftwareKnock = true;
 #endif
 
@@ -58,13 +58,13 @@ void setMercedesM111EngineConfiguration() {
 	engineConfiguration->etb.offset = 0;
 
     strcpy(config->gpPwmNote[0], "SC Bypass");
-#if HW_MICRO_RUSEFI && EFI_PROD_CODE
+#if defined(HW_MICRO_RUSEFI) && EFI_PROD_CODE
 	gppwm_channel *scBypass = &engineConfiguration->gppwm[0];
     scBypass->pin = MRE_GPOUT_3;
 #endif // HW_MICRO_RUSEFI
 
     strcpy(config->gpPwmNote[1], "SC Clutch");
-#if HW_MICRO_RUSEFI && EFI_PROD_CODE
+#if defined(HW_MICRO_RUSEFI) && EFI_PROD_CODE
 	gppwm_channel *scClutch = &engineConfiguration->gppwm[1];
     scClutch->pin = MRE_LS_2;
     engineConfiguration->vvtPins[0] = MRE_LS_1;
@@ -83,7 +83,7 @@ void setMercedesM111EngineConfiguration() {
     // honda cable position sensor
     setPPSCalibration(0.38f, 4.77f, 4.64f, 2.47f);
 
-#if HW_PROTEUS && EFI_PROD_CODE
+#if defined(HW_PROTEUS) && EFI_PROD_CODE
     engineConfiguration->triggerInputPins[0] = PROTEUS_VR_1;
     engineConfiguration->camInputs[0] = PROTEUS_DIGITAL_2;
 

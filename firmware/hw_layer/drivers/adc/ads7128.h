@@ -22,7 +22,7 @@ struct ads7128_config {
 	float		vref;
 };
 
-#if EFI_PROD_CODE && !EFI_BOOTLOADER && (BOARD_ADS7128_COUNT > 0)
+#if EFI_PROD_CODE && !defined(EFI_BOOTLOADER) && (BOARD_ADS7128_COUNT > 0)
 
 #include "gpio_ext.h"
 #include "adc_offchip.h"
@@ -88,7 +88,7 @@ constexpr ads7128_state_s* ads7128getLiveData(size_t idx) {
 	return (idx >= BOARD_ADS7128_COUNT) ? nullptr : &ads7128_chips[idx];
 }
 
-#endif // EFI_PROD_CODE && !EFI_BOOTLOADER && (BOARD_ADS7128_COUNT > 0)
+#endif // EFI_PROD_CODE && !defined(EFI_BOOTLOADER) && (BOARD_ADS7128_COUNT > 0)
 
 // Pass an ADC base to expose the eight analog inputs through the sensor ADC API.
 // EFI_ADC_NONE keeps the device available only as a GPIO extender.
