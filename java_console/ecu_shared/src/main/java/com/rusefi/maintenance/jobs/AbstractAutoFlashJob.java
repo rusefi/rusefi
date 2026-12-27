@@ -80,6 +80,11 @@ abstract class AbstractAutoFlashJob extends AsyncJobWithContext<SerialPortWithPa
         }
 
         @Override
+        public void updateStatus(String message) {
+            delegate.updateStatus(message);
+        }
+
+        @Override
         public void updateFirmwarePhase(UpdateOperationCallbacks.FirmwareUpdateStage stage) {
             delegate.updateFirmwarePhase(stage);
         }

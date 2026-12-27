@@ -186,7 +186,9 @@ class TrackedSaveClientTest {
         Ecu ecu = new Ecu();
         ecu.neverReplies = true;
         TrackedSaveClient client = new TrackedSaveClient();
-        assertThrows(TrackedSaveClient.UnconfirmedSaveException.class, () -> client.save(ecu, 0));
+        TrackedSaveClient.UnconfirmedSaveException error = assertThrows(
+            TrackedSaveClient.UnconfirmedSaveException.class, () -> client.save(ecu, 0));
+        assertTrue(error.getMessage().contains("no result within 60 seconds for page 0x0000"), error.getMessage());
         assertTrue(client.hasPending());
         assertFalse(ecu.closed);
         assertEquals("Save completion unconfirmed", ecu.progress.get(ecu.progress.size() - 1));
@@ -195,6 +197,19 @@ class TrackedSaveClientTest {
         assertEquals(TrackedSaveClient.SAVED, client.beforeMutation(ecu).state);
         assertEquals(1, ecu.begins());
         assertFalse(client.hasPending());
+    }
+
+    /** The restore deadline closed the connection while the ECU was still writing. */
+    @Test void connectionClosedDuringSaveReportsWhatWasInterrupted() {
+        Ecu ecu = new Ecu();
+        ecu.finishAfter = Integer.MAX_VALUE;
+        ecu.duringIdle = () -> ecu.closed = ecu.idleCalls == 3;
+        TrackedSaveClient client = new TrackedSaveClient();
+        TrackedSaveClient.UnconfirmedSaveException error = assertThrows(
+            TrackedSaveClient.UnconfirmedSaveException.class, () -> client.save(ecu, 0x0400));
+        assertEquals("Save completion unconfirmed: the connection closed while saving page 0x0400 (last ECU state: writing)."
+            + " Keep your tune and check the ECU connection.", error.getMessage());
+        assertTrue(client.hasPending());
     }
 
     @Test void missingDiscoveryWhileResolvingPendingSaveKeepsPendingRequest() {

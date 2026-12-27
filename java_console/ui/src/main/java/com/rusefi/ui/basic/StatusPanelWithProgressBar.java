@@ -183,6 +183,17 @@ public class StatusPanelWithProgressBar implements UpdateOperationCallbacks {
     }
 
     @Override
+    public void updateStatus(String message) {
+        showActivity();
+        logLine(message);
+        SwingUtilities.invokeLater(() -> {
+            if (!terminalStatus) {
+                operationStatus.setText(message);
+            }
+        });
+    }
+
+    @Override
     public void updateFirmwarePhase(UpdateOperationCallbacks.FirmwareUpdateStage stage) {
         showActivity();
         firmwareStage = stage;

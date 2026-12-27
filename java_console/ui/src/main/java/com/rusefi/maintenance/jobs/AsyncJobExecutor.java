@@ -179,6 +179,9 @@ public enum AsyncJobExecutor {
         public void updateProgress(int percent) { emit(callbacks -> callbacks.updateProgress(percent)); }
 
         @Override
+        public void updateStatus(String message) { emit(callbacks -> callbacks.updateStatus(message)); }
+
+        @Override
         public void updateFirmwarePhase(UpdateOperationCallbacks.FirmwareUpdateStage stage) {
             emit(callbacks -> callbacks.updateFirmwarePhase(stage));
         }

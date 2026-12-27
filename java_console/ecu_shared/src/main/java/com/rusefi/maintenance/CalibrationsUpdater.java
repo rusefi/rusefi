@@ -1,8 +1,10 @@
 package com.rusefi.maintenance;
 
+import com.devexperts.logging.Logging;
 import com.opensr5.ConfigurationImage;
 import com.rusefi.ConnectivityContext;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.net.PropertiesHolder;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.maintenance.jobs.JobHelper;
@@ -12,6 +14,31 @@ import java.util.concurrent.ExecutionException;
 
 public enum CalibrationsUpdater {
     INSTANCE;
+
+    private static final Logging log = Logging.getLogging(CalibrationsUpdater.class);
+    static final String UPLOAD_TIMEOUT_PROPERTY = "calibration_upload_timeout_seconds";
+    static final int DEFAULT_UPLOAD_TIMEOUT_SECONDS = 300;
+    private static final int PROGRESS_CHUNK = 8 * 1024;
+
+    /**
+     * Covers every page of one upload: transfers, verification and flash writes. Slow CAN pacing or
+     * slow flash can need more than a minute. Boards override the bundled value.
+     */
+    static int uploadTimeoutSeconds() {
+        final String value = PropertiesHolder.getOverridableProperty(
+            UPLOAD_TIMEOUT_PROPERTY, Integer.toString(DEFAULT_UPLOAD_TIMEOUT_SECONDS)).trim();
+        try {
+            final int seconds = Integer.parseInt(value);
+            if (seconds > 0) {
+                return seconds;
+            }
+        } catch (NumberFormatException ignored) {
+            // Report the invalid value below.
+        }
+        // The ECU may have just been flashed and still need its tune: do not fail the upload over this.
+        log.error(UPLOAD_TIMEOUT_PROPERTY + " must be a positive integer: " + value);
+        return DEFAULT_UPLOAD_TIMEOUT_SECONDS;
+    }
 
     public synchronized void updateCalibrations(
         final String port,
@@ -65,7 +92,7 @@ public enum CalibrationsUpdater {
                     callbacks.logLine("ERROR: " + e.getMessage());
                     return false;
                 }
-            }, false, connectivityContext, "uploadChanges");
+            }, false, connectivityContext, "uploadChanges", true, uploadTimeoutSeconds());
             if (result) {
                 callbacks.logLine(String.format(
                     "Configuration image (%d bytes) has been uploaded to port %s",
@@ -74,7 +101,7 @@ public enum CalibrationsUpdater {
                 ));
             } else {
                 callbacks.logLine(String.format(
-                    "Failed to update configuration image (%d bytes) to port %s in a minute",
+                    "Failed to update configuration image (%d bytes) to port %s",
                     calibrationsImageSize,
                     port
                 ));
@@ -98,10 +125,20 @@ public enum CalibrationsUpdater {
         return BinaryProtocolExecutor.executeWithSuspendedPortScanner(
             port,
             callbacks,
-            binaryProtocol -> uploadPages(binaryProtocol, calibrations, callbacks),
+            binaryProtocol -> {
+                try {
+                    return uploadPages(binaryProtocol, calibrations, callbacks);
+                } catch (IllegalStateException e) {
+                    log.error("uploadCalibrationPages failed", e);
+                    callbacks.logLine("ERROR: " + e.getMessage());
+                    return false;
+                }
+            },
             false,
             connectivityContext,
-            "uploadCalibrationPages"
+            "uploadCalibrationPages",
+            true,
+            uploadTimeoutSeconds()
         );
     }
 
@@ -173,28 +210,52 @@ public enum CalibrationsUpdater {
         final CalibrationsInfo calibrations,
         final UpdateOperationCallbacks callbacks
     ) {
-        for (int pageIdentifier : calibrations.getPagesToWrite()) {
-            final ConfigurationImage image = calibrations.getPage(pageIdentifier).getConfigurationImage();
-            callbacks.logLine(String.format(
-                "Updating calibration page 0x%04X (%d bytes)...",
-                pageIdentifier,
-                image.getSize()
-            ));
-            if (pageIdentifier == 0) {
-                binaryProtocol.uploadChanges(image);
-                continue;
+        try {
+            for (int pageIdentifier : calibrations.getPagesToWrite()) {
+                final ConfigurationImage image = calibrations.getPage(pageIdentifier).getConfigurationImage();
+                final String page = String.format("page 0x%04X", pageIdentifier);
+                callbacks.updateStatus(String.format("Updating calibration %s (%d bytes)...", page, image.getSize()));
+                // Reports the flash write, which can take many seconds per page.
+                binaryProtocol.setSaveProgressListener(
+                    message -> callbacks.updateStatus("Calibration " + page + ": " + message));
+                if (pageIdentifier == 0) {
+                    binaryProtocol.uploadChanges(image);
+                    continue;
+                }
+                if (!uploadSecondaryPage(binaryProtocol, pageIdentifier, page, image, callbacks)) {
+                    return false;
+                }
             }
+            return true;
+        } finally {
+            binaryProtocol.setSaveProgressListener(null);
+        }
+    }
 
-            binaryProtocol.writeInBlocks(image.getContent(), 0, 0, image.getSize(), pageIdentifier);
-            final byte[] uploaded = binaryProtocol.readFromPage(pageIdentifier, 0, image.getSize());
-            if (!Arrays.equals(image.getContent(), uploaded)) {
-                callbacks.logLine(String.format("Failed to verify calibration page 0x%04X", pageIdentifier));
-                return false;
+    private static boolean uploadSecondaryPage(
+        final BinaryProtocol binaryProtocol,
+        final int pageIdentifier,
+        final String page,
+        final ConfigurationImage image,
+        final UpdateOperationCallbacks callbacks
+    ) {
+        final int size = image.getSize();
+        for (int offset = 0; offset < size; offset += PROGRESS_CHUNK) {
+            final int count = Math.min(PROGRESS_CHUNK, size - offset);
+            binaryProtocol.writeInBlocks(image.getContent(), offset, offset, count, pageIdentifier);
+            if (size > PROGRESS_CHUNK) {
+                callbacks.updateStatus(String.format("Calibration %s: sent %d of %d bytes", page, offset + count, size));
             }
-            if (!binaryProtocol.burnPage(pageIdentifier)) {
-                callbacks.logLine(String.format("Failed to burn calibration page 0x%04X", pageIdentifier));
-                return false;
-            }
+        }
+        callbacks.updateStatus("Calibration " + page + ": verifying...");
+        final byte[] uploaded = binaryProtocol.readFromPage(pageIdentifier, 0, size);
+        if (!Arrays.equals(image.getContent(), uploaded)) {
+            callbacks.logLine("Failed to verify calibration " + page);
+            return false;
+        }
+        if (!binaryProtocol.burnPage(pageIdentifier, uploaded)) {
+            callbacks.logLine("Failed to burn calibration " + page);
+            return false;
         }
         return true;
     }

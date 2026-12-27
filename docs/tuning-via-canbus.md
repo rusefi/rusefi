@@ -192,6 +192,9 @@ while the ECU is connected through a CAN adapter.
     `-Disotp_flow_control_block_size=0` permits unlimited bursts,
   - `isotp_flow_control_timeout_ms` is how long the tuner waits for the ECU's
     go-ahead on a multi-frame request (default 200 ms).
+  - `calibration_upload_timeout_seconds` limits the whole tune upload, including
+    verification and flash writes (default 300 s). Pacing makes uploads slower, so
+    raise it if a restore stops with `not finished ... closing the connection`.
 - **Check what the tuner opened**: every time a CAN adapter is opened, the tuner log
   has a line naming the transport and the IDs in use, for example
   `CAN tuning stream opened on PCAN PCAN_USBBUS1 at 500 kbit/s: tuner TX (to ECU) SID 0x710, tuner RX (from ECU) SID 0x720`.

@@ -65,6 +65,12 @@ public class DoubleCallbacks implements UpdateOperationCallbacks {
     }
 
     @Override
+    public void updateStatus(String message) {
+        one.updateStatus(message);
+        two.updateStatus(message);
+    }
+
+    @Override
     public void updateFirmwarePhase(UpdateOperationCallbacks.FirmwareUpdateStage stage) {
         one.updateFirmwarePhase(stage);
         two.updateFirmwarePhase(stage);
