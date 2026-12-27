@@ -184,8 +184,14 @@ public class BinaryProtocol {
      * throws instead; it must not be retried as a legacy Burn, which would skip the ECU's checks.
      */
     public TrackedSaveClient.Status tryTrackedSave(int page) {
+        return tryTrackedSave(page, null);
+    }
+
+    private TrackedSaveClient.Status tryTrackedSave(int page, byte @Nullable [] verified) {
         if (iniFile == null || linkManager.isRemoteSupportOperator()) return null;
-        return saveClient().save(saveTransport(), page);
+        // The save CRC covers the whole page, so a partial read cannot stand in for it.
+        boolean complete = verified != null && iniFile.getMetaInfo() != null && verified.length == savePageSize(page);
+        return saveClient().save(saveTransport(), page, complete ? verified : null);
     }
 
     private void refreshSavedTune(TrackedSaveClient.Status result) {
@@ -1462,13 +1468,27 @@ public class BinaryProtocol {
      * @return true if saved (tracked) or accepted (legacy)
      */
     private boolean savePage(int page) {
-        boolean confirmed = tryTrackedSave(page) != null;
+        return savePage(page, null);
+    }
+
+    private boolean savePage(int page, byte @Nullable [] verified) {
+        boolean confirmed = tryTrackedSave(page, verified) != null;
         return confirmed || BurnCommand.execute(this, page);
     }
 
     /** Saves one page unconditionally. Prefers the tracked save, see {@link #savePage}. */
     public boolean burnPage(int pageIdentifier) {
-        boolean result = savePage(pageIdentifier);
+        return burnPage(pageIdentifier, null);
+    }
+
+    /**
+     * Same, without reading the page again to compute the save CRC. The ECU still rejects the save
+     * if its RAM no longer matches.
+     *
+     * @param verified the page as just read back from the ECU, or null to read it here
+     */
+    public boolean burnPage(int pageIdentifier, byte @Nullable [] verified) {
+        boolean result = savePage(pageIdentifier, verified);
         if (result && pageIdentifier == 0) {
             mainPageBurnPending = false;
         }

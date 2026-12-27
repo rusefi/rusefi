@@ -88,12 +88,13 @@ public class CalibrationsHelperPartialMergeTest {
         );
         BinaryProtocol binaryProtocol = mock(BinaryProtocol.class);
         when(binaryProtocol.readFromPage(0x0400, 0, luaPage.length)).thenReturn(luaPage.clone());
-        when(binaryProtocol.burnPage(0x0400)).thenReturn(true);
+        when(binaryProtocol.burnPage(0x0400, luaPage)).thenReturn(true);
 
         assertTrue(CalibrationsUpdater.uploadPages(binaryProtocol, calibrations, new TestCallbacks()));
         verify(binaryProtocol).writeInBlocks(luaPage, 0, 0, luaPage.length, 0x0400);
         verify(binaryProtocol).readFromPage(0x0400, 0, luaPage.length);
-        verify(binaryProtocol).burnPage(0x0400);
+        verify(binaryProtocol).burnPage(0x0400, luaPage);
+        verify(binaryProtocol, times(2)).setSaveProgressListener(any());
         verifyNoMoreInteractions(binaryProtocol);
     }
 }

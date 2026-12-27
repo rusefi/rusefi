@@ -33,6 +33,7 @@ final class FirmwareProgressCallbacks implements UpdateOperationCallbacks {
     }
 
     @Override public void log(String message, boolean newline, boolean log) { local.log(message, newline, log); }
+    @Override public void updateStatus(String message) { local.updateStatus(message); }
     @Override public boolean isInteractive() { return local.isInteractive(); }
     @Override public void clear() { local.clear(); }
     @Override public void firmwareUpdateBlocked(String reason) { local.firmwareUpdateBlocked(reason); }

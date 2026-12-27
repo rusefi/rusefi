@@ -118,12 +118,17 @@ public final class TrackedSaveClient {
 
     /** null means the ECU explicitly lacks this extension, so legacy Burn may be used. */
     public Status save(Transport transport, int page) {
+        return save(transport, page, null);
+    }
+
+    /** @param verified complete page just read back from the ECU, or null to read it here */
+    Status save(Transport transport, int page, byte[] verified) {
         beforeMutation(transport);
         if (!discover(transport, "this save was never submitted")) return null;
         if (discovery.state == QUEUED || discovery.state == WRITING) {
             throw new IllegalStateException("The ECU is already saving a tune. Wait for that save to finish.");
         }
-        byte[] content = transport.page(page);
+        byte[] content = verified != null ? verified : transport.page(page);
         if (content == null || content.length == 0) {
             throw new IllegalStateException("Cannot verify the RAM contents of page " + page + " before saving.");
         }
@@ -151,6 +156,7 @@ public final class TrackedSaveClient {
     private Status await(Transport transport, Status status) {
         final Pending operation = pending;
         final long start = transport.nowMillis();
+        String lastState = "no reply";
         waiting = true;
         try {
             while (true) {
@@ -180,6 +186,7 @@ public final class TrackedSaveClient {
                     if (status.state != QUEUED && status.state != WRITING) {
                         throw new UnconfirmedSaveException("The ECU returned an unknown save state.");
                     }
+                    lastState = status.state == WRITING ? "writing" : status.result == 13 ? "waiting for engine stop" : "queued";
                     transport.progress(status.state == WRITING ? "Saving…"
                         : status.result == 13 ? "Waiting for the engine to stop before saving…" : "Waiting to save…");
                 }
@@ -190,7 +197,11 @@ public final class TrackedSaveClient {
                 status = response == null ? null
                     : new Status(response, "Save polling", "save completion unconfirmed");
             }
-            throw new UnconfirmedSaveException("Save completion unconfirmed. Keep your tune and check the ECU connection.");
+            throw new UnconfirmedSaveException(String.format("Save completion unconfirmed: %s page 0x%04X (last ECU state: %s)."
+                    + " Keep your tune and check the ECU connection.",
+                transport.isClosed() ? "the connection closed while saving"
+                    : "no result within " + SAVE_TIMEOUT_MS / 1000 + " seconds for",
+                operation.page, lastState));
         } catch (UnconfirmedSaveException ex) {
             transport.progress("Save completion unconfirmed");
             throw ex;

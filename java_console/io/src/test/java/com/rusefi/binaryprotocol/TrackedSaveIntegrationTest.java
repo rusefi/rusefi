@@ -33,6 +33,26 @@ class TrackedSaveIntegrationTest {
         }
     }
 
+    /** A restore already verified the page, so the save must not read it again. */
+    @Test void restoredPageIsReadBackBeforeSaving() {
+        try (Fixture fixture = new Fixture(ByteOrder.BIG_ENDIAN)) {
+            byte[] script = new byte[fixture.ram.length];
+            script[5] = 7;
+            fixture.protocol.writeInBlocks(script, 0, 0, script.length, LUA);
+            byte[] verified = fixture.protocol.readFromPage(LUA, 0, script.length);
+            assertTrue(fixture.protocol.burnPage(LUA, verified));
+            assertEquals(1, fixture.begins.get());
+            verify(fixture.protocol, times(1)).readFromPage(LUA, 0, script.length);
+        }
+    }
+
+    @Test void partialReadbackIsNotUsedForTheSaveCrc() {
+        try (Fixture fixture = new Fixture(ByteOrder.BIG_ENDIAN)) {
+            assertTrue(fixture.protocol.burnPage(LUA, new byte[16]));
+            verify(fixture.protocol, times(1)).readFromPage(LUA, 0, fixture.ram.length);
+        }
+    }
+
     @Test void changedLuaRamIsRejectedBeforeStartingTheSave() {
         try (Fixture fixture = new Fixture(ByteOrder.BIG_ENDIAN)) {
             fixture.protocol.writeInBlocks(new byte[fixture.ram.length], 0, 0, fixture.ram.length, LUA);

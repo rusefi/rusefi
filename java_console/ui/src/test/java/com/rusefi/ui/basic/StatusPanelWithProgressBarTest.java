@@ -1,5 +1,6 @@
 package com.rusefi.ui.basic;
 
+import com.rusefi.io.DoubleCallbacks;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.maintenance.jobs.AsyncJob;
 import org.junit.jupiter.api.Test;
@@ -353,6 +354,27 @@ class StatusPanelWithProgressBarTest {
             assertTrue(status.getPreferredSize().width < 500);
             assertFalse(panel.get().getContent().getComponent(1).isVisible());
         });
+    }
+
+    /** The log is collapsed by default, so a long tune write looked stuck. */
+    @Test
+    void currentStepIsVisibleWithoutOpeningDetails() throws Exception {
+        AtomicReference<StatusPanelWithProgressBar> panel = new AtomicReference<>();
+        String step = "Calibration page 0x0400: Saving…";
+        SwingUtilities.invokeAndWait(() -> {
+            panel.set(new StatusPanelWithProgressBar());
+            UpdateOperationCallbacks wrapped = new DoubleCallbacks(panel.get(), UpdateOperationCallbacks.DUMMY);
+            wrapped.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.CALIBRATION_RESTORE, 0);
+            wrapped.updateStatus(step);
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(step, find(panel.get().getContent(), JLabel.class).getText());
+            assertFalse(panel.get().getContent().getComponent(1).isVisible());
+            panel.get().done();
+            panel.get().updateStatus("late message");
+        });
+        SwingUtilities.invokeAndWait(() -> assertEquals("Operation finished",
+            find(panel.get().getContent(), JLabel.class).getText()));
     }
 
     private static <T extends Component> T find(Component root, Class<T> type) {

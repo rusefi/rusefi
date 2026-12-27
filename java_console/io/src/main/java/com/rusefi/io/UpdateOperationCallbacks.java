@@ -206,6 +206,11 @@ public interface UpdateOperationCallbacks extends StatusConsumer {
         logLine("Progress: " + percent + "%");
     }
 
+    /** Logs the current step of a long operation. UI clients also show it next to the progress bar. */
+    default void updateStatus(String message) {
+        logLine(message);
+    }
+
     /** Reports a firmware phase without changing the overall progress value. */
     default void updateFirmwarePhase(FirmwareUpdateStage stage) {
     }
