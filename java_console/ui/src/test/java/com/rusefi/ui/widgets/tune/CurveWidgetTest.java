@@ -491,6 +491,29 @@ public class CurveWidgetTest {
     }
 
     @Test
+    public void referenceMapUsesInterfaceUnits() throws Throwable {
+        String text = "[Constants]\npage = 1\n"
+            + "metric = bits, U08, 0, [1:1], \"Imperial\", \"Metric\"\n"
+            + "rpm = array, U16, 2, [2], \"RPM\", 1, 0, 0, 9000, 0\n"
+            + "map = array, F32, 6, [2], \"MAP\", {metric ? 1 : 0.145038}, 0, 0, {metric ? 650 : 650 * 0.145038}, 2\n"
+            + "[CurveEditor]\ncurve = referenceMap, \"Reference MAP\"\n"
+            + "xAxis = 0, 9000, 10\nyAxis = 0, {metric ? 400 : 58}, 9\n"
+            + "xBins = rpm\nyBins = map\n";
+        IniFileModel ini = readCurveIni(text);
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(20);
+        image.getByteBuffer(6, 4).putFloat(101.3f);
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = new CurveWidget(ini.getCurves().get("referenceMap"), ini, image);
+            JTable table = findTable(widget.getContentPane());
+            assertEquals("101.30", table.getValueAt(0, 1));
+            edit(table, 0, 1, "18.64");
+            assertEquals(18.64, image.getByteBuffer(6, 4).getFloat(), 0.001);
+            edit(table, 0, 1, "128.5");
+            assertEquals(94.2747, image.getByteBuffer(6, 4).getFloat(), 0.001);
+        });
+    }
+
+    @Test
     public void coolantLimitEdit() throws Throwable {
         IniFileModel ini = readIni();
         ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(20);
@@ -646,6 +669,10 @@ public class CurveWidgetTest {
             + "columnLabel = \"Coolant\", \"RPM Limit\"\n"
             + "xAxis = -40, { cltHighXaxis }, 9\nyAxis = 0, 8000, 9\n"
             + "xBins = cltRevLimitRpmBins\nyBins = cltRevLimitRpm\n";
+        return readCurveIni(text);
+    }
+
+    private static IniFileModel readCurveIni(String text) throws Throwable {
         IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
         when(meta.getnPages()).thenReturn(1);
         when(meta.getPageSize(0)).thenReturn(20);
