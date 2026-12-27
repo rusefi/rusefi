@@ -2224,9 +2224,6 @@ Output Min Duty Cycle
 ### ghostCamTimingPid.maxValue
 Output Max Duty Cycle
 
-### useEngineStateMachine
-Classify engine operating state and recognize shifts. State-based STFT is separately enabled below.
-
 ### smWotTpsThreshold
 Engine SM: TPS threshold above which the engine is at Wide Open Throttle.
 

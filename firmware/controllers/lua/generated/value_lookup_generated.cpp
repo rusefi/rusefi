@@ -2230,9 +2230,6 @@ float getConfigValueByHash(const int hash) {
 // ghostCamTimingPid.maxValue
 		case -19833199:
 			return engineConfiguration->ghostCamTimingPid.maxValue;
-// useEngineStateMachine
-		case 940343550:
-			return engineConfiguration->useEngineStateMachine;
 // smWotTpsThreshold
 		case -2047550909:
 			return engineConfiguration->smWotTpsThreshold;
@@ -6200,11 +6197,6 @@ bool setConfigValueByName(const char *name, float value) {
 		case -19833199:
 	{
 		engineConfiguration->ghostCamTimingPid.maxValue = (int)value;
-		return 1;
-	}
-		case 940343550:
-	{
-		engineConfiguration->useEngineStateMachine = (int)value;
 		return 1;
 	}
 		case -2047550909:

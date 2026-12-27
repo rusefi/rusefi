@@ -1423,9 +1423,6 @@ float getOutputValueByHash(const int hash) {
 // luaGhostCamState
 		case -997382274:
 			return engine->module<GhostCam>()->luaGhostCamState;
-// engineSmEnabled
-		case -1253164602:
-			return engine->module<EngineStateMachine>()->engineSmEnabled;
 // engineSmIsOff
 		case -193409774:
 			return engine->module<EngineStateMachine>()->engineSmIsOff;

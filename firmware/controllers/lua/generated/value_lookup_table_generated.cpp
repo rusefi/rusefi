@@ -511,9 +511,6 @@ const ConfigParameter allParameters[] = {
 	{ 0x38047502, // useCltBasedRpmLimit
 		[]() -> float { return engineConfiguration->useCltBasedRpmLimit; },
 		[](float value) { engineConfiguration->useCltBasedRpmLimit = value != 0; } },
-	{ 0x380C80FE, // useEngineStateMachine
-		[]() -> float { return engineConfiguration->useEngineStateMachine; },
-		[](float value) { engineConfiguration->useEngineStateMachine = value != 0; } },
 	{ 0x384E5610, // mc33_hpfp_i_hold_off
 		[]() -> float { return engineConfiguration->mc33_hpfp_i_hold_off; },
 		[](float value) { engineConfiguration->mc33_hpfp_i_hold_off = static_cast<uint8_t>(value); } },
