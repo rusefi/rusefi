@@ -13,5 +13,8 @@
 #define ts_show_etb_pins false
 #define ts_show_analog_divider false
 #define ts_show_vvl_control false
+#define ts_show_launch_control false
+#define ts_show_rolling_launch false
+#define ts_show_antilag false
 
 !#define LUA_SCRIPT_SIZE 30000

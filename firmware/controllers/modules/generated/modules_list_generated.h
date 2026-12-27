@@ -12,7 +12,7 @@ SdLogTrigger,
 EthernetConsoleModule,
 #endif
 
-#ifdef MODULE_VVL_CONTROLLER
+#if MODULE_VVL_CONTROLLER
 VvlController,
 #endif
 

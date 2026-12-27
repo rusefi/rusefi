@@ -2677,7 +2677,9 @@ end_struct
 #define ts_show_can_wbo true
 #define ts_show_vvt_output_pin true
 #define ts_show_vvl_control true
+#define ts_show_launch_control true
 #define ts_show_rolling_launch true
+#define ts_show_antilag true
 #define ts_show_burst_knock true
 #define ts_show_ghost_cam true
 #define ts_show_engine_state_machine true
