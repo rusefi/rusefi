@@ -4951,13 +4951,13 @@
 </constant>
         <constant cols="8" digits="2" name="tpsTpsAccelTable" rows="8" units="ms/frac">
          0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
-         10.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
-         17.0 10.0 0.0 0.0 0.0 0.0 0.0 0.0
-         23.0 17.0 10.0 0.0 0.0 0.0 0.0 0.0
-         28.0 23.0 17.0 10.0 0.0 0.0 0.0 0.0
-         32.0 28.0 23.0 17.0 10.0 0.0 0.0 0.0
-         35.0 32.0 28.0 23.0 17.0 10.0 0.0 0.0
-         37.0 35.0 32.0 28.0 23.0 17.0 10.0 0.0
+         2.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
+         3.0 2.0 0.0 0.0 0.0 0.0 0.0 0.0
+         4.0 3.0 2.0 0.0 0.0 0.0 0.0 0.0
+         5.0 4.0 3.0 2.0 0.0 0.0 0.0 0.0
+         5.0 5.0 4.0 3.0 2.0 0.0 0.0 0.0
+         6.0 5.0 5.0 4.0 3.0 2.0 0.0 0.0
+         7.0 6.0 5.0 5.0 4.0 3.0 2.0 0.0
 </constant>
         <constant cols="1" digits="2" name="tpsTpsAccelToRpmBins" rows="8" units="%">
          0.0
@@ -5793,7 +5793,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.27.f407-discovery.1813377075" version="5.0"/>
+    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.27.f407-discovery.2953124242" version="5.0"/>
     <bibliography author="rusEFI 20261227" writeDate="date"/>
     <settings/>
     <userComments/>
