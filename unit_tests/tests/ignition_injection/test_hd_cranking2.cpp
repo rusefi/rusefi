@@ -62,7 +62,7 @@ static void runCrankGapCrankingSyncData2(const char *fileName,
 	// Captured from the data points "Fuel: Injection counter"
 	// (engineState.fuelInjectionCounter) and "Ign: Spark counter"
 	// (engineState.globalSparkCounter) visible in the TS log screenshot.
-	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	expectRecentWarnings({});
 	EXPECT_EQ(10, (int)engine->engineState.fuelInjectionCounter);
 	// The screenshot of the original run showed 9 sparks, but that run scheduled sparks off a
 	// momentarily doubled RPM right after phase re-sync; with that bogus cycle-RPM sample now

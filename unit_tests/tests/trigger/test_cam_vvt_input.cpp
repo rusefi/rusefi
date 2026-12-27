@@ -6,6 +6,7 @@
  */
 
 #include "pch.h"
+#include "warning_assertions.h"
 
 #include "engine_sniffer.h"
 extern WaveChart waveChart;
@@ -55,8 +56,97 @@ TEST(trigger, testNoStartUpWarnings) {
 		eth.fireRise(50);
 		eth.fireFall(150);
 	}
-	EXPECT_EQ( 1u,  getRecentWarnings()->getCount()) << "warningCounter#testNoStartUpWarnings CUSTOM_SYNC_COUNT_MISMATCH expected";
-	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH, getRecentWarnings()->get(0).Code);
+	EXPECT_EQ(1u, engine->triggerCentral.triggerState.totalTriggerErrorCounter);
+	expectRecentWarnings({});
+}
+
+TEST(trigger, primaryToothWarningRequiresRunning) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cranking.rpm = 400;
+	engineConfiguration->isFasterEngineSpinUpEnabled = true;
+	auto& rpm = engine->rpmCalculator;
+	auto& decoder = engine->triggerCentral.triggerState;
+
+	decoder.onNotEnoughTeeth(1, 2);
+	rpm.setSpinningUp(getTimeNowNt());
+	rpm.assignRpmValue(2000);
+	ASSERT_TRUE(rpm.isSpinningUp());
+	decoder.onTooManyTeeth(3, 2);
+	rpm.setRpmValue(230);
+	ASSERT_TRUE(rpm.isCranking());
+	decoder.onNotEnoughTeeth(1, 2);
+	decoder.onTooManyTeeth(3, 2);
+	expectRecentWarnings({});
+
+	// A drop below cranking RPM after firing keeps RUNNING latched.
+	rpm.setRpmValue(799);
+	rpm.setRpmValue(316);
+	ASSERT_TRUE(rpm.isRunning());
+	decoder.onTooManyTeeth(3, 2);
+	expectRecentWarnings({});
+	decoder.onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH});
+}
+
+static void checkPrimaryToothWarningWindow(bool twoStroke, int cycles) {
+	EngineTestHelper eth(engine_type_e::TEST_CRANK_ENGINE);
+	if (twoStroke) {
+		engineConfiguration->twoStroke = true;
+		eth.setTriggerType(trigger_type_e::TT_HALF_MOON);
+	}
+	engineConfiguration->cranking.rpm = 400;
+	auto& rpm = engine->rpmCalculator;
+	auto& decoder = engine->triggerCentral.triggerState;
+	rpm.setRpmValue(799);
+
+	decoder.onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({});
+	for (int i = 0; i < cycles; i++) {
+		rpm.onNewEngineCycle();
+	}
+
+	// Exactly six revolutions still qualifies, even for the other code.
+	decoder.onTooManyTeeth(3, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	for (int i = 0; i <= cycles; i++) {
+		rpm.onNewEngineCycle();
+	}
+
+	decoder.onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	decoder.onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH, ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH});
+}
+
+TEST(trigger, primaryToothWarningFourStroke) {
+	checkPrimaryToothWarningWindow(false, 3);
+}
+
+TEST(trigger, primaryToothWarningTwoStroke) {
+	checkPrimaryToothWarningWindow(true, 6);
+}
+
+TEST(trigger, primaryToothWarningStopAndSpeedThreshold) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cranking.rpm = 400;
+	auto& rpm = engine->rpmCalculator;
+	auto& decoder = engine->triggerCentral.triggerState;
+
+	rpm.setRpmValue(799);
+	decoder.onTooManyTeeth(3, 2);
+	rpm.setStopSpinning();
+	rpm.setRpmValue(799);
+	decoder.onTooManyTeeth(3, 2);
+	rpm.setRpmValue(0);
+	rpm.setRpmValue(799);
+	decoder.onTooManyTeeth(3, 2);
+	expectRecentWarnings({});
+
+	// No pending error at the threshold. The first fault must report.
+	rpm.setStopSpinning();
+	rpm.setRpmValue(800);
+	decoder.onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH});
 }
 
 static void checkNoisyInput(bool requestStop) {
@@ -68,13 +158,15 @@ static void checkNoisyInput(bool requestStop) {
 		doScheduleStopEngine(StopRequestedReason::Lua);
 	}
 
-	// Some RPM above 150 threshold for CUSTOM_PRIMARY_NOT_ENOUGH_TEETH detection
-	Sensor::setMockValue(SensorType::Rpm, 850);
+	eth.firePrimaryTriggerRise();
+	eth.firePrimaryTriggerFall();
+	eth.firePrimaryTriggerRise();
+	eth.firePrimaryTriggerFall();
 
-	eth.firePrimaryTriggerRise();
-	eth.firePrimaryTriggerFall();
-	eth.firePrimaryTriggerRise();
-	eth.firePrimaryTriggerFall();
+	// Establish RUNNING after the first edge resets RPM. Stay below the
+	// 1000 RPM doubled-edge filter so these zero-time edges reach the decoder.
+	engineConfiguration->cranking.rpm = 400;
+	engine->rpmCalculator.setRpmValue(850);
 	eth.firePrimaryTriggerRise();
 	eth.firePrimaryTriggerFall();
 	eth.firePrimaryTriggerRise();

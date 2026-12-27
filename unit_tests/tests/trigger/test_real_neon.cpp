@@ -42,5 +42,5 @@ TEST(realNeon, srt4_crank) {
 	}
 
 	ASSERT_NEAR(67, Sensor::getOrZero(SensorType::Rpm), 1);
-	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	expectRecentWarnings({});
 }

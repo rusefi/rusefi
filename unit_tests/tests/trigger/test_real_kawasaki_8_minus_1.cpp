@@ -36,8 +36,7 @@
 #include "logicdata_csv_reader.h"
 
 static void runKawasakiTest(const char* fileName, bool useCustomGaps, bool expectSync,
-		int expectedSyncAtLine, float expectedRpmAtSync,
-		std::initializer_list<ObdCode> expectedWarnings = {}) {
+		int expectedSyncAtLine, float expectedRpmAtSync) {
 	CsvReader reader(1, /* vvtCount */ 0);
 	// captures start dozens of seconds into ECU uptime
 	reader.normalizeTimestamps = true;
@@ -80,7 +79,7 @@ static void runKawasakiTest(const char* fileName, bool useCustomGaps, bool expec
 		maxRpm = std::max(maxRpm, Sensor::getOrZero(SensorType::Rpm));
 	}
 
-	expectRecentWarnings(expectedWarnings);
+	expectRecentWarnings({});
 	EXPECT_EQ(gotSync, expectSync) << fileName;
 
 	if (expectSync) {
@@ -125,7 +124,7 @@ TEST(realKawasaki8minus1, withoutSparkPlug18) {
 
 TEST(realKawasaki8minus1, withoutSparkPlug19) {
 	runKawasakiTest("tests/trigger/resources/kawasaki_8-1_trigger_teeth_logs/without spark plug/re_19.teeth",
-			false, true, 9, 310.54f, {ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+			false, true, 9, 310.54f);
 }
 
 TEST(realKawasaki8minus1, withoutSparkPlug20) {
@@ -138,12 +137,12 @@ TEST(realKawasaki8minus1, withoutSparkPlug20) {
 // compression
 TEST(realKawasaki8minus1, customGapsWithSparkPlug10) {
 	runKawasakiTest("tests/trigger/resources/kawasaki_8-1_trigger_teeth_logs/with spark plug/re_10.teeth",
-			true, true, 12, 252.09f, {ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+			true, true, 12, 252.09f);
 }
 
 TEST(realKawasaki8minus1, customGapsWithSparkPlug11) {
 	runKawasakiTest("tests/trigger/resources/kawasaki_8-1_trigger_teeth_logs/with spark plug/re_11.teeth",
-			true, true, 18, 285.60f, {ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+			true, true, 18, 285.60f);
 }
 
 TEST(realKawasaki8minus1, customGapsWithSparkPlug12) {

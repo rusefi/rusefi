@@ -25,7 +25,7 @@ static void runMaximaTest(const char* fileName, double startTimeStamp, int expec
 		reader.processLine(&eth);
 	}
 
-	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	expectRecentWarnings({});
 	// The decoder should synchronize and report a plausible cranking RPM.
 	ASSERT_EQ(expectedRpm, round(Sensor::getOrZero(SensorType::Rpm))) << reader.lineIndex();
 }
@@ -98,14 +98,12 @@ static void runMaximaVvtTest(const char* fileName, double startTimeStamp,
 TEST(realNissanMaxima, vvtFile1) {
 	runMaximaVvtTest("tests/trigger/resources/gen2-VQ35DE-2010-Nissan-Maxima.teeth", 38.837777, {
 		ObdCode::CUSTOM_OBD_TRIGGER_WAVEFORM,
-		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 	});
 }
 
 TEST(realNissanMaxima, vvtFile2) {
 	runMaximaVvtTest("tests/trigger/resources/gen2-VQ35DE-2010-Nissan-Maxima-2.teeth", 45.321360, {
 		ObdCode::CUSTOM_OBD_TRIGGER_WAVEFORM,
-		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
 	});
 }

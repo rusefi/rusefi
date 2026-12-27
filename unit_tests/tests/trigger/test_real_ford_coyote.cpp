@@ -14,7 +14,7 @@ static void runCoyoteIntakeCam(bool invertPrimaryTriggerSignal, int rpm, std::in
 }
 
 TEST(fordCoyote, intakeCam) {
-	runCoyoteIntakeCam(false, 1093, {ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	runCoyoteIntakeCam(false, 1093, {});
 }
 
 static void runCoyoteExhaustCam(bool invertPrimaryTriggerSignal, int rpm, std::initializer_list<ObdCode> expectedWarnings) {
@@ -28,13 +28,13 @@ static void runCoyoteExhaustCam(bool invertPrimaryTriggerSignal, int rpm, std::i
 }
 
 TEST(fordCoyote, exhaustCam) {
-	runCoyoteExhaustCam(false, 1093, {ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	runCoyoteExhaustCam(false, 1093, {});
 }
 
 TEST(fordCoyote, exhaustCamInverted) {
 	runCoyoteExhaustCam(true, 1046, {
-		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_LATE,
 		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 	});
 }

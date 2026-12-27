@@ -18,7 +18,7 @@ TEST(nissan, realFromFile) {
 		reader.processLine(&eth);
 	}
 
-	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	expectRecentWarnings({});
 	ASSERT_EQ(1u,  engine->triggerCentral.triggerState.totalTriggerErrorCounter);
 	ASSERT_EQ(528, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
 }
@@ -39,7 +39,7 @@ TEST(nissan, realNoSparkPlugsFromFile) {
 	}
 
 
-	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
+	expectRecentWarnings({});
 	ASSERT_EQ(1u,  engine->triggerCentral.triggerState.totalTriggerErrorCounter);
 	ASSERT_EQ(215, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
 }

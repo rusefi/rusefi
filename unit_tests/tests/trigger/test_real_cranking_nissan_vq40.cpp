@@ -48,9 +48,7 @@ static void test(int engineSyncCam, float camOffsetAdd) {
 	EXPECT_NEAR(engine->triggerCentral.getVVTPosition(/*bankIndex*/1, /*camIndex*/0), 1.548, 1e-2);
 	ASSERT_EQ(102, round(Sensor::getOrZero(SensorType::Rpm)));
 
-	// TODO: why warnings?
-	ASSERT_EQ(1u, helper.eth.recentWarnings()->getCount());
-	ASSERT_EQ(ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH, helper.eth.recentWarnings()->get(0).Code);
+	ASSERT_EQ(0u, helper.eth.recentWarnings()->getCount());
 }
 
 // On Nissan VQ, all cams have the same pattern, so all should be equally good for engine sync. Check them all!

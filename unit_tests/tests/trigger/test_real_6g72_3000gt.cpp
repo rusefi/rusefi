@@ -123,7 +123,6 @@ TEST(real6g72, sync_3000gt_cranking_rusefi) {
     generateLog("tests/trigger/resources/3000gt_cranking_rusefi.csv", {
         ObdCode::CUSTOM_NEED_PHASE,
         ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-        ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
     });
 }
 
@@ -131,15 +130,14 @@ TEST(real6g72, sync_3000gt_cranking_rusefi_2) {
     generateLog("tests/trigger/resources/3000gt_cranking_rusefi_2.csv", {
         ObdCode::CUSTOM_NEED_PHASE,
         ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-        ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
     });
 }
 
 TEST(real6g72, sync_3000gt_crank_cam_cranking) {
     generateLog("tests/trigger/resources/3000gt_crank_cam_cranking.csv", {
         ObdCode::CUSTOM_NEED_PHASE,
-        ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
         ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
+        ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
     });
 }
 
@@ -155,8 +153,8 @@ TEST(real6g72, sync_3000gt_crank_cam_cranking_2) {
 TEST(real6g72, sync_3000gt_crank_cam_cranking_idle) {
     generateLog("tests/trigger/resources/3000gt_crank_cam_cranking_idle.csv", {
         ObdCode::CUSTOM_NEED_PHASE,
-        ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
         ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
         ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+        ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
     });
 }

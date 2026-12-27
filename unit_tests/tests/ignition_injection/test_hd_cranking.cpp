@@ -32,7 +32,6 @@ TEST(harley, hdCrankingWithCam1) {
 	runTest("tests/ignition_injection/resources/hd-req-sync_1.csv", {
 		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
 		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
 	});
 }
 
@@ -64,7 +63,6 @@ TEST(harley, hdCrankingWithCam3) {
 	}
 
 	expectRecentWarnings({
-		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
 		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
 		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
 	});
@@ -78,20 +76,17 @@ TEST(harley, hdCrankingWithCam4) {
 TEST(harley, hdCrankingWithCamAnother) {
 	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_1.csv", {
 		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 	});
 }
 
 TEST(harley, hdCrankingWithCamAnother2) {
 	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_2.csv", {
 		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 	});
 }
 
 TEST(harley, hdCrankingWithCamAnother3) {
 	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_3.csv", {
 		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
-		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
 	});
 }

@@ -37,7 +37,6 @@ TEST(realCrankingNB2, normalCranking) {
 	// partial pattern and reports no CUSTOM_CAM_TOO_MANY_TEETH here
 	expectRecentWarnings({
 		ObdCode::CUSTOM_SYMMETRICAL_CRANK,
-		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
 	});
 }
 
@@ -58,8 +57,6 @@ TEST(realCrankingNB2, crankingMissingInjector) {
 	ASSERT_EQ(316, round(Sensor::getOrZero(SensorType::Rpm)));
 	expectRecentWarnings({
 		ObdCode::CUSTOM_SYMMETRICAL_CRANK,
-		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
 		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 	});
 }

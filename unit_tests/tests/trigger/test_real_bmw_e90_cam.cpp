@@ -153,13 +153,13 @@ TEST(realBmwE90, realCams) {
 		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
 		ObdCode::CUSTOM_Ignition_Coil_Overcharge_2,
 		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_LATE,
-		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
 		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
 		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
 		ObdCode::CUSTOM_Ignition_Coil_Overcharge_5,
 		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
 		ObdCode::CUSTOM_Ignition_Coil_Overcharge_4,
 		ObdCode::CUSTOM_Ignition_Coil_Overcharge_3,
+		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
 		ObdCode::CUSTOM_Ignition_Coil_Overcharge_1,
 	});
 }

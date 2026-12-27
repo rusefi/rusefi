@@ -158,6 +158,11 @@ TEST(trigger, crankingTransition60_2ToothLossDesyncsWhenRunningWithoutTolerance)
 	fire60_2Revolution(eth, runningSlotMs, 3.0f);
 	fire60_2Revolution(eth, runningSlotMs, 3.0f);
 
+	// Allow a full cycle after initial sync so the RPM state leaves SPINNING_UP.
+	fire60_2Revolution(eth, runningSlotMs, 3.0f);
+	fire60_2Revolution(eth, runningSlotMs, 3.0f);
+	ASSERT_TRUE(engine->rpmCalculator.isRunning());
+
 	// 2 events lost at running speed: no tolerance active -> C9003 + desync
 	fire60_2RevolutionWithLostEvents(eth, runningSlotMs, /*missing*/2, /*gapRatio*/3.0f);
 	fire60_2Revolution(eth, runningSlotMs, 3.0f);

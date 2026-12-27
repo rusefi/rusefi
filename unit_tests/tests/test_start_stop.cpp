@@ -365,8 +365,7 @@ TEST(start, startStop) {
 	ASSERT_FALSE(efiReadPin(engineConfiguration->starterControlPin));
 }
 
-// Exercise the reporting callbacks independently of engine speed: an unrequested
-// stall must still report, while an explicit stop window will suppress reports.
+// The shutdown window suppresses even tooth faults at running speed.
 TEST_F(StartStopTest, ToothCountWarningsAcrossStopWindow) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->engineShutDownPeriod = 3;
@@ -379,7 +378,7 @@ TEST_F(StartStopTest, ToothCountWarningsAcrossStopWindow) {
 		tc.vvtState[0][0].onTooManyTeeth(3, 2);
 	};
 
-	ASSERT_EQ(0, Sensor::getOrZero(SensorType::Rpm));
+	engine->rpmCalculator.setRpmValue(2 * engineConfiguration->cranking.rpm);
 	reportToothCounts();
 	EXPECT_EQ(4, eth.getWarningCounter());
 	ASSERT_TRUE(hasRecentWarningCode(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH));
