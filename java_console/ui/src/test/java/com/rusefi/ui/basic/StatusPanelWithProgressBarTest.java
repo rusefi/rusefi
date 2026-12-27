@@ -197,7 +197,7 @@ class StatusPanelWithProgressBarTest {
         });
         SwingUtilities.invokeAndWait(() -> {
             JLabel status = find(panel.get().getContent(), JLabel.class);
-            assertTrue(status.getText().contains("waiting for operation result"), status.getText());
+            assertTrue(status.getText().contains("waiting for the result"), status.getText());
         });
     }
 
@@ -218,7 +218,7 @@ class StatusPanelWithProgressBarTest {
                 value.updateProgress(100);
             });
             SwingUtilities.invokeAndWait(() -> {
-                assertEquals(warning ? "Operation warning — see details" : "Operation failed — see details",
+                assertEquals(warning ? "Finished with warnings — see details" : "Failed — see details",
                     find(panel.get().getContent(), JLabel.class).getText());
                 assertEquals(100, find(panel.get().getContent(), JProgressBar.class).getValue());
                 assertTrue(panel.get().getContent().getComponent(1).isVisible());
@@ -321,7 +321,7 @@ class StatusPanelWithProgressBarTest {
         });
         SwingUtilities.invokeAndWait(() -> {
             assertEquals(95, find(panel.get().getContent(), JProgressBar.class).getValue());
-            assertEquals("Operation failed — see details", find(panel.get().getContent(), JLabel.class).getText());
+            assertEquals("Failed — see details", find(panel.get().getContent(), JLabel.class).getText());
         });
     }
 
@@ -332,7 +332,7 @@ class StatusPanelWithProgressBarTest {
             panel.set(new StatusPanelWithProgressBar());
             panel.get().updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.ERASE, 0);
         });
-        SwingUtilities.invokeAndWait(() -> assertEquals("Operation: erasing",
+        SwingUtilities.invokeAndWait(() -> assertEquals("In progress: erasing",
             find(panel.get().getContent(), JLabel.class).getText()));
     }
 
@@ -373,7 +373,7 @@ class StatusPanelWithProgressBarTest {
             panel.get().done();
             panel.get().updateStatus("late message");
         });
-        SwingUtilities.invokeAndWait(() -> assertEquals("Operation finished",
+        SwingUtilities.invokeAndWait(() -> assertEquals("Finished",
             find(panel.get().getContent(), JLabel.class).getText()));
     }
 

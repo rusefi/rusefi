@@ -87,17 +87,18 @@ public class BinaryProtocolExecutor {
             .setNeedPullLiveData(true)
             .setNotifyGlobalStatusOnClose(false)
         ) {
-            callbacks.logLine(String.format(msg + ": Connecting to port `%s`...", port));
+            log.info(msg + ": connecting to " + port);
+            callbacks.logLine(String.format("Connecting to the ECU on %s...", port));
 
             try {
                 if (connectWithRetries(linkManager, port, callbacks, needImage, msg, connectAttempts)) {
-                    callbacks.logLine(String.format(msg + ": Performing action on port %s...", port));
+                    log.info(msg + ": performing action on " + port);
                     runAction(linkManager, port, callbacks, bpAction, executionResult, msg, actionTimeoutSeconds);
                 } else {
-                    callbacks.logLine(String.format("Failed to connect to port %s", port));
+                    callbacks.logLine(String.format("Couldn't connect to the ECU on %s", port));
                 }
             } catch (final InterruptedException e) {
-                callbacks.logLine(String.format("Connection to port %s was interrupted", port));
+                callbacks.logLine(String.format("Stopped while connecting to the ECU on %s", port));
             }
         }
         return executionResult.get();
@@ -116,7 +117,7 @@ public class BinaryProtocolExecutor {
 
                 @Override
                 public void onConnectionFailed(String s) {
-                    callbacks.logLine(String.format(msg + ": Connection failed: %s", s));
+                    callbacks.logLine(String.format("Connection failed: %s", s));
                     connectionLatch.countDown();
                 }
 
@@ -136,7 +137,7 @@ public class BinaryProtocolExecutor {
             if (attempt >= attempts) {
                 return false;
             }
-            callbacks.logLine(String.format("%s: Retrying connection (%d of %d)...", msg, attempt + 1, attempts));
+            callbacks.logLine(String.format("Trying to connect again (%d of %d)...", attempt + 1, attempts));
             linkManager.close();
             Thread.sleep(CONNECT_RETRY_DELAY_MS);
         }
@@ -156,11 +157,12 @@ public class BinaryProtocolExecutor {
         });
         try {
             if (!actionLatch.await(timeoutSeconds, TimeUnit.SECONDS)) {
-                callbacks.logLine(String.format("%s: not finished on port %s after %d seconds, closing the connection",
-                    msg, port, timeoutSeconds));
+                log.info(msg + ": timed out on " + port);
+                callbacks.logLine(String.format("The ECU on %s didn't finish within %d seconds. Closing the connection.",
+                    port, timeoutSeconds));
             }
         } catch (final InterruptedException e) {
-            callbacks.logLine(String.format("Action on port %s was interrupted", port));
+            callbacks.logLine(String.format("Stopped before the ECU on %s finished", port));
         }
     }
 
@@ -210,13 +212,13 @@ public class BinaryProtocolExecutor {
         final int actionTimeoutSeconds
     ) {
         try {
-            callbacks.logLine(msg + ": Suspending port scanning...");
+            log.info(msg + ": Suspending port scanning...");
             try {
                 long start = System.currentTimeMillis();
                 connectivityContext.getPortScanner().suspend().await(1, TimeUnit.MINUTES);
-                callbacks.logLine(String.format("Port scanning is suspended in %dms.", System.currentTimeMillis() - start));
+                log.info(String.format("Port scanning is suspended in %dms.", System.currentTimeMillis() - start));
             } catch (final InterruptedException e) {
-                callbacks.logLine("Failed to suspend port scanning in a minute.");
+                callbacks.logLine("Stopped while waiting for the port.");
                 return failureResult;
             }
             log.info(msg + ": Executing " + callbacks);
@@ -229,9 +231,9 @@ public class BinaryProtocolExecutor {
                 LinkManager.EcuCompatibilityListener.VOID, (signature, failedPort) -> {}, actionTimeoutSeconds,
                 CONNECT_ATTEMPTS);
         } finally {
-            callbacks.logLine(msg + ": Resuming port scanning...");
+            log.info(msg + ": Resuming port scanning...");
             connectivityContext.getPortScanner().resume();
-            callbacks.logLine("Port scanning is resumed.");
+            log.info("Port scanning is resumed.");
         }
     }
 

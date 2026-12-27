@@ -131,7 +131,7 @@ public final class FirmwareBranchSwitchController {
         if (!isCurrent(expected, true)
             || !canSwitch(expected.parsed, targetBranch)
             || !executor.isNotInProgress()) {
-            callbacks.logLine("ECU changed or is busy; branch switch cancelled.");
+            callbacks.logLine("The ECU changed or is busy. The branch switch was cancelled.");
             refreshButton();
             return;
         }
@@ -258,20 +258,20 @@ public final class FirmwareBranchSwitchController {
         @Override
         public boolean prepare(UpdateOperationCallbacks callbacks) {
             if (!validateCurrent(true)) {
-                callbacks.logLine("ECU changed before branch switch; operation cancelled.");
+                callbacks.logLine("The ECU changed. The branch switch was cancelled.");
                 return false;
             }
             selectedJob = jobFactory.create(expected.port, expected.signature, targetBranch, callbacks);
             if (selectedJob == null) {
-                callbacks.logLine("Firmware selection failed; operation cancelled.");
+                callbacks.logLine("Couldn't get the new firmware. The branch switch was cancelled.");
                 return false;
             }
             if (!validateCurrent(true)) {
-                callbacks.logLine("ECU changed or firmware selection failed; operation cancelled.");
+                callbacks.logLine("The ECU changed. The branch switch was cancelled.");
                 return false;
             }
             if (!selectedJob.prepare(callbacks) || !validateCurrent(true)) {
-                callbacks.logLine("ECU changed during firmware download; operation cancelled.");
+                callbacks.logLine("The ECU changed during the download. The branch switch was cancelled.");
                 return false;
             }
             return true;
@@ -280,7 +280,7 @@ public final class FirmwareBranchSwitchController {
         @Override
         public void doJob(UpdateOperationCallbacks callbacks, Runnable onJobFinished) {
             if (selectedJob == null || !validateCurrent(false)) {
-                callbacks.logLine("ECU changed before branch switch; operation cancelled.");
+                callbacks.logLine("The ECU changed. The branch switch was cancelled.");
                 callbacks.error();
                 onJobFinished.run();
                 return;

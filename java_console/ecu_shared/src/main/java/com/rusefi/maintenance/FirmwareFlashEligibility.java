@@ -71,7 +71,7 @@ public final class FirmwareFlashEligibility {
         }
         if (confirmedSwitch && isKansasToLima(from, to)) {
             if (!policy.isPresent()) {
-                callbacks.firmwareUpdateBlocked("This migration requires an active board firmware policy.");
+                callbacks.firmwareUpdateBlocked("This upgrade is not available for your ECU.");
                 return false;
             }
             try {
@@ -80,13 +80,13 @@ public final class FirmwareFlashEligibility {
                 }
             } catch (RuntimeException e) {
                 callbacks.firmwareUpdateBlocked(
-                    "Couldn't check whether this migration is allowed: " + e.getMessage());
+                    "Couldn't check whether this upgrade is allowed: " + e.getMessage());
                 return false;
             }
-            callbacks.firmwareUpdateBlocked("This migration is not enabled for this ECU board.");
+            callbacks.firmwareUpdateBlocked("This upgrade is not available for your ECU board.");
             return false;
         }
-        callbacks.firmwareUpdateBlocked("This update would change firmware branches, which is not allowed here.");
+        callbacks.firmwareUpdateBlocked("This firmware is from a different branch than the one on your ECU. A normal update can't change branches.");
         return false;
     }
 

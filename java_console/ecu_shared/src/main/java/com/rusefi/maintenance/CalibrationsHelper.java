@@ -53,6 +53,9 @@ import static java.util.Collections.emptySet;
 public class CalibrationsHelper {
     private static final Logging log = getLogging(CalibrationsHelper.class);
 
+    /** One line per restored setting; the MCP server recognises these lines to leave them out of its reply. */
+    public static final String RESTORED_FIELD_PREFIX = "Restoring setting ";
+
     static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd-HH.mm.ss");
     private static final String RUSEFI_FORCE_CALIBRATIONS_RESTORE = System.getenv("RUSEFI_FORCE_CALIBRATIONS_RESTORE");
     private static final int MAX_CALIBRATION_RETRIES = 3;
@@ -177,7 +180,7 @@ public class CalibrationsHelper {
     ) {
         return waitForPortAppeared(
             t -> t == desiredPortType,
-            String.format("Waiting for %s port to appear...", desiredPortType),
+            "Waiting for the ECU to come back...",
             callbacks,
             connectivityContext
         );
@@ -287,7 +290,7 @@ public class CalibrationsHelper {
 
         while (retryCount <= MAX_CALIBRATION_RETRIES) {
             if (retryCount > 0) {
-                callbacks.logLine("Retrying calibration backup (attempt " + retryCount + " of " + MAX_CALIBRATION_RETRIES + ")...");
+                callbacks.logLine("Trying to save your tune again (attempt " + retryCount + " of " + MAX_CALIBRATION_RETRIES + ")...");
                 BinaryProtocol.sleep(5_000);
             }
 
@@ -297,7 +300,7 @@ public class CalibrationsHelper {
                     lm.submit(() -> holder[0] = readAndBackupCurrentCalibrations(bp, callbacks, backupName)).get();
                 } catch (ExecutionException | InterruptedException e) {
                     if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                    callbacks.logLine("Failed to read current calibrations: " + e.getMessage());
+                    callbacks.logLine("Couldn't read your tune from the ECU: " + e.getMessage());
                     holder[0] = Optional.empty();
                 }
                 calibrations = holder[0];
@@ -316,7 +319,7 @@ public class CalibrationsHelper {
                 if (isUiContext(callbacks)) {
                     CalibrationBackupFailureAction action = showCalibrationFailureDialog(
                         parent,
-                        "Failed to back up current tune from ECU after " + MAX_CALIBRATION_RETRIES + " attempts.",
+                        "Couldn't save your tune from the ECU after " + MAX_CALIBRATION_RETRIES + " attempts.",
                         backupFailedFields,
                         false
                     );
@@ -324,7 +327,7 @@ public class CalibrationsHelper {
                         retryCount = 1;
                         continue;
                     } else if (action == CalibrationBackupFailureAction.CANCEL) {
-                        callbacks.logLine("Firmware update cancelled by user.");
+                        callbacks.logLine("Update cancelled. Nothing was changed on the ECU.");
                         return false;
                     } else if (action == CalibrationBackupFailureAction.RESET_ALL) {
                         skipCalibrationRestore = true;
@@ -333,7 +336,7 @@ public class CalibrationsHelper {
                         skipCalibrationRestore = true;
                     }
                 } else {
-                    callbacks.logLine("Failed to back up current tune from ECU...");
+                    callbacks.logLine("Couldn't save your tune, so the update was stopped.");
                     return false;
                 }
             }
@@ -347,7 +350,7 @@ public class CalibrationsHelper {
         }
 
         if (!skipCalibrationRestore && !prevCalibrations.isPresent()) {
-            callbacks.logLine("Failed to back up current tune from ECU...");
+            callbacks.logLine("Couldn't save your tune, so the update was stopped.");
             return false;
         }
 
@@ -362,14 +365,14 @@ public class CalibrationsHelper {
         );
         switch (ecuPortsAfterFirmwareUpdate.size()) {
             case 0: {
-                callbacks.logLine("No ECU found after firmware update...");
+                callbacks.logLine("The ECU didn't come back after the update. Check its power and cable, then reconnect.");
                 return false;
             }
             case 1: {
                 final PortResult newEcuPort = ecuPortsAfterFirmwareUpdate.get(0);
                 callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.CALIBRATION_FINALIZE, 0);
                 callbacks.logLine(String.format(
-                    "ECU is found on port %s after firmware update.",
+                    "The ECU is back on %s.",
                     newEcuPort.port
                 ));
 
@@ -389,7 +392,7 @@ public class CalibrationsHelper {
                             callbacks,
                             connectivityContext);
                     }
-                    callbacks.logLine("Skipping calibration restore - ECU will use default configuration.");
+                    callbacks.logLine("Your tune was not restored. The ECU will use default settings.");
                     final Optional<CalibrationsInfo> freshCalibrations = readAndBackupCurrentCalibrationsWithSuspendedPortScanner(
                         newEcuPort.port,
                         callbacks,
@@ -397,9 +400,9 @@ public class CalibrationsHelper {
                         connectivityContext
                     );
                     if (!freshCalibrations.isPresent()) {
-                        callbacks.logLine("WARNING: Failed to read fresh configuration from ECU after flash.");
+                        callbacks.logLine("WARNING: Couldn't read the settings back from the ECU.");
                     } else {
-                        callbacks.logLine("Fresh configuration read from ECU for console refresh.");
+                        callbacks.logLine("Read the new settings from the ECU.");
                     }
                     return true;
                 }
@@ -408,7 +411,7 @@ public class CalibrationsHelper {
                 Optional<CalibrationsInfo> updatedCalibrations = Optional.empty();
                 for (int attempt = 1; attempt <= 3 && !updatedCalibrations.isPresent(); attempt++) {
                     if (attempt > 1) {
-                        callbacks.logLine("Retrying calibration read after firmware update (attempt " + attempt + ")...");
+                        callbacks.logLine("Trying to read the ECU settings again (attempt " + attempt + ")...");
                         BinaryProtocol.sleep(5_000);
                     }
                     updatedCalibrations = readAndBackupCurrentCalibrationsWithSuspendedPortScanner(
@@ -418,10 +421,10 @@ public class CalibrationsHelper {
                     );
                 }
                 if (!updatedCalibrations.isPresent()) {
-                    callbacks.logLine("Failed to back up tune from ECU after firmware update...");
+                    callbacks.logLine("Couldn't read the ECU settings after the update.");
 
                     if (policy == FirmwareUpdatePolicy.ROLLBACK_RESTORE_OR_RESET) {
-                        callbacks.logLine("Unable to verify the rolled-back calibration; resetting to firmware defaults.");
+                        callbacks.logLine("Couldn't check the settings after going back to the older firmware. Resetting them to defaults.");
                         return resetRollbackDefaults(
                             newEcuPort,
                             timestampFileNameComponent,
@@ -432,16 +435,16 @@ public class CalibrationsHelper {
                     if (isUiContext(callbacks)) {
                         CalibrationBackupFailureAction action = showCalibrationFailureDialog(
                             parent,
-                            "Failed to read calibration from ECU after firmware update.",
+                            "The new firmware is installed, but the ECU settings couldn't be read.",
                             new ArrayList<>(),
                             true
                         );
                         if (action == CalibrationBackupFailureAction.RESET_ALL) {
-                            callbacks.logLine("Skipping calibration restore - ECU will use default configuration.");
+                            callbacks.logLine("Your tune was not restored. The ECU will use default settings.");
                             callbacks.warning();
                             return true;
                         } else if (action == CalibrationBackupFailureAction.CANCEL) {
-                            callbacks.logLine("Firmware update cancelled by user.");
+                            callbacks.logLine("Stopped. The new firmware is installed, but your tune was not restored.");
                             return false;
                         } else if (action == CalibrationBackupFailureAction.RETRY) {
                             updatedCalibrations = readAndBackupCurrentCalibrationsWithSuspendedPortScanner(
@@ -458,7 +461,7 @@ public class CalibrationsHelper {
                             // the ECU, but here the whole read failed - there is nothing to merge. Leave
                             // the freshly flashed ECU on its default configuration instead of crashing on
                             // an empty Optional.
-                            callbacks.logLine("No calibration could be read from ECU - it will use default configuration.");
+                            callbacks.logLine("Couldn't read the ECU settings, so your tune was not restored. The ECU will use default settings.");
                             callbacks.warning();
                             return true;
                         }
@@ -489,22 +492,22 @@ public class CalibrationsHelper {
                 );
                 while (!mergeResult.failedFields.isEmpty()) {
                     callbacks.logLine("WARNING: " + mergeResult.failedFields.size()
-                        + " field(s) could not be migrated to the new firmware.");
+                        + " setting(s) couldn't be carried over to the new firmware.");
                     // Strict restore would fail on these fields - let the user pick (full reset or partial
                     // merge). Headless has no dialog, so default to accepting the partial merge.
                     final CalibrationBackupFailureAction action = isUiContext(callbacks)
                         ? showCalibrationFailureDialog(
                             parent,
-                            mergeResult.failedFields.size() + " field(s) could not be migrated to the new firmware.",
+                            mergeResult.failedFields.size() + " setting(s) couldn't be carried over to the new firmware.",
                             mergeResult.failedFields,
                             true)
                         : CalibrationBackupFailureAction.SKIP_FAILED_FIELDS;
                     final PostMergeDecision decision = decidePostMerge(mergeResult, action);
                     if (decision == PostMergeDecision.CANCEL) {
-                        callbacks.logLine("Firmware update cancelled by user.");
+                        callbacks.logLine("Stopped. The new firmware is installed, but your tune was not restored.");
                         return false;
                     } else if (decision == PostMergeDecision.RESET_TO_DEFAULTS) {
-                        callbacks.logLine("Calibration not restored - ECU will use default configuration.");
+                        callbacks.logLine("Your tune was not restored. The ECU will use default settings.");
                         callbacks.warning();
                         return true;
                     } else if (decision == PostMergeDecision.RETRY) {
@@ -516,7 +519,7 @@ public class CalibrationsHelper {
                         );
                         if (!reread.isPresent()) {
                             // can't read the config image anymore -> reset to defaults
-                            callbacks.logLine("Could not re-read calibration from ECU - it will use default configuration.");
+                            callbacks.logLine("Couldn't read the ECU settings, so your tune was not restored. The ECU will use default settings.");
                             callbacks.warning();
                             return true;
                         }
@@ -531,8 +534,8 @@ public class CalibrationsHelper {
                         continue;
                     }
                     // WRITE_MERGED: accept the partial merge (good fields applied, failed ones at defaults)
-                    callbacks.logLine("Applying partial merge; " + mergeResult.failedFields.size()
-                        + " field(s) left at firmware defaults.");
+                    callbacks.logLine("Restoring the rest of your tune. " + mergeResult.failedFields.size()
+                        + " setting(s) stay at the firmware defaults.");
                     callbacks.warning();
                     break;
                 }
@@ -544,7 +547,7 @@ public class CalibrationsHelper {
                         getFileNameWithoutExtension(timestampFileNameComponent, "merged_to_write"),
                         callbacks
                     )) {
-                        callbacks.logLine("Failed to back up merged tune before writing to ECU...");
+                        callbacks.logLine("Couldn't save a copy of the updated tune, so it was not written to the ECU.");
                         return false;
                     }
                     if (!CalibrationsUpdater.INSTANCE.updateCalibrations(
@@ -553,7 +556,7 @@ public class CalibrationsHelper {
                         callbacks,
                         connectivityContext
                     )) {
-                        callbacks.logLine("Failed to write merged tune to ECU...");
+                        callbacks.logLine("Couldn't write your tune to the ECU.");
                         return false;
                     }
                     final Optional<CalibrationsInfo> mergedTuneFromEcu = readAndBackupCurrentCalibrationsWithSuspendedPortScanner(
@@ -563,18 +566,18 @@ public class CalibrationsHelper {
                         connectivityContext
                     );
                     if (!mergedTuneFromEcu.isPresent()) {
-                        callbacks.logLine("Failed to back up merged tune from ECU...");
+                        callbacks.logLine("Couldn't read your tune back from the ECU to save a copy.");
                         return false;
                     }
                 } else if (mergeResult.mergedCalibrations.isPresent()) {
-                    callbacks.logLine("Tune restoration was not selected. Check the ECU's settings before use.");
+                    callbacks.logLine("Your tune was not restored because that option is off. Check the settings before using the ECU.");
                     callbacks.warning();
                 }
                 return true;
             }
             default: {
                 callbacks.logLine(String.format(
-                    "Multiple ECU-s are found after firmware update on ports %s...",
+                    "Found more than one ECU after the update (%s). Your tune was not restored. Connect only one ECU.",
                     ecuPortsAfterFirmwareUpdate.stream()
                         .map(portResult -> portResult.port)
                         .collect(Collectors.joining(", "))
@@ -592,7 +595,7 @@ public class CalibrationsHelper {
         try {
             final String signature = BinaryProtocol.getSignature(binaryProtocol.getStream());
             if (signature == null) {
-                callbacks.logLine("Cannot verify calibration layout after firmware update.");
+                callbacks.logLine("Couldn't check the ECU settings after the update.");
                 return false;
             }
             final IniFileModel updatedIni = BinaryProtocol.iniFileProvider.provide(signature);
@@ -601,14 +604,14 @@ public class CalibrationsHelper {
             }
             // [tag:post_flash_layout_reset] #10590: equal sizes/versions can hide changed offsets;
             // reset via a metadata-only connection before reading the destination for migration.
-            callbacks.logLine("Calibration layout changed or no tune was saved; resetting to firmware defaults before migration.");
+            callbacks.logLine("Setting the ECU to the new firmware's default settings first...");
             if (!rewriteConfiguration(binaryProtocol)) {
-                callbacks.logLine("Failed to reset calibration; tune migration stopped.");
+                callbacks.logLine("Couldn't reset the ECU settings, so your tune was not restored.");
                 return false;
             }
             return true;
         } catch (IOException | IniNotFoundException e) {
-            callbacks.logLine("Failed to prepare calibration for migration: " + e.getMessage());
+            callbacks.logLine("Couldn't get the ECU ready to restore your tune: " + e.getMessage());
             return false;
         }
     }
@@ -625,7 +628,7 @@ public class CalibrationsHelper {
                 bp -> prepareCalibrationsForMigration(bp, previousIni, callbacks),
                 false, connectivityContext, "prepareCalibrationsForMigration", false),
             () -> {
-                callbacks.logLine("Retrying calibration preparation after firmware update...");
+                callbacks.logLine("Trying again...");
                 BinaryProtocol.sleep(5_000);
             });
     }
@@ -665,7 +668,7 @@ public class CalibrationsHelper {
         final ConnectivityContext connectivityContext
     ) {
         if (rollbackLayoutsMatch(before, after)) {
-            callbacks.logLine("Calibration layout is unchanged; restoring the pre-rollback tune.");
+            callbacks.logLine("Restoring your tune...");
             callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.CALIBRATION_RESTORE, 0);
             if (!CalibrationsUpdater.INSTANCE.updateCalibrations(
                 ecuPort.port,
@@ -681,7 +684,7 @@ public class CalibrationsHelper {
                 connectivityContext).isPresent();
         }
 
-        callbacks.logLine("Calibration layout changed; reverse migration is unavailable. Resetting to firmware defaults.");
+        callbacks.logLine("Your tune doesn't fit this older firmware. Resetting the ECU to default settings.");
         return resetRollbackDefaults(ecuPort, timestampFileNameComponent, callbacks, connectivityContext);
     }
 
@@ -701,7 +704,7 @@ public class CalibrationsHelper {
             "rewriteconfig",
             false);
         if (!reset) {
-            callbacks.logLine("Failed to reset calibration after firmware rollback.");
+            callbacks.logLine("Couldn't reset the ECU settings after going back to the older firmware.");
             return false;
         }
 
@@ -753,7 +756,7 @@ public class CalibrationsHelper {
 
         final Optional<CalibrationsInfo> prev = lastEcuCalibrations;
         if (!prev.isPresent()) {
-            callbacks.logLine("No previously backed-up tune available - ECU will keep its freshly flashed configuration.");
+            callbacks.logLine("There is no saved tune to restore. The ECU keeps the settings it has now.");
             return RestoreResult.WARNING;
         }
 
@@ -761,13 +764,13 @@ public class CalibrationsHelper {
         // probe timing; accept both.
         final List<PortResult> ecuPorts = waitForPortAppeared(
             t -> t == SerialPortType.Ecu || t == SerialPortType.EcuWithOpenblt,
-            "Waiting for ECU to reappear after flash to restore tune...",
+            "Waiting for the ECU to come back so your tune can be restored...",
             callbacks,
             connectivityContext
         );
         if (ecuPorts.size() != 1) {
             callbacks.logLine(String.format(
-                "Cannot restore tune: expected exactly one ECU after flash but found %d.", ecuPorts.size()));
+                "Your tune was not restored: exactly one ECU must be connected, but %d were found.", ecuPorts.size()));
             return RestoreResult.FAILED;
         }
         final String newEcuPort = ecuPorts.get(0).port;
@@ -780,7 +783,7 @@ public class CalibrationsHelper {
         Optional<CalibrationsInfo> freshCalibrations = Optional.empty();
         for (int attempt = 1; attempt <= 3 && !freshCalibrations.isPresent(); attempt++) {
             if (attempt > 1) {
-                callbacks.logLine("Retrying calibration read after flash (attempt " + attempt + ")...");
+                callbacks.logLine("Trying to read the ECU settings again (attempt " + attempt + ")...");
                 BinaryProtocol.sleep(5_000);
             }
             freshCalibrations = readAndBackupCurrentCalibrationsWithSuspendedPortScanner(
@@ -788,7 +791,7 @@ public class CalibrationsHelper {
                 getFileNameWithoutExtension(timestamp, "after_manual_flash"), connectivityContext);
         }
         if (!freshCalibrations.isPresent()) {
-            callbacks.logLine("Failed to read calibration from ECU after flash - tune not restored, ECU keeps defaults.");
+            callbacks.logLine("Couldn't read the ECU settings, so your tune was not restored.");
             return RestoreResult.FAILED;
         }
 
@@ -801,10 +804,10 @@ public class CalibrationsHelper {
         );
         if (!mergeResult.failedFields.isEmpty()) {
             callbacks.logLine("WARNING: " + mergeResult.failedFields.size()
-                + " field(s) could not be migrated; leaving them at firmware defaults.");
+                + " setting(s) couldn't be carried over. They stay at the firmware defaults.");
         }
         if (!mergeResult.mergedCalibrations.isPresent()) {
-            callbacks.logLine("No settings changes were produced by migration - nothing to write.");
+            callbacks.logLine("There are no settings to write to the ECU.");
             return mergeResult.failedFields.isEmpty() ? RestoreResult.COMPLETE : RestoreResult.WARNING;
         }
         callbacks.updateFirmwareProgress(UpdateOperationCallbacks.FirmwareUpdateStage.CALIBRATION_RESTORE, 0);
@@ -814,10 +817,10 @@ public class CalibrationsHelper {
             callbacks,
             connectivityContext
         )) {
-            callbacks.logLine("Failed to write restored tune to ECU...");
+            callbacks.logLine("Couldn't write your tune to the ECU.");
             return RestoreResult.FAILED;
         }
-        callbacks.logLine("Settings write finished after manual flash. Verify settings before using the ECU.");
+        callbacks.logLine("Your tune was written to the ECU. Check the settings before using it.");
         return mergeResult.failedFields.isEmpty() ? RestoreResult.COMPLETE : RestoreResult.WARNING;
     }
 
@@ -842,7 +845,7 @@ public class CalibrationsHelper {
         try {
             iniFileToImport = BinaryProtocol.iniFileProvider.provide(signature);
         } catch (IniNotFoundException e) {
-            callbacks.logLine(String.format("We failed to get .ini file for signature `%s`", signature));
+            callbacks.logLine(String.format("Couldn't find the settings file (INI) for this tune's firmware: %s", signature));
             return false;
         }
 
@@ -850,7 +853,7 @@ public class CalibrationsHelper {
 
         if (!backupTune(iniFileToImport, msqToImport,
                 getFileNameWithoutExtension(timestampFileNameComponent, "tune_to_import"), callbacks)) {
-            callbacks.logLine("Failed to back up tune to import...");
+            callbacks.logLine("Couldn't save a copy of the tune being loaded.");
             return false;
         }
 
@@ -860,11 +863,11 @@ public class CalibrationsHelper {
             lm.submit(() -> prevTuneHolder[0] = readAndBackupCurrentCalibrations(bp, callbacks, backupName)).get();
         } catch (ExecutionException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            callbacks.logLine("Failed to read current calibrations: " + e.getMessage());
+            callbacks.logLine("Couldn't read your tune from the ECU: " + e.getMessage());
             return false;
         }
         if (!prevTuneHolder[0].isPresent()) {
-            callbacks.logLine("Failed to back up current tune from ECU...");
+            callbacks.logLine("Couldn't save the tune that is on the ECU now.");
             return false;
         }
 
@@ -873,7 +876,7 @@ public class CalibrationsHelper {
             new HashSet<>(Collections.singletonList("vinNumber"))
         );
         if (!mergeResult.failedFields.isEmpty()) {
-            callbacks.logLine("WARNING: Tune loaded without incompatible fields: "
+            callbacks.logLine("WARNING: These settings don't fit this firmware and were not loaded: "
                 + String.join(", ", mergeResult.failedFields));
         }
         final Optional<CalibrationsInfo> mergedTune = mergeResult.mergedCalibrations;
@@ -881,12 +884,12 @@ public class CalibrationsHelper {
         if (mergedTune.isPresent()) {
             if (!backUpCalibrationsInfo(mergedTune.get(),
                     getFileNameWithoutExtension(timestampFileNameComponent, "merged_to_write"), callbacks)) {
-                callbacks.logLine("Failed to back up merged tune...");
+                callbacks.logLine("Couldn't save a copy of the updated tune, so it was not written to the ECU.");
                 return false;
             }
             if (!CalibrationsUpdater.INSTANCE.updateCalibrations(
                     bp, lm, mergedTune.get(), callbacks)) {
-                callbacks.logLine("Failed to write merged tune to ECU...");
+                callbacks.logLine("Couldn't write your tune to the ECU.");
                 return false;
             }
             final String mergedBackupName = getFileNameWithoutExtension(timestampFileNameComponent, "merged_from_ecu");
@@ -896,11 +899,11 @@ public class CalibrationsHelper {
                     readAndBackupCurrentCalibrations(bp, callbacks, mergedBackupName)).get();
             } catch (ExecutionException | InterruptedException e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                callbacks.logLine("Failed to read merged calibrations back: " + e.getMessage());
+                callbacks.logLine("Couldn't read your tune back from the ECU: " + e.getMessage());
                 return false;
             }
             if (!mergedFromEcuHolder[0].isPresent()) {
-                callbacks.logLine("Failed to back up merged tune from ECU...");
+                callbacks.logLine("Couldn't read your tune back from the ECU to save a copy.");
                 return false;
             }
         }
@@ -947,10 +950,11 @@ public class CalibrationsHelper {
         try {
             final String signature = BinaryProtocol.getSignature(binaryProtocol.getStream());
             if (signature == null) {
-                callbacks.logLine("No response from " + binaryProtocol.getStream());
+                log.info("No response from " + binaryProtocol.getStream());
+                callbacks.logLine("The ECU didn't answer.");
                 return Optional.empty();
             }
-            callbacks.logLine(String.format("Received a signature %s", signature));
+            callbacks.logLine(String.format("ECU firmware: %s", signature));
             final IniFileModel iniFile;
             try {
                 iniFile = BinaryProtocol.iniFileProvider.provide(signature);
@@ -959,14 +963,14 @@ public class CalibrationsHelper {
             }
             Objects.requireNonNull(iniFile);
             final int pageSize = iniFile.getMetaInfo().getPageSize(0);
-            callbacks.logLine(String.format("Page size is %d", pageSize));
+            log.info("Page size is " + pageSize);
             // A cached INI can describe this layout while carrying an older firmware date.
             // Preserve the live identity, also used by port compatibility/bootloader tracking.
             final ConfigurationImageMetaVersion0_0 meta = new ConfigurationImageMetaVersion0_0(pageSize, signature);
-            callbacks.logLine("Reading current calibrations...");
+            callbacks.logLine("Reading the settings from the ECU...");
             final ConfigurationImageWithMeta image = binaryProtocol.readFullImageFromController(meta);
             if (image.isEmpty()) {
-                callbacks.logLine("Main calibration image is missing or invalid");
+                callbacks.logLine("The settings on the ECU are missing or damaged.");
                 return Optional.empty();
             }
             final Map<Integer, ConfigurationImageWithMeta> pages = new TreeMap<>();
@@ -974,14 +978,14 @@ public class CalibrationsHelper {
             for (int pageIndex = 1; pageIndex < iniFile.getMetaInfo().getnPages(); pageIndex++) {
                 final int pageIdentifier = iniFile.getMetaInfo().getPageIdentifier(pageIndex);
                 final int secondaryPageSize = iniFile.getMetaInfo().getPageSize(pageIndex);
-                callbacks.logLine(String.format(
+                log.info(String.format(
                     "Reading calibration page 0x%04X (%d bytes)...",
                     pageIdentifier,
                     secondaryPageSize
                 ));
                 final byte[] content = binaryProtocol.readFromPage(pageIdentifier, 0, secondaryPageSize);
                 if (content == null) {
-                    callbacks.logLine(String.format("Failed to read calibration page 0x%04X", pageIdentifier));
+                    callbacks.logLine(String.format("Couldn't read all the settings from the ECU (page 0x%04X).", pageIdentifier));
                     return Optional.empty();
                 }
                 pages.put(
@@ -997,7 +1001,7 @@ public class CalibrationsHelper {
             return Optional.of(new CalibrationsInfo(iniFile, pages, emptySet()));
         } catch (final IOException e) {
             log.error("Failed to read meta:", e);
-            callbacks.logLine("Failed to read meta");
+            callbacks.logLine("Couldn't read the settings from the ECU.");
             return Optional.empty();
         }
     }
@@ -1011,27 +1015,27 @@ public class CalibrationsHelper {
         try {
             final String iniFileName = String.format("%s.ini", fileName);
             final Path iniFilePath = Paths.get(ini.getIniFilePath());
-            callbacks.logLine(String.format("Backing up ini-file `%s`...", iniFilePath));
+            log.info(String.format("Backing up ini-file `%s`...", iniFilePath));
             Files.copy(
                 iniFilePath,
                 Paths.get(iniFileName),
                 REPLACE_EXISTING
             );
-            callbacks.logLine(String.format(
+            log.info(String.format(
                 "`%s` ini-file is backed up as `%s`",
                 iniFilePath.getFileName(),
                 iniFileName
             ));
 
             final String msqFileName = String.format("%s.msq", fileName);
-            callbacks.logLine(String.format("Backing up msq-file to %s...", msqFileName));
+            log.info(String.format("Backing up msq-file to %s...", msqFileName));
             msq.writeXmlFile(msqFileName);
-            callbacks.logLine(String.format("msq-file is backed up as `%s`", msqFileName));
+            callbacks.logLine(String.format("Tune saved to `%s`", msqFileName));
 
             return true;
         } catch (final Exception e) {
             log.error("Backing up tune failed:", e);
-            callbacks.logLine("Backing up tune failed: " + e);
+            callbacks.logLine("Couldn't save the tune: " + e);
             return false;
         }
     }
@@ -1045,13 +1049,13 @@ public class CalibrationsHelper {
             final String iniFileName = String.format("%s.ini", fileName);
             final IniFileModel ini = calibrationsInfo.getIniFile();
             final Path iniFilePath = Paths.get(ini.getIniFilePath());
-            callbacks.logLine(String.format("Backing up current ini-file `%s`...", iniFilePath));
+            log.info(String.format("Backing up current ini-file `%s`...", iniFilePath));
             Files.copy(
                 iniFilePath,
                 Paths.get(iniFileName),
                 REPLACE_EXISTING
             );
-            callbacks.logLine(String.format(
+            log.info(String.format(
                 "`%s` ini-file is backed up as `%s`",
                 iniFilePath.getFileName(),
                 iniFileName
@@ -1059,21 +1063,21 @@ public class CalibrationsHelper {
 
             final String zipFileName = String.format("%s.zip", fileName);
             final String msqFileName = String.format("%s.msq", fileName);
-            callbacks.logLine(String.format(
+            log.info(String.format(
                 "Backing up calibrations to files `%s` and `%s`...",
                 zipFileName,
                 msqFileName
             ));
             saveConfigurationImageToFiles(calibrationsInfo, zipFileName, msqFileName);
             callbacks.logLine(String.format(
-                "Calibrations are backed up to files `%s` and `%s`",
+                "Tune saved to `%s` and `%s`",
                 zipFileName,
                 msqFileName
             ));
             return true;
         } catch (final Exception e) {
             log.error("Backing up calibrations failed:", e);
-            callbacks.logLine("Backing up current calibrations failed: " + e);
+            callbacks.logLine("Couldn't save the tune: " + e);
             return false;
         }
     }
@@ -1090,7 +1094,7 @@ public class CalibrationsHelper {
                     return readCalibrationsInfo(binaryProtocol, callbacks);
                 } catch (final Exception e) {
                     log.error("Failed to read current calibrations:", e);
-                    callbacks.logLine("Failed to read current calibrations");
+                    callbacks.logLine("Couldn't read the settings from the ECU.");
                     return Optional.empty();
                 }
             },
@@ -1129,7 +1133,7 @@ public class CalibrationsHelper {
                     return readCalibrationsInfo(binaryProtocol, callbacks);
                 } catch (final Exception e) {
                     log.error("Failed to read current calibrations:", e);
-                    callbacks.logLine("Failed to read current calibrations");
+                    callbacks.logLine("Couldn't read the settings from the ECU.");
                     return Optional.empty();
                 }
             },
@@ -1192,7 +1196,7 @@ public class CalibrationsHelper {
             return Optional.empty();
         } catch (final Exception e) {
             log.error("Back up current calibrations failed:", e);
-            callbacks.logLine("Back up current calibrations failed");
+            callbacks.logLine("Couldn't save the tune from the ECU.");
             return Optional.empty();
         }
     }
@@ -1244,7 +1248,7 @@ public class CalibrationsHelper {
                         throw new IllegalStateException("Unexpected during " + migratedValue, e);
                     }
                     callbacks.logLine(String.format(
-                        "To restore previous calibrations we are going to update the field `%s` with a value `%s`",
+                        RESTORED_FIELD_PREFIX + "`%s` = `%s`",
                         migratedFieldName,
                         migratedValue.getValue()
                     ));
@@ -1255,8 +1259,7 @@ public class CalibrationsHelper {
                     ));
                 } else {
                     callbacks.logLine(String.format(
-                        "WARNING!!! To restore previous calibrations we want to update the field `%s` with a value " +
-                            "`%s`, but this field has disappeared in updated .ini file",
+                        "WARNING: setting `%s` (value `%s`) was not restored because the new firmware doesn't have it",
                         migratedFieldName,
                         migratedValue.getValue()
                     ));
@@ -1268,10 +1271,10 @@ public class CalibrationsHelper {
                 pagesToWrite
             ));
         } else if ("true".equalsIgnoreCase(RUSEFI_FORCE_CALIBRATIONS_RESTORE)) {
-            callbacks.logLine("It looks like we do not need to update previous calibrations, but for debugging we are going to rewrite to ECU new calibrations again.");
+            callbacks.logLine("No settings need changing, but they will be written again for debugging.");
             result = Optional.of(new CalibrationsInfo(newIniFile, newCalibrations.getPages(), Collections.singleton(0)));
         } else {
-            callbacks.logLine("It looks like we do not need to update any fields to restore previous calibrations.");
+            callbacks.logLine("No settings need changing.");
         }
         return result;
     }
@@ -1302,7 +1305,7 @@ public class CalibrationsHelper {
         final Set<Map.Entry<String, Constant>> valuesToUpdate = context.getMigratedConstants().entrySet();
 
         if (valuesToUpdate.isEmpty() && !"true".equalsIgnoreCase(RUSEFI_FORCE_CALIBRATIONS_RESTORE)) {
-            callbacks.logLine("It looks like we do not need to update any fields to restore previous calibrations.");
+            callbacks.logLine("No settings need changing.");
             return new MergeResult(Optional.empty(), failedFields);
         }
 
@@ -1322,7 +1325,7 @@ public class CalibrationsHelper {
                     ConfigurationImageGetterSetter2.setValue(field, page.getConfigurationImage(), migratedValue);
                     pagesToWrite.add(field.getPageIndex());
                     callbacks.logLine(String.format(
-                        "To restore previous calibrations we are going to update the field `%s` with a value `%s`",
+                        RESTORED_FIELD_PREFIX + "`%s` = `%s`",
                         migratedFieldName,
                         migratedValue.getValue()
                     ));
@@ -1332,7 +1335,7 @@ public class CalibrationsHelper {
                         e
                     );
                     callbacks.logLine(String.format(
-                        "WARNING: Failed to migrate field `%s`, skipping: %s",
+                        "WARNING: setting `%s` was not restored: %s",
                         migratedFieldName,
                         e.getMessage()
                     ));
@@ -1345,8 +1348,7 @@ public class CalibrationsHelper {
                 ));
             } else {
                 callbacks.logLine(String.format(
-                    "WARNING!!! To restore previous calibrations we want to update the field `%s` with a value " +
-                        "`%s`, but this field has disappeared in updated .ini file",
+                    "WARNING: setting `%s` (value `%s`) was not restored because the new firmware doesn't have it",
                     migratedFieldName,
                     migratedValue.getValue()
                 ));
@@ -1355,7 +1357,7 @@ public class CalibrationsHelper {
         }
 
         if (failedFields.isEmpty() && valuesToUpdate.isEmpty() && "true".equalsIgnoreCase(RUSEFI_FORCE_CALIBRATIONS_RESTORE)) {
-            callbacks.logLine("It looks like we do not need to update previous calibrations, but for debugging we are going to rewrite to ECU new calibrations again.");
+            callbacks.logLine("No settings need changing, but they will be written again for debugging.");
             return new MergeResult(Optional.of(
                 new CalibrationsInfo(newIniFile, newCalibrations.getPages(), Collections.singleton(0))
             ), failedFields);

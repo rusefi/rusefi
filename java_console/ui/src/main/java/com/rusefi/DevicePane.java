@@ -120,7 +120,7 @@ public class DevicePane {
         content.setLayout(new BorderLayout());
 
         migrateSettings.setText("Keep my current tune");
-        migrateSettings.setToolTipText("A tune backup is attempted before updating, but can fail. If it succeeds, this option controls restoring it afterwards. Check settings before using the ECU.");
+        migrateSettings.setToolTipText("The tuner tries to save your tune before the update. Tick this to put it back afterwards. Check the settings before using the ECU.");
         migrateSettings.setOpaque(false);
         migrateSettings.setSelected(true);
         migrateSettings.addActionListener(e -> MigrateSettingsCheckboxState.isMigrationNeeded = migrateSettings.isSelected());
@@ -228,7 +228,7 @@ public class DevicePane {
         if (state == SessionState.DEVICE_IN_DFU) {
             return DfuFlasher.isDfuProgrammingSupported()
                 ? "Your ECU is in recovery mode. Use Recover ECU to choose its board and firmware."
-                : "Your ECU is in recovery mode. Recovery is not supported on this platform.";
+                : "Your ECU is in recovery mode. Recovery doesn't work on this operating system.";
         }
         return "Your ECU is waiting for new firmware. Click " + ProgramSelector.INSTALL_FIRMWARE
             + " to get it running again.";

@@ -426,7 +426,7 @@ public class AbstractAutoFlashJobAwaitEcuPortTest {
         org.mockito.InOrder order = inOrder(callbacks, reconnectWait, linkManager, completion);
         order.verify(reconnectWait).run();
         order.verify(callbacks).logLine(
-            "ECU did not re-appear after flashing — reconnect manually once it enumerates.");
+            "The ECU didn't come back after the update. Check its power and cable, then reconnect.");
         order.verify(callbacks).error();
         order.verify(linkManager).allowAutomaticReconnect();
         order.verify(completion).run();
@@ -673,7 +673,7 @@ public class AbstractAutoFlashJobAwaitEcuPortTest {
 
         job.doJob(callbacks, completion);
 
-        verify(callbacks).logLine("Unable to prepare firmware handoff: UI preparation failed");
+        verify(callbacks).logLine("Couldn't start the update: UI preparation failed");
         verify(callbacks).error();
         verify(callbacks, never()).done();
         verify(completion).run();

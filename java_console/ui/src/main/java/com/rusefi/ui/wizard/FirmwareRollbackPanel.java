@@ -30,16 +30,16 @@ public final class FirmwareRollbackPanel extends JPanel {
         card.setPreferredSize(new Dimension(CARD_WIDTH, 520));
         card.setMaximumSize(new Dimension(CARD_WIDTH, 520));
 
-        JLabel prompt = new JLabel("Double-click a previous LTS firmware build");
+        JLabel prompt = new JLabel("Double-click the firmware version you want");
         AbstractWizardStep.styleTitle(prompt);
         prompt.setAlignmentX(Component.CENTER_ALIGNMENT);
         card.add(prompt);
 
         JLabel explanation = new JLabel("<html><center>"
             + (currentKnown
-                ? "Choose an older build to install."
-                : "The current build is unknown. Explicitly choose the firmware to install.")
-            + "<br>The current tune will be backed up. If the calibration layout changed, defaults will be used."
+                ? "Choose an older version to install."
+                : "The version on your ECU is unknown. Choose the version to install.")
+            + "<br>Your tune is saved first. If it doesn't fit the version you choose, the ECU will use default settings."
             + "</center></html>");
         explanation.setHorizontalAlignment(SwingConstants.CENTER);
         explanation.setForeground(WizardStyle.muted());

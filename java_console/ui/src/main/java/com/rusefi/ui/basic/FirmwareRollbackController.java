@@ -217,7 +217,7 @@ public final class FirmwareRollbackController {
     public String getReleaseStatus() {
         BundleInfo firmware = releaseStatusFirmware();
         if (firmware == null) {
-            return "Disconnected — connect to inspect ECU firmware";
+            return "Connect an ECU to see its firmware.";
         }
         String signature = releaseStatusSignature();
         PortResult selectedPort = currentSelectedPortForStatus();
@@ -433,7 +433,7 @@ public final class FirmwareRollbackController {
         if ((expectedProtocol != null && (lm == null || lm.getBinaryProtocol() != expectedProtocol || expectedProtocol.isClosed()))
             || !matchesExpectedUpdateTarget(expectedPort, port.orElse(null),
             hasLiveConnection(), lm == null ? null : lm.getLastTriedPort())) {
-            callbacks.logLine("ECU selection changed; update cancelled.");
+            callbacks.logLine("The selected ECU changed. The update was cancelled.");
             failRemoteUpdate(progress);
             return true; // Consumed, not a request to fall back to another update path.
         }
@@ -592,7 +592,7 @@ public final class FirmwareRollbackController {
             try {
                 discovered = catalogLoader.discover(board, branch);
                 success = true;
-                callbacks.logLine("Found " + discovered.size() + " LTS firmware builds for " + board);
+                callbacks.logLine("Found " + discovered.size() + " LTS firmware versions for " + board);
             } catch (Exception e) {
                 log.warn("Failed to discover LTS firmware builds at " + key + ": " + e);
                 failureMessage = Autoupdate.firmwareCatalogFailureMessage(e,
@@ -831,9 +831,9 @@ public final class FirmwareRollbackController {
             return "Update available";
         }
         if (publishedDate.equals(ecuDate)) {
-            return "No newer build date found.";
+            return "No newer firmware found.";
         }
-        return "No newer update found.";
+        return "No newer firmware found.";
     }
 
     /** The Dev status and displayed publication date must both belong to the same live identity snapshot. */
@@ -860,7 +860,7 @@ public final class FirmwareRollbackController {
             return "Couldn't check for updates. No firmware download was found for this ECU.";
         }
         if (failure == DevFirmwareMetadataFailure.NO_PUBLICATION_DATE) {
-            return "Couldn't compare versions because the latest firmware has no publication date.";
+            return "Couldn't compare versions because the latest firmware has no date.";
         }
         if (failure == DevFirmwareMetadataFailure.INVALID_SERVER_RESPONSE) {
             return "Couldn't check for updates. Try again later.";
@@ -1041,7 +1041,7 @@ public final class FirmwareRollbackController {
                         if (!artifacts.get().isCandidateUnavailable()) {
                             break;
                         }
-                        callbacks.logLine("Skipping incomplete firmware build "
+                        callbacks.logLine("Skipping an incomplete firmware version: "
                             + candidate.getSha().substring(0, 10));
                         if (tryNextBuild) {
                             continue;
@@ -1054,7 +1054,7 @@ public final class FirmwareRollbackController {
                         selectedBuild = selectedJob == null ? null : candidate;
                         break;
                     }
-                    callbacks.logLine("Skipping incomplete firmware build " + candidate.getSha().substring(0, 10));
+                    callbacks.logLine("Skipping an incomplete firmware version: " + candidate.getSha().substring(0, 10));
                 }
             } catch (RuntimeException e) {
                 SwingUtilities.invokeLater(() -> {
@@ -1102,14 +1102,14 @@ public final class FirmwareRollbackController {
             || !Objects.equals(requestedSignature, connectedSignature())
             || requestedGeneration != discoveryGeneration
             || !Objects.equals(requestedCatalogKey, catalogKey)) {
-            callbacks.logLine("ECU changed while firmware was downloading; update cancelled.");
+            callbacks.logLine("The ECU changed during the download. The update was cancelled.");
             failRemoteUpdate(progress);
             notifyStateChanged();
             return;
         }
         if (job == null || build == null) {
             callbacks.logLine(downloadFailure == null
-                ? "Selected firmware build has no artifact for this bootloader." : downloadFailure);
+                ? "This firmware version has no file your ECU can use." : downloadFailure);
             callbacks.error();
             failRemoteUpdate(progress);
             notifyStateChanged();

@@ -23,8 +23,8 @@ public final class FirmwareProgrammingPanel extends JPanel {
     public static FirmwareProgrammingPanel noIniUpdateConfirmation(
         String message, Runnable confirm, Runnable cancel
     ) {
-        return new FirmwareProgrammingPanel("Update firmware without tune preservation", message,
-            "Update without preserving tune", confirm, cancel);
+        return new FirmwareProgrammingPanel("Update firmware without keeping your tune", message,
+            "Update without keeping my tune", confirm, cancel);
     }
 
     public static FirmwareProgrammingPanel error(String title, String message, Runnable close) {

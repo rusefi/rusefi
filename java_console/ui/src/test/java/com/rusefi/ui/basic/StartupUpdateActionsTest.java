@@ -378,7 +378,7 @@ class StartupUpdateActionsTest {
             summaryRef.set((FirmwareStatusSummaryPanel) actions.getFirmwareSummary());
         });
 
-        String expected = "No newer build date found.";
+        String expected = "No newer firmware found.";
         AtomicReference<String> actual = new AtomicReference<>();
         long deadline = System.nanoTime() + java.time.Duration.ofSeconds(5).toNanos();
         while (System.nanoTime() < deadline) {

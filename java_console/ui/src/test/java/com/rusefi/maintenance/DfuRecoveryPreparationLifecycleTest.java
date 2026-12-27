@@ -158,7 +158,7 @@ public class DfuRecoveryPreparationLifecycleTest {
             UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
             doAnswer(invocation -> {
                 String message = invocation.getArgument(0);
-                if (message.startsWith("Manual DFU recovery board: ")) {
+                if (message.startsWith("Board to recover: ")) {
                     // This is runSelected's FIRST operation, before FirmwarePreparation.prepare.
                     // Abort at this host-only boundary: no download, backend, device probe or flash tool can run.
                     programmingPathEntered.incrementAndGet();

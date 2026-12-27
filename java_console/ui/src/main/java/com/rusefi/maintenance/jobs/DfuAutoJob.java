@@ -49,13 +49,13 @@ public class DfuAutoJob extends AbstractAutoFlashJob {
     protected boolean isFlashAllowed(final BinaryProtocol bp, final UpdateOperationCallbacks callbacks) {
         if (selection != null) {
             if (!selection.matchesBinPath(firmwareBinFile)) {
-                callbacks.firmwareUpdateBlocked("The firmware file does not match the selected update. Please restart the update.");
+                callbacks.firmwareUpdateBlocked("This is not the firmware file chosen for this update. Please start the update again.");
                 return false;
             }
             return selection.revalidateForBin(bp.signature, callbacks);
         }
         if (firmwareBinFile != null) {
-            callbacks.firmwareUpdateBlocked("Couldn't verify which ECU board and branch this firmware is for. Please restart the update.");
+            callbacks.firmwareUpdateBlocked("Couldn't tell which board and branch this firmware is for. Please start the update again.");
             return false;
         }
         selection = FirmwareSelection.latest(bp.signature, null, false, callbacks);

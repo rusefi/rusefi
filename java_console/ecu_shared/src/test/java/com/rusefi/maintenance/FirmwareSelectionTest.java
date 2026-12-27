@@ -84,14 +84,14 @@ class FirmwareSelectionTest {
         Files.write(bin, "replacement bytes".getBytes(StandardCharsets.UTF_8));
         UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
         assertFalse(replaced.revalidateForBin(SOURCE, callbacks));
-        verify(callbacks).firmwareUpdateBlocked("The firmware file has changed or cannot be read. Please download it again.");
+        verify(callbacks).firmwareUpdateBlocked("The firmware file has changed or can't be read. Please download it again.");
 
         Path deletedBin = write("deleted.bin", "original bytes");
         FirmwareSelection deleted = new FirmwareSelection(SOURCE, DESTINATION, null, deletedBin.toString(), false);
         Files.delete(deletedBin);
         UpdateOperationCallbacks deletionCallbacks = mock(UpdateOperationCallbacks.class);
         assertFalse(deleted.revalidateForBin(SOURCE, deletionCallbacks));
-        verify(deletionCallbacks).firmwareUpdateBlocked("The firmware file has changed or cannot be read. Please download it again.");
+        verify(deletionCallbacks).firmwareUpdateBlocked("The firmware file has changed or can't be read. Please download it again.");
     }
 
     @Test
@@ -101,7 +101,7 @@ class FirmwareSelectionTest {
         UpdateOperationCallbacks callbacks = mock(UpdateOperationCallbacks.class);
         assertFalse(selection.revalidateForSrec(
             "rusEFI lts-26lima.2026.09.09.test_board.hash", callbacks));
-        verify(callbacks).firmwareUpdateBlocked("The connected ECU or its firmware has changed. Please restart the update.");
+        verify(callbacks).firmwareUpdateBlocked("The connected ECU or its firmware has changed. Please start the update again.");
     }
 
     @Test
@@ -181,7 +181,7 @@ class FirmwareSelectionTest {
 
             assertFalse(DfuFlasher.doAutoDfu(null, new PortResult("TEST_PORT", SerialPortType.Ecu),
                 bp, lm, callbacks, connectivity, filename));
-            verify(callbacks).firmwareUpdateBlocked("Couldn't verify which ECU board and branch this firmware is for. Please restart the update.");
+            verify(callbacks).firmwareUpdateBlocked("Couldn't tell which board and branch this firmware is for. Please start the update again.");
             verifyNoInteractions(lm, connectivity);
         }
     }
@@ -203,7 +203,7 @@ class FirmwareSelectionTest {
             new PortResult(LinkManager.PCAN, SerialPortType.EcuWithOpenblt), bp, can, canCallbacks,
             connectivity, temp.resolve("other-branch.srec").toString(),
             CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION, selection));
-        verify(canCallbacks).firmwareUpdateBlocked("The firmware file does not match the selected update. Please restart the update.");
+        verify(canCallbacks).firmwareUpdateBlocked("This is not the firmware file chosen for this update. Please start the update again.");
         verify(can).getLastTriedPort();
         verifyNoMoreInteractions(can);
 
@@ -212,7 +212,7 @@ class FirmwareSelectionTest {
         assertFalse(DfuFlasher.doAutoDfu(null, new PortResult("TEST_PORT", SerialPortType.Ecu),
             bp, serial, dfuCallbacks, connectivity, temp.resolve("other-branch.bin").toString(),
             CalibrationsHelper.FirmwareUpdatePolicy.FORWARD_MIGRATION, selection));
-        verify(dfuCallbacks).firmwareUpdateBlocked("The firmware file does not match the selected update. Please restart the update.");
+        verify(dfuCallbacks).firmwareUpdateBlocked("This is not the firmware file chosen for this update. Please start the update again.");
         verifyNoInteractions(serial, connectivity);
     }
 

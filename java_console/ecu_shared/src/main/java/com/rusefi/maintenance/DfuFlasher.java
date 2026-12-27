@@ -109,7 +109,7 @@ public class DfuFlasher {
         }
         if (selection != null) {
             if (!selection.matchesBinPath(firmwareBinFile)) {
-                callbacks.firmwareUpdateBlocked("The firmware file does not match the selected update. Please restart the update.");
+                callbacks.firmwareUpdateBlocked("This is not the firmware file chosen for this update. Please start the update again.");
                 return false;
             }
             if (!selection.revalidateForBin(bp == null ? null : bp.signature, callbacks)) {
@@ -119,7 +119,7 @@ public class DfuFlasher {
             if (!FirmwareFlashEligibility.isAllowed(bp == null ? null : bp.signature, firmwareBinFile, callbacks)) {
                 return false;
             }
-            callbacks.firmwareUpdateBlocked("Couldn't verify which ECU board and branch this firmware is for. Please restart the update.");
+            callbacks.firmwareUpdateBlocked("Couldn't tell which board and branch this firmware is for. Please start the update again.");
             return false;
         }
         final FirmwareSelection chosen = selection;
@@ -140,12 +140,12 @@ public class DfuFlasher {
         final @Nullable FirmwareSelection selection
     ) {
         if (port == null) {
-            JOptionPane.showMessageDialog(parent, "Failed to locate serial ports");
+            JOptionPane.showMessageDialog(parent, "No ECU found. Check the USB cable.");
             return false;
         }
 
         if (!isDfuProgrammingSupported()) {
-            callbacks.logLine("DFU programming is not supported on " + OsUtil.getOsName());
+            callbacks.logLine("Updating in recovery mode (DFU) is not supported on " + OsUtil.getOsName());
             return false;
         }
 
@@ -181,7 +181,7 @@ public class DfuFlasher {
                 return false;
             }
         } else {
-            callbacks.logLine("Please use manual DFU to change bundle type.");
+            callbacks.logLine("The update was stopped. To install firmware for a different board, use Recover ECU.");
             return false;
         }
     }
@@ -203,7 +203,7 @@ public class DfuFlasher {
     public static AtomicBoolean rebootToDfu(JComponent parent, String port, UpdateOperationCallbacks callbacks,
                                              String command, @Nullable String expectedSignature) {
         if (expectedSignature != null && PortDetector.isAutoPort(port)) {
-            callbacks.logLine("A target-specific ECU port is required to verify the no-INI update target.");
+            callbacks.logLine("Choose the port your ECU is on, then try again.");
             callbacks.error();
             return null;
         }
@@ -216,7 +216,7 @@ public class DfuFlasher {
                                              @Nullable String expectedSignature) {
         AtomicBoolean isSignatureValidated = new AtomicBoolean(true);
         if (!PortDetector.isAutoPort(port)) {
-            callbacks.logLine("Using selected " + port + "\n");
+            callbacks.logLine("Connecting to the ECU on " + port + "...");
             try (final IoStream stream = BufferedSerialIoStream.openPort(port)) {
                 AtomicReference<String> signature = new AtomicReference<>();
                 SerialAutoChecker.checkResponse(stream, callbackContext -> {
@@ -224,15 +224,8 @@ public class DfuFlasher {
                     return null;
                 });
                 if (signature.get() == null) {
-                    callbacks.logLine("");
-                    callbacks.logLine("");
-                    callbacks.logLine("");
-                    callbacks.logLine("Make sure TUNERSTUDIO IS DISCONNECTED FROM ECU");
-                    callbacks.logLine("");
-                    callbacks.logLine("");
-                    callbacks.logLine("");
-                    callbacks.logLine("*** ERROR *** rusEFI has not responded on selected " + port + "\n" +
-                        "Maybe try automatic serial port detection?");
+                    callbacks.logLine("ERROR: The ECU didn't answer on " + port + ". "
+                        + "Make sure TunerStudio is disconnected from the ECU, then try again.");
                     callbacks.error();
                     return null;
                 }
@@ -252,7 +245,7 @@ public class DfuFlasher {
                 }
             }
         } else {
-            callbacks.logLine("Auto-detecting port...\n");
+            callbacks.logLine("Looking for the ECU...");
             // instead of opening the just-detected port we execute the command using the same stream we used to discover port
             // it's more reliable this way
             // ISSUE: that's blocking stuff on UI thread at the moment, TODO smarter threading!
@@ -264,11 +257,11 @@ public class DfuFlasher {
                 return null;
             }).getSerialPort();
             if (port == null) {
-                callbacks.logLine("*** ERROR *** ECU serial port not detected");
+                callbacks.logLine("ERROR: No ECU found. Check its power and USB cable.");
                 callbacks.error();
                 return null;
             } else {
-                callbacks.logLine("ECU Detected on " + port + "\n");
+                callbacks.logLine("ECU found on " + port);
             }
         }
         return isSignatureValidated;
@@ -278,7 +271,7 @@ public class DfuFlasher {
                                                    UpdateOperationCallbacks callbacks,
                                                    Function<String, Boolean> rebootCommand) {
         if (expectedSignature != null && !expectedSignature.equals(actualSignature)) {
-            callbacks.logLine("The ECU signature changed since its matching INI lookup failed. Update cancelled.");
+            callbacks.logLine("The connected ECU has changed. The update was cancelled.");
             callbacks.error();
             return null;
         }
@@ -306,7 +299,7 @@ public class DfuFlasher {
         }
 
         if (!OsUtil.isWindows()) {
-            callbacks.logLine("DFU erase is not supported on " + OsUtil.getOsName());
+            callbacks.logLine("Erasing in recovery mode (DFU) is not supported on " + OsUtil.getOsName());
             callbacks.error();
             return;
         }
@@ -396,21 +389,22 @@ public class DfuFlasher {
     private static boolean executeDFU(UpdateOperationCallbacks callbacks, String firmwareBinFile,
                                        ConnectedEcuTarget connectedEcuTarget) {
         if (!isDfuProgrammingSupported()) {
-            callbacks.logLine("DFU programming is not supported on " + OsUtil.getOsName());
+            callbacks.logLine("Updating in recovery mode (DFU) is not supported on " + OsUtil.getOsName());
             return false;
         }
 
         // Refuse to silently flash firmware built for a different board (brick guard, [tag:better_ux_for_flashing]).
         if (!MaintenanceUtil.confirmFirmwareMatchesBoard(firmwareBinFile, callbacks, connectedEcuTarget)) {
-            callbacks.logLine("Firmware update aborted — firmware/board mismatch.");
+            callbacks.logLine("Update cancelled: this firmware is for a different board.");
             return false;
         }
         boolean driverIsHappy = detectSTM32BootloaderDriverState(callbacks, connectedEcuTarget);
         if (!driverIsHappy) {
             if (OsUtil.isLinux()) {
-                callbacks.logLine("STM32 DFU device 0483:df11 was not detected. Check the USB connection and lsusb access.");
+                callbacks.logLine("No ECU in recovery mode (DFU) was found. Check the USB cable. The lsusb command should list 0483:df11.");
             } else {
-                callbacks.logLine("*** DRIVER ERROR? *** Did you have a chance to try 'Install Drivers' button on top of " + UiProperties.getDisplayName() + " start screen?");
+                callbacks.logLine("No ECU in recovery mode (DFU) was found. The USB driver may be missing: use Install Drivers on the "
+                    + UiProperties.getDisplayName() + " start screen, then try again.");
             }
             return false;
         }
@@ -420,7 +414,7 @@ public class DfuFlasher {
                 return false;
             }
 
-            callbacks.logLine("SUCCESS!");
+            callbacks.logLine("The ECU was programmed successfully.");
             return true;
         }
 
@@ -437,14 +431,14 @@ public class DfuFlasher {
 
         if (stdout.toString().contains("Download verified successfully")) {
             // looks like sometimes we are not catching the last line of the response? 'Upgrade' happens before 'Verify'
-            callbacks.logLine("SUCCESS!");
-            callbacks.logLine("Please power cycle device to exit DFU mode");
+            callbacks.logLine("The ECU was programmed successfully.");
+            callbacks.logLine("Turn the ECU off and on again to start it.");
             return true;
         } else if (stdout.toString().contains("Target device not found")) {
-            callbacks.logLine("ERROR: Device not connected or STM32 Bootloader driver not installed?");
+            callbacks.logLine("ERROR: The ECU wasn't found. It may be disconnected, or its USB driver may be missing.");
             appendWindowsVersion(callbacks);
-            callbacks.logLine("ERROR: Please try installing drivers using 'Install Drivers' button on rusEFI splash screen");
-            callbacks.logLine("ERROR: Alternatively please install drivers using Device Manager pointing at 'drivers/silent_st_drivers/DFU_Driver' folder");
+            callbacks.logLine("Use Install Drivers on the " + UiProperties.getDisplayName() + " start screen, then try again.");
+            callbacks.logLine("If that doesn't help, use Device Manager to install the driver from the 'drivers/silent_st_drivers/DFU_Driver' folder.");
             appendDeviceReport(callbacks);
             return false;
         } else {
@@ -513,14 +507,14 @@ public class DfuFlasher {
     }
 
     private static void appendWindowsVersion(UpdateOperationCallbacks callbacks) {
-        callbacks.logLine("ERROR: does not look like DFU has worked!");
+        callbacks.logLine("ERROR: The update did not work.");
     }
 
     private static void appendDeviceReport(UpdateOperationCallbacks callbacks) {
         for (String line : getDevicesReport()) {
             if (line.contains("STM Device in DFU Mode")) {
                 callbacks.logLine(" ******************************************************************");
-                callbacks.logLine(" ************* YOU NEED TO REMOVE LEGACY DFU DRIVER ***************");
+                callbacks.logLine("ERROR: An old DFU driver is installed. Remove it, then try again.");
                 callbacks.logLine(" ******************************************************************");
             }
             callbacks.logLine("Devices: " + line);
@@ -528,7 +522,7 @@ public class DfuFlasher {
     }
 
     private static void timeForDfuSwitch(UpdateOperationCallbacks callbacks) {
-        callbacks.logLine("Giving time for USB enumeration...");
+        callbacks.logLine("Waiting for the USB connection...");
         try {
             // two seconds not enough on my Windows 10
             Thread.sleep(3 * Timeouts.SECOND);
@@ -576,7 +570,7 @@ public class DfuFlasher {
     }
 
     private static boolean executeDfuUtilCommand(List<String> command, UpdateOperationCallbacks callbacks) {
-        callbacks.logLine("Executing command=" + String.join(" ", command));
+        callbacks.logLine("Running: " + String.join(" ", command));
 
         Process process = null;
         Thread outputThread = null;
@@ -620,7 +614,7 @@ public class DfuFlasher {
             }
             return false;
         } catch (IOException e) {
-            callbacks.logLine("Unable to run dfu-util. Install dfu-util and make sure it is available on PATH: " + e);
+            callbacks.logLine("Couldn't run dfu-util. Install it and make sure it is on the PATH: " + e);
             return false;
         } catch (InterruptedException e) {
             if (process != null) {

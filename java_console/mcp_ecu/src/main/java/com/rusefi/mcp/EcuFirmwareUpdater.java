@@ -11,6 +11,7 @@ import com.rusefi.core.FindFileHelper;
 import com.rusefi.io.LinkManager;
 import com.rusefi.io.UpdateOperationCallbacks;
 import com.rusefi.libopenblt.file.SrecParser;
+import com.rusefi.maintenance.CalibrationsHelper;
 import com.rusefi.maintenance.FirmwareFlashEligibility;
 import com.rusefi.maintenance.MaintenanceUtil;
 import com.rusefi.maintenance.jobs.JobHelper;
@@ -173,7 +174,7 @@ final class EcuFirmwareUpdater {
         public void log(String message, boolean breakLineOnTextArea, boolean sendToLogger) {
             log.info("update_firmware: " + message);
             // Keep backup paths and migration diagnostics in the response, but omit per-field chatter.
-            if (!message.startsWith("To restore previous calibrations we are going to update the field")) {
+            if (!message.startsWith(CalibrationsHelper.RESTORED_FIELD_PREFIX)) {
                 messages.add(message);
             }
             if (message.toUpperCase(Locale.ROOT).contains("WARNING")) {

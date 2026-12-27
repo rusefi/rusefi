@@ -93,7 +93,7 @@ public class OpenBltSwitchJobTest {
 
         newJob(linkManager).doJob(callbacks, jobFinishedCount::incrementAndGet);
 
-        // the production rebooter reports "Not connected?" on a null protocol; the port must be
+        // the production rebooter reports "Not connected to an ECU." on a null protocol; the port must be
         // released either way so the scanner can classify whatever the board does next
         verify(rebooter).rebootToOpenblt(null, (BinaryProtocol) null, callbacks);
         verify(linkManager).close();

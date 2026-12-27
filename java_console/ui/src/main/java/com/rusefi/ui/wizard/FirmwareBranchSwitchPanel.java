@@ -18,10 +18,10 @@ public final class FirmwareBranchSwitchPanel extends JPanel {
 
         boolean kansas = "Kansas".equals(sourceBranch);
         JTextArea warning = new JTextArea(kansas
-            ? "Settings may need migration.\nThis updater cannot return to Kansas."
-            : "Development firmware is unstable.\nSettings may need migration.\n"
-                + ("Lima-Dev".equals(sourceBranch) ? "This updater cannot return to Lima-Dev."
-                    : "This updater cannot return to stable firmware."));
+            ? "Settings may need converting.\nThis tuner can't go back to Kansas."
+            : "Development firmware is unstable.\nSettings may need converting.\n"
+                + ("Lima-Dev".equals(sourceBranch) ? "This tuner can't go back to Lima-Dev."
+                    : "This tuner can't go back to stable firmware."));
         JPanel choices = new JPanel(new WrapLayout(FlowLayout.LEFT, WizardStyle.GAP, 0));
         JPanel card = new JPanel() {
             @Override

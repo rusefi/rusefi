@@ -34,7 +34,7 @@ public class DfuSwitchJob extends AsyncJobWithContext<SerialPortWithParentCompon
     private static void rebootToDfu(final JComponent parent, final BinaryProtocol bp,
                                     final UpdateOperationCallbacks callbacks) {
         if (bp == null) {
-            callbacks.logLine("Not connected?");
+            callbacks.logLine("Not connected to an ECU.");
             callbacks.error();
             return;
         }

@@ -56,7 +56,7 @@ public enum AsyncJobExecutor {
                 job.doJob(callbacks, completion::request);
             } catch (RuntimeException e) {
                 try {
-                    callbacks.logLine("Job could not start: " + e.getMessage());
+                    callbacks.logLine("Couldn't start: " + e.getMessage());
                     callbacks.error();
                 } finally {
                     completion.request();

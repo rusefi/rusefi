@@ -6,14 +6,14 @@ import java.awt.*;
 public final class EmergencyWipePanel extends JPanel {
     private static final int CARD_WIDTH = 760;
     private final JButton cancelButton = new JButton("Cancel");
-    private final JButton eraseButton = new JButton("Erase Internal Flash");
+    private final JButton eraseButton = new JButton("Erase ECU");
 
     public EmergencyWipePanel(String message, Runnable erase, Runnable cancel) {
         super(new BorderLayout());
         setBorder(BorderFactory.createEmptyBorder(
             WizardStyle.LARGE_GAP, WizardStyle.LARGE_GAP, WizardStyle.LARGE_GAP, WizardStyle.LARGE_GAP));
 
-        JLabel heading = new JLabel("Emergency Internal Flash Wipe");
+        JLabel heading = new JLabel("Emergency ECU Wipe");
         AbstractWizardStep.styleTitle(heading);
         add(heading, BorderLayout.NORTH);
 

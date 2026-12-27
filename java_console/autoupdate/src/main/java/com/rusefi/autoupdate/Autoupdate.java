@@ -933,16 +933,15 @@ public class Autoupdate {
             long lastModified = connectionAndMeta.getLastModified();
             if (AutoupdateUtil.hasExistingFile(localZipFileName, connectionAndMeta.getCompleteFileSize(), lastModified)) {
                 log.info("[universal_bundle] downloadZipForTarget: reusing cached " + localZipFileName);
-                logger.accept("Using cached firmware download for " + info.getTarget());
+                logger.accept("Using the firmware already downloaded for " + info.getTarget());
             } else {
-                logger.accept("[universal_bundle] Downloading firmware for " + info.getTarget()
-                    + (obfuscated ? " (obfuscated)" : "")
+                logger.accept("Downloading firmware for " + info.getTarget()
                     + " (" + (connectionAndMeta.getCompleteFileSize() / 1024) + " KB)...");
                 // Route progress through the caller's callbacks (the reflash progress bar) instead of
                 // popping up a separate download dialog - #9714 makes it an inline step.
                 ConnectionAndMeta.downloadFile(localZipFileName, connectionAndMeta, progressListener);
                 new File(localZipFileName).setLastModified(lastModified);
-                logger.accept("[universal_bundle] Firmware download complete");
+                logger.accept("Firmware downloaded");
             }
             return localZipFileName;
         } catch (IOException e) {
@@ -988,7 +987,7 @@ public class Autoupdate {
                 zip = downloader.download(build, destination, true, progressRange(progress, 50, 50), logger);
             }
             if (zip == null) {
-                String message = "Firmware build " + build.getSha() + " is unavailable.";
+                String message = "Firmware version " + build.getSha() + " is not available.";
                 logger.accept(message);
                 return FirmwareArtifacts.candidateUnavailable(message);
             }
@@ -996,16 +995,16 @@ public class Autoupdate {
             BundleInfo wanted = new BundleInfo(build.getBranch(), null, build.getBoard());
             FirmwareArtifacts artifacts = extractBranchFirmware(zip, destination, wanted);
             if (!artifacts.getSrecPath().isPresent() && !artifacts.getBinPath().isPresent()) {
-                String message = "Firmware build " + build.getSha()
-                    + " did not contain a usable firmware file. Please retry.";
+                String message = "Firmware version " + build.getSha()
+                    + " has no usable firmware file. Please try again.";
                 logger.accept(message);
                 return FirmwareArtifacts.candidateUnavailable(message);
             }
             return artifacts;
         } catch (IOException e) {
             log.error("Firmware download failed for " + build.getSha() + ": " + e);
-            String message = firmwareFailureMessage(e, "The requested firmware build is not available.",
-                "The firmware download could not be read or saved. Check available disk space and retry.");
+            String message = firmwareFailureMessage(e, "This firmware version is not available.",
+                "The firmware download couldn't be read or saved. Check the free disk space and try again.");
             logger.accept(message);
             return FirmwareArtifacts.failed(message);
         }
@@ -1047,7 +1046,7 @@ public class Autoupdate {
             }
             FirmwareArtifacts artifacts = extractBranchFirmware(zip, destination, normalized);
             if (!artifacts.getSrecPath().isPresent() && !artifacts.getBinPath().isPresent()) {
-                String message = "The firmware download did not contain a usable firmware file. Please retry.";
+                String message = "The download has no usable firmware file. Please try again.";
                 logger.accept(message);
                 return FirmwareArtifacts.candidateUnavailable(message);
             }
@@ -1056,7 +1055,7 @@ public class Autoupdate {
             log.error("Branch firmware download failed", e);
             String message = firmwareFailureMessage(e,
                 "Firmware for " + wanted.getTarget() + " is not available.",
-                "The firmware download could not be read or saved. Check available disk space and retry.");
+                "The firmware download couldn't be read or saved. Check the free disk space and try again.");
             logger.accept(message);
             return FirmwareArtifacts.failed(message);
         }
@@ -1088,13 +1087,13 @@ public class Autoupdate {
             if (status == 401 || status == 403) {
                 return "Access to firmware " + resource + " was denied. Check your access and retry.";
             }
-            return "The " + server + " returned HTTP " + status + ". Please retry.";
+            return "The " + server + " had a problem (HTTP " + status + "). Please try again.";
         }
         if (!catalog && hasCause(failure, ZipException.class)) {
-            return "The downloaded firmware archive is invalid or incomplete. Download it again.";
+            return "The downloaded firmware is damaged or incomplete. Please download it again.";
         }
         if (hasCause(failure, FirmwareArchiveValidationException.class)) {
-            return "The downloaded firmware archive failed validation. Download it again.";
+            return "The downloaded firmware didn't pass the safety check. Please download it again.";
         }
         return fallbackMessage;
     }
@@ -1557,10 +1556,9 @@ public class Autoupdate {
             }
             if (AutoupdateUtil.hasExistingFile(localZip.toString(), connectionAndMeta.getCompleteFileSize(),
                 connectionAndMeta.getLastModified())) {
-                logger.accept("Using cached firmware build " + build.getSha());
+                logger.accept("Using the firmware already downloaded: " + build.getSha());
             } else {
-                logger.accept("Downloading firmware build " + build.getSha()
-                    + (obfuscated ? " (obfuscated)" : ""));
+                logger.accept("Downloading firmware version " + build.getSha());
                 downloadStarted = true;
                 ConnectionAndMeta.downloadFile(localZip.toString(), connectionAndMeta, progress);
             }

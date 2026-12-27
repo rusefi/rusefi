@@ -70,14 +70,14 @@ public class OpenBltSwitchJob extends AsyncJobWithContext<SerialPortWithParentCo
                 } else {
                     try {
                         if (!scanner.suspend().await(30, TimeUnit.SECONDS)) {
-                            callbacks.logLine("Timed out waiting for the serial port scanner to stop.");
+                            callbacks.logLine("The port is still busy. Please try again.");
                             scanner.resume();
                             callbacks.error();
                             return;
                         }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
-                        callbacks.logLine("Interrupted while waiting for the serial port scanner to stop.");
+                        callbacks.logLine("Stopped while waiting for the port.");
                         scanner.resume();
                         callbacks.error();
                         return;

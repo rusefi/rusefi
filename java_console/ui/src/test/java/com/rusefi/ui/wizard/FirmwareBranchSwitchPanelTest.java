@@ -19,8 +19,8 @@ class FirmwareBranchSwitchPanelTest {
             layoutRecursively(panel);
             assertEquals(2, buttons(panel).stream().filter(button -> !button.getText().isEmpty()).count());
             assertTrue(warning(panel).getText().contains("Development firmware is unstable"));
-            assertTrue(warning(panel).getText().contains("Settings may need migration"));
-            assertTrue(warning(panel).getText().contains("cannot return to Lima-Dev"));
+            assertTrue(warning(panel).getText().contains("Settings may need converting"));
+            assertTrue(warning(panel).getText().contains("can't go back to Lima-Dev"));
         });
     }
 
@@ -30,7 +30,7 @@ class FirmwareBranchSwitchPanelTest {
             List<String> branches = new ArrayList<>();
             FirmwareBranchSwitchPanel panel = new FirmwareBranchSwitchPanel("Kansas", branches::add, () -> {});
             assertEquals(2, buttons(panel).stream().filter(button -> !button.getText().isEmpty()).count());
-            assertTrue(warning(panel).getText().contains("cannot return to Kansas"));
+            assertTrue(warning(panel).getText().contains("can't go back to Kansas"));
             assertTrue(buttons(panel).stream().anyMatch(button -> "Upgrade to Lima (stable)".equals(button.getText())));
             panel.clickLimaForTests();
             panel.clickDevelopmentForTests();

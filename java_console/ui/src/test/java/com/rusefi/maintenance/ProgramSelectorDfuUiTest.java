@@ -190,7 +190,7 @@ class ProgramSelectorDfuUiTest {
             assertTrue(recover.isEnabled());
             selector.setDfuRecoveryConfirmationForTests(message -> {
                 assertTrue(message.contains("exact board"), message);
-                assertTrue(message.contains("stable power"), message);
+                assertTrue(message.contains("power on"), message);
                 return true;
             });
             recover.doClick();
@@ -271,10 +271,10 @@ class ProgramSelectorDfuUiTest {
             assertNotNull(menuItem(menu, UpdateMode.DFU_AUTO.displayText));
             assertNotNull(menuItem(menu, UpdateMode.DFU_SWITCH.displayText));
             selector.setNormalUpdateConfirmationForTests(message -> {
-                assertTrue(message.contains("ECU board: proteus_f7 (reported by connected ECU)"), message);
-                assertTrue(message.contains("Firmware channel:"), message);
+                assertTrue(message.contains("ECU board: proteus_f7 (reported by the ECU)"), message);
+                assertTrue(message.contains("Firmware branch:"), message);
                 assertTrue(message.contains("engine stopped"), message);
-                assertTrue(message.contains("stable power"), message);
+                assertTrue(message.contains("power on"), message);
                 return true;
             });
 
@@ -352,8 +352,8 @@ class ProgramSelectorDfuUiTest {
             selector.apply(single, true, false, "universal", "proteus_f7");
             assertTrue(recover.isEnabled());
             selector.setDfuRecoveryConfirmationForTests(message -> {
-                assertTrue(message.contains("cannot identify the board or choose between connected ECUs"), message);
-                assertTrue(message.contains("may erase firmware and settings"), message);
+                assertTrue(message.contains("can't tell which board is connected"), message);
+                assertTrue(message.contains("may erase the firmware and settings"), message);
                 assertTrue(message.contains("connect only the ECU you want to recover"), message);
                 when(context.getCurrentHardware()).thenReturn(
                     new AvailableHardware(Collections.singletonList(second), true, false, false));
@@ -761,7 +761,7 @@ class ProgramSelectorDfuUiTest {
             assertSame(current, ProgramSelector.resolveNormalFlashPort(stale, false, null,
                 h.hardware.get().getKnownPorts(), false));
             h.selector.setNormalUpdateConfirmationForTests(message -> {
-                assertTrue(message.contains("uaefi (reported by selected bootloader)"), message);
+                assertTrue(message.contains("uaefi (reported by the ECU)"), message);
                 assertFalse(message.contains("proteus_f7"), message);
                 h.hardware.set(new AvailableHardware(Collections.singletonList(bootloader("proteus_f7")), false, false, false));
                 return true;
@@ -841,7 +841,7 @@ class ProgramSelectorDfuUiTest {
                     assertNotNull(confirmation.get(), "the real artifact must pass validation and show confirmation");
 
                     h.hardware.set(new AvailableHardware(Collections.singletonList(replacement), false, false, false));
-                    JButton erase = findButton(confirmation.get(), "Erase Internal Flash");
+                    JButton erase = findButton(confirmation.get(), "Erase ECU");
                     assertNotNull(erase);
                     erase.doClick();
 
@@ -1077,7 +1077,7 @@ class ProgramSelectorDfuUiTest {
             assertTrue(shown.get() instanceof FirmwareProgrammingPanel);
             String summary = findTextArea(shown.get()).getText();
             assertTrue(summary.contains("ECU board:"), summary);
-            assertTrue(summary.contains("Firmware channel:"), summary);
+            assertTrue(summary.contains("Firmware branch:"), summary);
             assertTrue(summary.contains("Selected device: ECU"), summary);
             verify(h.executor, never()).startJob(any(), any());
             assertTrue(events.isEmpty());
@@ -1193,7 +1193,7 @@ class ProgramSelectorDfuUiTest {
             AtomicInteger closes = new AtomicInteger();
             Harness h = new Harness(shown::set, closes::incrementAndGet, bootloader("uaefi"));
             openNormalPrimary(h);
-            assertTrue(findTextArea(shown.get()).getText().contains("uaefi (reported by selected bootloader)"));
+            assertTrue(findTextArea(shown.get()).getText().contains("uaefi (reported by the ECU)"));
             h.hardware.set(new AvailableHardware(Collections.singletonList(bootloader("proteus_f7")), false, false, false));
 
             findButton(shown.get(), "Update ECU firmware").doClick();
@@ -1279,7 +1279,7 @@ class ProgramSelectorDfuUiTest {
 
                 assertTrue(shown.get() instanceof FirmwareProgrammingPanel);
                 assertTrue(findTextArea(shown.get()).getText().contains("Invalid S-record"));
-                assertNull(findButton(shown.get(), "Erase Internal Flash"));
+                assertNull(findButton(shown.get(), "Erase ECU"));
                 verify(h.executor, never()).startJob(any(), any());
                 pressEscape(shown.get());
                 findButton(shown.get(), "Back").doClick();
@@ -1366,7 +1366,7 @@ class ProgramSelectorDfuUiTest {
                     }
                     JComponent current = shown.get();
 
-                    findButton(old, errorFirst ? "Back" : "Erase Internal Flash").doClick();
+                    findButton(old, errorFirst ? "Back" : "Erase ECU").doClick();
                     pressEscape(old);
 
                     assertSame(current, shown.get());

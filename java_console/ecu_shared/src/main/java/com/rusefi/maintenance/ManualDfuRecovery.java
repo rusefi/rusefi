@@ -45,16 +45,16 @@ public final class ManualDfuRecovery {
                                                 BoardPicker picker) {
         try {
             if (picker == null) {
-                throw new IOException("Open Manual DFU Update in the console to select a board.");
+                throw new IOException("Use Recover ECU in the rusEFI Tuner to choose a board.");
             }
             String selected = picker.pick(previousTarget.effectiveTarget());
             if (selected == null) {
-                callbacks.logLine("Manual DFU update cancelled; no firmware downloaded or flashed.");
+                callbacks.logLine("Recovery cancelled. Nothing was changed on the ECU.");
                 return null;
             }
             return ConnectedEcuTarget.forManualRecovery(selected);
         } catch (IOException | IllegalArgumentException e) {
-            callbacks.logLine("Manual DFU update unavailable: " + e.getMessage());
+            callbacks.logLine("Recovery can't continue: " + e.getMessage());
             callbacks.error();
             return null;
         }
@@ -68,14 +68,14 @@ public final class ManualDfuRecovery {
                                     FirmwarePreparation preparation, FlashAction flash) {
         try {
             String selected = recoveryTarget.effectiveTarget();
-            callbacks.logLine("Manual DFU recovery board: " + selected);
+            callbacks.logLine("Board to recover: " + selected);
             String firmware = preparation.prepare(selected);
             if (firmware == null) {
-                throw new IOException("No full DFU binary is available for " + selected + ". Use OpenBLT for this firmware.");
+                throw new IOException("There is no recovery (DFU) firmware for " + selected + ". Update it with OpenBLT instead.");
             }
             flash.flash(firmware, recoveryTarget);
         } catch (IOException | IllegalArgumentException e) {
-            callbacks.logLine("Manual DFU update unavailable: " + e.getMessage());
+            callbacks.logLine("Recovery can't continue: " + e.getMessage());
             callbacks.error();
         }
     }

@@ -94,7 +94,7 @@ class DfuRecoveryFirmwareTest {
 
     private static void assertNoDfuImage(ThrowingRunnable action) {
         IOException error = assertThrows(IOException.class, action::run);
-        assertTrue(error.getMessage().contains("No DFU image"));
+        assertTrue(error.getMessage().contains("no recovery (DFU) firmware"));
         assertTrue(error.getMessage().contains("OpenBLT"));
     }
 

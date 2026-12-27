@@ -42,25 +42,25 @@ class ProgramSelectorNoIniUpdateTest {
             assertNotNull(com.rusefi.core.SignatureHelper.parse(SIGNATURE));
             ProgramSelector selector = scenario.selector();
             SingleAsyncJobExecutor executor = scenario.executor;
-            JButton update = findButton(selector.getControl(), "Update firmware (no ini)");
+            JButton update = findButton(selector.getControl(), "Update firmware (tune not kept)");
 
             assertNotNull(update);
             assertTrue(update.isEnabled());
             update.doClick();
             JComponent confirmation = scenario.presentedPanel.get();
             assertNotNull(confirmation);
-            assertNotNull(findButton(confirmation, "Update without preserving tune"));
+            assertNotNull(findButton(confirmation, "Update without keeping my tune"));
             findButton(confirmation, "Cancel").doClick();
             verify(executor, never()).startJob(any(AsyncJob.class), any(Component.class));
 
             update.doClick();
             confirmation = scenario.presentedPanel.get();
             assertNotNull(confirmation);
-            findButton(confirmation, "Update without preserving tune").doClick();
+            findButton(confirmation, "Update without keeping my tune").doClick();
             ArgumentCaptor<AsyncJob> started = org.mockito.ArgumentCaptor.forClass(AsyncJob.class);
             verify(executor).startJob(started.capture(), any(Component.class));
             assertInstanceOf(OpenBltManualJob.class, started.getValue());
-            assertEquals("Update firmware (no ini)", started.getValue().getName());
+            assertEquals("Update firmware (tune not kept)", started.getValue().getName());
         });
     }
 
@@ -71,7 +71,7 @@ class ProgramSelectorNoIniUpdateTest {
             Scenario unknownScenario = new Scenario(SerialPortType.EcuUnknown,
                 Collections.singletonList(unknown));
             ProgramSelector unknownSelector = unknownScenario.selector();
-            JButton unknownButton = findButton(unknownSelector.getControl(), "Update firmware (no ini)");
+            JButton unknownButton = findButton(unknownSelector.getControl(), "Update firmware (tune not kept)");
             assertNull(unknownButton);
             verify(unknownScenario.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
 
@@ -99,17 +99,17 @@ class ProgramSelectorNoIniUpdateTest {
                 intercepted.incrementAndGet();
                 return true;
             });
-            JButton update = findButton(selector.getControl(), "Update firmware (no ini)");
+            JButton update = findButton(selector.getControl(), "Update firmware (tune not kept)");
             assertNotNull(update);
             update.doClick();
 
             assertEquals(0, intercepted.get());
             assertNotNull(scenario.presentedPanel.get());
             verify(scenario.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
-            findButton(scenario.presentedPanel.get(), "Update without preserving tune").doClick();
+            findButton(scenario.presentedPanel.get(), "Update without keeping my tune").doClick();
             ArgumentCaptor<AsyncJob> started = org.mockito.ArgumentCaptor.forClass(AsyncJob.class);
             verify(scenario.executor).startJob(started.capture(), any(Component.class));
-            assertEquals("Update firmware (no ini)", started.getValue().getName());
+            assertEquals("Update firmware (tune not kept)", started.getValue().getName());
         });
     }
 
@@ -120,7 +120,7 @@ class ProgramSelectorNoIniUpdateTest {
                 Collections.singletonList(new PortResult(PORT, SerialPortType.Ecu)));
             ProgramSelector selector = scenario.selector();
 
-            JButton update = findButton(selector.getControl(), "Update firmware (no ini)");
+            JButton update = findButton(selector.getControl(), "Update firmware (tune not kept)");
             assertNotNull(update);
             update.doClick();
 
@@ -130,10 +130,10 @@ class ProgramSelectorNoIniUpdateTest {
             assertTrue(panel.getPreferredSize().height >= 500);
             JTextArea warning = findTextArea(panel);
             assertNotNull(warning);
-            assertTrue(warning.getText().contains("cannot back up or restore"));
-            assertTrue(warning.getText().contains("firmware defaults"));
+            assertTrue(warning.getText().contains("can't save or restore"));
+            assertTrue(warning.getText().contains("default settings"));
             assertTrue(findButton(panel, "Cancel").isEnabled());
-            assertTrue(findButton(panel, "Update without preserving tune").isEnabled());
+            assertTrue(findButton(panel, "Update without keeping my tune").isEnabled());
             verify(scenario.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
         });
     }
@@ -144,44 +144,44 @@ class ProgramSelectorNoIniUpdateTest {
             Scenario removed = new Scenario(SerialPortType.Ecu,
                 Collections.singletonList(new PortResult(PORT, SerialPortType.Ecu)));
             ProgramSelector removedSelector = removed.selector();
-            findButton(removedSelector.getControl(), "Update firmware (no ini)").doClick();
+            findButton(removedSelector.getControl(), "Update firmware (tune not kept)").doClick();
             JComponent removedPanel = removed.presentedPanel.get();
             AvailableHardware noHardware = new AvailableHardware(Collections.emptyList(), false, false, false);
             removed.scanner.fireHardwareChange(noHardware);
             removedSelector.apply(noHardware);
             assertEquals(1, removed.closedPanels.get());
-            assertFalse(findButton(removedPanel, "Update without preserving tune").isEnabled());
+            assertFalse(findButton(removedPanel, "Update without keeping my tune").isEnabled());
             verify(removed.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
 
             Scenario recovered = new Scenario(SerialPortType.Ecu,
                 Collections.singletonList(new PortResult(PORT, SerialPortType.Ecu)));
             ProgramSelector recoveredSelector = recovered.selector();
-            findButton(recoveredSelector.getControl(), "Update firmware (no ini)").doClick();
+            findButton(recoveredSelector.getControl(), "Update firmware (tune not kept)").doClick();
             JComponent recoveredPanel = recovered.presentedPanel.get();
             recovered.context.getMissingIniRecoveryState().clearForPort(PORT);
             recoveredSelector.apply(recovered.hardware);
             assertEquals(1, recovered.closedPanels.get());
-            assertFalse(findButton(recoveredPanel, "Update without preserving tune").isEnabled());
+            assertFalse(findButton(recoveredPanel, "Update without keeping my tune").isEnabled());
             verify(recovered.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
 
             Scenario changedTarget = new Scenario(SerialPortType.Ecu,
                 Collections.singletonList(new PortResult(PORT, SerialPortType.Ecu)));
             ProgramSelector targetSelector = changedTarget.selector();
-            findButton(targetSelector.getControl(), "Update firmware (no ini)").doClick();
+            findButton(targetSelector.getControl(), "Update firmware (tune not kept)").doClick();
             JComponent targetPanel = changedTarget.presentedPanel.get();
             changedTarget.ports.addItem(new PortResult("COM_OTHER", SerialPortType.Ecu));
             changedTarget.ports.setSelectedItem(new PortResult("COM_OTHER", SerialPortType.Ecu));
             assertEquals(1, changedTarget.closedPanels.get());
-            assertFalse(findButton(targetPanel, "Update without preserving tune").isEnabled());
+            assertFalse(findButton(targetPanel, "Update without keeping my tune").isEnabled());
             verify(changedTarget.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
 
             Scenario busy = new Scenario(SerialPortType.Ecu,
                 Collections.singletonList(new PortResult(PORT, SerialPortType.Ecu)));
             ProgramSelector busySelector = busy.selector();
-            findButton(busySelector.getControl(), "Update firmware (no ini)").doClick();
+            findButton(busySelector.getControl(), "Update firmware (tune not kept)").doClick();
             JComponent busyPanel = busy.presentedPanel.get();
             when(busy.executor.isNotInProgress()).thenReturn(false);
-            findButton(busyPanel, "Update without preserving tune").doClick();
+            findButton(busyPanel, "Update without keeping my tune").doClick();
             assertEquals(1, busy.closedPanels.get());
             verify(busy.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
         });
@@ -203,11 +203,11 @@ class ProgramSelectorNoIniUpdateTest {
             tabs.addTab("Firmware", firmwareTab);
             tabs.addTab("Connect", new JPanel());
 
-            findButton(selector.getControl(), "Update firmware (no ini)").doClick();
+            findButton(selector.getControl(), "Update firmware (tune not kept)").doClick();
             JPanel confirmationHost = (JPanel) views.getComponent(1);
             JComponent confirmation = (JComponent) confirmationHost.getComponent(0);
             assertTrue(confirmation.isVisible());
-            JButton confirm = findButton(confirmation, "Update without preserving tune");
+            JButton confirm = findButton(confirmation, "Update without keeping my tune");
             assertTrue(confirm.isEnabled());
 
             tabs.setSelectedIndex(1);
@@ -215,7 +215,7 @@ class ProgramSelectorNoIniUpdateTest {
             assertFalse(confirm.isEnabled(), "hidden consent actions remain invalidated");
             tabs.setSelectedIndex(0);
             assertTrue(firmwareContent.isVisible(), "returning restores the normal firmware controls");
-            assertTrue(findButton(selector.getControl(), "Update firmware (no ini)").isEnabled());
+            assertTrue(findButton(selector.getControl(), "Update firmware (tune not kept)").isEnabled());
             verify(scenario.executor, never()).startJob(any(AsyncJob.class), any(Component.class));
         });
     }
@@ -243,11 +243,11 @@ class ProgramSelectorNoIniUpdateTest {
                 assertTrue(root.isDisplayable(), "the lightweight root creates a displayable Swing tree");
                 assertTrue(views.isShowing(), "the firmware card host is visible before adding consent");
 
-                findButton(selector.getControl(), "Update firmware (no ini)").doClick();
+                findButton(selector.getControl(), "Update firmware (tune not kept)").doClick();
                 JPanel confirmationHost = (JPanel) views.getComponent(1);
                 JComponent confirmation = (JComponent) confirmationHost.getComponent(0);
                 JButton cancel = findButton(confirmation, "Cancel");
-                JButton confirm = findButton(confirmation, "Update without preserving tune");
+                JButton confirm = findButton(confirmation, "Update without keeping my tune");
 
                 assertTrue(cancel.isEnabled(), "initial card insertion must not invalidate Cancel");
                 assertTrue(confirm.isEnabled(), "initial card insertion must not invalidate confirmation");

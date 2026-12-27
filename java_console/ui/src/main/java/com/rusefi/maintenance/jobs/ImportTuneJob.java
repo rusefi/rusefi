@@ -134,7 +134,7 @@ public class ImportTuneJob extends AsyncJobWithContext<ImportTuneJobContext> {
             JobHelper.doJob(() -> {
                 BinaryProtocol bp = JobHelper.awaitBinaryProtocol(linkManager, callbacks);
                 if (bp == null) {
-                    callbacks.logLine("Timed out waiting for connection.");
+                    callbacks.logLine("The ECU didn't connect in time. Please try again.");
                     callbacks.error();
                     return;
                 }

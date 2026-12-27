@@ -31,14 +31,14 @@ public class OpenBltManualJobFactory {
     public static OpenBltManualJob createEmergencyWipe(PortResult port, final JComponent parent,
                                                         final ConnectivityContext connectivityContext,
                                                         final OpenBltWipeArtifact artifact) {
-        return new OpenBltManualJob("Emergency OpenBLT wipe", port, parent, connectivityContext,
+        return new OpenBltManualJob("Emergency ECU wipe", port, parent, connectivityContext,
             ProductionFlashSteps.emergencyWipe(artifact));
     }
 
     public static OpenBltManualJob createNoIniUpdate(PortResult port, final JComponent parent,
                                                     final ConnectivityContext connectivityContext,
                                                     final LinkManager linkManager, final String signature) {
-        return new OpenBltManualJob("Update firmware (no ini)", port, parent, connectivityContext,
+        return new OpenBltManualJob("Update firmware (tune not kept)", port, parent, connectivityContext,
             createNoIniUpdateSteps(port, connectivityContext, linkManager, signature));
     }
 
@@ -114,7 +114,7 @@ public class OpenBltManualJobFactory {
                 @Override
                 public OpenBltManualJob.RestoreResult restoreCalibrationsWithResult(
                     UpdateOperationCallbacks callbacks, ConnectivityContext ignoredContext) {
-                    callbacks.logLine("Settings backup and restoration were intentionally skipped because no matching INI was available.");
+                    callbacks.logLine("Your tune was not saved or restored because this tuner can't read this ECU's settings.");
                     return OpenBltManualJob.RestoreResult.SKIPPED;
                 }
             };

@@ -55,7 +55,7 @@ class BinaryProtocolExecutorTest {
                 boolean enoughTime = timeoutSeconds > 2;
                 assertEquals(enoughTime, result.get());
                 assertEquals(enoughTime ? java.util.Collections.emptyList() : java.util.Collections.singletonList(
-                    "upload: not finished on port test after 1 seconds, closing the connection"), lines);
+                    "The ECU on test didn't finish within 1 seconds. Closing the connection."), lines);
             }
         }
     }

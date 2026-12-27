@@ -29,7 +29,7 @@ enum DefaultIniFieldMigrationStrategy {
                 }
             } else {
                 callbacks.logLine(String.format(
-                    "WARNING! Field `%s` cannot be migrated because it is no is no longer scalar in new .ini file",
+                    "WARNING! Setting `%s` was not restored because it is no longer a single number in the new firmware",
                     prevFieldName
                 ));
             }
@@ -38,7 +38,7 @@ enum DefaultIniFieldMigrationStrategy {
                 result = Optional.of(prevValue);
             } else {
                 callbacks.logLine(String.format(
-                    "WARNING! Field `%s` cannot be migrated because it is no longer string in new .ini file",
+                    "WARNING! Setting `%s` was not restored because it is no longer text in the new firmware",
                     prevFieldName
                 ));
             }
@@ -52,7 +52,7 @@ enum DefaultIniFieldMigrationStrategy {
                 );
             } else {
                 callbacks.logLine(String.format(
-                    "WARNING! `%s` cannot be migrated because it is no longer enum in new .ini file",
+                    "WARNING! Setting `%s` was not restored because it is no longer a list of choices in the new firmware",
                     prevFieldName
                 ));
             }
@@ -63,7 +63,7 @@ enum DefaultIniFieldMigrationStrategy {
                 }
             } else {
                 callbacks.logLine(String.format(
-                    "WARNING! Field `%s` cannot be migrated because it is no longer array in new .ini file",
+                    "WARNING! Setting `%s` was not restored because it is no longer a table in the new firmware",
                     prevFieldName
                 ));
             }
@@ -81,14 +81,14 @@ enum DefaultIniFieldMigrationStrategy {
         boolean result = false;
         if (!checkIfUnitsCanBeMigrated(prevField.getUnits(), newField.getUnits())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be migrated because units are updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its units changed: `%s` -> `%s`",
                 prevField.getName(),
                 prevField,
                 newField
             ));
         } else if (!checkIfTypeCanBeMigrated(prevField.getType(), newField.getType())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be migrated because type is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its type changed: `%s` -> `%s`",
                 prevField.getName(),
                 prevField,
                 newField
@@ -107,21 +107,21 @@ enum DefaultIniFieldMigrationStrategy {
         boolean result = false;
         if (!checkIfTypeCanBeMigrated(prevField.getType(), newField.getType())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be migrated because type is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its type changed: `%s` -> `%s`",
                 prevField.getName(),
                 prevField.getType(),
                 newField.getType()
             ));
         } else if (!Objects.equals(prevField.getCols(), newField.getCols())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be migrated because column count is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its number of columns changed: `%s` -> `%s`",
                 prevField.getName(),
                 prevField.getCols(),
                 newField.getCols()
             ));
         } else if (!Objects.equals(prevField.getRows(), newField.getRows())) {
             callbacks.logLine(String.format(
-                "WARNING! Field `%s` cannot be migrated because row count is updated: `%s` -> `%s`",
+                "WARNING! Setting `%s` was not restored because its number of rows changed: `%s` -> `%s`",
                 prevField.getName(),
                 prevField.getRows(),
                 newField.getRows()

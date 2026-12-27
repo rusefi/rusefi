@@ -37,7 +37,7 @@ public class OpenBltManualJob extends AsyncJobWithContext<SerialPortWithParentCo
         default RestoreResult restoreCalibrationsWithResult(UpdateOperationCallbacks callbacks,
                                                            ConnectivityContext connectivityContext) {
             restoreCalibrations(callbacks, connectivityContext);
-            callbacks.logLine("Settings restoration outcome was not reported. Verify settings before using the ECU.");
+            callbacks.logLine("Couldn't tell whether your tune was restored. Check the settings before using the ECU.");
             return RestoreResult.WARNING;
         }
     }
@@ -75,14 +75,14 @@ public class OpenBltManualJob extends AsyncJobWithContext<SerialPortWithParentCo
                 final PortScanner scanner = connectivityContext.getPortScanner();
                 try {
                     if (!scanner.suspend().await(30, TimeUnit.SECONDS)) {
-                        callbacks.logLine("Timed out waiting for the serial port scanner to stop.");
+                        callbacks.logLine("The port is still busy. Please try again.");
                         scanner.resume();
                         callbacks.error();
                         return;
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    callbacks.logLine("Interrupted while waiting for the serial port scanner to stop.");
+                    callbacks.logLine("Stopped while waiting for the port.");
                     scanner.resume();
                     callbacks.error();
                     return;
@@ -107,18 +107,18 @@ public class OpenBltManualJob extends AsyncJobWithContext<SerialPortWithParentCo
                 // [tag:better_ux_for_flashing]
                 final RestoreResult restoreResult = steps.restoreCalibrationsWithResult(callbacks, connectivityContext);
                 if (restoreResult == RestoreResult.FAILED) {
-                    callbacks.logLine("Firmware programming finished, but settings restoration failed. "
-                        + "Review the report and verify settings before using the ECU.");
+                    callbacks.logLine("The firmware was installed, but your tune was not restored. "
+                        + "Read the messages above and check the settings before using the ECU.");
                     callbacks.error();
                 } else if (restoreResult == RestoreResult.WARNING) {
-                    callbacks.logLine("Firmware programming finished with settings warnings. "
-                        + "Review the report and verify settings before using the ECU.");
+                    callbacks.logLine("The firmware was installed, but some settings need your attention. "
+                        + "Read the messages above and check the settings before using the ECU.");
                     callbacks.warning();
                 } else {
                     callbacks.logLine(restoreResult == RestoreResult.SKIPPED
-                        ? "Programming operation finished; settings restoration was intentionally skipped."
-                        : "Firmware programming and settings steps finished. "
-                            + "Verify the installed firmware version and settings before using the ECU.");
+                        ? "Finished. No tune was restored."
+                        : "Update finished. "
+                            + "Check the firmware version and settings before using the ECU.");
                     callbacks.done();
                 }
             },

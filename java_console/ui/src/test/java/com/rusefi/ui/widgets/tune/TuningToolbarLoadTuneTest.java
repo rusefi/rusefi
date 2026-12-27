@@ -71,7 +71,7 @@ class TuningToolbarLoadTuneTest {
 
         assertEquals(5, Byte.toUnsignedInt(loaded.getContent()[0]));
         assertEquals(0xA5, Byte.toUnsignedInt(loaded.getContent()[1]));
-        assertTrue(callbacks.getContent().contains("disappeared"));
+        assertTrue(callbacks.getContent().contains("no longer has its value"));
     }
 
     @Test
@@ -89,7 +89,7 @@ class TuningToolbarLoadTuneTest {
 
         assertEquals(5, Byte.toUnsignedInt(loaded.getContent()[0]));
         assertEquals(0xA5, Byte.toUnsignedInt(loaded.getContent()[1]));
-        assertTrue(callbacks.getContent().contains("ambiguous in the new enum"));
+        assertTrue(callbacks.getContent().contains("matches more than one choice"));
     }
 
     @Test

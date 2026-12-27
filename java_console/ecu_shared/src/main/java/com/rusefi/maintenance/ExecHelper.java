@@ -92,7 +92,7 @@ public class ExecHelper {
 
     @NotNull
     public static String executeCommand(String command, UpdateOperationCallbacks callbacks, StringBuffer output, StringBuffer error, File workingDir) throws ErrorExecutingCommand {
-        callbacks.logLine("Executing command=" + command);
+        callbacks.logLine("Running: " + command);
         try {
             Process p = Runtime.getRuntime().exec(command, null, workingDir);
             Thread stdoutThread = startStreamThread(p, p.getInputStream(), output, callbacks);
