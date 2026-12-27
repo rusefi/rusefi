@@ -387,7 +387,7 @@ final class VeMessageArea extends JComponent {
         }
     }
 
-    private static String tooltipHtml(String text) {
+    static String tooltipHtml(String text) {
         return "<html><div style='width:520px'><p>" + text.replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace(" %", "&nbsp;%").replace("\n\n", "</p><p style='margin-top:6px'>")
             + "</p></div></html>";
