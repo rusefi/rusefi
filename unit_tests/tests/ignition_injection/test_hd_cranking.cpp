@@ -17,7 +17,7 @@ public:
 	EngineTestHelper eth;
 };
 
-static void runTest(const char* fileName, std::initializer_list<ObdCode> expectedWarnings) {
+static void runTest(const char* fileName) {
 	HdCranking test(fileName);
 
 	EngineCsvReader &reader = test.reader;
@@ -25,18 +25,15 @@ static void runTest(const char* fileName, std::initializer_list<ObdCode> expecte
 	while (reader.haveMore()) {
 		reader.processLine(&test.eth);
 	}
-	expectRecentWarnings(expectedWarnings);
+	expectRecentWarnings({});
 }
 
 TEST(harley, hdCrankingWithCam1) {
-	runTest("tests/ignition_injection/resources/hd-req-sync_1.csv", {
-		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
-		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-	});
+	runTest("tests/ignition_injection/resources/hd-req-sync_1.csv");
 }
 
 TEST(harley, hdCranking2006) {
-	runTest("tests/trigger/resources/hd-re-sd.teeth", {});
+	runTest("tests/trigger/resources/hd-re-sd.teeth");
 }
 
 TEST(harley, hdCrankingWithCam3) {
@@ -62,31 +59,22 @@ TEST(harley, hdCrankingWithCam3) {
 		}
 	}
 
-	expectRecentWarnings({
-		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
-		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-	});
+	expectRecentWarnings({});
 	ASSERT_EQ(2, engine->triggerCentral.triggerState.phaseResyncCounter); // interesting!
 }
 
 TEST(harley, hdCrankingWithCam4) {
-	runTest("tests/ignition_injection/resources/hd-req-sync_4.csv", {});
+	runTest("tests/ignition_injection/resources/hd-req-sync_4.csv");
 }
 
 TEST(harley, hdCrankingWithCamAnother) {
-	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_1.csv", {
-		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-	});
+	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_1.csv");
 }
 
 TEST(harley, hdCrankingWithCamAnother2) {
-	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_2.csv", {
-		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
-	});
+	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_2.csv");
 }
 
 TEST(harley, hdCrankingWithCamAnother3) {
-	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_3.csv", {
-		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
-	});
+	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_3.csv");
 }

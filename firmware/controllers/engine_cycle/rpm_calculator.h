@@ -76,9 +76,6 @@ public:
 	 */
 	bool isRunning() const;
 
-	// Call once per primary tooth count error. C9002 and C9003 share a repeat window.
-	bool shouldReportPrimaryToothError();
-
 	bool checkIfSpinning(efitick_t nowNt) const;
 
 	/**
@@ -194,8 +191,6 @@ private:
 
 	// see onEnginePhaseResync()
 	bool m_cyclePeriodDisturbed = false;
-
-	uint8_t m_toothErrorCyclesLeft = 0;
 
 	Timer engineStartTimer;
 

@@ -89,7 +89,7 @@ TEST(real6g72, data2) {
 }
 */
 
-static void generateLog(const char* filename, std::initializer_list<ObdCode> expectedWarnings) {
+static uint32_t generateLog(const char* filename, std::initializer_list<ObdCode> expectedWarnings) {
     CsvReader reader(/*triggerCount*/ 1, /* vvtCount */ 1);
 
     reader.open(filename, NORMAL_ORDER, NORMAL_ORDER);
@@ -107,8 +107,12 @@ static void generateLog(const char* filename, std::initializer_list<ObdCode> exp
 
     int n = 0;
     bool firstRpm = false;
+    uint32_t firstCamWarningCycle = 0;
     while (reader.haveMore()) {
         reader.processLine(&eth);
+        if (!firstCamWarningCycle && hasRecentWarningCode(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH)) {
+            firstCamWarningCycle = engine->rpmCalculator.getRevolutionCounterSinceStart();
+        }
         auto rpm = Sensor::getOrZero(SensorType::Rpm);
         if (rpm != 0 && !firstRpm) {
             printf("Got first RPM %f, at %d\n", rpm, n);
@@ -117,19 +121,18 @@ static void generateLog(const char* filename, std::initializer_list<ObdCode> exp
         n++;
     }
     expectRecentWarnings(expectedWarnings);
+    return firstCamWarningCycle;
 }
 
 TEST(real6g72, sync_3000gt_cranking_rusefi) {
     generateLog("tests/trigger/resources/3000gt_cranking_rusefi.csv", {
         ObdCode::CUSTOM_NEED_PHASE,
-        ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
     });
 }
 
 TEST(real6g72, sync_3000gt_cranking_rusefi_2) {
     generateLog("tests/trigger/resources/3000gt_cranking_rusefi_2.csv", {
         ObdCode::CUSTOM_NEED_PHASE,
-        ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
     });
 }
 
@@ -151,10 +154,12 @@ TEST(real6g72, sync_3000gt_crank_cam_cranking_2) {
 }
 
 TEST(real6g72, sync_3000gt_crank_cam_cranking_idle) {
-    generateLog("tests/trigger/resources/3000gt_crank_cam_cranking_idle.csv", {
+    const auto firstCamWarningCycle = generateLog("tests/trigger/resources/3000gt_crank_cam_cranking_idle.csv", {
         ObdCode::CUSTOM_NEED_PHASE,
         ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
         ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
         ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
     });
+    // 907 RPM on cycle 28, 912 RPM on 29. Cycle 36 would warn even without a repeat.
+    EXPECT_EQ(29u, firstCamWarningCycle);
 }

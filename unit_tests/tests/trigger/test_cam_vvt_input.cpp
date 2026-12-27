@@ -149,6 +149,42 @@ TEST(trigger, primaryToothWarningStopAndSpeedThreshold) {
 	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH});
 }
 
+TEST(trigger, camToothWarningsAreIndependent) {
+	EngineTestHelper eth(engine_type_e::BMW_N52);
+	engineConfiguration->cranking.rpm = 550;
+	engine->rpmCalculator.setRpmValue(877);
+	auto& tc = engine->triggerCentral;
+	tc.triggerState.onTooManyTeeth(3, 2);
+	tc.vvtState[0][0].onTooManyTeeth(3, 2);
+	tc.vvtState[0][1].onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({});
+
+	engine->rpmCalculator.onNewEngineCycle();
+	tc.vvtState[0][0].onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH});
+	tc.vvtState[0][1].onTooManyTeeth(3, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH, ObdCode::CUSTOM_CAM_TOO_MANY_TEETH});
+}
+
+TEST(trigger, camToothWarningStopAndSpeedThreshold) {
+	EngineTestHelper eth(engine_type_e::BMW_N52);
+	engineConfiguration->cranking.rpm = 550;
+	auto& rpm = engine->rpmCalculator;
+	auto& cam = engine->triggerCentral.vvtState[0][0];
+	rpm.setRpmValue(250);
+	cam.onTooManyTeeth(3, 2);
+	rpm.setRpmValue(877);
+	cam.onTooManyTeeth(3, 2);
+	rpm.setRpmValue(0);
+	rpm.setRpmValue(877);
+	cam.onTooManyTeeth(3, 2);
+	expectRecentWarnings({});
+
+	rpm.setRpmValue(1100);
+	engine->triggerCentral.vvtState[0][1].onNotEnoughTeeth(1, 2);
+	expectRecentWarnings({ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH});
+}
+
 static void checkNoisyInput(bool requestStop) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 

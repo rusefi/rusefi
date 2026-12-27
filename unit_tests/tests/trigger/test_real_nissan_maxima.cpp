@@ -104,6 +104,5 @@ TEST(realNissanMaxima, vvtFile1) {
 TEST(realNissanMaxima, vvtFile2) {
 	runMaximaVvtTest("tests/trigger/resources/gen2-VQ35DE-2010-Nissan-Maxima-2.teeth", 45.321360, {
 		ObdCode::CUSTOM_OBD_TRIGGER_WAVEFORM,
-		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
 	});
 }

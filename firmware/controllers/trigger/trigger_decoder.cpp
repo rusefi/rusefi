@@ -102,6 +102,7 @@ void TriggerDecoderBase::resetState() {
 
 	totalEventCountBase = 0;
 	isFirstEvent = true;
+	resetToothErrorHistory();
 
 	vvtToothDurations0 = 0;
 	vvtCurrentPosition = 0;
@@ -316,8 +317,36 @@ void PrimaryTriggerDecoder::onTriggerError() {
 	#pragma GCC diagnostic pop
 }
 
+bool TriggerDecoderBase::shouldReportToothError() {
+#if EFI_ENGINE_CONTROL
+	if (getLimpManager()->shutdownController.isEngineStop(getTimeNowNt())) {
+		resetToothErrorHistory();
+		return false;
+	}
+#endif
+	// Spin-up can produce large instantaneous RPM spikes. RUNNING, on the
+	// other hand, stays latched as the engine slows below cranking speed.
+	const auto& rpm = engine->rpmCalculator;
+	if (!rpm.isRunning()) {
+		return false;
+	}
+
+	if (rpm.getCachedRpm() >= 2 * engineConfiguration->cranking.rpm) {
+		return true;
+	}
+
+	// Count either error on this input within six crank revolutions. The RPM
+	// counter counts engine cycles and survives decoder sync loss.
+	const uint32_t cycle = rpm.getRevolutionCounterSinceStart();
+	const uint32_t window = rpm.getOperationMode() == TWO_STROKE ? 6 : 3;
+	const bool repeated = m_hasToothError && cycle - m_lastToothErrorCycle <= window;
+	m_hasToothError = true;
+	m_lastToothErrorCycle = cycle;
+	return repeated;
+}
+
 void PrimaryTriggerDecoder::onNotEnoughTeeth(int /*actual*/, int /*expected*/) {
-	if (!engine->rpmCalculator.shouldReportPrimaryToothError()) {
+	if (!shouldReportToothError()) {
 		return;
 	}
 
@@ -334,7 +363,7 @@ int tooManyTeethCounter = 0;
 #endif // EFI_UNIT_TEST
 
 void PrimaryTriggerDecoder::onTooManyTeeth(int /*actual*/, int /*expected*/) {
-	if (!engine->rpmCalculator.shouldReportPrimaryToothError()) {
+	if (!shouldReportToothError()) {
 		return;
 	}
 
@@ -369,23 +398,17 @@ case TriggerValue::RISE:
 }
 
 void VvtTriggerDecoder::onNotEnoughTeeth(int actual, int expected) {
-#if EFI_ENGINE_CONTROL
-	// Suppress only the report: decoding, sync loss and error counters still run.
-	if (getLimpManager()->shutdownController.isEngineStop(getTimeNowNt())) {
+	if (!shouldReportToothError()) {
 		return;
 	}
-#endif // EFI_ENGINE_CONTROL
 
 	warning(ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH, "cam %s trigger error: not enough teeth between sync points: actual %d expected %d", name, actual, expected);
 }
 
 void VvtTriggerDecoder::onTooManyTeeth(int actual, int expected) {
-#if EFI_ENGINE_CONTROL
-	// Suppress only the report: decoding, sync loss and error counters still run.
-	if (getLimpManager()->shutdownController.isEngineStop(getTimeNowNt())) {
+	if (!shouldReportToothError()) {
 		return;
 	}
-#endif // EFI_ENGINE_CONTROL
 
 	warning(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH, "cam %s trigger error: too many teeth between sync points: %d > %d", name, actual, expected);
 }

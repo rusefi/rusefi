@@ -185,6 +185,16 @@ void RpmCalculator::assignRpmValue(float floatRpmValue) {
 	}
 }
 
+static void resetToothErrorHistory() {
+	auto& tc = engine->triggerCentral;
+	tc.triggerState.resetToothErrorHistory();
+	for (auto& bank : tc.vvtState) {
+		for (auto& cam : bank) {
+			cam.resetToothErrorHistory();
+		}
+	}
+}
+
 void RpmCalculator::setRpmValue(float value) {
 	if (value > MAX_ALLOWED_RPM) {
 		value = 0;
@@ -199,7 +209,9 @@ void RpmCalculator::setRpmValue(float value) {
 	if (cachedRpmValue == 0) {
 		// Reset minCrankingRpm between attempts
 		minCrankingRpm = 0;
-		m_toothErrorCyclesLeft = 0;
+		if (isRunning()) {
+			resetToothErrorHistory();
+		}
 		state = STOPPED;
 	} else if (cachedRpmValue >= engineConfiguration->cranking.rpm) {
 		if (state != RUNNING) {
@@ -235,34 +247,6 @@ spinning_state_e RpmCalculator::getState() const {
 void RpmCalculator::onNewEngineCycle() {
 	revolutionCounterSinceBoot++;
 	revolutionCounterSinceStart++;
-	if (m_toothErrorCyclesLeft) {
-		m_toothErrorCyclesLeft--;
-	}
-}
-
-bool RpmCalculator::shouldReportPrimaryToothError() {
-#if EFI_ENGINE_CONTROL
-	if (getLimpManager()->shutdownController.isEngineStop(getTimeNowNt())) {
-		m_toothErrorCyclesLeft = 0;
-		return false;
-	}
-#endif
-	// Spin-up can produce large instantaneous RPM spikes. RUNNING, on the
-	// other hand, stays latched as the engine slows below cranking speed.
-	if (!isRunning()) {
-		return false;
-	}
-
-	if (cachedRpmValue >= 2 * engineConfiguration->cranking.rpm) {
-		return true;
-	}
-
-	// Include the current cycle and the next six crank revolutions. Age the
-	// window on engine cycles because the decoder sync counter resets on error.
-	const bool repeated = m_toothErrorCyclesLeft != 0;
-	const int cycles = getOperationMode() == TWO_STROKE ? 6 : 3;
-	m_toothErrorCyclesLeft = cycles + 1;
-	return repeated;
 }
 
 void RpmCalculator::onEnginePhaseResync() {
@@ -323,7 +307,7 @@ void RpmCalculator::onSlowCallback() {
 void RpmCalculator::setStopSpinning() {
 	isSpinning = false;
 	revolutionCounterSinceStart = 0;
-	m_toothErrorCyclesLeft = 0;
+	resetToothErrorHistory();
 	rpmRate = 0;
 	m_instantRpm = 0;
 	m_instantRate = {};

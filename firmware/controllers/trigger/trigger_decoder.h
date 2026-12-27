@@ -169,6 +169,7 @@ public:
 	 *  - During trigger initialization/re-initialization when searching for the sync point.
 	 */
 	virtual void resetState();
+	void resetToothErrorHistory() { m_hasToothError = false; }
 	void setShaftSynchronized(bool value);
 	bool getShaftSynchronized() const;
 
@@ -199,6 +200,7 @@ protected:
 	// Called when shaft synchronization state changes.
 	virtual void onShaftSynchronized(bool /*value*/) { }
 
+	bool shouldReportToothError();
 	virtual void onNotEnoughTeeth(int, int) { }
 	virtual void onTooManyTeeth(int, int) { }
 
@@ -213,6 +215,8 @@ private:
 	int64_t totalEventCountBase;
 
 	bool isFirstEvent;
+	bool m_hasToothError = false;
+	uint32_t m_lastToothErrorCycle = 0;
 
 	Timer m_timeSinceDecodeError;
 };
