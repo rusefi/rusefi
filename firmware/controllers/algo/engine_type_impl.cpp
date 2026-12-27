@@ -41,7 +41,6 @@
 #include "vw.h"
 #include "vw_b6.h"
 #include "toyota_jz.h"
-#include "toyota_1NZ_FE.h"
 #include "mitsubishi_3A92.h"
 #include "ford_festiva.h"
 
@@ -76,6 +75,7 @@ void applyEngineType(engine_type_e engineType) {
 	switch (engineType) {
 	case engine_type_e::FORD_COYOTE:
 	case engine_type_e::DISCOVERY_PDM:
+	case engine_type_e::UNUSED13:
 	case engine_type_e::UNUSED94:
 	case engine_type_e::UNUSED_97:
 	case engine_type_e::TEST_100:
@@ -329,9 +329,6 @@ void applyEngineType(engine_type_e engineType) {
 #endif
 
 #ifdef HW_HELLEN
-	case engine_type_e::TOYOTA_1NZ_FE:
-	    setToyota1NZFE();
-	    break;
 	case engine_type_e::HELLEN_HONDA_BCM:
 	    setHondaCivicBcm();
         break;

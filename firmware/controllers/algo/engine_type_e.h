@@ -37,7 +37,7 @@ enum class engine_type_e : uint16_t {
 	MAZDA_MIATA_NA96 = 10,
 	FORD_COYOTE = 11,
 	MITSUBISHI_3A92 = 12,
-	TOYOTA_1NZ_FE = 13,
+	UNUSED13 = 13,
 
 	FORD_ESCORT_GT = 14,
 	// this is pretty close to body control module/BCM use-case!
