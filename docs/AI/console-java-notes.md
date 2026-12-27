@@ -710,3 +710,10 @@ array scale expressions against the same tune as the live readings. The default 
 multiplier can represent lambda while the connected ECU reports AFR.
 Use the current poll's resolved channel map on the connection thread for analysis.
 The general sensor cache retains old values when a channel is missing from a poll.
+
+Keep display smoothing independent of sample acceptance and fuel changes. The readout
+and crosshair deliberately lag the current poll. Use raw readings for warnings and
+analysis. Supply filter verdicts to `VeFilterRow` and cell categories to `VeSessionResult`
+so repainting or changing the display rate cannot advance tuning state.
+`VeCellMemory` records display marks only. Its fallback key is shared when neither
+MCU ID nor VIN is available, so a mark cannot establish ECU identity or confirm a write.

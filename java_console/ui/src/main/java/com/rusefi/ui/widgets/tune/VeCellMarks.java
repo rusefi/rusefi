@@ -99,9 +99,6 @@ final class VeCellMarks {
         return px(unit, INSET) + px(unit, MIN_SHAPE) + px(unit, GAP);
     }
 
-    /** The done badge's colour. */
-
-
     /** A stroke of this width, made once. */
     static Stroke stroke(float width, boolean round) {
         int index = Math.max(1, Math.min(BUTT.length - 1, Math.round(width * 4)));

@@ -33,7 +33,6 @@ final class VeIntroCard extends JPanel {
     /** The spacing grid at 100 %. */
     private static final int SMALL = 4;
     private static final int GAP = 8;
-    private static final int CARD_PADDING = 12;
     private static final int COLUMNS_GAP = 16;
 
     /** One item of the checklist. */
@@ -127,7 +126,7 @@ final class VeIntroCard extends JPanel {
     /** The cockpit's card look and quiet caption; plain colours, so set again when the theme changes. */
     private void style() {
         int pad = UIScale.scale(GAP);
-        TuningStyle.styleCard(this, pad, UIScale.scale(CARD_PADDING));
+        TuningStyle.styleCard(this, pad, UIScale.scale(VeCockpit.PAD));
         Font base = UIManager.getFont("Label.font");
         if (base == null) {
             base = new JLabel().getFont();

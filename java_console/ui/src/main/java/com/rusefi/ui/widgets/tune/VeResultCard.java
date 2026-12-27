@@ -22,7 +22,6 @@ final class VeResultCard extends JPanel {
     /** The spacing grid at 100 %. */
     private static final int SMALL = 4;
     private static final int GAP = 8;
-    private static final int CARD_PADDING = 12;
     private static final int BETWEEN = 2;
     /** Far more than any text needs: the card scrolls, and without a tooltip a cut text would be lost. */
     private static final int MAX_LINES = 40;
@@ -121,7 +120,7 @@ final class VeResultCard extends JPanel {
 
     /** The checklist's card look; plain colours and margins, so set again when the theme or the scale changes. */
     private void style() {
-        TuningStyle.styleCard(this, UIScale.scale(GAP), UIScale.scale(CARD_PADDING));
+        TuningStyle.styleCard(this, UIScale.scale(GAP), UIScale.scale(VeCockpit.PAD));
         Font base = UIManager.getFont("Label.font");
         if (base == null) {
             base = new JLabel().getFont();

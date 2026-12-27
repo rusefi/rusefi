@@ -1,6 +1,5 @@
 package com.rusefi.ui.widgets.tune;
 
-import com.formdev.flatlaf.util.UIScale;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
@@ -56,12 +55,6 @@ final class VeStatusStrip extends JPanel {
      * laid out for it; a font that runs wider gets the lines it needs.
      */
     private static final double CONSOLE_FONT_WIDTH = 26.2;
-    private static final int MIN_COLUMN_WIDTH = 280;
-    private static final int COLUMN_PADDING = 12;
-
-    private static float unit() {
-        return Math.max(UIScale.scale(1f), Row.base().getSize2D() / 12f);
-    }
 
     static final String LEAN_ADDING = "LEAN at high load: adding fuel. Back off the throttle.";
     static final String LEAN_NO_MORE = "LEAN at high load, no more fuel here: end the pull now.";
@@ -98,7 +91,7 @@ final class VeStatusStrip extends JPanel {
 
     /** Space between two cards: tighter in the strip above the table, where every pixel of height counts. */
     private int gap() {
-        return Math.round((horizontal ? GAP_STRIP : GAP) * unit());
+        return Math.round((horizontal ? GAP_STRIP : GAP) * VeCellTarget.unit());
     }
 
     /** One card per cylinder name; none leaves the cards for {@link #showGeneral}. */
@@ -183,9 +176,9 @@ final class VeStatusStrip extends JPanel {
         Font base = Row.base();
         List<Object> now = new ArrayList<>();
         now.add(base);
-        now.add(unit());
-        int column = columnWidth > 0 ? columnWidth : Math.max(getWidth(), Row.px(MIN_COLUMN_WIDTH)
-            - 2 * Row.px(COLUMN_PADDING));
+        now.add(VeCellTarget.unit());
+        int column = columnWidth > 0 ? columnWidth : Math.max(getWidth(), Row.px(VeCockpit.NARROWEST)
+            - 2 * Row.px(VeCockpit.PAD));
         now.add(column);
         now.add(stripWidth);
         now.add(inlineWidth);
@@ -287,7 +280,7 @@ final class VeStatusStrip extends JPanel {
         int reading = value.getHeight() + target.getHeight() - Row.px(4);
         int card = Math.max(reading, stripLines() * sentence.getHeight()) + 2 * Row.px(3);
         int n = rows.size();
-        return n * card + (n - 1) * Math.round(GAP_STRIP * unit());
+        return n * card + (n - 1) * Math.round(GAP_STRIP * VeCellTarget.unit());
     }
 
     /** The cards' height at full width, the reading on one line and its sentence lines kept, whatever they say now. */
@@ -299,7 +292,7 @@ final class VeStatusStrip extends JPanel {
         int icon = Math.round(base.getSize2D() * SENTENCE_SCALE) + 4;
         int card = Math.max(Math.max(icon, inlineLines * sentence.getHeight()), value.getHeight()) + 2 * Row.px(3);
         int n = rows.size();
-        return n * card + (n - 1) * Math.round(GAP_STRIP * unit());
+        return n * card + (n - 1) * Math.round(GAP_STRIP * VeCellTarget.unit());
     }
 
     /** @param reading the measured AFR or lambda and the target; {@link Reading#NONE} without a reading */
@@ -522,7 +515,7 @@ final class VeStatusStrip extends JPanel {
         }
 
         static int px(float size) {
-            return Math.round(size * unit());
+            return Math.round(size * VeCellTarget.unit());
         }
 
         private Insets pad() {
@@ -822,7 +815,7 @@ final class VeStatusStrip extends JPanel {
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), arc, arc);
                 if (level == VeStatus.Level.ACTION) {
                     // A frame and a bar at the edge: cues besides the tint for a printout or a colour-blind eye.
-                    float stroke = Math.max(2f, 2f * unit());
+                    float stroke = Math.max(2f, 2f * VeCellTarget.unit());
                     g2.setColor(dot(level));
                     g2.setStroke(new BasicStroke(stroke));
                     int inset = Math.round(stroke / 2);
