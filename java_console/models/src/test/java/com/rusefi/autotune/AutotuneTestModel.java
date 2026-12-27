@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -55,6 +56,7 @@ final class AutotuneTestModel {
     static IniFileModel ini() throws IniParsingException {
         return ini(MASTER_SIGNATURE, true);
     }
+
     /** @param signature null like an INI read without meta information */
     static IniFileModel ini(String signature, boolean displayChannels) throws IniParsingException {
         return ini(signature, displayChannels, "{ Gego }",
@@ -330,5 +332,65 @@ final class AutotuneTestModel {
         frame.put("engineSmIsTorqueReduction", 0.0);
         frame.put("isFlatShiftConditionSatisfied", 0.0);
         return frame;
+    }
+
+    static IniFileModel limaIni() throws IniParsingException {
+        return ini("rusEFI lts-26lima.2026.10.01.hd81.test", false);
+    }
+
+    /**
+     * Like the older master INIs (hd81 2026.08, uaefi121): one rear map per display mode, the AFR one naming the
+     * plain AFR channel, and one EGO expression for both tables that reads the bank 1 short-term trim.
+     * @param lambdaMap false to leave out the lambda-display map, so nothing names the rear wideband
+     */
+    static IniFileModel oldMapsIni(boolean lambdaMap) throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ 100 + stftCorrection1 }",
+            (lambdaMap ? "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, lambdaValue, egoCorrectionForVeAnalyze, "
+                + "{ useLambdaOnInterface }\n" : "")
+            + "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, afrGasolineScale, egoCorrectionForVeAnalyze, "
+            + "{ !useLambdaOnInterface }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
+            + filters()
+            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, lambdaValue2, egoCorrectionForVeAnalyze, { 1 }\n"
+            + filters());
+    }
+
+    /** Rear VE of a cell in {@link #shapedVe}: rises with load and RPM, front is 10 higher. */
+    static double shapedRearVe(int row, int col) {
+        return 40 + 8 * row + 2 * col;
+    }
+
+    /** The same tune with VE tables that are not flat, so the ECU's VE tells where on the table it is. */
+    static ConfigurationImage shapedVe(ConfigurationImage image) {
+        ConfigurationImage copy = image.clone();
+        ByteBuffer buffer = ByteBuffer.wrap(copy.getContent()).order(ByteOrder.LITTLE_ENDIAN);
+        for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
+            for (int col = 0; col < RPM_BINS.length; col++) {
+                int cell = row * RPM_BINS.length + col;
+                buffer.putShort(18 + cell * 2, (short) Math.round(shapedRearVe(row, col) * 10));
+                buffer.putShort(58 + cell * 2, (short) Math.round((shapedRearVe(row, col) + 10) * 10));
+            }
+        }
+        return copy;
+    }
+
+    /** Every frame must be accepted. */
+    static void feed(Autotune tune, Map<String, Double> frame, int count) {
+        for (int i = 0; i < count; i++) {
+            assertTrue(tune.sample(frame, true), () -> "rejected: " + tune.reason);
+        }
+    }
+
+    /** The same frame as an AFR-display tune shows it: the map's channels carry AFR. */
+    static Map<String, Double> afrDisplay(Map<String, Double> frame) {
+        frame.put("veAnalyzeAfrLambda1", frame.get("afrGasolineScale"));
+        frame.put("veAnalyzeAfrLambda2", frame.get("afr2GasolineScale"));
+        return frame;
+    }
+
+    /** Historical change limits and 0.5% band used by the original numerical expectations. */
+    static Autotune withTestLimits(Autotune table) {
+        table.setLimits(Limits.DEFAULTS.withPercents(new double[]{5, 2, 15, 6, 15, 30}).withDoneWithin(0.5));
+        return table;
     }
 }

@@ -54,8 +54,8 @@ class AutotuneEngineTest {
         }
 
         Run(IniFileModel ini, ConfigurationImage image) {
-            rear = withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(REAR)));
-            front = withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(FRONT)));
+            rear = AutotuneTestModel.withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(REAR)));
+            front = AutotuneTestModel.withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(FRONT)));
             engine = new AutotuneEngine(ini, Arrays.asList(rear, front));
             engine.setListener(point -> {
                 judged.add(point);
@@ -459,7 +459,7 @@ class AutotuneEngineTest {
         assertTrue(ini.getAllOutputChannels().containsKey("alphaShiftState"));
         ConfigurationImage image = new ConfigurationImage(new byte[]{10, 50, 30, 60, 80, 80, 80, 80, 100, 100, 100, 100},
             ByteOrder.LITTLE_ENDIAN);
-        Autotune tune = withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(0)));
+        Autotune tune = AutotuneTestModel.withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(0)));
         AutotuneEngine engine = new AutotuneEngine(ini, java.util.Collections.singletonList(tune));
         assertEquals(Arrays.asList("RPM range", "load and throttle changes", "engine starting", "fuel cut",
             "ignition cut", "gear shift", "acceleration enrichment", "other fuel correction active"),
@@ -676,7 +676,7 @@ class AutotuneEngineTest {
             new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))), "", mock(IniFileMetaInfo.class));
         ConfigurationImage image = new ConfigurationImage(new byte[]{10, 50, 30, 60, 80, 80, 80, 80, 100, 100, 100, 100},
             ByteOrder.LITTLE_ENDIAN);
-        Autotune tune = withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(0)));
+        Autotune tune = AutotuneTestModel.withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(0)));
         AutotuneEngine engine = new AutotuneEngine(ini, java.util.Collections.singletonList(tune));
         assertEquals(Arrays.asList("RPM range", "load and throttle changes", "engine starting", "fuel cut",
             "ignition cut", "gear shift", "acceleration enrichment", "other fuel correction active"),
@@ -763,11 +763,5 @@ class AutotuneEngineTest {
         CellProposal proposal = run.rear.proposal(0, 2);
         assertTrue(Autotune.addsFuel(proposal), proposal.status + " " + proposal.newVe);
         assertTrue(run.rear.flaggedShare(0, 2) > 0.75, "flagged share " + run.rear.flaggedShare(0, 2));
-    }
-
-
-    private static Autotune withTestLimits(Autotune table) {
-        table.setLimits(Limits.DEFAULTS.withPercents(new double[]{5, 2, 15, 6, 15, 30}).withDoneWithin(0.5));
-        return table;
     }
 }
