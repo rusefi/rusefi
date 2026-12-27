@@ -627,7 +627,7 @@ public class VeCellTargetTest {
     public void aBandWithoutAShortTextIsPaintedAsBefore() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             VeCellTarget box = new VeCellTarget();
-            box.setSize(150, 220);
+            box.setSize(box.getMinimumSize().width, 220);
             box.show(target("Rear", 1650, 37, "Trims do not fit - fuel only added", VeStatus.Level.ACTION));
             paint(box, 1);
             String drawn = box.statusTextsForUnitTest().get(0);
