@@ -14,8 +14,8 @@ import java.util.function.DoubleSupplier;
  * one thread (the EDT in the console): read that table's trims; set every cell of the plan to exactly 0 in the ECU's
  * RAM, one request per cell, in the plan's order ({@link VeLeanRescue#plan}: the square at the point first); read them
  * back; send the ECU's own save command once. It never writes a VE, a positive value or any value but 0, and never a
- * cell the read did not show negative. It plans nothing unless the read is proven to be the trims the ECU keeps on
- * this connection ({@link VeApplySequence.Ecu#trimsLoadProven}): stored trims that land later could make a planned cell
+ * cell the read did not show negative. It plans nothing unless the read is proven to be the trims the ECU keeps, or
+ * the engine has run, on this connection ({@link VeApplySequence.Ecu#trimsLoadProven}): stored trims that land later could make a planned cell
  * positive.
  * <p>
  * Adding fuel through VE writes never waits for any of this: a step goes out only while no VE upload waits

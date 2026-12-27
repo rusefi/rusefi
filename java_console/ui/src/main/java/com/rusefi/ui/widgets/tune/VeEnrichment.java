@@ -8,7 +8,7 @@ import java.util.Map;
  * (CLT correction), and the target live tuning really aims at because of it. The learning counts both coefficients as
  * intended fuel ({@link VeAutotune}'s factor), so a right VE reads the effective target = target / (IAT x CLT): with 4 %
  * added for hot intake air the mixture reads about 4 % richer than the target table, and the ECU's closed loop, which
- * aims at the plain target, corrects about 4 % out. The card, the messages, the Start window and the Details window say
+ * aims at the plain target, corrects about 4 % out. The card, the messages, What Start does and the Details window say
  * so. This only says what is aimed at; nothing here changes what is learned or written.
  * <p>
  * What the screen says follows one latched state ({@link #next}): it shows from {@link #NEUTRAL} away from 1.00 and goes
@@ -256,9 +256,10 @@ final class VeEnrichment {
     }
 
     /**
-     * The Start window's sentence while {@link #shown}, else empty. [tag:ve_wait_for_warm] While {@link #waiting}: that
-     * nothing is learned until the warm-up enrichment ends, and the setting that lets a tune whose enrichment never ends
-     * learn; an IAT part that is shown on its own keeps its words, for the time after warm-up.
+     * The sentence in the text of What Start does while {@link #shown}, else empty.
+     * [tag:ve_wait_for_warm] While {@link #waiting}: that nothing is learned until the warm-up enrichment ends,
+     * and the setting that lets a tune whose enrichment never ends learn; an IAT part that is shown on its own keeps
+     * its words, for the time after warm-up.
      */
     String startSentence() {
         if (waiting) {

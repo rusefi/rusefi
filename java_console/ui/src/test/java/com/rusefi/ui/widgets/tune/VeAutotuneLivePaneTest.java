@@ -275,9 +275,9 @@ class VeAutotuneLivePaneTest {
             rig.pane.start.doClick();
             assertFalse(rig.pane.liveActive());
             assertEquals(VeAutotunePane.START, rig.pane.start.getText());
-            String text = rig.pane.liveState.getText();
-            assertTrue(text.contains("Not burned yet: press Burn to ECU in Tuning to keep it, or Restore starting VE."),
-                text);
+            String text = burnTip(rig);
+            assertTrue(text.contains("Not burned yet: press Burn to ECU to keep it, or Restore starting VE."), text);
+            assertEquals("2 cells not burned yet. Press Burn to ECU to keep them.", rig.pane.burnState.getText());
             int edits = rig.ecu.edits;
             rig.frames(lean(), 5);
             assertEquals(edits, rig.ecu.edits, "nothing after Stop");
@@ -288,6 +288,208 @@ class VeAutotuneLivePaneTest {
             assertEquals(before, rig.rear(1, 1), 1e-9);
             assertEquals(1, rig.groups.stream().distinct().count(), "Restore joins the session's undo step");
             assertFalse(rig.pane.restore.isEnabled());
+        });
+    }
+
+    /** A live session that changed one cell of each table; then the ECU is back on a new link with this tune. */
+    private static String endedBy(IniFileModel ini, java.util.function.BiConsumer<ConfigurationImage,
+            VeAutotune[]> tune) {
+        Rig rig = new Rig(ini, VeAutotuneTestModel.image(METRIC), null);
+        ConfigurationImage start = rig.ecu.ram.clone();
+        VeAutotune[] tables = {new VeAutotune(ini, start, ini.getVeAnalyzeMaps().get(0)),
+            new VeAutotune(ini, start, ini.getVeAnalyzeMaps().get(1))};
+        rig.frames(lean(), 1);
+        rig.pane.start.doClick();
+        rig.frames(lean(), 12);
+        assertTrue(rig.pane.liveActive());
+        ConfigurationImage back = rig.ecu.ram.clone();
+        tune.accept(back, tables);
+        rig.disconnect();
+        rig.pane.refresh();
+        rig.ecu.connection = new Object();
+        rig.ecu.ram = back;
+        rig.ecu.working = back.clone();
+        rig.link();
+        rig.context.fireConfigImageChanged(rig.ecu.working);
+        rig.pane.refresh();
+        rig.frames(lean(), 1);
+        rig.pane.refresh();
+        assertFalse(rig.pane.liveActive());
+        String text = rig.pane.liveState.getText();
+        assertTrue(text.startsWith("Live tuning stopped: the tune changed outside live tuning. This session: "), text);
+        return text;
+    }
+
+    private static void startAgain(ConfigurationImage image, VeAutotune table) {
+        table.writeVe(image, 1, 1, table.ve.values[1][1]);
+    }
+
+    /**
+     * Live tuning's cells were changed back outside the tab: the end says how many cells the session changed and that
+     * the VE no longer holds them, never "Nothing was changed." beside a count of changed cells.
+     */
+    @Test
+    void theEndSaysWhetherTheVeStillHoldsTheSessionsChanges() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
+        SwingUtilities.invokeAndWait(() -> {
+            String gone = endedBy(ini, (image, tables) -> {
+                startAgain(image, tables[0]);
+                startAgain(image, tables[1]);
+            });
+            assertTrue(gone.contains("Rear: 1 cell changed, ") && gone.contains("Front: 1 cell changed, "), gone);
+            assertFalse(gone.contains("Nothing was changed."), gone);
+            assertTrue(gone.contains(" %. The VE no longer holds these changes."), gone);
+
+            String half = endedBy(ini, (image, tables) -> startAgain(image, tables[0]));
+            assertTrue(half.contains("Rear: 1 cell changed, ") && half.contains("Front: 1 cell changed, "), half);
+            assertTrue(half.contains(" %. The VE no longer holds all of these changes."), half);
+
+            String other = endedBy(ini, (image, tables) -> {
+                tables[0].writeVe(image, 1, 1, 80);
+                tables[1].writeVe(image, 1, 1, 81);
+            });
+            assertTrue(other.contains(" %. The VE no longer holds these changes."), other);
+        });
+    }
+
+    /**
+     * Live tuning wrote a cell of each table; the ECU then restarts and is back on a new link with this VE.
+     * The tab's tables took each of its several writes by itself, so they last changed from another VE than Start's.
+     */
+    private static Rig back(IniFileModel ini, boolean burnedFirst, ConfigurationImage ram, boolean tuningFirst,
+                            boolean refreshFirst) {
+        Rig rig = new Rig(ini, VeAutotuneTestModel.image(METRIC), null);
+        rig.frames(lean(), 1);
+        rig.pane.start.doClick();
+        for (int i = 0; i < 120; i++) {
+            rig.frames(lean(), VeAutotunePane.TEST_FRAME_SECONDS);
+            rig.pane.refresh();
+        }
+        assertTrue(rig.ecu.edits >= 2, rig.ecu.edits + " writes");
+        if (burnedFirst) {
+            rig.context.publishTuneBurn(rig.ecu.working.clone());
+            for (int i = 0; i < 6; i++) {
+                rig.frames(frame(METRIC, 3000, 70, 1.08, 1.08), 1);
+                rig.pane.refresh();
+            }
+            assertTrue(rig.pane.burnArea.text().contains(" not burned yet. "), rig.pane.burnArea.text());
+        }
+        assertTrue(rig.pane.liveActive(), rig.pane.liveState.getText());
+        rig.disconnect();
+        rig.pane.refresh();
+        assertTrue(rig.pane.liveActive(), rig.pane.liveState.getText());
+        rig.ecu.connection = new Object();
+        rig.ecu.ram = ram.clone();
+        rig.link();
+        if (tuningFirst) {
+            tuningTakesTheEcusTune(rig);
+        }
+        if (refreshFirst) {
+            rig.pane.refresh();
+        } else {
+            rig.pane.tickLive(rig.time);
+        }
+        return rig;
+    }
+
+    private static void tuningTakesTheEcusTune(Rig rig) {
+        rig.ecu.working = rig.ecu.ram.clone();
+        rig.context.fireConfigImageChanged(rig.ecu.working);
+    }
+
+    /**
+     * The ECU restarted in mid-session and runs the VE burned last: the end says that and how many cells are gone, in
+     * the same words whether Tuning takes the ECU's tune before or after the tab's next look, and nothing is written.
+     */
+    @Test
+    void theEndOfASessionTheEcuRestartedInSaysSoInBothOrders() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
+        SwingUtilities.invokeAndWait(() -> {
+            String words = "Live tuning stopped: the ECU restarted, so it runs the burned VE again. The 2 cells not "
+                + "burned yet are gone. Press Start to go on.";
+            for (int order = 0; order < 4; order++) {
+                boolean tuningFirst = (order & 1) != 0;
+                boolean refreshFirst = (order & 2) != 0;
+                Rig rig = back(ini, false, VeAutotuneTestModel.image(METRIC), tuningFirst, refreshFirst);
+                int edits = rig.ecu.edits;
+                String at = "Tuning first " + tuningFirst + ", refresh " + refreshFirst;
+                rig.pane.refresh();
+                assertEquals(words, rig.pane.liveState.getText(), at);
+                if (!tuningFirst) {
+                    tuningTakesTheEcusTune(rig);
+                }
+                for (int i = 0; i < 3; i++) {
+                    rig.pane.refresh();
+                    rig.frames(lean(), 1);
+                    assertEquals(words, rig.pane.liveState.getText(), at);
+                }
+                assertFalse(rig.pane.liveActive());
+                assertEquals(edits, rig.ecu.edits, "nothing is written");
+                assertEquals("", rig.pane.burnArea.text());
+                rig.pane.start.doClick();
+                assertTrue(rig.pane.liveActive(), rig.notes.toString());
+            }
+        });
+    }
+
+    /** Only cells that were not burned are gone; a VE that is not the burned one says nothing of a restart. */
+    @Test
+    void theEndNamesARestartOnlyWhereTheEcuRunsTheVeBurnedLast() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
+        SwingUtilities.invokeAndWait(() -> {
+            // The session's first cells, as it leaves them when it is burned.
+            Rig first = new Rig(ini, VeAutotuneTestModel.image(METRIC), null);
+            first.frames(lean(), 1);
+            first.pane.start.doClick();
+            first.frames(lean(), 12);
+            ConfigurationImage burned = first.ecu.ram.clone();
+            for (boolean tuningFirst : new boolean[]{false, true}) {
+                Rig rig = back(ini, true, burned, tuningFirst, !tuningFirst);
+                assertEquals("Live tuning stopped: the ECU restarted, so it runs the burned VE again. The 2 cells not "
+                    + "burned yet are gone. Press Start to go on.", rig.pane.liveState.getText());
+                // The VE of Start, which is not the burned one any more.
+                Rig other = back(ini, true, VeAutotuneTestModel.image(METRIC), tuningFirst, !tuningFirst);
+                assertFalse(other.pane.liveActive());
+                assertFalse(other.pane.liveState.getText().contains("restarted"), other.pane.liveState.getText());
+            }
+        });
+    }
+
+    /** After Stop, a new link with another VE: the result does not go on counting changes the VE does not hold. */
+    @Test
+    void theResultAfterStopSaysWhetherAnotherVeStillHoldsTheChanges() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
+        SwingUtilities.invokeAndWait(() -> {
+            VeAutotune[] tables = {new VeAutotune(ini, VeAutotuneTestModel.image(METRIC), ini.getVeAnalyzeMaps().get(0)),
+                new VeAutotune(ini, VeAutotuneTestModel.image(METRIC), ini.getVeAnalyzeMaps().get(1))};
+            for (boolean both : new boolean[]{true, false}) {
+                Rig rig = new Rig(ini, VeAutotuneTestModel.image(METRIC), null);
+                rig.frames(lean(), 1);
+                rig.pane.start.doClick();
+                rig.frames(lean(), 12);
+                rig.pane.start.doClick();
+                String stopped = rig.pane.liveState.getText();
+                assertTrue(stopped.contains("Rear: 1 cell changed, "), stopped);
+                assertFalse(stopped.contains("no longer holds"), stopped);
+                ConfigurationImage other = rig.ecu.ram.clone();
+                tables[0].writeVe(other, 1, 1, 80);
+                if (both) {
+                    tables[1].writeVe(other, 1, 1, 81);
+                }
+                rig.disconnect();
+                rig.pane.refresh();
+                rig.ecu.connection = new Object();
+                rig.ecu.ram = other;
+                rig.link();
+                tuningTakesTheEcusTune(rig);
+                rig.pane.refresh();
+                rig.frames(lean(), 1);
+                rig.pane.refresh();
+                String text = rig.pane.liveState.getText();
+                assertTrue(text.contains("Rear: 1 cell changed, "), text);
+                assertTrue(text.contains(both ? " %. The VE no longer holds these changes."
+                    : " %. The VE no longer holds all of these changes."), text);
+            }
         });
     }
 
@@ -336,11 +538,17 @@ class VeAutotuneLivePaneTest {
         return notBurnedLines(rig) > 0;
     }
 
-    /** How many of the session line and the messages say that the VE is not burned. */
+    /** The sentence behind the not-burned line. */
+    static String burnTip(Rig rig) {
+        String tip = rig.pane.burnArea.getToolTipText();
+        return tip == null ? "" : tip.replace("&nbsp;", " ");
+    }
+
+    /** How many of the not-burned line, the session line and the messages say that the VE is not burned. */
     private static int notBurnedLines(Rig rig) {
         int lines = 0;
         for (String text : new String[]{rig.pane.liveState.getText(), rig.pane.applyState.getText(),
-            rig.pane.sessionText()}) {
+            rig.pane.sessionText(), rig.pane.burnState.getText()}) {
             if (text.toLowerCase(java.util.Locale.ROOT).contains("not burned")) {
                 lines++;
             }
@@ -423,9 +631,9 @@ class VeAutotuneLivePaneTest {
             assertEquals(0, rig.ecu.resets);
             assertEquals(0.04, rig.ecu.trims[0][3][4], 1e-9);
             rig.pane.start.doClick();
-            String text = rig.pane.liveState.getText();
-            assertTrue(text.contains("Not burned yet: press Burn to ECU in Tuning to keep it, or Restore starting VE."),
-                text);
+            String text = burnTip(rig);
+            assertTrue(text.contains("Not burned yet: press Burn to ECU to keep it, or Restore starting VE."), text);
+            assertEquals("2 cells not burned yet. Press Burn to ECU to keep them.", rig.pane.burnState.getText());
             assertEquals(1, notBurnedLines(rig), "said once after Stop");
         });
     }
@@ -444,13 +652,12 @@ class VeAutotuneLivePaneTest {
             rig.pane.start.doClick();
             assertTrue(rig.pane.liveActive(), rig.notes.toString());
             rig.frames(lean(), 6);
-            String beforeOff = "Not burned yet: press Burn to ECU in Tuning before switching off: the learned trims "
+            String beforeOff = "Not burned yet: press Burn to ECU before switching off: the learned trims "
                 + "were moved into this VE and cleared.";
-            assertTrue(rig.pane.sessionText().endsWith(beforeOff), rig.pane.sessionText());
+            assertTrue(burnTip(rig).contains(beforeOff), burnTip(rig));
             assertEquals(1, notBurnedLines(rig), "said once");
             rig.pane.start.doClick();
-            assertTrue(rig.pane.liveState.getText().contains(beforeOff.substring(0, beforeOff.length() - 1)),
-                rig.pane.liveState.getText());
+            assertTrue(burnTip(rig).contains(beforeOff), burnTip(rig));
             assertEquals(1, notBurnedLines(rig), "said once after Stop");
             rig.context.publishTuneBurn(rig.ecu.working.clone());
             assertFalse(saysNotBurned(rig), rig.pane.liveState.getText() + " | " + rig.pane.applyState.getText());
@@ -493,9 +700,8 @@ class VeAutotuneLivePaneTest {
             rig.pane.start.doClick();
             rig.frames(lean(), 6);
             assertTrue(rig.ecu.edits >= 1);
-            assertTrue(rig.pane.sessionText().contains("Not burned yet: press Burn to ECU in Tuning to keep it."),
-                rig.pane.sessionText());
-            assertFalse(rig.pane.liveState.getText().contains("not burned"), "the session line says it once");
+            assertEquals("2 cells not burned yet. Stop or Burn to ECU keeps them.", rig.pane.burnState.getText());
+            assertEquals(1, notBurnedLines(rig), "said once");
 
             rig.context.publishTuneBurn(rig.ecu.working.clone());
             assertFalse(saysNotBurned(rig), rig.pane.liveState.getText() + " | " + rig.pane.sessionText());
@@ -508,8 +714,9 @@ class VeAutotuneLivePaneTest {
             rig.pane.restore.doClick();
             rig.frames(lean(), 0.3);
             String restored = rig.pane.liveState.getText();
-            assertTrue(restored.contains("The starting VE is back in the ECU. Live tuning stopped. Not burned yet: press "
-                + "Burn to ECU in Tuning to keep it."), restored);
+            assertTrue(restored.contains("The starting VE is back in the ECU. Live tuning stopped."), restored);
+            assertEquals("2 cells not burned yet. Press Burn to ECU to keep them.", rig.pane.burnState.getText());
+            assertEquals(1, notBurnedLines(rig), "said once");
             rig.context.publishTuneBurn(rig.ecu.working.clone());
             assertFalse(saysNotBurned(rig), rig.pane.liveState.getText() + " | " + rig.pane.sessionText());
         });
@@ -529,7 +736,7 @@ class VeAutotuneLivePaneTest {
             // [tag:ve_changed_count] After Stop the cells' state, in the cell box's words.
             // words-4: "done", as the box ("Done - move on") and the legend say it.
             assertTrue(rig.pane.sessionText().startsWith("Now: Rear: 1 wants a change, 0 done, 0 checking, "
-                + "0 collecting;  Front: 0 want a change, 1 done"), rig.pane.sessionText());
+                + "0 collecting; Front: 0 want a change, 1 done"), rig.pane.sessionText());
             assertTrue(rig.pane.liveState.getText().startsWith("Stopped. This session: Rear: 1 cell changed"),
                 rig.pane.liveState.getText());
         });
@@ -545,9 +752,9 @@ class VeAutotuneLivePaneTest {
             rig.frames(lean(), 6);
             rig.pane.start.doClick();
             // What a key cycle before the Burn does, from what the console knows: 8 % added at one cell per table.
-            assertTrue(rig.pane.liveState.getText().endsWith("Not burned yet: press Burn to ECU in Tuning to keep it, or "
-                + "Restore starting VE. " + SINCE_CONNECT), rig.pane.liveState.getText());
-            assertFalse(rig.pane.sessionText().contains("Not burned"), "said once, on the live line");
+            assertTrue(burnTip(rig).contains("Not burned yet: press Burn to ECU to keep it, or Restore starting VE. "
+                + SINCE_CONNECT), burnTip(rig));
+            assertEquals(1, notBurnedLines(rig), "said once");
             // The burned VE is the one from Start: back in the ECU, nothing needs a Burn.
             rig.pane.restore.doClick();
             rig.frames(lean(), 0.3);
@@ -594,7 +801,7 @@ class VeAutotuneLivePaneTest {
     }
 
     @Test
-    void aTableLeftOutInTheStartWindowSaysItIsNotTunedLive() throws Exception, IniParsingException {
+    void aTableTheSessionDoesNotWriteSaysSo() throws Exception, IniParsingException {
         IniFileModel ini = VeAutotuneTestModel.ini();
         SwingUtilities.invokeAndWait(() -> {
             Rig rig = new Rig(ini, VeAutotuneTestModel.image(METRIC), null);
@@ -606,7 +813,7 @@ class VeAutotuneLivePaneTest {
             rig.frames(lean(), 12);
             assertEquals(50.0, rig.rear(1, 1), 1e-9, "the rear is not written");
             assertEquals(VeStatus.Level.IDLE, rig.pane.statusStrip.levelForUnitTest(REAR));
-            assertEquals("not tuned live: not chosen in the Start window", rig.pane.statusStrip.textForUnitTest(REAR));
+            assertEquals("not tuned in this session: Stop, then Start", rig.pane.statusStrip.textForUnitTest(REAR));
             assertEquals(VeStatus.Level.WORKING, rig.pane.statusStrip.levelForUnitTest(FRONT));
         });
     }
@@ -720,8 +927,7 @@ class VeAutotuneLivePaneTest {
             rig.frames(lean(), 1);
             rig.pane.start.doClick();
             rig.frames(lean(), 6);
-            assertTrue(rig.pane.liveState.getText().contains(SINCE_CONNECT), "while it runs: "
-                + rig.pane.liveState.getText());
+            assertTrue(burnTip(rig).contains(SINCE_CONNECT), "while it runs: " + burnTip(rig));
             rig.pane.start.doClick();
             rig.pane.refresh();
             // A second session that writes nothing: the engine idles elsewhere, with no data.
@@ -730,11 +936,11 @@ class VeAutotuneLivePaneTest {
             assertTrue(rig.pane.liveActive(), rig.notes.toString());
             rig.frames(elsewhere, 2);
             rig.pane.start.doClick();
-            assertTrue(rig.pane.liveState.getText().endsWith(SINCE_CONNECT), rig.pane.liveState.getText());
+            assertTrue(burnTip(rig).contains(SINCE_CONNECT), burnTip(rig));
             // Burned: nothing is undone any more.
             rig.context.publishTuneBurn(rig.ecu.working.clone());
-            assertFalse(rig.pane.liveState.getText().contains("Switching the ignition off"),
-                rig.pane.liveState.getText());
+            assertFalse(burnTip(rig).contains("Switching the ignition off"), burnTip(rig));
+            assertEquals(VeAutotunePane.BURNED, rig.pane.burnState.getText());
             // After a Burn seen on this connection the count is against that Burn, and nothing older is unknown.
             Map<String, Double> other = frame(METRIC, 3000, 70, 1.08, 1.08);
             rig.frames(other, 1);
@@ -742,11 +948,9 @@ class VeAutotuneLivePaneTest {
             assertTrue(rig.pane.liveActive(), rig.notes.toString());
             rig.frames(other, 6);
             rig.pane.start.doClick();
-            assertTrue(rig.pane.liveState.getText().contains("Switching the ignition off before Burn puts the burned VE "
-                + "back in 2 cells (this and earlier sessions), up to "),
-                rig.pane.liveState.getText());
-            assertFalse(rig.pane.liveState.getText().contains("since the console connected"),
-                rig.pane.liveState.getText());
+            assertTrue(burnTip(rig).contains("Switching the ignition off before Burn puts the burned VE "
+                + "back in 2 cells (this and earlier sessions), up to "), burnTip(rig));
+            assertFalse(burnTip(rig).contains("since the console connected"), burnTip(rig));
         });
     }
 
@@ -772,9 +976,9 @@ class VeAutotuneLivePaneTest {
             assertTrue(next.pane.liveActive(), next.notes.toString());
             next.frames(other, 6);
             next.pane.start.doClick();
-            String text = next.pane.liveState.getText();
+            String text = burnTip(next);
             assertTrue(text.contains("(changed since the console connected)"), text);
-            assertTrue(text.endsWith(", and undoes any older unburned change."), text);
+            assertTrue(text.contains(", and undoes any older unburned change."), text);
         });
     }
 
@@ -1507,7 +1711,7 @@ class VeAutotuneLivePaneTest {
     }
 
     @Test
-    void trimsStillLoadingOrUnprovenAreSaid() throws Exception, IniParsingException {
+    void trimsStillLoadingOrNotShownYetDoNotStopStart() throws Exception, IniParsingException {
         IniFileModel ini = VeAutotuneTestModel.ini();
         SwingUtilities.invokeAndWait(() -> {
             double[][][] none = {trims(0), trims(0)};
@@ -1521,22 +1725,12 @@ class VeAutotuneLivePaneTest {
             rig.pane.start.doClick();
             assertFalse(rig.pane.liveActive());
 
-            // The SD card was held by USB at start: no trims loaded, the ECU may load them later.
-            Map<String, Double> unproven = lean();
-            unproven.put(VeLtftTrims.LOAD_PENDING, 0.0);
-            unproven.put(VeLtftTrims.LOAD_ERROR, 1.0);
-            unproven.put(VeLtftTrims.SD_PRESENT, 1.0);
-            unproven.put(VeLtftTrims.HITS, 0.0);
-            rig.frames(unproven, 0.5);
+            // The wait for the stored trims timed out and nothing shows them yet: nothing is asked either.
+            rig.frames(gaveUp(lean()), 0.5);
             rig.confirmAnswer = false;
             rig.pane.start.doClick();
-            assertEquals(VeLiveWindow.LIVE_UNPROVEN, rig.confirmText);
-            assertTrue(last(rig.notes).startsWith("Nothing changed. If some stored trims are not zero: unplug USB"),
-                last(rig.notes));
-            assertFalse(rig.pane.liveActive());
-
-            rig.confirmAnswer = true;
-            rig.pane.start.doClick();
+            assertNull(rig.confirmText);
+            assertTrue(rig.notes.isEmpty(), rig.notes.toString());
             assertTrue(rig.pane.liveActive());
         });
     }
@@ -2242,6 +2436,667 @@ class VeAutotuneLivePaneTest {
     }
 
     /**
+     * [tag:ve_trim_load] A tune that adds the ECU's learned trims; whether the ECU learns them during a session is the
+     * tune's too. The trim clear is off, and the pane judges the load by its own rule.
+     */
+    private static Rig trimRig(boolean learns, double[][][] trims) {
+        Node settings = new Node();
+        settings.setProperty(VeSettingsSection.RESCUE_KEY, "false");
+        IniFileModel ini;
+        try {
+            ini = learns ? VeAutotuneTestModel.rescueIni()
+                : VeAutotuneTestModel.rescueIni(VeAutotuneTestModel.MASTER_SIGNATURE, true);
+        } catch (IniParsingException e) {
+            throw new IllegalStateException(e);
+        }
+        Rig rig = new Rig(ini, VeAutotuneTestModel.ltftCorrecting(VeAutotuneTestModel.image(METRIC)), trims, settings);
+        rig.ecu.loads = rig.pane::trimLoad;
+        return rig;
+    }
+
+    /** The load channels after the ECU gave up its wait for the stored trims: error, an SD card, nothing learned. */
+    static Map<String, Double> gaveUp(Map<String, Double> frame) {
+        frame.putAll(load(0, 1, 1, 0));
+        return frame;
+    }
+
+    /** Right after a power-up: the engine stands, the wait for the stored trims timed out. */
+    static Map<String, Double> boot() {
+        Map<String, Double> boot = VeAutotuneTestModel.rescueFrame(0, 100, 1.0, 1.0);
+        boot.put("TPSValue", 0.0);
+        return gaveUp(boot);
+    }
+
+    /**
+     * Data of a cell (row 2, column 2) at this lambda is kept from before; the ECU is on a new connection, gave up its
+     * wait for its stored trims and has not run; live tuning is started.
+     */
+    private static void startBeforeTheRun(Rig rig, double lambda, Map<String, Double> boot) {
+        VeAutotuneTestModel.collect(rig.pane, VeAutotuneTestModel.rescueFrame(3000, 70, lambda, lambda),
+            VeAutotuneTestModel.FULL_FRAMES);
+        rig.ecu.connection = new Object();
+        rig.frames(boot, 0.5);
+        rig.pane.start.doClick();
+        assertNull(rig.confirmText);
+        assertTrue(rig.pane.liveActive(), rig.notes.toString());
+    }
+
+    private static List<String> from(Rig rig, int from) {
+        return new ArrayList<>(rig.events.subList(from, rig.events.size()));
+    }
+
+    private static long reads(List<String> events) {
+        return events.stream().filter(e -> e.startsWith("read@")).count();
+    }
+
+    /** When the event happened, on the rig's clock. */
+    private static double at(String event) {
+        return Double.parseDouble(event.substring(event.indexOf('@') + 1));
+    }
+
+    /** The engine idles far from the kept cell, on its target; the load channels as {@link #boot}. */
+    private static Map<String, Double> idling() {
+        return gaveUp(VeAutotuneTestModel.rescueFrame(1000, 30, 1.0, 1.0));
+    }
+
+    /**
+     * [tag:ve_trim_load] With the engine stopped, before the stored trims landed, a kept rich cell takes no fuel out: a
+     * read there shows zeros. Once the engine has run the trims are read, and the removal counts on that read.
+     */
+    @Test
+    void noFuelComesOutOnTrimsReadBeforeTheEngineRan() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (boolean learns : new boolean[]{true, false}) {
+                Rig rig = trimRig(learns, new double[][][]{trims(0), trims(0)});
+                startBeforeTheRun(rig, 0.90, boot());
+                double before = rig.rear(2, 2);
+                int from = rig.events.size();
+                rig.frames(boot(), 10);
+                String what = "learns " + learns + ": ";
+                assertTrue(rig.windowText.contains(VeLiveWindow.TRIMS_UNREAD), rig.windowText);
+                assertTrue(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD));
+                assertEquals(new ArrayList<String>(), from(rig, from), what + "no read and no write");
+                assertEquals(before, rig.rear(2, 2), 0, what);
+                assertEquals(VeCellProposal.TrimHold.UNREAD, rig.pane.writer.session.proposal(REAR, 2, 2).trimHold);
+
+                rig.ecu.trims = new double[][][]{trims(-0.10), trims(-0.10)};
+                double running = rig.time;
+                double first = Double.NaN;
+                for (int i = 0; i < 60 && Double.isNaN(first); i++) {
+                    rig.frames(idling(), VeAutotunePane.TEST_FRAME_SECONDS);
+                    if (rig.rear(2, 2) != before) {
+                        first = rig.rear(2, 2);
+                    }
+                }
+                List<String> events = from(rig, from);
+                what += events;
+                assertFalse(Double.isNaN(first), what);
+                assertFalse(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD), what);
+                assertTrue(events.get(0).startsWith("read@"), what);
+                // The first frame of the run is one step after the clock: 2 s of frames end one step later.
+                assertEquals(running + VeLtftTrims.Proof.RUN_SECONDS, at(events.get(0)),
+                    1.5 * VeAutotunePane.TEST_FRAME_SECONDS, what);
+                assertTrue(first < before && first >= 0.95 * before - 1e-9, what + " " + first);
+                String edit = events.stream().filter(e -> e.startsWith("edit@")).findFirst().orElse("");
+                assertTrue(at(edit) >= at(events.get(0)), what);
+            }
+        });
+    }
+
+    /** [tag:ve_trim_load] Adding fuel never waits for the engine to have run: the same moment as with loaded trims. */
+    @Test
+    void fuelIsAddedBeforeTheEngineCountsAsRun() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (boolean learns : new boolean[]{true, false}) {
+                String[] first = new String[2];
+                for (int error = 0; error < 2; error++) {
+                    Rig rig = trimRig(learns, new double[][][]{trims(0), trims(0)});
+                    Map<String, Double> boot = boot();
+                    boot.put(VeLtftTrims.LOAD_ERROR, (double) error);
+                    startBeforeTheRun(rig, 1.08, boot);
+                    int from = rig.events.size();
+                    rig.frames(boot, 10);
+                    first[error] = from(rig, from).stream().filter(e -> e.startsWith("richer@")).findFirst()
+                        .orElse(null);
+                }
+                assertNotNull(first[0]);
+                assertEquals(first[0], first[1]);
+            }
+        });
+    }
+
+    /** [tag:ve_trim_load] Stored trims that have landed (not zero, nothing learned) count, engine running or not. */
+    @Test
+    void trimsThatHaveLandedTakeFuelOutAsBefore() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (boolean learns : new boolean[]{true, false}) {
+                Rig rig = trimRig(learns, new double[][][]{trims(-0.04), trims(-0.04)});
+                startBeforeTheRun(rig, 0.90, boot());
+                double before = rig.rear(2, 2);
+                int from = rig.events.size();
+                rig.frames(boot(), 10);
+                assertTrue(rig.rear(2, 2) < before, "learns " + learns + ": " + from(rig, from));
+                assertTrue(reads(from(rig, from)) > 0, "learns " + learns + ": " + from(rig, from));
+            }
+        });
+    }
+
+    /** [tag:ve_trim_load] What stands for no doubt about the trims read before: no error, or no such channels. */
+    private static List<Map<String, Double>> noDoubt() {
+        List<Map<String, Double>> frames = new ArrayList<>();
+        Map<String, Double> loaded = idling();
+        loaded.put(VeLtftTrims.LOAD_ERROR, 0.0);
+        frames.add(loaded);
+        frames.add(VeAutotuneTestModel.rescueFrame(1000, 30, 1.0, 1.0));
+        return frames;
+    }
+
+    @Test
+    void theTrimsAreReadOnceMoreWhenTheEngineHasRun() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            // Outside live tuning.
+            Rig rig = trimRig(false, new double[][][]{trims(0), trims(0)});
+            rig.ecu.connection = new Object();
+            rig.frames(boot(), 0.5);
+            int from = rig.events.size();
+            rig.ecu.trims = new double[][][]{trims(-0.04), trims(-0.04)};
+            rig.frames(idling(), 1.9);
+            assertEquals(new ArrayList<String>(), from(rig, from));
+            rig.frames(idling(), 0.4);
+            assertEquals(1, reads(from(rig, from)), from(rig, from).toString());
+            assertEquals(48.0, rig.pane.tunesForUnitTest().get(REAR).proposal(0, 0).newVe, 1e-9, "the preview");
+            rig.frames(idling(), 8);
+            assertEquals(1, reads(from(rig, from)), from(rig, from).toString());
+
+            // In a session of a tune that does not learn trims, so nothing else reads them.
+            Rig live = trimRig(false, new double[][][]{trims(0), trims(0)});
+            live.ecu.connection = new Object();
+            live.frames(boot(), 0.5);
+            live.pane.start.doClick();
+            assertTrue(live.pane.liveActive(), live.notes.toString());
+            int start = live.events.size();
+            live.ecu.trims = new double[][][]{trims(-0.04), trims(-0.04)};
+            live.frames(idling(), 1.9);
+            assertEquals(0, reads(from(live, start)), from(live, start).toString());
+            live.frames(idling(), 0.4);
+            assertEquals(1, reads(from(live, start)), from(live, start).toString());
+            live.frames(idling(), 8);
+            assertEquals(1, reads(from(live, start)), from(live, start).toString());
+            // A session keeps the trims in the ECU, so they show in the list of Details, not in the preview's VE.
+            assertTrue(live.pane.detailsText().contains("Rear -4 % at"), live.pane.detailsText());
+            // The ECU restarts: Restore compares with the trims the engine first ran on, not with the zeros of Start.
+            Map<String, Double> lean = VeAutotuneTestModel.rescueFrame(2000, 50, 1.08, 1.08);
+            live.frames(gaveUp(lean), 6);
+            assertTrue(live.ecu.edits > 0, live.events.toString());
+            Map<String, Double> pending = boot();
+            pending.put(VeLtftTrims.LOAD_PENDING, 1.0);
+            live.frames(pending, 0.3);
+            assertFalse(live.pane.liveActive());
+            live.ecu.ram = live.ecu.working.clone();
+            live.frames(boot(), 0.3);
+            int edits = live.ecu.edits;
+            live.pane.restore.doClick();
+            assertFalse(live.pane.liveState.getText().contains("Nothing was written"), live.pane.liveState.getText());
+            assertEquals(edits + 1, live.ecu.edits, live.pane.liveState.getText());
+
+            // Nothing was in doubt, or the ECU adds no trims: no read more.
+            for (boolean session : new boolean[]{false, true}) {
+                for (Map<String, Double> frame : noDoubt()) {
+                    Rig sure = trimRig(false, new double[][][]{trims(-0.04), trims(-0.04)});
+                    noReadMore(sure, frame, session);
+                }
+                IniFileModel ini;
+                try {
+                    ini = VeAutotuneTestModel.rescueIni();
+                } catch (IniParsingException e) {
+                    throw new IllegalStateException(e);
+                }
+                noReadMore(new Rig(ini, VeAutotuneTestModel.image(METRIC), null), idling(), session);
+            }
+        });
+    }
+
+    private static void noReadMore(Rig rig, Map<String, Double> frame, boolean session) {
+        rig.frames(frame, 0.3);
+        if (session) {
+            rig.pane.start.doClick();
+            assertTrue(rig.pane.liveActive(), rig.notes.toString());
+        }
+        int from = rig.events.size();
+        rig.frames(frame, 5);
+        assertEquals(0, reads(from(rig, from)), "session " + session + ": " + from(rig, from));
+    }
+
+    /** [tag:ve_trim_load] No read is asked for before the engine has run, so the line does not blame the ECU. */
+    @Test
+    void beforeTheEngineRanTheLineDoesNotSayTheEcuDidNotAnswer() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (boolean learns : new boolean[]{true, false}) {
+                Rig rig = trimRig(learns, new double[][][]{trims(0), trims(0)});
+                rig.ecu.readWorks = false;
+                startBeforeTheRun(rig, 0.90, boot());
+                rig.frames(boot(), 10);
+                assertTrue(rig.pane.liveActive());
+                assertFalse(rig.pane.liveState.getText().contains("Trims not read"), rig.pane.liveState.getText());
+            }
+        });
+    }
+
+    /** [tag:ve_trim_load] An ECU that restarted on a link that outlived it has not run since. */
+    @Test
+    void aRestartOnTheSameLinkForgetsThatTheEngineRan() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            double[][][] zeros = {trims(0), trims(0)};
+            Rig rig = trimRig(false, VeApplySequenceTest.FakeEcu.copy(zeros));
+            Map<String, Double> running = idling();
+            running.put(VeLtftTrims.UPTIME, 100.0);
+            rig.frames(running, 2.3);
+            Map<String, Double> stopped = boot();
+            stopped.put(VeLtftTrims.UPTIME, 103.0);
+            rig.frames(stopped, 0.3);
+            assertEquals(VeLtftTrims.Load.LOADED, rig.pane.trimLoad(zeros));
+            stopped.put(VeLtftTrims.UPTIME, 2.0);
+            rig.frames(stopped, 0.1);
+            assertEquals(VeLtftTrims.Load.UNPROVEN, rig.pane.trimLoad(zeros));
+
+            // Seen by the pane: the load was fine at Start and timed out now.
+            Rig live = trimRig(false, VeApplySequenceTest.FakeEcu.copy(zeros));
+            Map<String, Double> fine = idling();
+            fine.put(VeLtftTrims.LOAD_ERROR, 0.0);
+            live.frames(fine, 0.5);
+            live.pane.start.doClick();
+            assertTrue(live.pane.liveActive(), live.notes.toString());
+            live.frames(fine, 3);
+            assertEquals(VeLtftTrims.Load.LOADED, live.pane.trimLoad(zeros));
+            live.frames(boot(), 0.2);
+            assertFalse(live.pane.liveActive());
+            assertEquals(VeLtftTrims.Load.UNPROVEN, live.pane.trimLoad(zeros));
+        });
+    }
+
+    private static Map<String, Double> up(Map<String, Double> frame, double seconds) {
+        frame.put(VeLtftTrims.UPTIME, seconds);
+        return frame;
+    }
+
+    /** The ignition is on and the engine stands: the ECU still loads its stored trims, or the load is over and went well. */
+    private static Map<String, Double> bootLoad(boolean pending) {
+        Map<String, Double> boot = boot();
+        boot.put(VeLtftTrims.LOAD_PENDING, pending ? 1.0 : 0.0);
+        boot.put(VeLtftTrims.LOAD_ERROR, 0.0);
+        return boot;
+    }
+
+    /**
+     * [tag:ve_trim_load] The console connects while the ECU still loads its stored trims, and the load goes well: the
+     * trims read at the connect are of no use.
+     */
+    @Test
+    void theTrimsAreReadOnceMoreWhenTheLoadIsOver() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Rig rig = trimRig(false, new double[][][]{trims(-0.04), trims(-0.04)});
+            assertEquals(1, reads(rig.events), "at the connect");
+            rig.frames(bootLoad(true), 1);
+            assertEquals(1, reads(rig.events), "none while it loads");
+            assertTrue(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD));
+            rig.frames(bootLoad(false), VeAutotunePane.TEST_FRAME_SECONDS);
+            assertEquals(2, reads(rig.events), "at once when the load is over");
+            String text = rig.pane.whatStartDoesText();
+            assertFalse(text.contains(VeLiveWindow.TRIMS_UNREAD), text);
+            assertTrue(text.contains(VeLiveWindow.TRIMS_STAY), text);
+            assertTrue(text.contains(VeLiveWindow.TRIMS_ROAD), text);
+            rig.frames(bootLoad(false), 5);
+            assertEquals(2, reads(rig.events), "once");
+            assertEquals(48.0, rig.pane.tunesForUnitTest().get(REAR).proposal(0, 0).newVe, 1e-9, "they are counted");
+            assertEquals(0, rig.ecu.edits + rig.ecu.resets + rig.ecu.saves + rig.ecu.trimWrites.size(), "only read");
+
+            // The read of the connect saw zeros and its answer comes only after the load: the later read counts.
+            Rig late = trimRig(false, new double[][][]{trims(0), trims(0)});
+            late.ecu.holdStartRead = true;
+            late.pane.readTrims();
+            Consumer<double[][][]> first = late.ecu.heldStartRead;
+            late.ecu.holdStartRead = false;
+            late.frames(bootLoad(true), 0.5);
+            late.ecu.trims = new double[][][]{trims(-0.04), trims(-0.04)};
+            late.frames(bootLoad(false), 0.5);
+            first.accept(new double[][][]{trims(0), trims(0)});
+            assertTrue(late.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_STAY), late.pane.whatStartDoesText());
+            assertEquals(48.0, late.pane.tunesForUnitTest().get(REAR).proposal(0, 0).newVe, 1e-9);
+
+            // A read asked after the newest frame said "still loading" is one from during the load.
+            Rig during = trimRig(false, new double[][][]{trims(0), trims(0)});
+            during.frames(bootLoad(true), VeAutotunePane.TEST_FRAME_SECONDS);
+            during.pane.readTrims();
+            during.ecu.trims = new double[][][]{trims(-0.04), trims(-0.04)};
+            during.frames(bootLoad(false), 5);
+            assertEquals(3, reads(during.events), during.events.toString());
+            assertTrue(during.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_STAY));
+        });
+    }
+
+    /**
+     * [tag:ve_trim_load] The load timed out: the trims are read once more, but stored trims may still land, so nothing
+     * that waits for the engine to have run goes ahead on that read.
+     */
+    @Test
+    void aReadAfterALoadThatTimedOutLeavesEveryGuardUp() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            double[][][] zeros = {trims(0), trims(0)};
+            for (double trim : new double[]{0, -0.04}) {
+                String what = "trim " + trim;
+                Rig rig = trimRig(false, new double[][][]{trims(trim), trims(trim)});
+                VeAutotuneTestModel.collect(rig.pane, VeAutotuneTestModel.rescueFrame(3000, 70, 0.90, 0.90),
+                    VeAutotuneTestModel.FULL_FRAMES);
+                Map<String, Double> loading = boot();
+                loading.put(VeLtftTrims.LOAD_PENDING, 1.0);
+                // The engine stopped after it ran, which is read at once as ever: during the load, so it does not count.
+                rig.frames(loading, 0.5);
+                int from = rig.events.size();
+                rig.frames(boot(), 5);
+                assertEquals(1, reads(from(rig, from)), what + from(rig, from));
+                assertTrue(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD), what);
+                assertEquals(VeLtftTrims.Load.UNPROVEN, rig.pane.trimLoad(zeros), what);
+                if (trim != 0) {
+                    // Move trims still asks when its own read shows no trims that have landed.
+                    rig.ecu.trims = VeApplySequenceTest.FakeEcu.copy(zeros);
+                    rig.confirmAnswer = false;
+                    rig.pane.moveTrims.doClick();
+                    assertNotNull(rig.confirmText, "Move trims asks: " + rig.notes);
+                    assertEquals(0, rig.ecu.resets + rig.ecu.edits, "nothing is moved");
+                    rig.confirmText = null;
+                }
+                rig.pane.start.doClick();
+                assertNull(rig.confirmText);
+                assertTrue(rig.pane.liveActive(), rig.notes.toString());
+                restartsWithZeros(rig, boot(), what);
+                rig.pane.start.doClick();
+                assertFalse(rig.pane.liveActive());
+
+                // The engine runs: read again as before, and now the read counts.
+                rig.ecu.trims = new double[][][]{trims(-0.04), trims(-0.04)};
+                from = rig.events.size();
+                rig.frames(idling(), 2.3);
+                assertEquals(1, reads(from(rig, from)), what + from(rig, from));
+                assertFalse(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD), what);
+            }
+        });
+    }
+
+    /** [tag:ve_trim_load] A restart that no pending frame shows, only the uptime that goes down. */
+    @Test
+    void theTrimsAreReadOnceMoreAfterARestartOnlyTheUptimeShows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Rig rig = trimRig(false, new double[][][]{trims(-0.04), trims(-0.04)});
+            rig.frames(up(bootLoad(false), 100), 1);
+            assertEquals(1, reads(rig.events), "at the connect");
+            assertTrue(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_STAY));
+            for (int restart = 1; restart <= 2; restart++) {
+                // The stored trims are others than the ones it had learned by then.
+                double stored = -0.02 * restart;
+                rig.ecu.trims = new double[][][]{trims(stored), trims(stored)};
+                rig.frames(up(bootLoad(false), 10 - restart), 5);
+                assertEquals(1 + restart, reads(rig.events), rig.events.toString());
+                assertEquals(50 * (1 + stored), rig.pane.tunesForUnitTest().get(REAR).proposal(0, 0).newVe, 0.11);
+                assertTrue(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_STAY));
+            }
+        });
+    }
+
+    /** [tag:ve_trim_load] A read that fails or is never answered is not asked again at every frame. */
+    @Test
+    void aFailedReadAfterTheLoadIsNotRepeated() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (boolean answers : new boolean[]{true, false}) {
+                Rig rig = trimRig(false, new double[][][]{trims(-0.04), trims(-0.04)});
+                rig.frames(bootLoad(true), 0.5);
+                rig.ecu.readWorks = false;
+                rig.ecu.holdStartRead = !answers;
+                rig.frames(bootLoad(false), 10);
+                rig.pane.refresh();
+                rig.frames(bootLoad(false), 10);
+                assertEquals(2, reads(rig.events), "answers " + answers + ": " + rig.events);
+                assertTrue(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD));
+                // The next restart is another reason to ask.
+                rig.ecu.readWorks = true;
+                rig.ecu.holdStartRead = false;
+                rig.frames(bootLoad(true), 0.5);
+                rig.frames(bootLoad(false), 5);
+                assertEquals(3, reads(rig.events), "answers " + answers + ": " + rig.events);
+                assertTrue(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_STAY));
+            }
+        });
+    }
+
+    /** [tag:ve_trim_load] A restart while Start reads the trims or live tuning runs: read once that is over. */
+    @Test
+    void theReadAfterARestartWaitsForStartAndLiveTuning() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Rig rig = trimRig(false, new double[][][]{trims(-0.04), trims(-0.04)});
+            Map<String, Double> idle = idling();
+            idle.put(VeLtftTrims.LOAD_ERROR, 0.0);
+            rig.frames(up(idle, 100), 1);
+            rig.ecu.holdStartRead = true;
+            rig.pane.start.doClick();
+            rig.ecu.holdStartRead = false;
+            int from = rig.events.size();
+            rig.frames(up(idle, 5), 3);
+            assertEquals(0, reads(from(rig, from)), "Start's own read is out");
+            rig.ecu.heldStartRead.accept(VeApplySequenceTest.FakeEcu.copy(rig.ecu.trims));
+            assertTrue(rig.pane.liveActive(), rig.notes.toString());
+            rig.frames(up(idle, 8), 10);
+            rig.frames(up(idle, 2), 10);
+            assertTrue(rig.pane.liveActive(), rig.pane.liveState.getText());
+            assertEquals(0, reads(from(rig, from)), "live tuning runs: " + from(rig, from));
+            rig.pane.start.doClick();
+            assertFalse(rig.pane.liveActive());
+            rig.frames(up(idle, 20), 10);
+            assertEquals(1, reads(from(rig, from)), "after Stop, once: " + from(rig, from));
+            assertFalse(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD));
+        });
+    }
+
+    /** [tag:ve_trim_load] The same while a move of the trims into the VE is under way. */
+    @Test
+    void theReadAfterARestartWaitsForTheMoveOfTheTrims() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Rig rig = trimRig(false, new double[][][]{trims(-0.04), trims(-0.04)});
+            rig.frames(up(bootLoad(false), 100), 1);
+            rig.ecu.upload = false;
+            rig.pane.moveTrims.doClick();
+            assertTrue(rig.pane.sequence.busy(), rig.notes.toString());
+            int from = rig.events.size();
+            for (int i = 0; i < 10; i++) {
+                rig.frames(up(bootLoad(false), 5), VeAutotunePane.TEST_FRAME_SECONDS);
+                assertTrue(rig.pane.sequence.busy(), rig.pane.applyState.getText());
+            }
+            assertEquals(0, reads(from(rig, from)), "the move waits for its write: " + from(rig, from));
+            rig.ecu.write();
+            for (int i = 0; i < 200 && rig.pane.sequence.busy(); i++) {
+                rig.frames(up(bootLoad(false), 6), VeAutotunePane.TEST_FRAME_SECONDS);
+            }
+            assertFalse(rig.pane.sequence.busy(), rig.pane.applyState.getText());
+            rig.frames(up(bootLoad(false), 30), 1);
+            assertTrue(reads(from(rig, from)) > 0, from(rig, from).toString());
+            assertFalse(rig.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD));
+            from = rig.events.size();
+            rig.frames(up(bootLoad(false), 40), 5);
+            assertEquals(0, reads(from(rig, from)), from(rig, from).toString());
+        });
+    }
+
+    /** [tag:ve_trim_load] Without a restart, and on a new connection to an ECU that went on running, nothing is added. */
+    @Test
+    void withoutARestartNoReadIsAdded() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (boolean uptime : new boolean[]{true, false}) {
+                Rig rig = trimRig(false, new double[][][]{trims(-0.04), trims(-0.04)});
+                for (int i = 0; i < 50; i++) {
+                    rig.frames(uptime ? up(bootLoad(false), 100 + i) : bootLoad(false), VeAutotunePane.TEST_FRAME_SECONDS);
+                }
+                rig.pane.refresh();
+                assertEquals(1, reads(rig.events), "the read of the connect");
+                rig.ecu.connection = new Object();
+                rig.link();
+                rig.pane.refresh();
+                assertEquals(2, reads(rig.events), "the read of the reconnect");
+                rig.frames(uptime ? up(bootLoad(false), 3) : bootLoad(false), 5);
+                rig.pane.refresh();
+                rig.frames(uptime ? up(bootLoad(false), 8) : bootLoad(false), 5);
+                assertEquals(2, reads(rig.events), rig.events.toString());
+            }
+        });
+    }
+
+    /**
+     * [tag:ve_trim_load] Trims read before the ECU restarted on the same link do not prove its new load: with the engine
+     * stopped nothing is read and nothing written, however the restart shows. A kept rich cell waits in the session.
+     */
+    @Test
+    void trimsReadBeforeARestartOnTheSameLinkDoNotProveTheNewLoad() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            double[][][] zeros = {trims(0), trims(0)};
+            for (boolean learns : new boolean[]{true, false}) {
+                // The uptime goes down: the session goes on.
+                Rig rig = trimRig(learns, new double[][][]{trims(-0.10), trims(-0.10)});
+                VeAutotuneTestModel.collect(rig.pane, VeAutotuneTestModel.rescueFrame(3000, 70, 0.90, 0.90),
+                    VeAutotuneTestModel.FULL_FRAMES);
+                rig.ecu.connection = new Object();
+                rig.frames(up(idling(), 100), 2.3);
+                rig.pane.start.doClick();
+                assertTrue(rig.pane.liveActive(), rig.notes.toString());
+                rig.ecu.readWorks = false;
+                rig.frames(up(idling(), 103), 0.5);
+                restartsWithZeros(rig, up(boot(), 2), "uptime, learns " + learns);
+                assertTrue(rig.pane.liveActive());
+
+                // The load was fine at Start and timed out now: the session ends, and the next Start waits as well.
+                Rig noticed = trimRig(learns, new double[][][]{trims(-0.10), trims(-0.10)});
+                VeAutotuneTestModel.collect(noticed.pane, VeAutotuneTestModel.rescueFrame(3000, 70, 0.90, 0.90),
+                    VeAutotuneTestModel.FULL_FRAMES);
+                noticed.ecu.connection = new Object();
+                Map<String, Double> fine = idling();
+                fine.put(VeLtftTrims.LOAD_ERROR, 0.0);
+                noticed.frames(fine, 0.5);
+                noticed.pane.start.doClick();
+                noticed.ecu.readWorks = false;
+                noticed.frames(fine, 0.5);
+                noticed.ecu.trims = VeApplySequenceTest.FakeEcu.copy(zeros);
+                noticed.ecu.readWorks = true;
+                noticed.frames(boot(), 0.3);
+                assertFalse(noticed.pane.liveActive());
+                assertEquals(VeLtftTrims.Load.UNPROVEN, noticed.pane.trimLoad(zeros));
+                noticed.pane.start.doClick();
+                assertTrue(noticed.pane.liveActive(), noticed.notes.toString());
+                restartsWithZeros(noticed, boot(), "noticed, learns " + learns);
+
+                // A load that is pending again, seen outside a session.
+                Rig pending = trimRig(learns, new double[][][]{trims(-0.10), trims(-0.10)});
+                VeAutotuneTestModel.collect(pending.pane, VeAutotuneTestModel.rescueFrame(3000, 70, 0.90, 0.90),
+                    VeAutotuneTestModel.FULL_FRAMES);
+                pending.ecu.connection = new Object();
+                pending.frames(boot(), 0.5);
+                pending.pane.readTrims();
+                assertEquals(VeLtftTrims.Load.LOADED, pending.pane.trimLoad(
+                    new double[][][]{trims(-0.10), trims(-0.10)}));
+                Map<String, Double> loading = boot();
+                loading.put(VeLtftTrims.LOAD_PENDING, 1.0);
+                pending.frames(loading, 0.3);
+                pending.frames(boot(), 0.1);
+                // What Start does is worked out from the trims read before.
+                assertTrue(pending.pane.whatStartDoesText().contains(VeLiveWindow.TRIMS_UNREAD));
+                assertEquals(VeLtftTrims.Load.UNPROVEN, pending.pane.trimLoad(zeros));
+                pending.ecu.trims = VeApplySequenceTest.FakeEcu.copy(zeros);
+                pending.pane.start.doClick();
+                assertTrue(pending.pane.liveActive(), pending.notes.toString());
+                restartsWithZeros(pending, boot(), "pending, learns " + learns);
+            }
+        });
+    }
+
+    /** 10 s with the engine stopped and trims that read zero: no read, no write, and the load is not proven. */
+    private static void restartsWithZeros(Rig rig, Map<String, Double> boot, String what) {
+        double[][][] zeros = {trims(0), trims(0)};
+        rig.ecu.trims = VeApplySequenceTest.FakeEcu.copy(zeros);
+        rig.ecu.readWorks = true;
+        double before = rig.rear(2, 2);
+        int from = rig.events.size();
+        rig.frames(boot, 10);
+        assertEquals(new ArrayList<String>(), from(rig, from), what);
+        assertEquals(before, rig.rear(2, 2), 0, what);
+        assertEquals(VeLtftTrims.Load.UNPROVEN, rig.pane.trimLoad(zeros), what);
+    }
+
+    /**
+     * [tag:ve_trim_load] Frames of the link before that are still queued after a reconnect say nothing about the load on
+     * the new one: until its own first frame no trims are read there and none count.
+     */
+    @Test
+    void framesOfTheLinkBeforeSayNothingAboutTheNewConnection() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            double[][][] zeros = {trims(0), trims(0)};
+            Rig rig = trimRig(true, new double[][][]{trims(-0.04), trims(-0.04)});
+            VeAutotuneTestModel.collect(rig.pane, VeAutotuneTestModel.rescueFrame(3000, 70, 0.90, 0.90),
+                VeAutotuneTestModel.FULL_FRAMES);
+            Map<String, Double> fine = idling();
+            fine.put(VeLtftTrims.LOAD_ERROR, 0.0);
+            rig.frames(fine, 0.5);
+            rig.pane.start.doClick();
+            assertTrue(rig.pane.liveActive(), rig.notes.toString());
+            rig.ecu.readWorks = false;
+            rig.frames(fine, 0.5);
+            rig.ecu.readWorks = true;
+            rig.ecu.trims = VeApplySequenceTest.FakeEcu.copy(zeros);
+            rig.ecu.connection = new Object();
+            rig.link();
+            double before = rig.rear(2, 2);
+            int from = rig.events.size();
+            for (int i = 0; i < 40; i++) {
+                rig.pane.queue.add(new VeAutotuneFrame(1000 + i * VeAutotunePane.TEST_FRAME_SECONDS, fine, false, false));
+                rig.pane.drainFrames();
+                rig.time += VeAutotunePane.TEST_FRAME_SECONDS;
+                rig.pane.tickLive(rig.time);
+            }
+            assertEquals(VeLtftTrims.Load.PENDING, rig.pane.trimLoad(zeros));
+            assertEquals(new ArrayList<String>(), from(rig, from));
+            assertEquals(before, rig.rear(2, 2), 0);
+            // The new link's own frames: its ECU restarted and has not run, which ends the session. The next one waits.
+            rig.pane.refresh();
+            rig.frames(boot(), 0.3);
+            assertFalse(rig.pane.liveActive());
+            assertEquals(VeLtftTrims.Load.UNPROVEN, rig.pane.trimLoad(zeros));
+            rig.pane.start.doClick();
+            assertTrue(rig.pane.liveActive(), rig.notes.toString());
+            restartsWithZeros(rig, boot(), "the new link");
+            assertEquals(before, rig.rear(2, 2), 0);
+        });
+    }
+
+    /** [tag:ve_trim_load] The trims last read on the connection before say nothing about the load on this one. */
+    @Test
+    void trimsOfTheConnectionBeforeDoNotProveTheNewOne() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.rescueIni();
+        SwingUtilities.invokeAndWait(() -> {
+            double[][][] zeros = {trims(0), trims(0)};
+            Rig rig = new Rig(ini, VeAutotuneTestModel.ltftCorrecting(VeAutotuneTestModel.image(METRIC)),
+                new double[][][]{trims(-0.04), trims(-0.04)});
+            rig.ecu.loads = rig.pane::trimLoad;
+            rig.frames(boot(), 0.5);
+            rig.pane.start.doClick();
+            assertTrue(rig.pane.liveActive(), rig.notes.toString());
+            rig.frames(boot(), 1);
+            rig.ecu.trims = VeApplySequenceTest.FakeEcu.copy(zeros);
+            rig.ecu.connection = new Object();
+            rig.link();
+            rig.pane.refresh();
+            rig.frames(boot(), 1);
+            assertTrue(rig.pane.liveActive(), rig.pane.liveState.getText());
+            assertEquals(VeLtftTrims.Load.UNPROVEN, rig.pane.trimLoad(zeros));
+            assertTrue(rig.pane.detailsText().contains("Waiting: old trims can be cleared once the engine has run for a "
+                + "few seconds."), rig.pane.detailsText());
+        });
+    }
+
+    /**
      * [tag:ve_trim_load] The firmware sets ltftLoadError on nearly every power-up with an SD card and loads the stored
      * trims late. Start's read proves them loaded; the move's own clear and the save after the Burn keep that proof.
      */
@@ -2439,8 +3294,7 @@ class VeAutotuneLivePaneTest {
 
     /**
      * [tag:ve_trim_load] After the cleared trims were saved, the stored trims are zero and their late load never shows:
-     * the question comes back on every power-up with an SD card. It says so, does not send the operator round the
-     * power cycle again, and starting anyway goes on.
+     * the check of the earlier move waits for the engine to run, and Start asks nothing.
      */
     @Test
     void unprovenZeroTrimsAfterASavedClearDoNotSendTheOperatorRoundInCircles() throws Exception,
@@ -2462,13 +3316,11 @@ class VeAutotuneLivePaneTest {
             rig.frames(lateLoad(), 0.3);
             rig.pane.refresh();
             assertEquals(VeLtftTrims.Load.UNPROVEN, rig.pane.trimLoad(rig.ecu.trims));
-            assertTrue(rig.pane.applyState.getText().contains("If some stored trims are not zero"),
+            assertTrue(rig.pane.applyState.getText().contains("once the engine has run"),
                 rig.pane.applyState.getText());
             rig.confirmAnswer = true;
             rig.pane.start.doClick();
-            assertEquals(VeLiveWindow.UNPROVEN, rig.confirmText);
-            assertTrue(VeLiveWindow.UNPROVEN.contains("If they are all zero, as after cleared trims were saved, that "
-                + "cannot show anything: start anyway."));
+            assertNull(rig.confirmText);
             assertTrue(rig.pane.liveActive(), rig.notes.toString());
         });
     }
@@ -2658,6 +3510,7 @@ class VeAutotuneLivePaneTest {
             assertTrue(text.contains("no cell changed"), text);
             // The session changed nothing; the move before it did, and the Burn advice and what switching the ignition
             // off before the Burn undoes say so.
+            text = burnTip(rig);
             assertTrue(text.contains(VeAutotunePane.BURN_BEFORE_OFF + ". Switching the ignition off before Burn "
                 + "brings back the old VE at "), text);
             assertTrue(text.contains("where the ECU already saved the cleared trims"), text);

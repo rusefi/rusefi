@@ -144,7 +144,7 @@ class IndicatorPanelWrapTest {
         SwingUtilities.invokeAndWait(() -> {
             List<IndicatorModel> indicators = new ArrayList<>();
             indicators.add(new IndicatorModel("{ " + channel + " }", "Injection OK",
-                "Fuel cut: max injector duty", "white", "black", "yellow", "black"));
+                "Fuel cut: the most injector duty allowed is reached", "white", "black", "yellow", "black"));
             for (int i = 0; i < 12; i++) {
                 indicators.add(new IndicatorModel("{ c" + i + " }", "Chip " + i, "Chip " + i + " on",
                     "white", "black", "red", "black"));
@@ -173,7 +173,7 @@ class IndicatorPanelWrapTest {
                     SensorCentral.getInstance().setValue(shown ? 1 : 0, channel);
                     indicatorPanel.refresh(null);
                     strip.doLayout();
-                    assertEquals(shown ? "Fuel cut: max injector duty" : "Injection OK", ((JLabel) chip).getText(),
+                    assertEquals(shown ? "Fuel cut: the most injector duty allowed is reached" : "Injection OK", ((JLabel) chip).getText(),
                         "the text blinks as the firmware sends it");
                     if (nextDuringCut == null) {
                         nextDuringCut = next.getLocation();

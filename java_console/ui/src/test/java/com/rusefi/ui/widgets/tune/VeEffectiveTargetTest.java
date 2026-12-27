@@ -570,7 +570,7 @@ class VeEffectiveTargetTest {
         SwingUtilities.invokeAndWait(() -> {
             JLabel first = new JLabel("Accel enrichment is off while live tuning writes: open the throttle gently.");
             JLabel note = new JLabel("The tune adds 4 % fuel for hot air. Live tuning keeps it.");
-            JLabel slow = new JLabel("Live data arrives 9 times a second: cells fill more slowly.");
+            JLabel slow = new JLabel("Live data 9 a second: cells fill slowly.");
             VeMessageArea area = new VeMessageArea(1, first, note, slow);
             area.setOwnLine(note);
             area.setOwnLine(slow);
@@ -615,9 +615,9 @@ class VeEffectiveTargetTest {
         for (; time < 5; time += 0.1) {
             rate.add(time);
         }
-        assertEquals("Live data arrives 10 times a second: cells fill more slowly.", rate.text(false));
-        assertEquals("Live data arrives 10 times a second: cells fill more slowly. Recording a full data log slows "
-            + "it.", rate.text(true));
+        assertEquals("Live data 10 a second: cells below high load fill slowly.", rate.text(false));
+        assertEquals("Live data 10 a second: cells below high load fill slowly. The full "
+            + "data log slows it.", rate.text(true));
 
         // A gap is lost data, not slow data: counting starts again.
         rate.add(time + 2);
@@ -626,7 +626,14 @@ class VeEffectiveTargetTest {
         for (time = 0; time < 6; time += 1 / 9.2) {
             rate.add(time);
         }
-        assertEquals("Live data arrives 9 times a second: cells fill more slowly.", rate.text(false));
+        assertEquals("Live data 9 a second: cells below high load fill slowly.", rate.text(false));
+        // [tag:ve_high_load_real_time] A high-load reading counts the time it covers up to 0.12 s: slower than 8.5 a
+        // second the high-load cells fill more slowly too.
+        rate.reset();
+        for (time = 0; time < 6; time += 1 / 7.6) {
+            rate.add(time);
+        }
+        assertEquals("Live data 8 a second: cells fill slowly.", rate.text(false));
     }
 
     /** Frames that scatter as polls do: the line comes once and then holds its number. */
@@ -646,7 +653,7 @@ class VeEffectiveTargetTest {
                 }
             }
             assertEquals(1, changes, "said once and kept: " + last);
-            assertTrue(last.startsWith("Live data arrives 9 times") || last.startsWith("Live data arrives 8 times"),
+            assertTrue(last.startsWith("Live data 9 a second") || last.startsWith("Live data 8 a second"),
                 last);
         }
         // Around the threshold: once said, it stays until the data is clearly fast again.
@@ -683,14 +690,15 @@ class VeEffectiveTargetTest {
             assertEquals("", pane.slowState.getText(), "not for a short while");
             rig.frames(lean(1, 1), 3);
             // The test frames come 10 times a second.
-            assertEquals("Live data arrives 10 times a second: cells fill more slowly.", pane.slowState.getText());
+            assertEquals("Live data 10 a second: cells below high load fill slowly.",
+                pane.slowState.getText());
             assertTrue(pane.messageArea.text().endsWith("\n" + pane.slowState.getText())
                 || pane.messageArea.text().equals(pane.slowState.getText()), "on a line of its own");
             assertEquals("", pane.noteState.getText());
             pane.fullLog = () -> true;
             rig.frames(lean(1, 1), 0.2);
-            assertEquals("Live data arrives 10 times a second: cells fill more slowly. Recording a full data log slows "
-                + "it.", pane.slowState.getText());
+            assertEquals("Live data 10 a second: cells below high load fill slowly. The "
+                + "full data log slows it.", pane.slowState.getText());
             assertNotEquals(VeStatus.Level.DANGER, pane.statusStrip.levelForUnitTest(REAR));
             assertTrue(pane.detailsText().contains("  " + pane.slowState.getText() + "\n"), "Details has it");
 

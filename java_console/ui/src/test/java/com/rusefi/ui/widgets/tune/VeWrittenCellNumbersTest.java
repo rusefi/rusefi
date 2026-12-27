@@ -82,7 +82,9 @@ class VeWrittenCellNumbersTest {
      * A cell 10 % lean is written to its full need; then the engine needs 3 % more (the kept data still say it is
      * right). Until the readings since the write reach the minimum weight the AFR error view is blank and the numbers
      * say the cell was just changed; from there on the view shows what those readings measure, +3 %. In a light row
-     * and a high-load row alike. A cell never written shows its error from all of its data, as before.
+     * and a high-load row alike; a 0.1 s reading counts 1 sample in the light row and 2.5 in the high-load row
+     * ([tag:ve_high_load_real_time]), so the minimum weight takes 5 and 2 readings. A cell never written shows its
+     * error from all of its data, as before.
      */
     @Test
     void aWrittenCellIsBlankInTheAfrErrorViewUntilItsReadingsSinceTheChangeReachTheMinimumWeight()
@@ -97,7 +99,9 @@ class VeWrittenCellNumbersTest {
             assertTrue(cell.numbers().contains("; " + VeTableCells.MEASURED_AGAIN), cell.numbers());
             assertFalse(cell.numbers().contains("; measured"), cell.numbers());
             double needed = 55 * 1.03;
-            cell.feed(needed, (int) VeAutotune.MIN_WEIGHT - 1);
+            int readings = (int) Math.ceil(VeAutotune.MIN_WEIGHT / cell.tune.stats.weight(row, 1, FRAME) - 1e-9);
+            assertEquals(row == 3 ? 2 : 5, readings, "row " + row);
+            cell.feed(needed, readings - 1);
             assertEquals("", cell.error(), "row " + row + ": too little since the change");
             assertTrue(cell.numbers().contains("; " + VeTableCells.MEASURED_AGAIN), cell.numbers());
             cell.feed(needed, 1);
@@ -105,6 +109,28 @@ class VeWrittenCellNumbersTest {
             assertTrue(cell.numbers().contains("; measured +3.0 %"), cell.numbers());
             assertFalse(cell.numbers().contains(VeTableCells.MEASURED_AGAIN), cell.numbers());
         }
+    }
+
+    /**
+     * A hand edit clears the data of its cell and of the cells next to it: "0.0" in both. A cell next to it that held
+     * no data lost none and stays blank. Tables read anew start blank again.
+     */
+    @Test
+    void aCellWhoseDataAHandEditBesideItClearedShowsZeroUntilTheTuneIsReadAnew() throws IniParsingException {
+        Cell cell = new Cell(1);
+        cell.feed(55, 100);
+        assertEquals("10.0", cell.data());
+        assertEquals("", cell.taken().text(VeTableCells.View.DATA, 3, COL));
+        ConfigurationImage edited = cell.working.clone();
+        cell.tune.writeVe(edited, 2, COL, cell.tune.ve.values[2][COL] + 2);
+        cell.tune.handEdited(edited);
+        cell.tune.editReached(cell.time);
+        assertEquals("0.0", cell.data(), "its data was cleared by the edit beside it");
+        assertEquals("0.0", cell.taken().text(VeTableCells.View.DATA, 2, COL), "the edited cell");
+        assertEquals("", cell.taken().text(VeTableCells.View.DATA, 3, COL), "never held data");
+        cell.feed(55, 5);
+        assertEquals("0.5", cell.data());
+        assertEquals("", new Cell(1).data(), "read anew: every cell is blank");
     }
 
     /**
@@ -116,12 +142,13 @@ class VeWrittenCellNumbersTest {
     void theSteadyDataSecondsAreTheReadingsSinceTheLastChange() throws IniParsingException {
         for (int row : new int[]{1, 3}) {
             Cell cell = new Cell(row);
+            assertEquals("", cell.data(), "row " + row + ": never run here");
             cell.feed(55, 100);
             assertEquals("10.0", cell.data(), "row " + row);
             assertTrue(cell.numbers().contains("; 10.0 s of steady data"), cell.numbers());
             assertFalse(cell.numbers().contains(VeTableCells.SINCE_CHANGE), "never changed: " + cell.numbers());
             cell.write(52.5);
-            assertEquals("", cell.data(), "row " + row + ": none since the change");
+            assertEquals("0.0", cell.data(), "row " + row + ": none since the change, never as if it never ran");
             assertTrue(cell.numbers().contains("; no steady data" + VeTableCells.SINCE_CHANGE), cell.numbers());
             for (int frame = 1; frame <= 12; frame++) {
                 cell.feed(55, 1);
@@ -165,6 +192,8 @@ class VeWrittenCellNumbersTest {
     @Test
     void eachDataTextSaysWhoseDataItCounts() {
         assertTrue(VeCellTarget.TIP.contains(VeCellTarget.ALL_DATA), VeCellTarget.TIP);
+        assertEquals("Steady data since each cell's last change, seconds",
+            VeTableView.captionText(VeTableCells.View.DATA, true, false));
         assertTrue(VeTableView.DATA_TIP.contains(VeTableCells.SINCE_CHANGE), VeTableView.DATA_TIP);
     }
 

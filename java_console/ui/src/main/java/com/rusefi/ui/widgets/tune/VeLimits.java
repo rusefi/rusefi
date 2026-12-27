@@ -283,7 +283,7 @@ final class VeLimits {
     }
 
     /**
-     * [tag:ve_lug_filter] The Start window's sentence while the filter has a zone: "Not learned while lugging: at or
+     * [tag:ve_lug_filter] The sentence of What Start does while the filter has a zone: "Not learned while lugging: at or
      * below 1300 rpm, from 55 to 75 kPa."; empty otherwise.
      */
     String lugSentence() {

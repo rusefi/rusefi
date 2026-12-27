@@ -5,8 +5,6 @@ import com.opensr5.ini.IniFileModel;
 import com.rusefi.ini.reader.IniParsingException;
 import org.junit.jupiter.api.Test;
 
-import javax.swing.*;
-import java.awt.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -448,12 +446,12 @@ class VeTrimOtherLoadTest {
     }
 
     /**
-     * The Start window for a tune with a VE override (TPS on speed density), learned trims that are not zero, the
-     * tuning detector, closed loop and the long-term trim correction on: every trims sentence is true for it, no Move
-     * trims advice, and the trims paragraph shows with the first one on a low screen at 150 %.
+     * The text on what Start does for a tune with a VE override (TPS on speed density), learned trims that are not
+     * zero, the tuning detector, closed loop and the long-term trim correction on: every trims sentence is true for it,
+     * and no Move trims advice.
      */
     @Test
-    void theStartWindowSaysWhatIsTrueUnderAVeOverride() throws Exception {
+    void theStartTextSaysWhatIsTrueUnderAVeOverride() {
         VeLiveWindow.Suspended off = new VeLiveWindow.Suspended(true, true, true, false);
         String text = VeLiveWindow.text(VeOldLimits.LIMITS, "from 80 %", VeLiveWindow.Trims.LEARNED, false, false,
             false, false, false, off, true, VeLiveWindow.TrimLoad.OTHER, "");
@@ -480,25 +478,5 @@ class VeTrimOtherLoadTest {
             assertFalse(window.contains(VeAutotunePane.MOVE_TRIMS_BUTTON), window);
             assertFalse(window.contains("moved with the engine stopped"), window);
         }
-        SwingUtilities.invokeAndWait(() -> {
-            Font normal = UIManager.getFont("Label.font");
-            Font base = normal != null ? normal : new JLabel().getFont();
-            UIManager.put("Label.font", new javax.swing.plaf.FontUIResource(base.deriveFont(base.getSize2D() * 1.5f)));
-            try {
-                boolean[] chosen = {true, true};
-                List<String> tables = Arrays.asList("Rear VE Table", "Front VE Table");
-                int room = 720 - 40 - 255;
-                JComponent low = VeLiveWindow.content(tables, chosen, text, room);
-                assertTrue(low.getPreferredSize().height <= room, low.getPreferredSize().height + " > " + room);
-                JScrollPane scroll = (JScrollPane) low.getComponent(1);
-                JComponent firstTwo = VeLiveWindow.content(tables, chosen, parts[0] + "\n\n" + parts[1], 4000);
-                JComponent boxes = (JComponent) low.getComponent(0);
-                int shown = firstTwo.getPreferredSize().height - boxes.getPreferredSize().height;
-                assertTrue(shown <= scroll.getPreferredSize().height, "the first two paragraphs take " + shown
-                    + " px of the " + scroll.getPreferredSize().height + " px shown");
-            } finally {
-                UIManager.put("Label.font", normal);
-            }
-        });
     }
 }

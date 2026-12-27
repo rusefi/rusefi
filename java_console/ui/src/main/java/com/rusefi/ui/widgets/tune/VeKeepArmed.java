@@ -10,9 +10,10 @@ import java.util.List;
  * [tag:ve_keep_armed] Keeps the ECU's tuning detector ("Detect Tuning And Suspend", {@code isTuningDetectorEnabled})
  * suspending for a whole live session, as TunerStudio's tune analysis does by writing every 15 s. The firmware
  * (tunerstudio.cpp {@code onCalibrationWrite}, {@code isTuningVeNow}) restarts its 20 s whenever a write chunk touches
- * the rear table ({@code veTable}), whether or not a byte changes; while they run it has no TPS/Lua accel enrichment,
- * no closed loop, no trim learning and no overrun fuel cut. Live tuning writes only cells that change, so once its
- * cells are done the suspend would run out in the middle of a session.
+ * the VE, whether or not a byte changes: the rear table ({@code veTable}) on every firmware, and on a board whose
+ * {@code isTouchingVe} covers it the front table as well. This class counts on the rear table only. While they run it
+ * has no TPS/Lua accel enrichment, no closed loop, no trim learning and no overrun fuel cut. Live tuning writes only
+ * cells that change, so once its cells are done the suspend would run out in the middle of a session.
  * <p>
  * Whenever no write that touched the rear table went to the ECU for {@link #KEEP_ARMED_SECONDS}, one cell of it is sent
  * again with exactly the bytes the console's copy of the ECU's RAM holds there ({@link VeApplySequence.Ecu#keepArmed}):
@@ -34,7 +35,7 @@ final class VeKeepArmed {
      * try waits this long instead of {@link #RETRY_SECONDS}; it does not follow {@link #KEEP_ARMED_SECONDS}.
      */
     static final double BACK_OFF_SECONDS = 10;
-    /** The firmware's suspend after a write that touches the rear table ({@code isTuningVeNow}). */
+    /** The firmware's suspend after a write that touches the VE ({@code isTuningVeNow}). */
     static final double SUSPEND_SECONDS = 20;
     /**
      * How long the link waits for the ECU's answer to one keep-armed write, in milliseconds, instead of the link's usual
@@ -80,7 +81,7 @@ final class VeKeepArmed {
         }
     }
 
-    /** The INI name of the rear table, the one the firmware's stock {@code isTouchingVe} covers. */
+    /** The INI name of the rear table, which every firmware's {@code isTouchingVe} covers; a board's may cover more. */
     static final String REAR_TABLE = "veTable";
 
     /** What the writer cannot know itself, read fresh on every tick. */

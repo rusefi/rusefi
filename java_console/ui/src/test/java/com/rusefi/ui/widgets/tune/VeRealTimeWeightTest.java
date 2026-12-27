@@ -19,10 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A reading counts as at most one sample of {@link VeCellStatistics#SAMPLE_SECONDS} (1/25 s), whatever time it
- * covers. The data thresholds are in such samples, so they mean their time on the cell at 25 frames a second or
- * faster, and slower live data fills cells more slowly in proportion: at 9.17 frames a second each threshold takes
- * about 2.7 times its time on the cell.
+ * Below the high-load rows a reading counts as at most one sample of {@link VeCellStatistics#SAMPLE_SECONDS} (1/25 s),
+ * whatever time it covers ({@link VeHighLoadRealTimeTest} pins the high-load rows). The data thresholds are in such
+ * samples, so they mean their time on the cell at 25 frames a second or faster, and slower live data fills cells more
+ * slowly in proportion: at 9.17 frames a second each threshold takes about 2.7 times its time on the cell.
  */
 class VeRealTimeWeightTest {
     /** 2000 rpm and 50 kPa: a breakpoint of each axis, so the cell takes every reading there in full. */

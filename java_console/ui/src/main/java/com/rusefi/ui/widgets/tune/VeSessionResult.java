@@ -14,9 +14,6 @@ import java.util.List;
  */
 final class VeSessionResult {
     enum Line { DONE, MORE_TIME, LOOK_FIRST }
-    static final String CHECK_WHAT_ELSE_READS_LEAN = "First check what else reads lean: spark (plugs, coils), an "
-        + "exhaust leak, injectors at full duty, low fuel pressure, or the wideband itself.";
-    static final String CHECK_ENGINE_AND_WIDEBAND = "Check the engine and the wideband reading first.";
 
     static final String BLIND = "By these readings only. The tab cannot see an exhaust leak, engine knock, a wrong "
         + "wideband or a wrong target table.";
@@ -114,7 +111,7 @@ final class VeSessionResult {
         List<String> parts = new ArrayList<>();
         if (sum(lean) > 0) {
             parts.add(numbers(lean, false) + " at the session limit at Stop, still lean. "
-                + CHECK_WHAT_ELSE_READS_LEAN);
+                + VeTableCells.CHECK_WHAT_ELSE_READS_LEAN);
         }
         if (sum(rich) > 0) {
             parts.add(numbers(rich, false) + " at the session limit at Stop, still rich.");
@@ -123,7 +120,7 @@ final class VeSessionResult {
             parts.add(numbers(noNumber, false) + " at the session limit at Stop.");
         }
         if (sum(rich) + sum(noNumber) > 0) {
-            parts.add(CHECK_ENGINE_AND_WIDEBAND);
+            parts.add(VeTableCells.CHECK_ENGINE_AND_WIDEBAND);
         }
         return parts.isEmpty() ? null : "Look at these first: " + String.join(" ", parts);
     }

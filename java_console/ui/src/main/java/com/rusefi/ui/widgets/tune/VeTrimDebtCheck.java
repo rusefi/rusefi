@@ -40,6 +40,13 @@ final class VeTrimDebtCheck {
     private double lastTick;
     private double deadline = Double.POSITIVE_INFINITY;
 
+    /** The trims were asked for before the engine had run ([tag:ve_trim_load]). */
+    private boolean askedBeforeRun;
+    /** The check could not tell for that reason alone: it is worth repeating once the engine has run. */
+    private boolean waitsForRun;
+    /** The check failed only because the ECU was still loading its stored trims. */
+    private boolean waitsForLoad;
+
     /** Said when the trims do not show the ones an earlier Apply moved ({@link VeTrimMove#stored}). */
     static final String NOT_BACK = "Checked the ECU's learned trims: they cannot be recognised as the ones an earlier "
         + "Apply moved into the VE, so they were left as they are.";
@@ -76,6 +83,12 @@ final class VeTrimDebtCheck {
     }
 
     void start(double now) {
+        start(now, false);
+    }
+
+    /** @param beforeRun a read taken now may be from before the stored trims landed ([tag:ve_trim_load]) */
+    void start(double now, boolean beforeRun) {
+        askedBeforeRun = beforeRun;
         lastTick = now;
         connection = ecu.connection();
         phase = Phase.READING;
@@ -97,6 +110,16 @@ final class VeTrimDebtCheck {
     @Nullable
     VeTrimDebt.Check result() {
         return result;
+    }
+
+    /** The check ended without a result, as its trims were asked for before the engine had run. */
+    boolean waitsForRun() {
+        return waitsForRun;
+    }
+
+    /** The check failed only because the ECU was still loading its stored trims ([tag:ve_trim_load]). */
+    boolean waitsForLoad() {
+        return waitsForLoad;
     }
 
     boolean busy() {
@@ -124,7 +147,7 @@ final class VeTrimDebtCheck {
                 + "once it is back.");
         } else if (now > deadline) {
             fail("The ECU did not answer while its learned trims were checked. Check the connection; they are checked "
-                + "again on the next connection.");
+                + "again.");
         }
     }
 
@@ -141,14 +164,14 @@ final class VeTrimDebtCheck {
         // [tag:ve_trim_load] Trims the ECU may still load its stored ones over say nothing about what it keeps.
         VeLtftTrims.Load load = ecu.trimLoad(trims);
         if (load == VeLtftTrims.Load.PENDING) {
+            waitsForLoad = true;
             fail("The ECU is still loading its stored learned trims. They are checked once it has them.");
             return;
         }
-        if (load == VeLtftTrims.Load.UNPROVEN) {
-            done("The ECU could not load its stored learned trims when it started, probably because USB held the SD "
-                + "card, so the console cannot tell whether it still loads them later. An earlier Apply moved learned "
-                + "trims into the VE. If some stored trims are not zero, unplugging USB, switching the ignition off and "
-                + "on, waiting 10 seconds and plugging USB in again lets them load and be checked.");
+        if (load == VeLtftTrims.Load.UNPROVEN || askedBeforeRun && VeTrimMove.nearZero(trims)) {
+            waitsForRun = askedBeforeRun;
+            done("An earlier Apply moved learned trims into the VE. The ECU's learned trims are checked once the engine "
+                + "has run for a few seconds with this tab open.");
             return;
         }
         result = debt.check(ve, trims);
@@ -158,7 +181,7 @@ final class VeTrimDebtCheck {
                 done(NOT_BACK + (VeTrimMove.tellingCells(debt.flashTrims) < VeTrimMove.TELLING_CELLS
                     && !VeTrimMove.nearZero(trims) ? CHECK_TRIMS : "")
                     + (debt.saved || !resetStillInRam || !debt.savesAfterBurn(ve) ? ""
-                    : " The cleared trims are saved after the next Burn to ECU."));
+                    : " The cleared trims are saved after the next Burn to ECU on this tab."));
                 return;
             case UNFINISHED:
             case LOST:
@@ -231,7 +254,7 @@ final class VeTrimDebtCheck {
         debt.saved = ok;
         done("The ECU had loaded its old learned trims again on a burned VE that already contains them. " + CLEARED_ALL
             + (ok ? " The ECU was asked to save the cleared trims." : " The ECU did not take the command to save "
-            + "them: press Burn to ECU in Tuning to try again."));
+            + "them: press Burn to ECU on this tab to try again."));
     }
 
     private void done(String text) {

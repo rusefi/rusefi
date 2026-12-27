@@ -16,10 +16,16 @@ import java.util.Locale;
  * the readings of the last {@link Mode#windowSeconds} (the median of their pairwise means, which, unlike the plain
  * median, settles in the middle of readings that swing by turns), then a hold of the shown digits: the number changes
  * at most {@link Mode#changesPerSecond} times a second, and only when the middle has moved more than half the last
- * shown digit plus {@link #HYSTERESIS_DIGITS} of it.
+ * shown digit plus {@link #HYSTERESIS_DIGITS} of it. Once the rounded middle has differed from the shown number on
+ * every reading for {@link #STUCK_SECONDS} the number takes it, so it never stays a digit off; a middle that flickers
+ * across a rounding edge does not differ without a break and changes nothing.
  * <p>
- * It starts again from the next reading after {@link #reset()}, a missing reading (not finite, not above 0), a unit
- * change (AFR above 3, lambda below), a new {@link Mode} and a gap of more than {@link #GAP_SECONDS} between readings.
+ * It starts again from the next reading after {@link #reset()}, a unit change (AFR above 3, lambda below), a new
+ * {@link Mode}, and once the window has run empty: no reading for its length, or a clock that steps back by that much
+ * or more (a remote link's). That reading is kept. A missing reading (not finite, not above 0) is left out and the ones
+ * in the window stay; a reading a little older than the last one counts as now. Until the window has filled once after
+ * a fresh start the number is the rounded middle of the readings it has, on every reading, with no hold, so one odd
+ * first reading is not held.
  */
 final class VeReadoutSmoother {
     enum Mode {
@@ -63,10 +69,10 @@ final class VeReadoutSmoother {
         }
     }
 
-    /** A longer pause between readings starts fresh: the number never glides from an old value. */
-    static final double GAP_SECONDS = 1.0;
     /** The hold's hysteresis beyond half the last digit, in that digit: 0.03 AFR, 0.003 lambda. */
     static final double HYSTERESIS_DIGITS = 0.3;
+    /** The rounded middle that differs from the shown number on every reading this long is shown. */
+    static final double STUCK_SECONDS = 1.0;
     /** Readings kept: the longest window at 25 readings a second needs 21; more than this keeps the newest. */
     static final int MOST_READINGS = 64;
 
@@ -81,6 +87,12 @@ final class VeReadoutSmoother {
     private boolean afr;
     private double shown = Double.NaN;
     private double shownAt = Double.NaN;
+    /** The first reading after a fresh start: until the window has filled once the number follows the middle. */
+    private double startedAt = Double.NaN;
+    /** Added to the readings' times: the small steps back of their clock since the fresh start. */
+    private double clockOffset;
+    /** Since when the rounded middle has differed from the shown number on every reading; NaN while it does not. */
+    private double differsSince = Double.NaN;
 
     VeReadoutSmoother(Mode mode) {
         this.mode = mode;
@@ -104,23 +116,38 @@ final class VeReadoutSmoother {
         count = 0;
         shown = Double.NaN;
         shownAt = Double.NaN;
+        startedAt = Double.NaN;
+        clockOffset = 0;
+        differsSince = Double.NaN;
     }
 
-    /** One frame's reading at its time in seconds. */
-    void add(double time, double value) {
-        if (!Double.isFinite(value) || !(value > 0) || !Double.isFinite(time)) {
-            reset();
+    /** One frame's reading at its time in seconds; a missing one adds nothing, and empties a window that ran out. */
+    void add(double frameTime, double value) {
+        if (!Double.isFinite(frameTime)) {
+            return;
+        }
+        double time = frameTime + clockOffset;
+        if (!Double.isFinite(value) || !(value > 0)) {
+            if (count > 0 && Math.abs(time - times[(first + count - 1) % MOST_READINGS]) >= mode.windowSeconds - 1e-9) {
+                reset();
+            }
             return;
         }
         if (count > 0) {
             double last = times[(first + count - 1) % MOST_READINGS];
-            if (!(time > last)) {
-                // Not newer than the last one: the engine skips it too.
+            if (Math.abs(time - last) >= mode.windowSeconds - 1e-9 || (value > 3) != afr) {
+                reset();
+                time = frameTime;
+            } else if (time < last) {
+                clockOffset += last - time;
+                time = last;
+            } else if (!(time > last)) {
+                // The same time again: one reading.
                 return;
             }
-            if (time - last > GAP_SECONDS || (value > 3) != afr) {
-                reset();
-            }
+        }
+        if (count == 0) {
+            startedAt = time;
         }
         afr = value > 3;
         if (count == MOST_READINGS) {
@@ -138,15 +165,26 @@ final class VeReadoutSmoother {
             count--;
         }
         double middle = middle();
+        double next = rounded(middle);
         double digit = afr ? 0.1 : 0.01;
-        if (Double.isNaN(shown)) {
-            shown = rounded(middle);
-            shownAt = time;
+        if (Double.isNaN(shown) || time - startedAt < mode.windowSeconds - 1e-9) {
+            show(next, time);
         } else if (time - shownAt >= 1 / mode.changesPerSecond - 1e-9
                 && Math.abs(middle - shown) > digit * (0.5 + HYSTERESIS_DIGITS)) {
-            shown = rounded(middle);
-            shownAt = time;
+            show(next, time);
+        } else if (next == shown) {
+            differsSince = Double.NaN;
+        } else if (Double.isNaN(differsSince)) {
+            differsSince = time;
+        } else if (time - differsSince >= STUCK_SECONDS - 1e-9) {
+            show(next, time);
         }
+    }
+
+    private void show(double next, double time) {
+        shown = next;
+        shownAt = time;
+        differsSince = Double.NaN;
     }
 
     /** The number to show: the calmed one, or the raw reading when Off or with nothing to show yet. */

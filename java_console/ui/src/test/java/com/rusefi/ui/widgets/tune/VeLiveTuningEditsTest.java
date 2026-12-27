@@ -254,7 +254,7 @@ class VeLiveTuningEditsTest {
                 for (int t = 0; t < 2; t++) {
                     String card = rig.pane.statusStrip.textForUnitTest(t);
                     String at = "at " + String.format(Locale.ROOT, "%.1f", rig.time) + ": ";
-                    assertNotEquals("not tuned live: not chosen in the Start window", card, at);
+                    assertNotEquals("not tuned in this session: Stop, then Start", card, at);
                     assertNotEquals("paused: see the message below", card, at);
                     assertNotEquals("waiting: " + VeAutotunePane.lowerFirst(VeRejectReason.DATA_GAP.text), card, at);
                     assertNotEquals("waiting: " + VeAutotunePane.lowerFirst(VeRejectReason.DATA_GAP.text),

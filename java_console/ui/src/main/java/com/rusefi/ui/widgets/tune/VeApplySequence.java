@@ -58,8 +58,9 @@ final class VeApplySequence {
 
         /**
          * Whether trims read now are the ones the ECU keeps ([tag:ve_trim_load]): PENDING while it may still load its
-         * stored trims over them, or cannot tell yet; UNPROVEN when it could not load them and they may still come
-         * back later. A risk the user accepted on this connection counts as LOADED.
+         * stored trims over them, or cannot tell yet; UNPROVEN when it gave up its wait for them and nothing shows that
+         * they landed: no read showed them, nor has the engine run on this connection. Once a read showed them or the
+         * engine has run, and also once the user accepted the risk on this connection, they count as LOADED.
          * @param read the trims just read, or null
          */
         default VeLtftTrims.Load trimLoad(@Nullable double[][][] read) {
@@ -73,8 +74,9 @@ final class VeApplySequence {
         void saveTrims(Consumer<Boolean> result);
 
         /**
-         * [tag:ve_lean_rescue] Whether the trims read are the ones the ECU keeps, proven on this connection: no stored
-         * trims can land over them later. A risk the user accepted does not count.
+         * [tag:ve_lean_rescue] Whether the trims read are the ones the ECU keeps, proven on this connection or the engine
+         * has run on it ([tag:ve_trim_load]): no stored trims can land over them later. A risk the user accepted does
+         * not count.
          * @param read the trims just read, or null
          */
         default boolean trimsLoadProven(@Nullable double[][][] read) {
@@ -114,6 +116,25 @@ final class VeApplySequence {
         default void keepArmed(int offset, byte[] bytes, java.util.function.BooleanSupplier stillWanted,
                                Consumer<VeKeepArmed.Answer> result) {
             result.accept(null);
+        }
+
+        /**
+         * [tag:ve_burn] Burns the working tune through the console's own Burn ({@link TuningToolbarWidget#BURN}). That
+         * it landed is said by {@link com.rusefi.ui.UIContext#addTuneBurnListener}.
+         * @param failed gets the reason when it could not be sent or failed
+         */
+        default void burn(Consumer<String> failed) {
+            failed.accept("This connection has no burn.");
+        }
+
+        /** [tag:ve_burn] False while {@link #working} is still the tune of another ECU than the connected one. */
+        default boolean tuneTakenIn() {
+            return true;
+        }
+
+        /** [tag:ve_burn] A Burn, Tuning's own included, is not through yet: {@link #burn} would be refused. */
+        default boolean burnRunning() {
+            return false;
         }
     }
 
@@ -346,8 +367,8 @@ final class VeApplySequence {
     }
 
     private String applied() {
-        return String.format(Locale.ROOT, "Applied %d %s to the ECU. Not burned yet: ride to check, then press %s in "
-            + "Tuning. Undo in Tuning brings the old VE back.", cells, cells == 1 ? "cell" : "cells",
+        return String.format(Locale.ROOT, "Applied %d %s to the ECU. Not burned yet: ride to check, then press %s. "
+            + "Undo in Tuning brings the old VE back.", cells, cells == 1 ? "cell" : "cells",
             TuningToolbarWidget.BURN);
     }
 
@@ -373,8 +394,8 @@ final class VeApplySequence {
         known = VeTrimMove.trims(move.trims, trims, load == VeLtftTrims.Load.LOADED);
         String unknown = trims == null ? "The ECU's learned trims could not be read"
             : load == VeLtftTrims.Load.PENDING ? "The ECU is still loading its stored learned trims; wait a few seconds"
-            : "The console cannot tell whether the ECU still loads its stored learned trims later (it could not load "
-            + "them when it started)";
+            : "The console cannot tell whether the ECU still loads its stored learned trims later (it has not seen the "
+            + "engine run since the ECU last started)";
         act(VeTrimMove.next(facts(move.classify(ecu.ram(), ecu.working()), known, afterClear)), unknown);
     }
 
@@ -428,7 +449,7 @@ final class VeApplySequence {
                 message = forLive ? MOVED_FOR_LIVE : cells == 0 ? MOVED_ONLY + (doneNote == null ? "" : " " + doneNote)
                     + " " + UNDO_OLD_VE : String.format(Locale.ROOT, "Applied %d %s to the ECU, with the learned trims "
                     + "moved into the VE and cleared.", cells, cells == 1 ? "cell" : "cells") + " Not burned yet: ride "
-                    + "to check, then press " + TuningToolbarWidget.BURN + " in Tuning before switching off. "
+                    + "to check, then press " + TuningToolbarWidget.BURN + " before switching off. "
                     + UNDO_OLD_VE;
                 return;
             default:

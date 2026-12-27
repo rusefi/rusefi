@@ -278,11 +278,16 @@ class SettingsMenuTreeTest {
             SettingsMenuTree menuTree = searchTree(true);
             JTree tree = menuTree.getTree();
             DefaultMutableTreeNode pid = menuTree.findSubMenuNode("fuelPid");
-            int plainWidth = rendered(tree, pid).getPreferredSize().width;
+            JLabel plain = rendered(tree, pid);
+            int plainWidth = plain.getPreferredSize().width;
+            // some fonts draw bold letters no wider
+            int wider = plain.getFontMetrics(plain.getFont().deriveFont(java.awt.Font.BOLD)).stringWidth("PID")
+                - plain.getFontMetrics(plain.getFont()).stringWidth("PID");
             menuTree.filter("pid");
             JLabel label = rendered(tree, pid);
             assertEquals("PID fuel trim", label.getText(), "the name stays plain text, the renderer draws the bold");
-            assertTrue(label.getPreferredSize().width > plainWidth, "the row grows by the width of the bold letters");
+            assertTrue(label.getPreferredSize().width >= plainWidth + wider,
+                "the row grows by the width of the bold letters");
             menuTree.filter("");
             assertEquals(plainWidth, rendered(tree, pid).getPreferredSize().width,
                 "plain again once the search is cleared");

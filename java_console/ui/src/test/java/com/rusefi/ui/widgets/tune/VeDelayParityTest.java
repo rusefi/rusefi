@@ -221,13 +221,13 @@ class VeDelayParityTest {
 
     /**
      * The rear's -18 % trim is cleared at full throttle, the VE 4 % lean. After the clear the rear's cell 3/3 hunts
-     * around its true VE, measured as the trace records it: 22 writes in 40 s, 13 changes of direction, the VE after
-     * each write from 1.92 % lean to 4.12 % rich. The cause: the cell's readings scatter about 1 % at the leave-alone
-     * band these traces use ({@link VeOldLimits#BAND}, 0.5 %), so each decision on 10 to 25 new readings follows the
-     * noise; flagged lean readings add to its additions, and fast-rule steps of +3.06 % and +3.13 % give the rich
-     * peak. A removal there waits for the readings since the cell's last write to read rich
-     * ([tag:ve_removal_waits_for_since_write]). Fuel added on flagged readings is not taken out here (no excess). At the 2 % band of today's
-     * limits the same case writes the cell only about 5 times.
+     * around its true VE, measured as the trace records it: 16 writes in 40 s, 10 changes of direction, the VE after
+     * each write from 0.96 % lean to 1.65 % rich. The cause: the cell's readings scatter about 1 % at the leave-alone
+     * band these traces use ({@link VeOldLimits#BAND}, 0.5 %), so each decision on 10 to 25 samples of new readings
+     * follows the noise (its 20-a-second readings count the time they cover, [tag:ve_high_load_real_time]); flagged
+     * lean readings add to its additions. A removal there waits for the readings since the cell's last write to read
+     * rich ([tag:ve_removal_waits_for_since_write]). Fuel added on flagged readings is not taken out here (no
+     * excess). At the 2 % band of today's limits the same case writes the cell only about 5 times.
      */
     @Test
     void trimsPresentAndATrimClearAtFullThrottle() throws Exception, IniParsingException {
@@ -253,10 +253,10 @@ class VeDelayParityTest {
             leanest = Math.min(leanest, write[1] / truth - 1);
             richest = Math.max(richest, write[1] / truth - 1);
         }
-        assertEquals(22, cell.size(), "writes of the rear's 3/3");
-        assertEquals(13, flips, "changes of direction");
-        assertEquals(-0.0192, leanest, 1e-4, "the leanest VE written against the true VE");
-        assertEquals(0.0412, richest, 1e-4, "the richest VE written against the true VE");
+        assertEquals(16, cell.size(), "writes of the rear's 3/3");
+        assertEquals(10, flips, "changes of direction");
+        assertEquals(-0.0096, leanest, 1e-4, "the leanest VE written against the true VE");
+        assertEquals(0.0165, richest, 1e-4, "the richest VE written against the true VE");
         check("trim-clear", trace);
     }
 
@@ -405,13 +405,20 @@ class VeDelayParityTest {
             }
         }
 
+        /** The writer's message, the live one with its write count, as the recorded references have it. */
+        private String message() {
+            int writes = dyno.session.writes;
+            return dyno.writer.message().replaceFirst("^(Live tuning: \\d+ cells? changed)\\.",
+                "$1 in " + writes + (writes == 1 ? " write." : " writes."));
+        }
+
         private String status() {
             StringBuilder s = new StringBuilder();
             VeAutotuneEngine engine = dyno.engine;
             s.append(engine.liveReason).append(' ').append(engine.liveHeld).append(' ').append(engine.liveAfterStart)
                 .append(' ').append(Arrays.toString(engine.liveWideband)).append(" |");
             if (dyno.writer != null) {
-                s.append(' ').append(dyno.writer.state()).append(' ').append(dyno.writer.message()).append(" |");
+                s.append(' ').append(dyno.writer.state()).append(' ').append(message()).append(" |");
             }
             for (int c = 0; c < dyno.tunes.size(); c++) {
                 if (dyno.session != null) {

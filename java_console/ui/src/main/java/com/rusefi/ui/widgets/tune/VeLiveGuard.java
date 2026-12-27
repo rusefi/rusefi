@@ -86,6 +86,14 @@ final class VeLiveGuard {
         return !Double.isNaN(lastLean[table]) && now - lastLean[table] <= LEAN_SHOW_SECONDS;
     }
 
+    /**
+     * [tag:ve_locked_share] The lock rule holds readings back from the unlocked cells around where the table's cylinder
+     * ran lean last, so none of them gets fuel for it.
+     */
+    boolean leanHeldByLocks(int table) {
+        return tunes.get(table).heldByLocks(leanX[table], leanY[table]);
+    }
+
     /** The cell nearest to where the table's cylinder ran lean last, as {row, col}. */
     int[] leanCell(int table) {
         VeAutotune tune = tunes.get(table);

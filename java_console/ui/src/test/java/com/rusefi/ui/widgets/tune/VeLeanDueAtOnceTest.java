@@ -43,10 +43,16 @@ class VeLeanDueAtOnceTest {
      * weight reaches the cell.
      */
     private static void feed(VeAutotune tune, int row, int col, double needed, int frames, double[] time) {
+        feed(tune, row, col, 0, needed, frames, time);
+    }
+
+    /** {@link #feed} with the point jittering around {@code offset} rpm from the cell's breakpoint. */
+    private static void feed(VeAutotune tune, int row, int col, double offset, double needed, int frames,
+                             double[] time) {
         for (int i = 0; i < frames; i++) {
             double ve = tune.ve.values[row][col];
             double lambda = needed / ve;
-            double rpm = VeAutotuneTestModel.RPM_BINS[col] + (i % 2 == 0 ? -60 : 60);
+            double rpm = VeAutotuneTestModel.RPM_BINS[col] + offset + (i % 2 == 0 ? -60 : 60);
             Map<String, Double> point = VeAutotuneTestModel.frame(true, rpm, VeAutotuneTestModel.LOAD_BINS_KPA[row],
                 lambda, lambda);
             point.put("currentVe", ve);
@@ -231,7 +237,9 @@ class VeLeanDueAtOnceTest {
     }
 
     /**
-     * [tag:ve_idle_average_hold] The same at less than the full weight: after 20 frames the cell's weight is between
+     * [tag:ve_idle_average_hold] The same at less than the full weight: a 0.1 s frame at high load counts 2.5 samples
+     * ([tag:ve_high_load_real_time]), so a point on the breakpoint passes the full weight as its averaged point first
+     * holds; around 2500 rpm, half way to the next breakpoint, after 18 frames the cell's weight is between
      * {@link VeAutotune#FAST_WEIGHT} and {@link VeAutotune#FULL_WEIGHT}, at least its due weight, and the averaged
      * point holds: the warning row's addition is due by the cell's due weight, not by the full weight.
      */
@@ -241,7 +249,7 @@ class VeLeanDueAtOnceTest {
         VeAutotune tune = tune(working, VeLimits.DEFAULTS);
         VeLiveSession session = session(tune, working, VeLimits.DEFAULTS);
         double[] time = {0};
-        feed(tune, ROW, COL, tune.ve.values[ROW][COL] * 1.1, 20, time);
+        feed(tune, ROW, COL, 500, tune.ve.values[ROW][COL] * 1.1, 18, time);
         VeCellProposal cell = session.proposal(0, ROW, COL);
         String what = cell.status + " weight " + cell.weight + " due " + session.dueWeight(0, cell);
         assertTrue(cell.newVe > cell.oldVe && cell.weight >= session.dueWeight(0, cell), what);

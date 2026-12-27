@@ -35,6 +35,9 @@ dependencies {
     implementation global_libs.jaxb_runtime
 }
 
+// The module's tests build many consoles in one JVM: more than Gradle's default 512 MB is needed.
+test.maxHeapSize = '3g'
+
 tasks.register('runTopLevelMenuSandbox', JavaExec) {
     dependsOn testClasses
     group = 'Execution'

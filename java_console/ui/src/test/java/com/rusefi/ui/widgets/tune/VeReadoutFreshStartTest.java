@@ -101,7 +101,8 @@ class VeReadoutFreshStartTest {
                 steady(rig);
                 Map<String, Double> notReady = rear(1.0);
                 notReady.put("wb1isValid", 0.0);
-                rig.frames(notReady, 0.3);
+                // For the window's length: shorter gaps only leave readings out.
+                rig.frames(notReady, 0.6);
                 // Ready again, but held as not ready for its first second: the card shows each raw reading.
                 rig.frames(rear(1.2), 0.1);
                 assertEquals("1.20", bigNumber(rig), "a reading of a wideband that is not ready yet shows raw");

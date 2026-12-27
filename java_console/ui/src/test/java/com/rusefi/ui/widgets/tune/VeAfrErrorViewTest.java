@@ -39,7 +39,7 @@ class VeAfrErrorViewTest {
     @Test
     void theViewSitsBetweenChangeAndDataAndIsRemembered() throws Exception {
         assertArrayEquals(new VeTableCells.View[]{VeTableCells.View.VE, VeTableCells.View.CHANGE,
-            VeTableCells.View.ERROR, VeTableCells.View.DATA}, VeTableCells.View.values());
+            VeTableCells.View.ERROR, VeTableCells.View.DATA, VeTableCells.View.TODO}, VeTableCells.View.values());
         assertEquals("AFR error", VeTableCells.View.ERROR.label);
         assertEquals("AFR error, % (+ = lean)", VeTableView.captionText(VeTableCells.View.ERROR, true, false));
         assertEquals("AFR error, % (+ = lean)", VeTableView.captionText(VeTableCells.View.ERROR, false, true));

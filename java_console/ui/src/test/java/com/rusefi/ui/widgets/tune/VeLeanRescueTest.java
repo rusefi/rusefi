@@ -270,6 +270,130 @@ class VeLeanRescueTest {
         assertFalse(proof.proven(boot, learned, null));
     }
 
+    /** The load channels of a power-up whose wait for the stored trims timed out, with this RPM. */
+    private static VeAutotuneFrame gaveUp(double time, double rpm) {
+        Map<String, Double> values = new HashMap<>();
+        values.put(VeLtftTrims.LOAD_PENDING, 0.0);
+        values.put(VeLtftTrims.LOAD_ERROR, 1.0);
+        values.put(VeLtftTrims.SD_PRESENT, 1.0);
+        values.put(VeLtftTrims.HITS, 0.0);
+        values.put(VeSampleGates.RPM, rpm);
+        return new VeAutotuneFrame(time, values, false, false);
+    }
+
+    private static VeAutotuneFrame with(VeAutotuneFrame frame, String channel, double value) {
+        frame.values.put(channel, value);
+        return frame;
+    }
+
+    /** Frames ten times a second from {@code from} to {@code to}, both in tenths of a second. */
+    private static boolean feed(VeLtftTrims.Proof proof, Object connection, int from, int to, double rpm) {
+        boolean ran = false;
+        for (int i = from; i <= to; i++) {
+            ran |= proof.frame(gaveUp(i / 10.0, rpm), connection);
+        }
+        return ran;
+    }
+
+    private static final double[][][] ZEROS = {new double[2][2], new double[2][2]};
+
+    /** [tag:ve_trim_load] 2 s at 600 RPM, or one hit counted: the engine has run, so the trims shown are the real ones. */
+    @Test
+    void anEngineThatRanProvesTheLoad() {
+        Object connection = new Object();
+        VeLtftTrims.Proof proof = new VeLtftTrims.Proof();
+        Map<String, Double> boot = gaveUp(0, 0).values;
+        assertFalse(feed(proof, connection, 0, 9, 0));
+        assertEquals(VeLtftTrims.Load.UNPROVEN, proof.load(boot, ZEROS, connection));
+        assertFalse(proof.proven(boot, ZEROS, connection));
+        assertFalse(feed(proof, connection, 10, 29, 600), "1.9 s");
+        assertEquals(VeLtftTrims.Load.UNPROVEN, proof.load(boot, ZEROS, connection));
+        assertFalse(proof.proven(boot, ZEROS, connection));
+        assertTrue(proof.frame(gaveUp(3.0, 600), connection), "2.0 s");
+        assertFalse(proof.frame(gaveUp(3.1, 600), connection), "said once");
+        assertEquals(VeLtftTrims.Load.LOADED, proof.load(boot, ZEROS, connection));
+        assertTrue(proof.proven(boot, ZEROS, connection));
+        assertFalse(feed(proof, connection, 32, 60, 0), "the engine stopped");
+        assertEquals(VeLtftTrims.Load.LOADED, proof.load(boot, ZEROS, connection));
+        assertTrue(proof.proven(boot, ZEROS, connection));
+        assertEquals(VeLtftTrims.Load.UNPROVEN, proof.load(boot, ZEROS, new Object()), "another connection");
+        assertFalse(proof.proven(boot, ZEROS, new Object()));
+
+        VeLtftTrims.Proof learned = new VeLtftTrims.Proof();
+        VeAutotuneFrame hit = with(gaveUp(0, 0), VeLtftTrims.HITS, 1);
+        assertTrue(learned.frame(hit, connection), "the ECU learns only with a running engine");
+        assertFalse(learned.frame(hit, connection));
+        assertEquals(VeLtftTrims.Load.LOADED, learned.load(hit.values, ZEROS, connection));
+        assertTrue(learned.proven(hit.values, ZEROS, connection));
+    }
+
+    /** A proof on which the engine has run on this connection. */
+    private static VeLtftTrims.Proof ran(Object connection) {
+        VeLtftTrims.Proof proof = new VeLtftTrims.Proof();
+        assertTrue(feed(proof, connection, 0, 20, 900));
+        assertFalse(proof.beforeRun(gaveUp(0, 0).values, connection));
+        return proof;
+    }
+
+    @Test
+    void whatDoesNotCountAsRunAndWhatEndsIt() {
+        Object connection = new Object();
+        Map<String, Double> boot = gaveUp(0, 0).values;
+        assertTrue(Arrays.asList(VeLtftTrims.LOAD_CHANNELS).contains(VeLtftTrims.UPTIME), "the uptime is polled");
+        VeLtftTrims.Proof slow = new VeLtftTrims.Proof();
+        assertFalse(feed(slow, connection, 0, 100, 599));
+        VeLtftTrims.Proof broken = new VeLtftTrims.Proof();
+        assertFalse(feed(broken, connection, 0, 15, 900));
+        assertFalse(broken.frame(gaveUp(1.6, 0), connection));
+        assertFalse(feed(broken, connection, 17, 32, 900));
+        VeLtftTrims.Proof gap = new VeLtftTrims.Proof();
+        assertFalse(gap.frame(gaveUp(0, 700), connection));
+        assertFalse(gap.frame(gaveUp(60, 700), connection), "what happened in the gap was not seen");
+        VeLtftTrims.Proof nothing = new VeLtftTrims.Proof();
+        for (int i = 0; i <= 40; i++) {
+            VeAutotuneFrame noRpm = gaveUp(i / 10.0, 0);
+            noRpm.values.remove(VeSampleGates.RPM);
+            assertFalse(nothing.frame(noRpm, connection));
+            assertFalse(nothing.frame(new VeAutotuneFrame(i / 10.0, new HashMap<>(), false, false), connection));
+            assertFalse(nothing.frame(gaveUp(i / 10.0, 900), null));
+        }
+        for (VeLtftTrims.Proof proof : new VeLtftTrims.Proof[]{slow, broken, gap, nothing}) {
+            assertTrue(proof.beforeRun(boot, connection));
+            assertEquals(VeLtftTrims.Load.UNPROVEN, proof.load(boot, ZEROS, connection));
+        }
+
+        // What ends it, and an empty frame, which does not.
+        VeLtftTrims.Proof kept = ran(connection);
+        kept.frame(new VeAutotuneFrame(9, new HashMap<>(), false, false), connection);
+        assertFalse(kept.beforeRun(boot, connection));
+        VeLtftTrims.Proof pending = ran(connection);
+        assertFalse(pending.frame(with(gaveUp(3, 900), VeLtftTrims.LOAD_PENDING, 1), connection));
+        VeLtftTrims.Proof restarted = new VeLtftTrims.Proof();
+        for (int i = 0; i <= 20; i++) {
+            restarted.frame(with(gaveUp(i / 10.0, 900), VeLtftTrims.UPTIME, 100 + i / 10), connection);
+        }
+        assertFalse(restarted.beforeRun(boot, connection));
+        assertFalse(restarted.frame(with(gaveUp(2.1, 0), VeLtftTrims.UPTIME, 3), connection));
+        VeLtftTrims.Proof forgotten = ran(connection);
+        forgotten.forget();
+        for (VeLtftTrims.Proof proof : new VeLtftTrims.Proof[]{pending, restarted, forgotten}) {
+            assertTrue(proof.beforeRun(boot, connection));
+            assertEquals(VeLtftTrims.Load.UNPROVEN, proof.load(boot, ZEROS, connection));
+            assertFalse(proof.proven(boot, ZEROS, connection));
+        }
+
+        // When a read taken now may be from before the stored trims landed.
+        VeLtftTrims.Proof proof = new VeLtftTrims.Proof();
+        assertTrue(proof.beforeRun(boot, connection));
+        assertFalse(proof.beforeRun(boot, null));
+        assertTrue(proof.beforeRun(with(gaveUp(0, 0), VeLtftTrims.SD_PRESENT, 0).values, connection), "without a card");
+        assertFalse(proof.beforeRun(with(gaveUp(0, 0), VeLtftTrims.LOAD_ERROR, 0).values, connection), "no error");
+        assertFalse(proof.beforeRun(new HashMap<>(), connection), "the firmware does not say");
+        proof.load(boot, new double[][][]{{{0.03, 0}, {0, 0}}, new double[2][2]}, connection);
+        assertFalse(proof.beforeRun(boot, connection), "stored trims have landed");
+        assertTrue(proof.beforeRun(boot, new Object()));
+    }
+
     /** A trim table whose INI shifts its values gets no zero bytes: the console does not read it that way either. */
     @Test
     void aTranslatedTrimTableGetsNoZeroBytes() throws IniParsingException {

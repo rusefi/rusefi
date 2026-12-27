@@ -175,9 +175,9 @@ class VeHighLoadAdditionPaceTest {
 
     /**
      * [tag:ve_kept_data_never_holds_fuel] The reviewer's case at session level: rear 90 kPa / 2000 rpm, 10 % lean on
-     * 100 readings, is written half way (52.5); then the engine needs 62. On the 5th reading since, the offered
-     * proposal (+18 % on 5 readings) is not due by its weight, the cell's other addition (all of its data, +4.8 %) is,
-     * and the session writes the cell.
+     * 100 readings, is written half way (52.5); then the engine needs 62. On the 2nd reading since (5 samples: a
+     * 0.1 s reading counts 2.5 there, [tag:ve_high_load_real_time]), the offered proposal (+18 % on 2 readings) is not
+     * due by its weight, the cell's other addition (all of its data, +4.8 %) is, and the session writes the cell.
      */
     @Test
     void aWrittenHighLoadCellIsDueWhenItsOtherAdditionIsDue() throws IniParsingException {
@@ -193,7 +193,7 @@ class VeHighLoadAdditionPaceTest {
         assertEquals(1, tune.reloadVe(working, time[0]).size());
         VeLiveSession session = new VeLiveSession(Collections.singletonList(tune), new boolean[]{true}, working,
             VeLimits.DEFAULTS);
-        feed(tune, row, col, 62, 5, time);
+        feed(tune, row, col, 62, 2, time);
         VeCellProposal offered = session.proposal(0, row, col);
         assertTrue(offered.newVe > offered.oldVe, "offered adds fuel");
         assertTrue(offered.weight < session.dueWeight(0, offered), "offered " + offered.weight + " of "
@@ -221,11 +221,13 @@ class VeHighLoadAdditionPaceTest {
     /**
      * [tag:ve_reversion_adds_fuel] An addition that rests only on flagged readings keeps the decisions' pace: the
      * session never offers it among the additions that go out outside the pace, also on the ticks where it is due with
-     * no write in flight. The reviewer's run, seed 403, rear lean at high load with exhaust reversion.
+     * no write in flight. The reviewer's run, rear lean at high load with exhaust reversion, seed 404: with 0.1 s
+     * readings counting the time they cover there ([tag:ve_high_load_real_time]) every addition of seed 403 rests on
+     * clean readings.
      */
     @Test
     void anAdditionOnFlaggedReadingsAloneKeepsThePace() throws IniParsingException {
-        VeLiveDyno dyno = new VeLiveDyno(403, VeReversionHighLoadTest.LEAN_HIGH, 0.3);
+        VeLiveDyno dyno = new VeLiveDyno(404, VeReversionHighLoadTest.LEAN_HIGH, 0.3);
         dyno.stft = true;
         dyno.reversion = VeReversionHighLoadTest.lean(80, 200);
         dyno.run(VeLiveDyno.hold(2, 0), 2);

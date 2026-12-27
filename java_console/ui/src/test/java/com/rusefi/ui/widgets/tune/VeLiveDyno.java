@@ -221,9 +221,9 @@ final class VeLiveDyno {
     CruiseNoise cruise;
     /**
      * [tag:ve_keep_armed] The simulated tune's "Detect Tuning And Suspend" (isTuningDetectorEnabled): as
-     * tunerstudio.cpp has it, a write that reaches the rear table (table 0, veTable) starts the ECU's 20 s anew, and
+     * the stock tunerstudio.cpp has it, a write that reaches the rear table (table 0, veTable) starts the ECU's 20 s anew, and
      * while they run the ECU has no closed loop, no trim learning and no overrun fuel cut. A write to the front table
-     * alone does not.
+     * alone does not here; a board's firmware may count it too.
      */
     boolean detector;
     /** The firmware's suspend after a VE write (isTuningVeNow). */

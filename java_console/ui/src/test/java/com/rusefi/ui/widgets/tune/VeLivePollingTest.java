@@ -137,8 +137,8 @@ class VeLivePollingTest {
         return rig.pane.slowState.getText();
     }
 
-    private static final String SLOW = "Live data arrives 10 times a second: cells fill more slowly.";
-    private static final String SLOW_LOG = SLOW + " Recording a full data log slows it.";
+    private static final String SLOW = "Live data 10 a second: cells below high load fill slowly.";
+    private static final String SLOW_LOG = SLOW + " The full data log slows it.";
 
     /**
      * The rate line names the data log only while the console records a full one (every channel, so every poll is
@@ -174,6 +174,41 @@ class VeLivePollingTest {
                 assertEquals(SLOW, slowLine(rig, 0.3), "a profile's log is no full data log");
             } finally {
                 logger.stop();
+                rig.pane.showingChanged(false);
+                rig.pane.refresh();
+            }
+        });
+    }
+
+    /**
+     * The log state is asked only when the rate line is slow and is going to show: SensorLogger's check takes the
+     * monitor the connection thread holds while it writes a log row, so a refresh that shows no rate line never takes
+     * it.
+     */
+    @Test
+    void theLogStateIsAskedOnlyWhenTheRateLineShows() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTestModel.ini();
+        SwingUtilities.invokeAndWait(() -> {
+            VeAutotuneLivePaneTest.Rig rig = new VeAutotuneLivePaneTest.Rig(ini, VeAutotuneTestModel.image(METRIC),
+                null);
+            int[] asked = {0};
+            rig.pane.fullLog = () -> {
+                asked[0]++;
+                return true;
+            };
+            try {
+                rig.frames(frame(METRIC, 2000, 50, 1.08, 1.08), 1);
+                rig.pane.preview.doClick();
+                assertTrue(rig.pane.collect.isSelected());
+                assertEquals("", slowLine(rig, 2), "not slow for long enough yet");
+                assertEquals(0, asked[0], "no rate line: the log state is not asked");
+                assertEquals(SLOW_LOG, slowLine(rig, 3), "slow: the line shows and names the full log");
+                assertTrue(asked[0] > 0);
+                rig.pane.preview.doClick();
+                int before = asked[0];
+                assertEquals("", slowLine(rig, 1), "the preview paused");
+                assertEquals(before, asked[0], "not collecting: not asked");
+            } finally {
                 rig.pane.showingChanged(false);
                 rig.pane.refresh();
             }

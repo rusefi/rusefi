@@ -510,9 +510,10 @@ class VeFastRuleTest {
     }
 
     /**
-     * The reviewer's sequence: step limit 5 % at high load, the engine needs 15 % more. After the first step the kept
-     * data reach the fast rule's weight 5 frames later, the fresh data alone 10 frames later: the cell is due at the
-     * sooner of the two, with the larger offer.
+     * The reviewer's sequence: step limit 5 % at high load, the engine needs 15 % more. A 0.1 s reading there counts
+     * 2.5 samples ([tag:ve_high_load_real_time]), so the first step comes on 4 readings (the fast rule's weight 10).
+     * After it the kept data reach the fast rule's weight 2 readings later, the fresh data alone 4 readings later: the
+     * cell is due at the sooner of the two, with the larger offer.
      */
     @Test
     void aWrittenHighLoadCellIsDueNoLaterThanWithAllItsDataOrWithTheFreshDataAlone() throws IniParsingException {
@@ -521,8 +522,10 @@ class VeFastRuleTest {
         Cell dropped = new Cell(limits, HIGH_ROW);
         dropped.tune.stats.keepShareForUnitTest(0);
         dropped.tune.leanStats.keepShareForUnitTest(0);
+        double reading = kept.tune.stats.weight(HIGH_ROW, 1, FRAME);
+        assertEquals(2.5, reading, 1e-9);
         for (Cell cell : new Cell[]{kept, dropped}) {
-            cell.feed(50 * 1.15, (int) VeAutotune.FAST_WEIGHT);
+            cell.feed(50 * 1.15, (int) Math.round(VeAutotune.FAST_WEIGHT / reading));
             assertEquals(52.5, cell.proposal().newVe, 1e-9);
             cell.write(52.5);
         }
@@ -548,8 +551,9 @@ class VeFastRuleTest {
                 assertTrue(adds(k) && k.newVe >= d.newVe - 1e-9, "frame " + frame + ": " + k.newVe + " < " + d.newVe);
             }
         }
-        assertEquals((int) Math.round(VeAutotune.FAST_WEIGHT - keptWeight), keptDue, "due on all of its data");
-        assertEquals((int) VeAutotune.FAST_WEIGHT, droppedDue, "due on the fresh data alone");
+        assertEquals((int) Math.round((VeAutotune.FAST_WEIGHT - keptWeight) / reading), keptDue,
+            "due on all of its data");
+        assertEquals((int) Math.round(VeAutotune.FAST_WEIGHT / reading), droppedDue, "due on the fresh data alone");
     }
 
     @Test

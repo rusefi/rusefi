@@ -8,41 +8,33 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** The window that asks once before live tuning writes to the running engine, and its other questions. */
+/**
+ * Live tuning's questions, and the full text on what Start does. Start itself asks nothing ([tag:ve_start_at_once]).
+ */
 final class VeLiveWindow {
     static final String TITLE = "Live VE tuning";
-    static final String START = "Start live tuning";
     static final String CANCEL = "Cancel";
     static final String CONTINUE = "Start anyway";
-    /**
-     * [tag:ve_trim_load] Stored trims that are all zero never prove their load, so the power cycle helps only when
-     * some are not.
-     */
-    static final String UNPROVEN = "The ECU could not load its stored learned trims when it started, probably "
-        + "because USB held the SD card, so the console cannot tell whether it still loads them later, when USB is "
-        + "unplugged, on top of the VE. If some stored trims are not zero: unplug USB, switch the ignition off and on, "
-        + "wait 10 seconds and plug USB in again; then they load and show. If they are all zero, as after cleared "
-        + "trims were saved, that cannot show anything: start anyway. Starting anyway accepts that stored trims that "
-        + "load later count on top of the VE until they are cleared.";
-    /**
-     * [tag:ve_trim_load] {@link #UNPROVEN} for a live Start that owes no move: the session counts what it reads, so a
-     * late load counts only from then on.
-     */
-    static final String LIVE_UNPROVEN = "The ECU could not load its stored learned trims when it started, probably "
-        + "because USB held the SD card, so they may still load later, when USB is unplugged. Live tuning counts the "
-        + "trims it reads, so a trim that loads later counts only from then on: where live tuning took fuel out "
-        + "before, that cell can then run short by that trim. If some stored trims are not zero: unplug USB, switch "
-        + "the ignition off and on, wait 10 seconds and plug USB in again; then they load and show. If they are all "
-        + "zero, as after cleared trims were saved, that cannot show anything: start anyway.";
+    /** [tag:ve_trim_load] Asked before a move of the trims or an Apply while the engine has not been seen to run. */
+    static final String UNPROVEN = "The console cannot tell yet whether the ECU has loaded its stored learned trims: it "
+        + "has not seen the engine run for a few seconds since the ECU last started. Trims that load later count on top "
+        + "of the VE. To be sure, press Cancel, let the engine run for a few seconds with this tab open, stop it, and "
+        + "try again. Starting anyway accepts that risk.";
 
     private VeLiveWindow() {
     }
 
-    /** Asks which tables to tune live; null when the user cancels. */
+    /**
+     * Which tables to tune live; null when the user cancels. A seam for tests: the console's own is
+     * {@link #EVERY_TABLE}, which neither asks nor cancels.
+     */
     interface Chooser {
         @Nullable
         boolean[] choose(Component parent, List<String> tables, boolean[] initial, String text);
     }
+
+    /** [tag:ve_start_at_once] Every table that can be learned; no window. */
+    static final Chooser EVERY_TABLE = (parent, tables, initial, text) -> initial.clone();
 
     /** Asks a question whose safe answer is no; true only when the user picks the risky option. */
     interface Confirm {
@@ -59,7 +51,7 @@ final class VeLiveWindow {
     static final String LEAN_KEEPS_FUEL = leanKeepsFuel(VeLimits.warningLoad(null, VeLimits.DEFAULTS));
 
     /**
-     * [tag:ve_warning_rows_text] The Start window's text with the lean sentence naming this table's warning rows.
+     * [tag:ve_warning_rows_text] The text of What Start does with the lean sentence naming this table's warning rows.
      */
     static String withWarningLoad(String text, @Nullable String warningLoad) {
         return text.replace(LEAN_KEEPS_FUEL, leanKeepsFuel(warningLoad));
@@ -69,8 +61,8 @@ final class VeLiveWindow {
     static final String LOCKED_NEVER_WRITTEN = " Locked cells are never written.";
 
     /**
-     * [tag:ve_lug_filter] The Start window's text with the lugging filter's sentence ({@link VeAutotune#lugSentence})
-     * after the limits; unchanged for an empty one.
+     * [tag:ve_lug_filter] The text of What Start does with the lugging filter's sentence
+     * ({@link VeAutotune#lugSentence}) after the limits; unchanged for an empty one.
      */
     static String withLugFilter(String text, String sentence) {
         return sentence.isEmpty() ? text : text.replace(LOCKED_NEVER_WRITTEN, LOCKED_NEVER_WRITTEN + " " + sentence);
@@ -90,7 +82,7 @@ final class VeLiveWindow {
             closedLoopOn, "");
     }
 
-    /** What the Start window knows about the ECU's learned trims ([tag:ve_trim_floor]). */
+    /** What the text of What Start does knows about the ECU's learned trims ([tag:ve_trim_floor]). */
     enum Trims {
         /** The ECU adds none, or the ones it adds are all zero. */
         NONE,
@@ -100,7 +92,7 @@ final class VeLiveWindow {
         UNREAD
     }
 
-    /** The Start window's sentence while the ECU has learned trims ([tag:ve_trim_floor]). */
+    /** The sentence of What Start does while the ECU has learned trims ([tag:ve_trim_floor]). */
     static final String TRIMS_STAY = "The ECU has learned trims. They stay and are counted: nothing is moved, and the "
         + "engine can keep running.";
     /** ... while the ECU learns them: it gives a trim back as the VE comes down. */
@@ -130,8 +122,8 @@ final class VeLiveWindow {
         + "Above the short-term trim limit (5 % by default) that takes longer: at idle, with the default trim settings, "
         + "up to an hour.";
     /** What to do about trims learned on the road, before any session on this connection. */
-    static final String TRIMS_ROAD = "If these trims were learned on the road and not on this dyno: press Cancel, "
-        + "stop the engine and use " + VeAutotunePane.MOVE_TRIMS_BUTTON + " first.";
+    static final String TRIMS_ROAD = "If these trims were learned on the road and not on this dyno: stop the engine "
+        + "and use " + VeAutotunePane.MOVE_TRIMS_BUTTON + " before you press Start.";
     /** ... after a session on this connection: the trims are then mostly the ECU's answer to live tuning. */
     static final String TRIMS_LEAVE = "Leave the trims learned during live tuning where they are: live tuning counts "
         + "them.";
@@ -203,10 +195,14 @@ final class VeLiveWindow {
         return text(limits, highLoadFrom, trims, sessionRan, finishes, trimsLearn, closedLoopOn, false, enrichment);
     }
 
-    /** Closed loop keeps correcting during writes: what is true, no advice ("Suspend corrections ..." is off). */
+    /**
+     * Closed loop keeps correcting during writes ("Suspend corrections ..." is off): what is true, and what to do for
+     * dyno tuning. The setting is the tuner's; the tab never changes it.
+     */
     static final String CLOSED_LOOP_ON = "Closed loop keeps correcting while live tuning writes (\"Suspend corrections "
         + "after VE edits\" is off). Live tuning counts the ECU's short-term and long-term corrections in what it "
-        + "measures.";
+        + "measures. For dyno tuning, switch it on in the tune before Start: the ECU then holds closed loop off "
+        + "while the tab writes.";
     /**
      * Details, where no session keeps the suspend armed (a remote session): after "give fuel back slowly", the
      * rich-only trim clear needs 20 s without a change ([tag:ve_lean_rescue]).
@@ -316,7 +312,7 @@ final class VeLiveWindow {
 
     /**
      * [tag:ve_keep_armed] What the tune's "Suspend corrections after VE edits" does while live tuning keeps it armed,
-     * for the Start window and Details.
+     * for What Start does and Details.
      * @param clearsTrims old trims that starve a cylinder would be cleared ([tag:ve_lean_rescue])
      */
     static String keptOff(Suspended off, boolean clearsTrims) {
@@ -427,7 +423,7 @@ final class VeLiveWindow {
         if (finishes) {
             parts.add("Start first finishes an earlier move of the learned trims into the VE. The engine must be "
                 + "stopped meanwhile (a few seconds). Live writing begins as soon as data comes after that."
-                + (trimsLearn ? " Press " + TuningToolbarWidget.BURN + " in Tuning before switching the ignition off: "
+                + (trimsLearn ? " Press " + TuningToolbarWidget.BURN + " before switching the ignition off: "
                 + "the ECU may save the cleared trims by itself, and the VE burned before has no trims in it." : ""));
         } else if (load == TrimLoad.OTHER_UNCOUNTED) {
             // [tag:ve_trim_other_load] Nothing counts the trims: whatever they are, no fuel is taken out.
@@ -480,56 +476,14 @@ final class VeLiveWindow {
         if (closedLoopOn) {
             parts.add(CLOSED_LOOP_ON);
         }
-        parts.add("Nothing is burned. Burn to ECU in Tuning keeps the result; Restore starting VE puts the VE from Start "
+        parts.add(STOP_BURNS + " Restore starting VE puts the VE from Start "
             + "back. The whole session is one Undo step in Tuning. Stop ends writing at once. Live tuning goes on "
             + "while you work in other tabs; closing the console or this tab ends it.");
         return String.join("\n\n", parts);
     }
 
-    static final Chooser DIALOG = (parent, tables, initial, text) -> {
-        boolean[] chosen = initial.clone();
-        // The title bar, the buttons and the borders take about this much of the screen's height.
-        int usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height
-            - com.formdev.flatlaf.util.UIScale.scale(170);
-        JComponent panel = content(tables, chosen, text, usable);
-        Object[] options = {START, CANCEL};
-        int answer = JOptionPane.showOptionDialog(parent, panel, TITLE, JOptionPane.DEFAULT_OPTION,
-            JOptionPane.WARNING_MESSAGE, null, options, CANCEL);
-        return answer == 0 ? chosen : null;
-    };
-
-    /**
-     * The tables to choose, then the text, which scrolls when the whole would be taller than {@code maxHeight}: the
-     * check boxes and the window's buttons always stay on the screen.
-     * @param chosen per table, updated as the boxes change
-     */
-    static JComponent content(List<String> tables, boolean[] chosen, String text, int maxHeight) {
-        JPanel boxes = new JPanel();
-        boxes.setLayout(new BoxLayout(boxes, BoxLayout.Y_AXIS));
-        for (int i = 0; i < tables.size(); i++) {
-            int index = i;
-            JCheckBox box = new JCheckBox(tables.get(i), chosen[i]);
-            box.addItemListener(e -> chosen[index] = box.isSelected());
-            boxes.add(box);
-        }
-        boxes.add(Box.createVerticalStrut(8));
-        JLabel label = new JLabel(html(text));
-        JScrollPane scroll = new JScrollPane(label, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
-            ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.getVerticalScrollBar().setUnitIncrement(label.getFontMetrics(label.getFont()).getHeight());
-        Dimension size = label.getPreferredSize();
-        int room = Math.max(4 * label.getFontMetrics(label.getFont()).getHeight(),
-            maxHeight - boxes.getPreferredSize().height);
-        if (size.height > room) {
-            scroll.setPreferredSize(new Dimension(size.width + scroll.getVerticalScrollBar().getPreferredSize().width,
-                room));
-        }
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.add(boxes, BorderLayout.NORTH);
-        panel.add(scroll, BorderLayout.CENTER);
-        return panel;
-    }
+    /** [tag:ve_burn] What Stop burns: the console's Burn takes the whole tune. */
+    static final String STOP_BURNS = "Stop burns the tune to the ECU: every unburned change, not only the VE.";
 
     static final String RESTORE = "Restore";
 

@@ -32,6 +32,8 @@ class VeTableViewTest {
         double[][][] sinceStart;
         boolean live;
         long stamp;
+        /** Per table: the live session does not write it. */
+        final boolean[] notChosen = new boolean[2];
 
         Fake() throws IniParsingException {
             IniFileModel ini = VeAutotuneTestModel.ini();
@@ -59,6 +61,11 @@ class VeTableViewTest {
         @Override
         public double sinceStart(int table, int row, int col) {
             return sinceStart == null ? Double.NaN : sinceStart[table][row][col];
+        }
+
+        @Override
+        public boolean notChosen(int table) {
+            return notChosen[table];
         }
 
         @Override
@@ -285,6 +292,390 @@ class VeTableViewTest {
             assertEquals(VeTableCells.View.VE, damaged.view());
             assertEquals(VeTableView.BOTH, VeTableView.savedCylinders("7"));
             assertEquals(VeTableCells.View.VE, VeTableView.savedView(null));
+        });
+    }
+
+    /** [tag:ve_cell_need] */
+    @Test
+    void theToDoViewKeepsOneLookPerCell() throws Exception {
+        onEdt(() -> {
+            Fake fake = new Fake();
+            fake.feed(2000, 50, 1.1);
+            fake.feed(3000, 70, 1.0);
+            VeTableView view = view(fake, new Node(), new Clock());
+            assertEquals("+10.0", view.textForUnitTest(REAR, VeTableCells.View.TODO, 1, 1));
+            assertEquals(view.textForUnitTest(REAR, VeTableCells.View.ERROR, 1, 1),
+                view.textForUnitTest(REAR, VeTableCells.View.TODO, 1, 1), "the AFR error view's number");
+            assertEquals("0.0", view.textForUnitTest(REAR, VeTableCells.View.ERROR, 2, 2));
+            assertEquals("", view.textForUnitTest(REAR, VeTableCells.View.TODO, 2, 2), "done: the sign says it");
+            assertEquals("", view.textForUnitTest(REAR, VeTableCells.View.TODO, 3, 4), "no data");
+            VeTableCells cells = view.cells();
+            VeTableCells.Table rear = cells.tables[REAR];
+            assertEquals(VeCellNeed.Look.STILL_OFF, rear.need[1][1].look);
+            assertEquals(VeCellNeed.Look.DONE, rear.need[2][2].look);
+            assertSame(VeCellNeed.NONE, rear.need[3][4]);
+            assertEquals(rear.error[1][1], rear.value(VeTableCells.View.TODO, 1, 1), 0);
+            assertTrue(Double.isNaN(rear.value(VeTableCells.View.TODO, 2, 2)), "a number for Still off only");
+            int all = 0;
+            for (VeCellNeed.Look look : VeCellNeed.Look.values()) {
+                all += cells.count(REAR, look);
+            }
+            assertEquals(4 * 5, all, "every cell has one look");
+            assertEquals(1, cells.count(REAR, VeCellNeed.Look.STILL_OFF));
+            assertEquals(1, cells.count(REAR, VeCellNeed.Look.DONE));
+            assertEquals(18, cells.count(REAR, VeCellNeed.Look.NO_DATA));
+        });
+    }
+
+    @Test
+    void theToDoViewIsRemembered() throws Exception {
+        onEdt(() -> {
+            Node settings = new Node();
+            VeTableView view = view(new Fake(), settings, new Clock());
+            assertEquals("To do", view.views.get(VeTableCells.View.TODO).getText());
+            view.views.get(VeTableCells.View.TODO).doClick();
+            assertEquals("todo", settings.getProperty(VeTableView.VIEW_KEY, null));
+            assertEquals("AFR error, % (+ = lean)", view.caption.getText(), "the only numbers in this view");
+            assertNull(view.views.get(VeTableCells.View.TODO).getToolTipText());
+            assertEquals(VeTableCells.View.TODO, view(new Fake(), settings, new Clock()).view());
+            settings.setProperty(VeTableView.VIEW_KEY, "nonsense");
+            assertEquals(VeTableCells.View.VE, view(new Fake(), settings, new Clock()).view());
+        });
+    }
+
+    /** A cell's tooltip in the AFR error view, then in the To do view, both freshly taken. */
+    private static String[] tooltips(VeTableView view, Fake fake, int row, int col) {
+        String[] texts = new String[2];
+        VeTableCells.View[] shown = {VeTableCells.View.ERROR, VeTableCells.View.TODO};
+        for (int i = 0; i < 2; i++) {
+            view.setView(shown[i]);
+            fake.stamp++;
+            view.refresh();
+            texts[i] = view.grids.get(REAR).describe(4 - 1 - row, col + 1, "\n");
+        }
+        return texts;
+    }
+
+    /** [tag:ve_cell_need] */
+    @Test
+    void theTooltipOfATableNotChosenNamesNoUpdate() throws Exception {
+        onEdt(() -> {
+            Fake fake = new Fake();
+            fake.live = true;
+            fake.sinceStart = new double[2][4][5];
+            fake.feed(4000, 90, 1.02);
+            fake.feed(2000, 50, 1.1);
+            fake.tunes.get(REAR).sample(frame(METRIC, 5000, 30, 1.1, 1.1), true);
+            fake.tunes.get(REAR).sample(frame(METRIC, 5000, 30, 1.1, 1.1), true);
+            VeTableView view = view(fake, new Node(), new Clock());
+            int[][] cells = {{3, 3}, {1, 1}, {0, 4}};
+            VeCellProposal.Status[] statuses = {VeCellProposal.Status.UPDATED, VeCellProposal.Status.LIMITED,
+                VeCellProposal.Status.LOW_DATA};
+            String[] places = {"4000 rpm, 90 kPa.", "2000 rpm, 50 kPa.", "5000 rpm, 30 kPa."};
+            String[] today = new String[3];
+            for (int i = 0; i < 3; i++) {
+                assertEquals(statuses[i], fake.proposal(REAR, cells[i][0], cells[i][1]).status);
+                String[] texts = tooltips(view, fake, cells[i][0], cells[i][1]);
+                assertEquals(texts[0], texts[1], "a table being tuned has today's tooltip");
+                assertTrue(texts[0].endsWith("; " + places[i]), texts[0]);
+                today[i] = texts[0];
+            }
+            assertTrue(today[0].contains("update"), today[0]);
+            fake.notChosen[REAR] = true;
+            for (int i = 0; i < 3; i++) {
+                String[] texts = tooltips(view, fake, cells[i][0], cells[i][1]);
+                assertEquals("This table is not tuned in this session.\n" + places[i], texts[1]);
+                assertFalse(texts[1].contains("update") || texts[1].contains("Needs"), texts[1]);
+                assertEquals(today[i], texts[0], "the AFR error view keeps its text");
+            }
+            assertEquals("Load 90 kPa", view.grids.get(REAR).describe(0, 0, "\n"), "the load axis");
+        });
+    }
+
+    @Test
+    void theTooltipOfATableNotLearnedLeadsWithItsReason() throws Exception {
+        onEdt(() -> {
+            Fake fake = new Fake();
+            fake.feed(2000, 50, 1.1);
+            VeTableView view = view(fake, new Node(), new Clock());
+            VeAutotune rear = fake.tunes.get(REAR);
+            rear.unitsMismatch = true;
+            assertNotNull(rear.stopMessage());
+            String[] texts = tooltips(view, fake, 1, 1);
+            assertFalse(texts[0].startsWith(rear.stopMessage()), texts[0]);
+            assertEquals(rear.stopMessage() + " " + texts[0], texts[1]);
+        });
+    }
+
+    @Test
+    void theCellBoxOfTheToDoViewIsTheAfrErrorViews() throws Exception {
+        onEdt(() -> {
+            Fake fake = new Fake();
+            fake.feed(2000, 50, 1.1);
+            fake.feed(3000, 70, 1.0);
+            VeTableView view = view(fake, new Node(), new Clock());
+            VeCellGrid grid = view.grids.get(REAR);
+            double[][] points = {{3000, 70}, {2000, 50}, {5000, 90}};
+            String[] values = {"0.0", "+10.0", "-"};
+            VeCellNeed.Look[] looks = {VeCellNeed.Look.DONE, VeCellNeed.Look.STILL_OFF, VeCellNeed.Look.NO_DATA};
+            for (int i = 0; i < 3; i++) {
+                grid.clearSteadyPoint();
+                grid.steadyPoint(100 * i, points[i][0], points[i][1]);
+                view.setView(VeTableCells.View.ERROR);
+                VeCellTarget.Target error = VeCockpit.targetOf(grid, fake, "Rear");
+                view.setView(VeTableCells.View.TODO);
+                VeCellTarget.Target toDo = VeCockpit.targetOf(grid, fake, "Rear");
+                assertEquals(looks[i], view.cells().tables[REAR].need[error.aim.row()][error.aim.column()].look);
+                assertEquals(values[i], toDo.value);
+                assertEquals(error.value, toDo.value);
+                assertEquals(error.fill, toDo.fill, values[i]);
+                assertEquals(error.status, toDo.status);
+                assertEquals(error.statusLevel, toDo.statusLevel);
+                assertEquals(error.detail, toDo.detail);
+            }
+        });
+    }
+
+    private static final String[] LOOKS = {"Done", "Still off", "Ride more", "No data yet", "Cannot be tuned now"};
+
+    /** The look labels' texts in the legend's order. */
+    private static List<String> looks(VeTableView view) {
+        List<String> texts = new ArrayList<>();
+        for (java.awt.Component label : view.legendPanel.getComponents()) {
+            if (view.needLegend.containsValue(label)) {
+                assertTrue(label.isVisible(), ((JLabel) label).getText());
+                texts.add(((JLabel) label).getText());
+            }
+        }
+        return texts;
+    }
+
+    private static List<String> counted(int... counts) {
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; i < LOOKS.length; i++) {
+            texts.add(LOOKS[i] + " " + counts[i]);
+        }
+        return texts;
+    }
+
+    /** [tag:ve_cell_need] */
+    @Test
+    void theToDoLegendNamesAndCountsTheFiveLooks() throws Exception {
+        onEdt(() -> {
+            Fake fake = new Fake();
+            VeTableView view = view(fake, new Node(), new Clock());
+            view.setSize(3000, 1000);
+            layout(view);
+            assertEquals(-1, view.shown());
+            view.views.get(VeTableCells.View.TODO).doClick();
+            assertEquals(counted(0, 0, 0, 40, 0), looks(view), "all five, also at 0; both tables shown");
+            fake.feed(2000, 50, 1.1);
+            fake.feed(3000, 70, 1.0);
+            fake.tunes.get(REAR).setLocked(3, 4, true);
+            view.cells().invalidate();
+            view.refresh();
+            assertEquals(counted(2, 2, 0, 35, 1), looks(view));
+            assertFalse(view.legend.get(VeTableCells.Mark.DONE).isVisible(), "Done stands once");
+            assertTrue(view.legend.get(VeTableCells.Mark.LOCKED).isVisible(), "the other marks stay");
+            assertFalse(view.changeKey.isVisible());
+            List<java.awt.Component> order = java.util.Arrays.asList(view.legendPanel.getComponents());
+            for (JLabel look : view.needLegend.values()) {
+                assertNotNull(look.getIcon(), look.getText());
+                assertEquals(view.legend.get(VeTableCells.Mark.LOCKED).getIcon().getIconWidth(),
+                    look.getIcon().getIconWidth());
+                for (JLabel mark : view.legend.values()) {
+                    assertTrue(order.indexOf(look) < order.indexOf(mark), look.getText() + " before " + mark.getText());
+                }
+            }
+            for (VeCellNeed.Look look : VeCellNeed.Look.values()) {
+                assertEquals(look == VeCellNeed.Look.CANNOT ? "Locked, in the lugging corner with no data, at its "
+                    + "session limit, or its table is not being tuned." : null,
+                    view.needLegend.get(look).getToolTipText(), look.label);
+            }
+            view.cylinders[REAR].doClick();
+            layout(view);
+            view.refresh();
+            assertEquals(counted(1, 1, 0, 17, 1), looks(view), "Rear alone");
+            view.cylinders[FRONT].doClick();
+            layout(view);
+            view.refresh();
+            assertEquals(counted(1, 1, 0, 18, 0), looks(view), "Front alone");
+            for (VeTableCells.View other : VeTableCells.View.values()) {
+                view.setView(other);
+                for (JLabel label : view.needLegend.values()) {
+                    assertEquals(other == VeTableCells.View.TODO, label.isVisible(), other + " " + label.getText());
+                }
+                assertEquals(other != VeTableCells.View.TODO, view.legend.get(VeTableCells.Mark.DONE).isVisible(),
+                    other + ": the mark's own Done");
+            }
+            assertEquals(VeTableCells.View.TODO, view.view());
+            view.setSource(null);
+            for (JLabel label : view.needLegend.values()) {
+                assertFalse(label.isVisible(), "no tables, no legend");
+            }
+        });
+    }
+
+    @Test
+    void theToDoButtonNeedsNoRoomOfItsOwn() throws Exception {
+        onEdt(() -> {
+            VeTableView view = view(new Fake(), new Node(), new Clock());
+            int button = view.views.get(VeTableCells.View.TODO).getPreferredSize().width;
+            assertTrue(button > 20);
+            assertEquals(view.choices.getPreferredSize().width - button, view.choicesWidth());
+            int width = view.choicesWidth() + view.widestLegendForUnitTest();
+            view.setSize(width, 900);
+            layout(view);
+            assertEquals(0, view.legendPanel.getY(), "one row");
+            view.setSize(width - 1, 900);
+            layout(view);
+            assertTrue(view.legendPanel.getY() > 0, "two rows");
+        });
+    }
+
+    /** Every part of the choices row but the caption, whole and inside it. */
+    private static void assertButtonsWhole(VeTableView view) {
+        int right = 0;
+        for (java.awt.Component part : view.choices.getComponents()) {
+            if (part == view.caption || !part.isVisible()) {
+                continue;
+            }
+            assertEquals(part.getPreferredSize(), part.getSize(), "keeps its size");
+            assertTrue(part.getX() >= right && part.getX() + part.getWidth() <= view.choices.getWidth(),
+                part.getBounds() + " in " + view.choices.getWidth());
+            assertTrue(part.getY() >= 0 && part.getY() + part.getHeight() <= view.choices.getHeight(),
+                part.getBounds() + " in " + view.choices.getHeight());
+            right = part.getX() + part.getWidth();
+        }
+        assertTrue(view.lockButton.isVisible());
+    }
+
+    @Test
+    void onlyTheCaptionGivesWay() throws Exception {
+        onEdt(() -> {
+            VeTableView view = view(new Fake(), new Node(), new Clock());
+            view.setView(VeTableCells.View.DATA);
+            java.awt.Dimension size = view.choices.getPreferredSize();
+            view.choices.setSize(size.width, size.height);
+            layout(view.choices);
+            int caption = view.caption.getPreferredSize().width;
+            assertEquals(caption, view.caption.getWidth(), "with room enough whole");
+            assertButtonsWhole(view);
+            view.choices.setSize(size.width - 40, size.height);
+            layout(view.choices);
+            assertEquals(caption - 40, view.caption.getWidth());
+            assertButtonsWhole(view);
+        });
+    }
+
+    /** Every mark shown with a three-digit count, as a large table in use can have it. */
+    private static void fillLegend(VeTableView view) {
+        for (VeTableCells.Mark mark : VeTableCells.Mark.values()) {
+            JLabel label = view.legend.get(mark);
+            label.setText(mark.label + " 384");
+            label.setVisible(true);
+        }
+        view.changedLegend.setText(VeTableView.CHANGED + " 384");
+        view.changedLegend.setVisible(true);
+    }
+
+    private static void assertWhole(JLabel label, java.awt.Container row, int height) {
+        assertTrue(label.getX() >= 0 && label.getX() + label.getWidth() <= row.getWidth() && label.getY() >= 0
+            && label.getY() + label.getHeight() <= height && label.getWidth() == label.getPreferredSize().width,
+            label.getText() + " " + label.getBounds() + " in " + row.getWidth() + " x " + height);
+    }
+
+    @Test
+    void theButtonPushesNoMarkOutOfTheRow() throws Exception {
+        onEdt(() -> {
+            VeTableView view = view(new Fake(), new Node(), new Clock());
+            view.setView(VeTableCells.View.CHANGE);
+            int width = view.choicesWidth() + view.widestLegendForUnitTest();
+            view.setSize(width, 900);
+            layout(view);
+            fillLegend(view);
+            layout(view);
+            assertEquals(0, view.legendPanel.getY(), "one row");
+            assertWhole(view.changeKey, view.legendPanel, view.legendPanel.getHeight());
+            assertWhole(view.legend.get(VeTableCells.Mark.WRITTEN), view.legendPanel, view.legendPanel.getHeight());
+            int button = view.views.get(VeTableCells.View.TODO).getPreferredSize().width;
+            int missing = view.caption.getPreferredSize().width - view.caption.getWidth();
+            assertTrue(missing > 0 && missing <= button, "the caption gives the button's width: " + missing);
+            assertButtonsWhole(view);
+        });
+    }
+
+    @Test
+    void theFiveLooksStayInTheLegendRow() throws Exception {
+        VeCellGridLookTest.withTheme(false, () -> {
+            Fake fake;
+            try {
+                fake = new Fake();
+            } catch (IniParsingException e) {
+                throw new AssertionError(e);
+            }
+            VeTableView view = view(fake, new Node(), new Clock());
+            view.setView(VeTableCells.View.TODO);
+            view.setSize(939, 900);
+            layout(view);
+            fillLegend(view);
+            for (VeCellNeed.Look look : VeCellNeed.Look.values()) {
+                view.needLegend.get(look).setText(look.label + " 384");
+            }
+            layout(view);
+            assertTrue(view.legendPanel.getY() > 0, "a row of its own");
+            for (JLabel look : view.needLegend.values()) {
+                assertWhole(look, view.legendPanel, view.legendPanel.getHeight());
+            }
+        });
+    }
+
+    @Test
+    void aStopMessageThatStartsHatchesTheTableAtTheNextRefresh() throws Exception {
+        onEdt(() -> {
+            Fake fake = new Fake();
+            Clock clock = new Clock();
+            VeTableCells cells = new VeTableCells(fake, () -> clock.now);
+            cells.refresh((t, r, c) -> { });
+            assertSame(VeCellNeed.NONE, cells.tables[REAR].need[1][1]);
+            VeAutotune rear = fake.tunes.get(REAR);
+            int updates = rear.updates;
+            rear.unitsMismatch = true;
+            assertEquals(updates, rear.updates, "nothing else says that something changed");
+            cells.refresh((t, r, c) -> { });
+            assertEquals(VeCellNeed.Why.TABLE_NOT_LEARNED, cells.tables[REAR].need[1][1].why);
+            assertSame(VeCellNeed.NONE, cells.tables[FRONT].need[1][1], "the other table can learn");
+            rear.unitsMismatch = false;
+            cells.refresh((t, r, c) -> { });
+            assertSame(VeCellNeed.NONE, cells.tables[REAR].need[1][1], "and back");
+        });
+    }
+
+    @Test
+    void aLookThatChangesRepaintsItsCell() throws Exception {
+        onEdt(() -> {
+            Fake fake = new Fake();
+            Clock clock = new Clock();
+            fake.live = true;
+            fake.sinceStart = new double[2][4][5];
+            fake.feed(4000, 90, 1.02);
+            VeTableCells cells = new VeTableCells(fake, () -> clock.now);
+            cells.refresh((t, r, c) -> { });
+            VeTableCells.Table rear = cells.tables[REAR];
+            assertEquals(VeCellProposal.Status.UPDATED, fake.proposal(REAR, 3, 3).status);
+            assertEquals(VeCellNeed.Look.STILL_OFF, rear.need[3][3].look);
+            String before = rear.marks[3][3] + " " + rear.fill[3][3] + " " + rear.builds[3][3] + " " + rear.error[3][3]
+                + " " + rear.ve[3][3];
+            List<String> changed = new ArrayList<>();
+            fake.notChosen[REAR] = true;
+            fake.stamp++;
+            cells.refresh((t, r, c) -> changed.add(t + "/" + r + "/" + c));
+            assertEquals(VeCellNeed.Why.TABLE_NOT_CHOSEN, rear.need[3][3].why);
+            assertEquals(before, rear.marks[3][3] + " " + rear.fill[3][3] + " " + rear.builds[3][3] + " "
+                + rear.error[3][3] + " " + rear.ve[3][3], "nothing else of the cell changed");
+            assertEquals("", rear.text(VeTableCells.View.TODO, 3, 3));
+            assertTrue(changed.contains("0/3/3"), changed.toString());
+            assertFalse(changed.contains("1/3/3"), "the other table is written");
         });
     }
 
@@ -567,6 +958,182 @@ class VeTableViewTest {
     }
 
     /** Twice, as Swing would after a resize: the wrapping toolbar takes its height from its last width. */
+    /** These cells, stored {row, col}, per table. */
+    private static List<List<int[]>> cellsOf(int[][] rear, int[][] front) {
+        List<List<int[]>> cells = new ArrayList<>();
+        cells.add(java.util.Arrays.asList(rear));
+        cells.add(java.util.Arrays.asList(front));
+        return cells;
+    }
+
+    private static String outlined(VeTableView view, int table) {
+        StringBuilder text = new StringBuilder();
+        for (int[] cell : view.grids.get(table).outlined()) {
+            text.append(cell[0]).append('/').append(cell[1]).append(' ');
+        }
+        return text.toString().trim();
+    }
+
+    /** [tag:ve_result_card] Show on the result card: outlines, never a selection. */
+    @Test
+    void showCellsKeepsBothAndSelectsNothing() throws Exception {
+        onEdt(() -> {
+            VeTableView view = view(new Fake(), new Node(), new Clock());
+            view.setSize(3000, 1000);
+            view.cylinders[2].doClick();
+            layout(view);
+            assertEquals(-1, view.shown());
+            view.showCells(cellsOf(new int[][]{{1, 1}, {2, 3}}, new int[][]{{0, 4}}));
+            layout(view);
+            view.showOutlined();
+            assertEquals(-1, view.shown());
+            assertTrue(view.views.get(VeTableCells.View.TODO).isSelected());
+            assertEquals("1/1 2/3", outlined(view, REAR));
+            assertEquals("0/4", outlined(view, FRONT));
+            assertTrue(view.grids.get(REAR).selectedCells().isEmpty());
+            assertTrue(view.grids.get(FRONT).selectedCells().isEmpty());
+            assertFalse(view.lock.isEnabled());
+            view.showCells(cellsOf(new int[0][], new int[][]{{3, 3}}));
+            layout(view);
+            assertEquals(-1, view.shown(), "Both stays");
+            assertEquals("", outlined(view, REAR));
+            assertEquals("3/3", outlined(view, FRONT));
+            view.clearOutline();
+            assertEquals("", outlined(view, FRONT));
+        });
+    }
+
+    /** [tag:ve_result_card] */
+    @Test
+    void showCellsSwitchesOnlyWhenTheShownTableHasNone() throws Exception {
+        onEdt(() -> {
+            Node settings = new Node();
+            VeTableView view = view(new Fake(), settings, new Clock());
+            int[][] some = {{1, 1}};
+            int[][] none = new int[0][];
+            view.setSize(3000, 1000);
+            view.cylinders[REAR].doClick();
+            layout(view);
+            view.showCells(cellsOf(some, some));
+            layout(view);
+            assertEquals(REAR, view.shown());
+            view.showCells(cellsOf(none, none));
+            layout(view);
+            assertEquals(REAR, view.shown());
+            view.showCells(cellsOf(none, some));
+            layout(view);
+            assertEquals(FRONT, view.shown());
+            assertEquals("" + FRONT, settings.getProperty(VeTableView.CYLINDERS_KEY));
+
+            view.cylinders[2].doClick();
+            view.setSize(view.readableWidth() + 20, view.heightFor(4) + 20);
+            layout(view);
+            assertEquals(REAR, view.shown(), "both do not fit");
+            view.showCells(cellsOf(none, some));
+            layout(view);
+            assertEquals(FRONT, view.shown());
+            assertEquals(VeTableView.BOTH, settings.getProperty(VeTableView.CYLINDERS_KEY));
+            view.showCells(cellsOf(some, none));
+            layout(view);
+            assertEquals(REAR, view.shown());
+            view.showCells(cellsOf(none, some));
+            view.setSize(3000, 1000);
+            layout(view);
+            assertEquals(-1, view.shown(), "with room again both show");
+        });
+    }
+
+    /** [tag:ve_result_card] */
+    @Test
+    void showCellsScrollsOnlyWhenNoneIsInView() throws Exception {
+        onEdt(() -> {
+            VeTableView view = view(new Fake(), new Node(), new Clock());
+            VeCellGrid grid = view.grids.get(REAR);
+            view.cylinders[REAR].doClick();
+            layout(view);
+            // Room for two of the four loads and about three of the five speeds.
+            view.setSize(view.readableWidth() - 2 * grid.minColumn, view.heightFor(2));
+            layout(view);
+            layout(view);
+            javax.swing.JTable table = grid.table;
+            int axis = table.getColumnModel().getColumn(0).getWidth();
+            java.awt.Rectangle first = table.getVisibleRect();
+            assertTrue(first.width < table.getWidth() && first.height < table.getHeight(), first + " " + table.getSize());
+            assertEquals(new java.awt.Point(), first.getLocation());
+
+            view.showCells(cellsOf(new int[][]{{0, 4}, {3, 0}}, new int[0][]));
+            layout(view);
+            view.showOutlined();
+            assertEquals(first, table.getVisibleRect(), "3/0 is in view");
+
+            view.showCells(cellsOf(new int[][]{{0, 4}, {0, 0}}, new int[0][]));
+            layout(view);
+            assertEquals(first, table.getVisibleRect(), "not before the tables are laid out");
+            view.showOutlined();
+            java.awt.Rectangle scrolled = table.getVisibleRect();
+            assertTrue(scrolled.contains(table.getCellRect(3, 5, true)), "the first one: " + scrolled);
+
+            // A column that the load axis covers is not in view.
+            int covered = table.columnAtPoint(new java.awt.Point(scrolled.x + axis / 2, scrolled.y + 1)) - 1;
+            assertTrue(covered >= 0, "" + covered);
+            view.showCells(cellsOf(new int[][]{{0, covered}}, new int[0][]));
+            layout(view);
+            view.showOutlined();
+            assertTrue(table.getCellRect(3, covered + 1, true).x >= table.getVisibleRect().x + axis,
+                table.getVisibleRect().toString());
+        });
+    }
+
+    /** [tag:ve_result_card] A scroll by Show counts as one by hand: the running point does not take the view back at once. */
+    @Test
+    void theRunningPointWaitsAfterShowScrolled() throws Exception {
+        onEdt(() -> {
+            Clock clock = new Clock();
+            VeTableView view = view(new Fake(), new Node(), clock);
+            VeCellGrid grid = view.grids.get(REAR);
+            view.cylinders[REAR].doClick();
+            layout(view);
+            view.setSize(view.readableWidth() - 2 * grid.minColumn, view.heightFor(2));
+            layout(view);
+            layout(view);
+            // The engine runs at 3/0, at the other corner of the table.
+            java.awt.Rectangle running = grid.table.getCellRect(0, 1, true);
+            view.setPoints(frame(METRIC, 1000, 90, 1.0, 1.0));
+            assertTrue(grid.table.getVisibleRect().contains(running), grid.table.getVisibleRect().toString());
+            view.showCells(cellsOf(new int[][]{{0, 4}}, new int[0][]));
+            layout(view);
+            view.showOutlined();
+            java.awt.Rectangle scrolled = grid.table.getVisibleRect();
+            assertTrue(scrolled.contains(grid.table.getCellRect(3, 5, true)), scrolled.toString());
+            assertFalse(scrolled.contains(running), scrolled.toString());
+            clock.now += VeCellGrid.HAND_SCROLL_MILLIS - 1;
+            view.setPoints(frame(METRIC, 1010, 89, 1.0, 1.0));
+            assertEquals(scrolled, grid.table.getVisibleRect(), "stays at the outlined cell");
+            clock.now++;
+            view.setPoints(frame(METRIC, 1000, 90, 1.0, 1.0));
+            assertTrue(grid.table.getVisibleRect().contains(running), "follows again");
+        });
+    }
+
+    /** [tag:ve_result_card] Show had switched to the front table, then a tune with one VE table comes. */
+    @Test
+    void anotherTuneStartsAtItsFirstTable() throws Exception {
+        onEdt(() -> {
+            VeTableView view = view(new Fake(), new Node(), new Clock());
+            view.cylinders[2].doClick();
+            view.setSize(view.readableWidth() + 20, view.heightFor(4) + 20);
+            layout(view);
+            view.showCells(cellsOf(new int[0][], new int[][]{{1, 1}}));
+            layout(view);
+            assertEquals(FRONT, view.shown());
+            Fake one = new Fake();
+            one.tunes.remove(FRONT);
+            view.setSource(one);
+            layout(view);
+            assertEquals(REAR, view.shown());
+        });
+    }
+
     static void layout(java.awt.Component c) {
         layoutOnce(c);
         layoutOnce(c);

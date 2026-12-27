@@ -400,7 +400,7 @@ class VeBuildUpStateTest {
         one.cell = collecting(12, 1.0, 0.48);
         assertEquals("Inside the band · no change · (+0.010 λ)", one.line(VeTableCells.View.ERROR));
         one.cell = cell(VeCellProposal.Status.WITHIN_DEADBAND, 30, 0.3, 0.3, false);
-        assertEquals("(+0.003 λ)", one.line(VeTableCells.View.ERROR), "done: the status says the rest");
+        assertEquals("Average 0.3 % lean · band ± 2 % · (+0.003 λ)", one.line(VeTableCells.View.ERROR), "done");
         one.cell = collecting(3, 6, 1.8);
         assertEquals("Collecting · data 30 %", one.line(VeTableCells.View.ERROR), "no error to say yet");
     }
@@ -435,7 +435,7 @@ class VeBuildUpStateTest {
             List<String> drawn = new ArrayList<>();
             for (int width = 400; width >= 80; width -= 10) {
                 box.setSize(width, 220);
-                box.show(new VeCellTarget.Target("", aim(), "+12.4", null, "Changing next",
+                box.show(new VeCellTarget.Target("", aim(), "+12.4", null, VeCockpit.MORE_NEXT,
                     VeStatus.Level.WAITING, whole));
                 paint(box);
                 assertEquals(1, box.detailTextsForUnitTest().size());
@@ -464,7 +464,7 @@ class VeBuildUpStateTest {
             for (boolean compact : new boolean[]{false, true}) {
                 box.setCompact(compact);
                 box.setSize(260, 200);
-                box.show(new VeCellTarget.Target("", aim(), "+4.0", null, "Changing next", VeStatus.Level.WAITING,
+                box.show(new VeCellTarget.Target("", aim(), "+4.0", null, VeCockpit.MORE_NEXT, VeStatus.Level.WAITING,
                     line));
                 paint(box);
                 assertEquals(Collections.singletonList(line), box.detailTextsForUnitTest(), "compact " + compact);

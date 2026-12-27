@@ -68,6 +68,12 @@ final class VeAutotuneTestModel {
         return ini(MASTER_SIGNATURE, true);
     }
 
+    /** {@link #ini()} whose rear map names a table the INI does not have. */
+    static IniFileModel brokenIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }",
+            "veAnalyzeMap = noSuchTable, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n");
+    }
+
     /** Like lts-26lima: both VE tables and the target table follow the raw load channels. */
     static IniFileModel limaIni() throws IniParsingException {
         return ini("rusEFI lts-26lima.2026.10.01.hd81.test", false);
@@ -158,6 +164,18 @@ final class VeAutotuneTestModel {
         return copy;
     }
 
+    /** {@link #ini()} whose ECU can ask the console to read the settings page again, as the rusEFI INIs have it. */
+    static IniFileModel pageRefreshIni() throws IniParsingException {
+        IniFileModel ini = ini(MASTER_SIGNATURE, true, "{ Gego }",
+            PAGE_REFRESH_CHANNEL + " = bits, U08, 2242, [0:0]\n",
+            mapsWithFilters() + "[EventTriggers]\ntriggeredPageRefresh = 1, { " + PAGE_REFRESH_CHANNEL + " }\n");
+        when(ini.getMetaInfo().getPageSize(0)).thenReturn(PAGE_SIZE);
+        return ini;
+    }
+
+    /** The flag of {@link #pageRefreshIni()}: the page is read again when it goes up. */
+    static final String PAGE_REFRESH_CHANNEL = "tunePageRefresh";
+
     /** Closed loop correcting, no launch. */
     static final String RESCUE_CHANNELS = "stftCorrectionState = bits, U08, 1380, [0:3], \"Enabled\", \"Settings\", "
         + "\"Tuning\", \"RPM\", \"Cranking Delay\", \"Clt\", \"AFR out of range\", \"DFCO\", \"TPS Accel\", "
@@ -193,6 +211,14 @@ final class VeAutotuneTestModel {
             + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
             + filters()
             + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda2, egoCorrectionForVeAnalyze2, { 1 }\n"
+            + filters());
+    }
+
+    /** {@link #ini()} with the rear VE table's map only: a tune with one table. */
+    static IniFileModel oneTableIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }",
+            "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
             + filters());
     }
 
@@ -276,7 +302,7 @@ final class VeAutotuneTestModel {
         String rearLoad = displayChannels ? "veTableYAxisDisplay" : "veTableYAxis";
         String targetLoad = displayChannels ? "afrTableYAxisDisplay" : "afrTableYAxis";
         String text = "signature = \"" + signature + "\"\n"
-            + "[Constants]\npage = 1\n"
+            + "[Constants]\nblockingFactor = 256\npage = 1\n"
             + "veRpmBins = array, U16, 0, [5], \"RPM\", 1, 0, 0, 18000, 0\n"
             + "veLoadBins = array, U16, 10, [4], \"" + veLoadUnits + "\", " + LOAD_SCALE + ", 0, 0, 650, 0\n"
             + "veTable = array, U16, 18, [5x4], \"%\", 0.1, 0, 0, 999, 1\n"

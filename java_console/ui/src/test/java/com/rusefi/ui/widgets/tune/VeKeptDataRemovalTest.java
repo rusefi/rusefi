@@ -287,7 +287,8 @@ class VeKeptDataRemovalTest {
             working, VeLimits.DEFAULTS);
         VeTableCells cells = VeTestCells.of(session, VeLimits.DEFAULTS);
         double now = time[0];
-        for (int frames : new int[]{2, 2}) {
+        // One reading since: 2.5 samples at high load ([tag:ve_high_load_real_time]), under the minimum weight.
+        for (int frames : new int[]{1}) {
             feed(tune, row, COL, added * 1.05, frames, true, time);
             now = time[0] - VeAutotune.NOMINAL_FRAME_SECONDS;
             VeCellProposal cell = session.proposal(0, row, COL);

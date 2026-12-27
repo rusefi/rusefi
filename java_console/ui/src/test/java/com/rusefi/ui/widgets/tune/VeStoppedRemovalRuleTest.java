@@ -127,7 +127,7 @@ class VeStoppedRemovalRuleTest {
     }
 
     /**
-     * REV11H rule-2: the plan on the waiting cell (four readings since, too few to judge) with a trim. At +8 % the
+     * REV11H rule-2: the plan on the waiting cell (one reading since, too few to judge) with a trim. At +8 % the
      * proposal lies between the VE and the fuel the cell gets now: a removal, held, the fuel kept. At -8 %, and folded
      * at -12 %, it lies above today's fuel: an addition to a lean high-load cell, written.
      */
@@ -140,7 +140,7 @@ class VeStoppedRemovalRuleTest {
             startAndStop(rig);
             VeAutotune tune = rig.pane.tunesForUnitTest().get(0);
             ConfigurationImage working = rig.ecu.working.clone();
-            double added = written(tune, working, row, 4, new double[]{100});
+            double added = written(tune, working, row, 1, new double[]{100});
 
             Planned richer = new Planned(rig, working, row, added, 0.08, false);
             System.out.println("rule-2: " + richer.what);
@@ -240,14 +240,15 @@ class VeStoppedRemovalRuleTest {
 
     /**
      * After Stop the box, the status, the tooltip, the mark, the counts and the "Now:" line show the cell exactly as
-     * while live tuning runs: being checked, under "checking", and nothing says Start would change it. Two and four
-     * readings since the write, both too few to judge; from five on the cell no longer offers a removal.
+     * while live tuning runs: being checked, under "checking", and nothing says Start would change it. One reading
+     * since the write, too few to judge (2.5 samples: a 0.1 s reading at high load counts the time it covers,
+     * [tag:ve_high_load_real_time]); from two on the cell no longer offers a removal.
      */
     @Test
     void afterStopAWaitingRemovalShowsAsWhileLiveTuningRuns() throws Exception, IniParsingException {
         IniFileModel ini = VeAutotuneTestModel.ini();
         int row = VeReversionHighLoadTest.HIGH_ROW;
-        for (int since : new int[]{2, 4}) {
+        for (int since : new int[]{1}) {
             Live live = new Live(ini, row, since);
             VeCellProposal liveCell = live.session.proposal(0, row, COL);
             assertTrue(liveCell.newVe < liveCell.oldVe, "kept data take fuel out");
@@ -293,7 +294,7 @@ class VeStoppedRemovalRuleTest {
             VeAutotuneLivePaneTest.Rig rig = rig(ini);
             VeAutotune tune = rig.pane.tunesForUnitTest().get(0);
             ConfigurationImage working = rig.ecu.working.clone();
-            written(tune, working, row, 4, new double[]{100});
+            written(tune, working, row, 1, new double[]{100});
             VeTableCells cells = rig.pane.tableView.cells();
             VeTableCells.Source source = cells.source();
             String now = rig.pane.sessionText();
@@ -320,7 +321,7 @@ class VeStoppedRemovalRuleTest {
             List<VeAutotune> tunes = rig.pane.tunesForUnitTest();
             VeAutotune tune = tunes.get(0);
             ConfigurationImage working = rig.ecu.working.clone();
-            double added = written(tune, working, row, 4, new double[]{100});
+            double added = written(tune, working, row, 1, new double[]{100});
             VeApplyPlan plan = new VeApplyPlan(working, tunes, null, new boolean[]{true, true}, tune.limits());
             VeApplyPlan.Table table = plan.tables.get(0);
             VeCellProposal cell = table.cells[row][COL];
@@ -349,7 +350,7 @@ class VeStoppedRemovalRuleTest {
             VeAutotune tune = tunes.get(0);
             assertFalse(tune.guardedRows(tune.limits())[row], "70 kPa is below the warning rows");
             ConfigurationImage working = rig.ecu.working.clone();
-            double added = written(tune, working, row, 4, new double[]{100});
+            double added = written(tune, working, row, 1, new double[]{100});
             VeTableCells cells = rig.pane.tableView.cells();
             String what = shown(cells, row) + "; " + rig.pane.sessionText();
             System.out.println("70 kPa after Stop: " + what);
@@ -385,7 +386,7 @@ class VeStoppedRemovalRuleTest {
                 List<VeAutotune> tunes = rig.pane.tunesForUnitTest();
                 boolean nothingYet = tunes.stream().noneMatch(VeAutotune::ready);
                 ConfigurationImage working = rig.ecu.working.clone();
-                written(tunes.get(0), working, row, 4, new double[]{100});
+                written(tunes.get(0), working, row, 1, new double[]{100});
                 rig.pane.refresh();
                 VeApplyPlan plan = new VeApplyPlan(working, tunes, null, new boolean[]{true, true},
                     tunes.get(0).limits());
@@ -427,7 +428,7 @@ class VeStoppedRemovalRuleTest {
             List<VeAutotune> tunes = rig.pane.tunesForUnitTest();
             VeAutotune tune = tunes.get(0);
             ConfigurationImage working = rig.ecu.working.clone();
-            double added = written(tune, working, row, 4, new double[]{100});
+            double added = written(tune, working, row, 1, new double[]{100});
             VeApplyPlan plan = new VeApplyPlan(working, tunes, null, new boolean[]{true, true}, tune.limits());
             VeCellProposal planned = plan.tables.get(0).cells[row][COL];
             VeTableCells cells = rig.pane.tableView.cells();
@@ -462,9 +463,11 @@ class VeStoppedRemovalRuleTest {
 
     /**
      * The Apply plans after Stop of these sessions, in which no cell's removal waits for its readings since a write,
-     * recorded on the tree before the rule held outside live tuning: every cell's status, offer and planned VE.
+     * recorded on the tree before the rule held outside live tuning: every cell's status, offer and planned VE. At
+     * 90 kPa a reading of these 25-a-second runs that covers more than 0.04 s counts the time it covers
+     * ([tag:ve_high_load_real_time]): the 5 % lean run of seed 893001 stopped after 8 s plans no cell.
      */
-    static final int PLAN_DIGEST = 957533163;
+    static final int PLAN_DIGEST = -1627977395;
 
     /** A guard: where no cell waits, the Apply plan after Stop is what it was before the rule held in Apply. */
     @Test

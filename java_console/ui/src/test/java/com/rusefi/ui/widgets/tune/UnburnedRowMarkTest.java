@@ -60,20 +60,29 @@ public class UnburnedRowMarkTest {
     private static void onPage(ConfigurationImage burned, WidgetTest body) throws Exception {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
-            CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
             try {
-                IniFileModel ini = ini();
-                widget.setBurnedImage(() -> burned);
-                widget.update(ini.getDialogs().get("injection"), ini, burned.clone());
-                body.run(widget);
+                onThisThread(burned, body);
             } catch (Throwable t) {
                 failure.set(t);
-            } finally {
-                widget.destroy();
             }
         });
         if (failure.get() != null) {
             throw new AssertionError(failure.get());
+        }
+    }
+
+    /** The same for a caller on the EDT. */
+    private static void onThisThread(ConfigurationImage burned, WidgetTest body) {
+        CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext());
+        try {
+            IniFileModel ini = ini();
+            widget.setBurnedImage(() -> burned);
+            widget.update(ini.getDialogs().get("injection"), ini, burned.clone());
+            body.run(widget);
+        } catch (Exception | IniParsingException e) {
+            throw new AssertionError(e);
+        } finally {
+            widget.destroy();
         }
     }
 
@@ -92,25 +101,31 @@ public class UnburnedRowMarkTest {
      */
     @Test
     void anEditDoesNotMoveTheRow() throws Exception {
-        onPage(burned(), widget -> {
-            JComponent row = row(widget, "injectorFlow");
-            JTextField editor = find(row, JTextField.class);
-            JButton revert = find(row, JButton.class, "unburnedRevert");
-            Dimension before = row.getPreferredSize();
-            assertFalse(revert.isVisible());
+        onPage(burned(), UnburnedRowMarkTest::editTheRow);
+        VeTestFonts.inTheConsole(() -> onThisThread(burned(), UnburnedRowMarkTest::editTheRow));
+    }
 
-            SettingFieldInput.type(editor, "470");
-            assertTrue(revert.isVisible(), "the revert icon shows");
-            invalidateTree(row);
-            assertEquals(before, row.getPreferredSize(), "the row wants the same room as before");
-            assertEquals(editor.getPreferredSize().height + 2 * 3, before.height,
-                "the empty slot does not make the row taller than its editor and margins");
-            row.setSize(before);
-            layOut(row);
-            Rectangle slot = ((JComponent) row.getClientProperty(UnburnedRowMark.SLOT)).getBounds();
-            assertTrue(editor.getX() + editor.getWidth() <= slot.x, "the icon sits after the editor");
-            assertEquals(UnburnedRowMark.BUTTON_SIZE, revert.getWidth());
-        });
+    private static void editTheRow(CalibrationDialogWidget widget) {
+        JComponent row = row(widget, "injectorFlow");
+        JTextField editor = find(row, JTextField.class);
+        JButton revert = find(row, JButton.class, "unburnedRevert");
+        Dimension before = row.getPreferredSize();
+        assertFalse(revert.isVisible());
+
+        SettingFieldInput.type(editor, "470");
+        assertTrue(revert.isVisible(), "the revert icon shows");
+        invalidateTree(row);
+        assertEquals(before, row.getPreferredSize(), "the row wants the same room as before");
+        // In a narrow font whose editor is lower than the icon's 22 pixels, the icon's height is kept from the start.
+        int tallest = VeTestFonts.narrowerThanOnWindows(editor.getFont())
+            ? Math.max(editor.getPreferredSize().height, 22) : editor.getPreferredSize().height;
+        assertEquals(tallest + 2 * 3, before.height,
+            "the empty slot does not make the row taller than its editor and margins");
+        row.setSize(before);
+        layOut(row);
+        Rectangle slot = ((JComponent) row.getClientProperty(UnburnedRowMark.SLOT)).getBounds();
+        assertTrue(editor.getX() + editor.getWidth() <= slot.x, "the icon sits after the editor");
+        assertEquals(UnburnedRowMark.BUTTON_SIZE, revert.getWidth());
     }
 
     private static void invalidateTree(Container container) {

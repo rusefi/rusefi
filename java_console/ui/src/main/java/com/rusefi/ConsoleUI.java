@@ -58,6 +58,7 @@ import com.rusefi.io.ConnectionStatusValue;
 import com.rusefi.core.ui.AutoupdateUtil;
 import com.rusefi.util.LazyFile;
 import com.rusefi.util.LazyFileImpl;
+import com.rusefi.util.RestorePointStore;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -743,6 +744,8 @@ console live data tab is broken #8402
             tabbedPane.insertTab("Tuning", tuningTab, tuningIndex);
             veAutotuneTab = new VeAutotunePane(uiContext,
                 getConfig().getRoot().getChild(VeAutotunePane.SETTINGS_NODE), () -> getConfig().save());
+            // [tag:restore_points] Set here, not in the pane, so that no test of the tab writes files.
+            ((VeAutotunePane) veAutotuneTab).keepCopiesIn(RestorePointStore.shared());
             tabbedPane.insertTab("VE Autotune", veAutotuneTab, tuningIndex + 1);
             // Until Tuning is built, the menu actions build it on first click then delegate; once
             // built, buildTuning re-points the menu at the real actions.
@@ -939,6 +942,17 @@ console live data tab is broken #8402
                 buildTuning.run();
                 return tuningHolder[0].applyEdit(edit, group);
             });
+            // [tag:ve_burn] The Burn of an auxiliary tab is Tuning's own.
+            uiContext.setTuneBurner(failed -> {
+                if (deviceSessionManager.getState() == SessionState.FLASHING) {
+                    failed.accept("A firmware update is running.");
+                    return;
+                }
+                buildTuning.run();
+                tuningHolder[0].burnToEcu(failed);
+            }, () -> tuningHolder[0] != null && tuningHolder[0].isBurnInProgress(),
+                // Not built yet, it takes the connected ECU's tune as it is built.
+                () -> tuningHolder[0] == null || tuningHolder[0].holdsConnectedTune());
             pinoutPane.setTuneEditor(uiContext::applyTuneEdit);
 
             // Build eagerly if Tuning was the user's last-opened tab (shown immediately on startup).
