@@ -11,8 +11,13 @@ TEST(realk20, cranking) {
 
 	EngineTestHelper eth (engine_type_e::HONDA_K);
 
+	float maxSpinUpAngleError = 0;
 	while (reader.haveMore()) {
 		reader.processLine(&eth);
+
+		if (engine->rpmCalculator.isSpinningUp() && engine->rpmCalculator.getCachedRpm() > 1000) {
+			maxSpinUpAngleError = std::max(maxSpinUpAngleError, engine->triggerCentral.triggerToothAngleError);
+		}
 
 		float vvtI = engine->triggerCentral.getVVTPosition(/*bankIndex*/0, /*camIndex*/0);
 		if (vvtI != 0) {
@@ -26,11 +31,12 @@ TEST(realk20, cranking) {
 
 	}
 
+	// The transient RPM estimate puts a real spin-up tooth beyond the 10 degree warning threshold.
+	EXPECT_NEAR(15, maxSpinUpAngleError, 0.1);
 	EXPECT_EQ(1182, round(Sensor::getOrZero(SensorType::Rpm)));
 	EXPECT_TRUE(getTriggerCentral()->triggerState.hasSynchronizedPhase());
 	expectRecentWarnings({
 		ObdCode::CUSTOM_ERR_ZERO_CRANKING_FUEL,
 		ObdCode::CUSTOM_DWELL_TOO_LONG,
-		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
 	});
 }

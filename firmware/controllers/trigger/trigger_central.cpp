@@ -865,12 +865,11 @@ bool TriggerCentral::isToothExpectedNow(efitick_t timestamp) {
 
 			// Absolute error from last tooth
 			float absError = absF(angleError);
-			bool isRpmEnough = Sensor::getOrZero(SensorType::Rpm) > 1000;
+			// Instant RPM can spike above 1000 during spin-up. Gate only the
+			// timing warnings so angle measurement and doubled-edge rejection still work.
 			// TODO: configurable threshold
-			bool reportTimingError = isRpmEnough && absError > 10 && absError < 180;
+			bool reportTimingError = absError > 10 && absError < 180 && engine->rpmCalculator.isRunning();
 #if EFI_ENGINE_CONTROL
-			// Keep the measured angle error and doubled-edge rejection above.
-			// Only the timing warning is suppressed during requested coastdown.
 			reportTimingError = reportTimingError && !getLimpManager()->shutdownController.isEngineStop(getTimeNowNt());
 #endif // EFI_ENGINE_CONTROL
 			if (reportTimingError) {
