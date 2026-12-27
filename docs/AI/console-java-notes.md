@@ -439,6 +439,17 @@ as offline preparation, including nonzero translation for Fahrenheit arrays.
 Test the file loader and preview directly: a passing `openOffline` test alone
 does not exercise either image path.
 
+### Curve editor units
+
+For a conditional array scale, `ArrayIniField.getMultiplier()` can represent
+the first branch even when the tune selects the second. Resolve scale and
+translation against the same main settings image as the axis and limits,
+including when curve data comes from a secondary page. The displayed value
+is `(raw + translate) * scale`. The offset passed to
+`ConfigurationImage.setScalarValue` is therefore `translate * scale`.
+PC variable defaults already use display units. Check the stored bytes
+after an edit, since matching labels and limits alone can hide a unit error.
+
 ### Gear-bin units on tune import
 
 An MSQ and its matching INI can spell the same gear unit `gear N°` and

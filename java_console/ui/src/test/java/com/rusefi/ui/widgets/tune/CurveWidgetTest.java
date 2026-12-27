@@ -502,14 +502,61 @@ public class CurveWidgetTest {
         IniFileModel ini = readCurveIni(text);
         ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(20);
         image.getByteBuffer(6, 4).putFloat(101.3f);
+        image.getByteBuffer(10, 4).putFloat(128.5f);
+        ConfigurationImage burned = image.clone();
         SwingUtilities.invokeAndWait(() -> {
             CurveWidget widget = new CurveWidget(ini.getCurves().get("referenceMap"), ini, image);
+            widget.setBurnedImage(() -> burned);
+            widget.setRamImage(() -> burned);
             JTable table = findTable(widget.getContentPane());
-            assertEquals("101.30", table.getValueAt(0, 1));
+            assertArrayEquals(burned.getContent(), image.getContent());
+            assertEquals("14.69", table.getValueAt(0, 1));
+            assertEquals("18.64", table.getValueAt(1, 1));
             edit(table, 0, 1, "18.64");
-            assertEquals(18.64, image.getByteBuffer(6, 4).getFloat(), 0.001);
+            assertEquals(18.64 / 0.145038, image.getByteBuffer(6, 4).getFloat(), 0.001);
+            assertEquals("14.69", widget.burnedCellText(0, 1));
+            assertEquals("14.69", widget.ramCellText(0, 1));
+            assertNull(widget.burnedCellText(1, 1));
+
+            // The field allows 650 kPa, even though the suggested plot ends at 58 psi.
             edit(table, 0, 1, "128.5");
-            assertEquals(94.2747, image.getByteBuffer(6, 4).getFloat(), 0.001);
+            assertEquals("94.27", table.getValueAt(0, 1));
+            assertEquals(650, image.getByteBuffer(6, 4).getFloat(), 0.001);
+
+            // Reuse the same INI in Metric mode without carrying over the Imperial scale.
+            image.getContent()[0] = 2;
+            CurveWidget metric = new CurveWidget(ini.getCurves().get("referenceMap"), ini, image);
+            JTable metricTable = findTable(metric.getContentPane());
+            assertEquals("650.00", metricTable.getValueAt(0, 1));
+            edit(metricTable, 0, 1, "128.5");
+            assertEquals(128.5, image.getByteBuffer(6, 4).getFloat(), 0.001);
+
+            // A secondary page has its own data, but the selector is on the main page.
+            CurveWidget secondary = new CurveWidget(ini.getCurves().get("referenceMap"), ini, burned, image, true);
+            assertEquals("101.30", findTable(secondary.getContentPane()).getValueAt(0, 1));
+        });
+    }
+
+    @Test
+    public void temperatureBinsTranslateBeforeScaling() throws Throwable {
+        String text = "[Constants]\npage = 1\n"
+            + "metric = scalar, U08, 0, \"\", 1, 0, 0, 1, 0\n"
+            + "temp = array, S16, 2, [2], \"Temp\", {metric ? 1 : 1.8}, {metric ? 0 : 17.77777}, -40, 482, 0\n"
+            + "rpm = array, U16, 6, [2], \"RPM\", 1, 0, 0, 9000, 0\n"
+            + "[CurveEditor]\ncurve = warmup, \"Warmup\"\n"
+            + "xAxis = -40, 248, 9\nyAxis = 0, 9000, 10\n"
+            + "xBins = temp\nyBins = rpm\n";
+        IniFileModel ini = readCurveIni(text);
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(20);
+        image.getByteBuffer(4, 2).putShort((short) 100);
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = new CurveWidget(ini.getCurves().get("warmup"), ini, image);
+            JTable table = findTable(widget.getContentPane());
+            assertEquals("32", table.getValueAt(0, 0));
+            assertEquals("212", table.getValueAt(1, 0));
+            edit(table, 0, 0, "68");
+            assertEquals(20, image.getByteBuffer(2, 2).getShort());
+            assertEquals(100, image.getByteBuffer(4, 2).getShort());
         });
     }
 
