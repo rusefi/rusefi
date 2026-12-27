@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17056">
+    <page number="0" size="17052">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -920,7 +920,7 @@
         <constant digits="0" name="customSentTpsMax" units="">0</constant>
         <constant digits="0" name="customSentTpsMin" units="">0</constant>
         <constant name="cutFuelOnHardLimit">"yes"</constant>
-        <constant name="cutSparkOnHardLimit">"yes"</constant>
+        <constant name="cutSparkOnHardLimit">"no"</constant>
         <constant digits="0" name="cylinderBankSelect1" units="">1</constant>
         <constant digits="0" name="cylinderBankSelect10" units="">1</constant>
         <constant digits="0" name="cylinderBankSelect11" units="">1</constant>
@@ -5145,7 +5145,6 @@
         <constant name="useCompensatedMap">"disabled"</constant>
         <constant name="useCustomSdLoggingProfile">"Full"</constant>
         <constant name="useEeprom">"no"</constant>
-        <constant name="useEngineStateMachine">"disabled"</constant>
         <constant name="useFixedBaroCorrFromMap">"no"</constant>
         <constant name="useFordRedundantPps">"no"</constant>
         <constant name="useFordRedundantTps">"no"</constant>
@@ -5794,7 +5793,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.27.f407-discovery.2953124242" version="5.0"/>
+    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.27.f407-discovery.2209325302" version="5.0"/>
     <bibliography author="rusEFI 20261227" writeDate="date"/>
     <settings/>
     <userComments/>
