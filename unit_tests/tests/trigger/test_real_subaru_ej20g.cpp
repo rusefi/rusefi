@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "warning_assertions.h"
 #include "real_trigger_helper.h"
 
 TEST(real, SubaruEj20gcranking_only_cam7) {
@@ -10,8 +11,7 @@ TEST(real, SubaruEj20gcranking_only_cam7) {
 	helper.expectedFirstRpm = 240;
 	helper.expectedFirstRpmLineIndex = 38;
 	helper.runTest("tests/trigger/resources/subaru_6_7.csv", trigger_type_e::TT_VVT_SUBARU_7_WITHOUT_6, 1, 0, false, 0.0);
-	// this currently fails
-	//ASSERT_EQ(0u, eth.recentWarnings()->getCount());
+	expectRecentWarnings({});
 }
 
 TEST(real, SubaruEj20gDefaultCranking) {
@@ -25,6 +25,7 @@ TEST(real, SubaruEj20gDefaultCranking) {
 	helper.expectedFirstRpm = 193;
 	helper.expectedFirstRpmLineIndex = 38;
 	helper.runTest("tests/trigger/resources/subaru_6_7.csv", trigger_type_e::TT_SUBARU_7_6, 2, 0, false, 0.0);
+	expectRecentWarnings({});
 }
 
 TEST(real, SubaruEj20gCrankingWot) {
@@ -37,6 +38,7 @@ TEST(real, SubaruEj20gCrankingWot) {
 	helper.expectedFirstRpm = 188;
 	helper.expectedFirstRpmLineIndex = 32;
 	helper.runTest("tests/trigger/resources/subaru_6_7_wot.csv", trigger_type_e::TT_SUBARU_7_6, 2, 0, false, 0.0);
+	expectRecentWarnings({});
 }
 
 TEST(real, SubaruEj20gDefaultCranking_only_crank) {
@@ -46,6 +48,7 @@ TEST(real, SubaruEj20gDefaultCranking_only_crank) {
 	helper.expectedFirstRpm = 182;
 	helper.expectedFirstRpmLineIndex = 13;
 	helper.runTest("tests/trigger/resources/subaru_6_7_crank_first.csv", trigger_type_e::TT_SUBARU_7_6_CRANK, 1, 0, false, 0.0);
+	expectRecentWarnings({});
 }
 
 TEST(real, SubaruEj20gDefaultCrankingSeparateTrigger) {
@@ -76,6 +79,7 @@ TEST(real, SubaruEj20gDefaultCrankingSeparateTrigger) {
 			EXPECT_NEAR(rpm, 220.0f, 1.0f);
 		}
 	});
+	expectRecentWarnings({});
 }
 
 // Following test loses hasFullSync twice

@@ -1,6 +1,7 @@
 // file test_hd_cranking.cpp
 
 #include "pch.h"
+#include "warning_assertions.h"
 #include "engine_csv_reader.h"
 
 class HdCranking {
@@ -16,7 +17,7 @@ public:
 	EngineTestHelper eth;
 };
 
-static void runTest(const char *fileName) {
+static void runTest(const char* fileName, std::initializer_list<ObdCode> expectedWarnings) {
 	HdCranking test(fileName);
 
 	EngineCsvReader &reader = test.reader;
@@ -24,14 +25,19 @@ static void runTest(const char *fileName) {
 	while (reader.haveMore()) {
 		reader.processLine(&test.eth);
 	}
+	expectRecentWarnings(expectedWarnings);
 }
 
 TEST(harley, hdCrankingWithCam1) {
-	runTest("tests/ignition_injection/resources/hd-req-sync_1.csv");
+	runTest("tests/ignition_injection/resources/hd-req-sync_1.csv", {
+		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
+		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
+	});
 }
 
 TEST(harley, hdCranking2006) {
-	runTest("tests/trigger/resources/hd-re-sd.teeth");
+	runTest("tests/trigger/resources/hd-re-sd.teeth", {});
 }
 
 TEST(harley, hdCrankingWithCam3) {
@@ -57,21 +63,35 @@ TEST(harley, hdCrankingWithCam3) {
 		}
 	}
 
+	expectRecentWarnings({
+		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
+		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
+		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+	});
 	ASSERT_EQ(2, engine->triggerCentral.triggerState.phaseResyncCounter); // interesting!
 }
 
 TEST(harley, hdCrankingWithCam4) {
-	runTest("tests/ignition_injection/resources/hd-req-sync_4.csv");
+	runTest("tests/ignition_injection/resources/hd-req-sync_4.csv", {});
 }
 
 TEST(harley, hdCrankingWithCamAnother) {
-	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_1.csv");
+	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_1.csv", {
+		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+	});
 }
 
 TEST(harley, hdCrankingWithCamAnother2) {
-	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_2.csv");
+	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_2.csv", {
+		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+	});
 }
 
 TEST(harley, hdCrankingWithCamAnother3) {
-	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_3.csv");
+	runTest("tests/ignition_injection/resources/hd-req-sync-another-one_3.csv", {
+		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
+		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
+	});
 }

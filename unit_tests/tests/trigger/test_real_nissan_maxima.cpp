@@ -6,6 +6,7 @@
  */
 
 #include "pch.h"
+#include "warning_assertions.h"
 
 #include "logicdata_csv_reader.h"
 
@@ -24,6 +25,7 @@ static void runMaximaTest(const char* fileName, double startTimeStamp, int expec
 		reader.processLine(&eth);
 	}
 
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
 	// The decoder should synchronize and report a plausible cranking RPM.
 	ASSERT_EQ(expectedRpm, round(Sensor::getOrZero(SensorType::Rpm))) << reader.lineIndex();
 }
@@ -50,7 +52,8 @@ TEST(realNissanMaxima, file2) {
  * widen the acceptable gap ranges so the decoder can synchronize despite the
  * unstable cranking speed.
  */
-static void runMaximaVvtTest(const char* fileName, double startTimeStamp) {
+static void runMaximaVvtTest(const char* fileName, double startTimeStamp,
+		std::initializer_list<ObdCode> expectedWarnings) {
 	CsvReader reader(1, /* vvtCount */ 1, -startTimeStamp);
 
 	reader.open(fileName);
@@ -83,6 +86,7 @@ static void runMaximaVvtTest(const char* fileName, double startTimeStamp) {
 		}
 	}
 
+	expectRecentWarnings(expectedWarnings);
 	// Without the gap override the cam never synchronizes on these cranking
 	// captures; with it the decoder locks onto the VVT_NISSAN_VQ pattern.
 	ASSERT_TRUE(everSynchronized) << reader.lineIndex();
@@ -92,9 +96,16 @@ static void runMaximaVvtTest(const char* fileName, double startTimeStamp) {
 }
 
 TEST(realNissanMaxima, vvtFile1) {
-	runMaximaVvtTest("tests/trigger/resources/gen2-VQ35DE-2010-Nissan-Maxima.teeth", 38.837777);
+	runMaximaVvtTest("tests/trigger/resources/gen2-VQ35DE-2010-Nissan-Maxima.teeth", 38.837777, {
+		ObdCode::CUSTOM_OBD_TRIGGER_WAVEFORM,
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+	});
 }
 
 TEST(realNissanMaxima, vvtFile2) {
-	runMaximaVvtTest("tests/trigger/resources/gen2-VQ35DE-2010-Nissan-Maxima-2.teeth", 45.321360);
+	runMaximaVvtTest("tests/trigger/resources/gen2-VQ35DE-2010-Nissan-Maxima-2.teeth", 45.321360, {
+		ObdCode::CUSTOM_OBD_TRIGGER_WAVEFORM,
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+		ObdCode::CUSTOM_CAM_NOT_ENOUGH_TEETH,
+	});
 }

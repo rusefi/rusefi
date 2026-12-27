@@ -1,36 +1,40 @@
 #include "pch.h"
+#include "warning_assertions.h"
 #include "real_trigger_helper.h"
 
-static void runCoyoteIntakeCam(bool invertPrimaryTriggerSignal, uint32_t warningCount, int rpm) {
+static void runCoyoteIntakeCam(bool invertPrimaryTriggerSignal, int rpm, std::initializer_list<ObdCode> expectedWarnings) {
 	RealTriggerHelper helper;
 
 
 	printf("Reading intake %d...\n", invertPrimaryTriggerSignal);
 	helper.runTest("tests/trigger/resources/ford-coyote-intake-cam.csv", trigger_type_e::TT_VVT_FORD_COYOTE, invertPrimaryTriggerSignal);
 
-	ASSERT_EQ(warningCount, helper.eth.recentWarnings()->getCount()) << "warningCounter#intakeCam";
+	expectRecentWarnings(expectedWarnings);
 	ASSERT_EQ(rpm, round(Sensor::getOrZero(SensorType::Rpm)));
 }
 
 TEST(fordCoyote, intakeCam) {
-	runCoyoteIntakeCam(false, 1, 1093);
+	runCoyoteIntakeCam(false, 1093, {ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
 }
 
-static void runCoyoteExhaustCam(bool invertPrimaryTriggerSignal, uint32_t warningCount, int rpm) {
+static void runCoyoteExhaustCam(bool invertPrimaryTriggerSignal, int rpm, std::initializer_list<ObdCode> expectedWarnings) {
 	RealTriggerHelper helper;
 
 	printf("Reading exhaust...\n");
 	helper.runTest("tests/trigger/resources/ford-coyote-exhaust-cam.csv", trigger_type_e::TT_VVT_FORD_COYOTE, invertPrimaryTriggerSignal);
 
-	ASSERT_EQ(warningCount, helper.eth.recentWarnings()->getCount()) << "warningCounter#exhaustCam";
+	expectRecentWarnings(expectedWarnings);
 	ASSERT_EQ(rpm, round(Sensor::getOrZero(SensorType::Rpm)));
 }
 
 TEST(fordCoyote, exhaustCam) {
-	runCoyoteExhaustCam(false, 1, 1093);
+	runCoyoteExhaustCam(false, 1093, {ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
 }
 
 TEST(fordCoyote, exhaustCamInverted) {
-	// C9002, C9007, C9008
-	runCoyoteExhaustCam(true, 3, 1046);
+	runCoyoteExhaustCam(true, 1046, {
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_LATE,
+		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
+	});
 }

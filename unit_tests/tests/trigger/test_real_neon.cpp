@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "warning_assertions.h"
 #include "engine_csv_reader.h"
 
 TEST(realNeon, srt4_looks_like_cam) {
@@ -41,4 +42,5 @@ TEST(realNeon, srt4_crank) {
 	}
 
 	ASSERT_NEAR(67, Sensor::getOrZero(SensorType::Rpm), 1);
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
 }

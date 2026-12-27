@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "warning_assertions.h"
 
 #include "logicdata_csv_reader.h"
 
@@ -27,4 +28,12 @@ TEST(realk20, cranking) {
 
 	EXPECT_EQ(1182, round(Sensor::getOrZero(SensorType::Rpm)));
 	EXPECT_TRUE(getTriggerCentral()->triggerState.hasSynchronizedPhase());
+	expectRecentWarnings({
+		ObdCode::CUSTOM_ERR_ZERO_CRANKING_FUEL,
+		ObdCode::CUSTOM_DWELL_TOO_LONG,
+		ObdCode::CUSTOM_PRIMARY_BAD_TOOTH_TIMING_EARLY,
+		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+	});
 }

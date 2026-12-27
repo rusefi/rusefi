@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "warning_assertions.h"
 
 #include "logicdata_csv_reader.h"
 
@@ -17,7 +18,7 @@ TEST(nissan, realFromFile) {
 		reader.processLine(&eth);
 	}
 
-	ASSERT_EQ(1u,  eth.recentWarnings()->getCount())<< "warningCounter#nissanRealCranking";
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
 	ASSERT_EQ(1u,  engine->triggerCentral.triggerState.totalTriggerErrorCounter);
 	ASSERT_EQ(528, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
 }
@@ -38,7 +39,7 @@ TEST(nissan, realNoSparkPlugsFromFile) {
 	}
 
 
-	ASSERT_EQ(1u,  eth.recentWarnings()->getCount())<< "warningCounter#nissanRealCranking";
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
 	ASSERT_EQ(1u,  engine->triggerCentral.triggerState.totalTriggerErrorCounter);
 	ASSERT_EQ(215, round(Sensor::getOrZero(SensorType::Rpm)))<< reader.lineIndex();
 }

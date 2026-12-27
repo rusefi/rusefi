@@ -64,6 +64,10 @@ K6aCrankingResult runK6aCranking(const char* fileName) {
 	});
 
 	EXPECT_FALSE(engine->triggerCentral.triggerShape.shapeDefinitionError);
+	// Check history because C9002 can expire before the no-plugs replay ends.
+	const auto history = engine->engineState.warnings.pastCodes.snapshot();
+	EXPECT_EQ(1u, history.count);
+	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH, history.entries[0].code);
 	return result;
 }
 

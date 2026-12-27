@@ -4,6 +4,7 @@
 // Cam: 4G92/93/94 pattern (big tooth - small tooth)
 
 #include "pch.h"
+#include "warning_assertions.h"
 
 #include "engine_csv_reader.h"
 
@@ -60,8 +61,7 @@ TEST(real4g93, cranking) {
 
 	ASSERT_TRUE(reader.gotRpm);
 	ASSERT_TRUE(reader.gotSync);
-
-	ASSERT_EQ(1u, eth.recentWarnings()->getCount());
+	expectRecentWarnings({ObdCode::CUSTOM_NEED_PHASE});
 }
 
 TEST(real4g93, crankingOn11) {
@@ -79,6 +79,7 @@ TEST(real4g93, crankingOn11) {
 		reader.processLine(&eth);
 		reader.assertFirstRpm(168, 7);
 	}
+	expectRecentWarnings({});
 }
 
 TEST(real4g93, crankingCamOnly) {
@@ -113,6 +114,5 @@ TEST(real4g93, crankingCamOnly) {
 
 	ASSERT_TRUE(reader.gotRpm);
 	ASSERT_TRUE(reader.gotSync);
-
-	ASSERT_EQ(1u, eth.recentWarnings()->getCount());
+	expectRecentWarnings({ObdCode::CUSTOM_OUT_OF_ORDER_COIL});
 }

@@ -2,6 +2,7 @@
 //
 
 #include "pch.h"
+#include "warning_assertions.h"
 #include "engine_csv_reader.h"
 #include "msl_to_csv.h"
 #include "unit_test_logger.h"
@@ -61,6 +62,7 @@ static void runCrankGapCrankingSyncData2(const char *fileName,
 	// Captured from the data points "Fuel: Injection counter"
 	// (engineState.fuelInjectionCounter) and "Ign: Spark counter"
 	// (engineState.globalSparkCounter) visible in the TS log screenshot.
+	expectRecentWarnings({ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH});
 	EXPECT_EQ(10, (int)engine->engineState.fuelInjectionCounter);
 	// The screenshot of the original run showed 9 sparks, but that run scheduled sparks off a
 	// momentarily doubled RPM right after phase re-sync; with that bogus cycle-RPM sample now

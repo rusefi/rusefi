@@ -6,6 +6,7 @@
  */
 
 #include "pch.h"
+#include "warning_assertions.h"
 #include "logicdata_csv_reader.h"
 
 TEST(realCrankingNB2, normalCranking) {
@@ -34,8 +35,10 @@ TEST(realCrankingNB2, normalCranking) {
 
 	// The cam decoder is fed while the crank is still finding sync, so it no longer starts from a
 	// partial pattern and reports no CUSTOM_CAM_TOO_MANY_TEETH here
-	EXPECT_EQ(2u, eth.recentWarnings()->getCount());
-	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH, eth.recentWarnings()->get(1).Code);
+	expectRecentWarnings({
+		ObdCode::CUSTOM_SYMMETRICAL_CRANK,
+		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
+	});
 }
 
 TEST(realCrankingNB2, crankingMissingInjector) {
@@ -53,9 +56,10 @@ TEST(realCrankingNB2, crankingMissingInjector) {
 	EXPECT_NEAR(engine->triggerCentral.getVVTPosition(0, 0), -2.5231f, 1e-4);
 
 	ASSERT_EQ(316, round(Sensor::getOrZero(SensorType::Rpm)));
-
-	EXPECT_EQ(4u, eth.recentWarnings()->getCount());
-	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH, eth.recentWarnings()->get(1).Code);
-	EXPECT_EQ(ObdCode::CUSTOM_CAM_TOO_MANY_TEETH, eth.recentWarnings()->get(2).Code);
-	EXPECT_EQ(ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH, eth.recentWarnings()->get(3).Code);
+	expectRecentWarnings({
+		ObdCode::CUSTOM_SYMMETRICAL_CRANK,
+		ObdCode::CUSTOM_PRIMARY_NOT_ENOUGH_TEETH,
+		ObdCode::CUSTOM_CAM_TOO_MANY_TEETH,
+		ObdCode::CUSTOM_PRIMARY_TOO_MANY_TEETH,
+	});
 }
