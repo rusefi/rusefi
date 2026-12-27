@@ -704,6 +704,11 @@ fresh JVM so earlier tests cannot hide lazy-loading failures.
 
 ### VE Autotune
 
+Keep reusable analysis in `com.rusefi.autotune` in `:models`. Its tests run with
+`bash gradlew :models:test --tests 'com.rusefi.autotune.*'` without the Swing console
+or a connected ECU. The analysis classes are package-private so callers can eventually
+use a single engine API. The existing Swing tab still runs its own analysis.
+
 The active INI maps can share a target table while using distinct measured mixture and EGO
 channels. The VE and target load axes can also follow different output channels. Evaluate
 array scale expressions against the same tune as the live readings. The default array
