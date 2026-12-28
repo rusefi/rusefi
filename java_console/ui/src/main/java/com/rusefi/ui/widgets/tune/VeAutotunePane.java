@@ -112,7 +112,7 @@ public final class VeAutotunePane extends JPanel {
         review.addActionListener(e -> {
             refresh();
             if (session != null) {
-                JOptionPane.showMessageDialog(this, reviewText(), "VE plan · read-only", JOptionPane.INFORMATION_MESSAGE);
+                new VeApplyWindow(this, session).open();
             }
         });
         left.add(new JoinedButtons(review));
@@ -345,32 +345,23 @@ public final class VeAutotunePane extends JPanel {
 
     String reviewText() {
         ApplyReview plan = session.review(context.getWorkingSecondaryTunePages());
-        if (plan.refusal != null) {
-            return plan.refusal;
+        return VeApplyWindow.describe(plan);
+    }
+
+    String applyProblem(AutotuneSession owner, ApplyReview plan) {
+        if (owner != session || !fresh || protocol == null || protocol != context.getBinaryProtocol()
+                || protocol.isClosed() || context.isOfflineMode() || !matches(protocol.getControllerConfiguration())
+                || !matches(context.getCurrentConfigurationImage())) {
+            return "The connection or tune changed. Wait for fresh data and review again.";
         }
-        StringBuilder text = new StringBuilder(plan.usesTrimPage
-            ? "Simulation using verified live LTFT values. Assumes trims would be cleared."
-            : "Simulation with LTFT correction disabled.");
-        for (ApplyReview.Bank bank : plan.banks) {
-            text.append("\n\n").append(bank.title).append("\n")
-                .append(bank.learned).append(" cells changed by samples · ").append(bank.limited)
-                .append(" limited · ").append(bank.highLoad).append(" at high load");
-            if (bank.learned > 0) {
-                text.append(String.format(Locale.ROOT, "\nFuel change %+.2f%% to %+.2f%%", bank.minPercent, bank.maxPercent));
-            }
-            if (plan.usesTrimPage) {
-                text.append("\n").append(bank.trimOnly).append(" trim-only changes · ").append(bank.bounded)
-                    .append(" trims constrained by VE bounds");
-                if (bank.leftOut > 0) {
-                    text.append(String.format(Locale.ROOT, "\n%d high-load trims excluded, up to %.2f%% more fuel",
-                        bank.leftOut, bank.leftOutGain));
-                }
-            }
+        if (collect.isSelected()) {
+            return "Pause collection before applying.";
         }
-        if (plan.ratioWarnings > 0) {
-            text.append("\n\nBank VE values differ by over 30% in ").append(plan.ratioWarnings).append(" cells.");
+        if (context.isTuneReviewInProgress() || !context.isRemoteTuningAllowed()
+                || !context.getLinkManager().canEditRemoteTune()) {
+            return "Tuning is unavailable or this connection cannot edit the tune.";
         }
-        return text.append("\n\nNo ECU or tune changes.").toString();
+        return owner.applyProblem(plan);
     }
 
     private void updateFooter() {

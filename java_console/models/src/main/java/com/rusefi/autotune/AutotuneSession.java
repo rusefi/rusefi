@@ -155,6 +155,30 @@ public final class AutotuneSession {
         return ApplyReview.create(ini, baseline, tables, workingPages);
     }
 
+    public ApplyReview selectedReview(boolean[] selected) {
+        requireOpen();
+        ApplyReview all = review(Collections.emptyMap());
+        return all.refusal == null ? ApplyReview.plan(baseline, tables, all.trims, selected) : all;
+    }
+
+    public String applyProblem(ApplyReview review) {
+        if (engine.collectingPending()) {
+            return "Wait for the last collected readings to be judged.";
+        }
+        if (review.refusal != null) {
+            return review.refusal;
+        }
+        if (review.learnedCells() == 0 || !review.plan.changesVe()) {
+            return "No supported changes from ride data in the selected banks.";
+        }
+        for (ApplyPlan.Table bank : review.plan.tables) {
+            if (bank.selected && bank.tune.stopMessage() != null) {
+                return bank.tune.stopMessage();
+            }
+        }
+        return null;
+    }
+
     private void requireOpen() {
         if (finished != null) {
             throw new IllegalStateException("Autotune session is finished");

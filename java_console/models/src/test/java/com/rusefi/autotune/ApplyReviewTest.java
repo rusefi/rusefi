@@ -43,4 +43,13 @@ class ApplyReviewTest {
         assertNull(plain.refusal);
         assertFalse(plain.usesTrimPage);
     }
+
+    @Test
+    void emptySelectionDoesNotAllowApply() throws com.rusefi.ini.reader.IniParsingException {
+        AutotuneSession session = new AutotuneSession(ini(), image(true));
+        ApplyReview empty = session.selectedReview(new boolean[]{false, false});
+        assertNotNull(session.applyProblem(empty));
+        assertEquals(0, empty.learnedCells());
+        assertThrows(IllegalArgumentException.class, () -> session.selectedReview(new boolean[1]));
+    }
 }

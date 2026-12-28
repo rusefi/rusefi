@@ -1,0 +1,108 @@
+package com.rusefi.ui.widgets.tune;
+
+import com.rusefi.autotune.ApplyReview;
+import com.rusefi.autotune.AutotuneSession;
+
+import javax.swing.*;
+import java.awt.*;
+import java.util.Arrays;
+import java.util.Locale;
+
+/** Review exactly the proposal shown, even while the sensor timer continues to run. */
+final class VeApplyWindow {
+    private final VeAutotunePane pane;
+    private final AutotuneSession owner;
+    final boolean[] selected;
+    final JPanel content = new JPanel(new BorderLayout(8, 8));
+    final JPanel choices = new JPanel(new GridLayout(0, 1));
+    private final JTextArea details = new JTextArea(16, 56);
+    private final JButton confirm = new JButton("Confirm review");
+    ApplyReview shown;
+
+    VeApplyWindow(VeAutotunePane pane, AutotuneSession owner) {
+        this.pane = pane;
+        this.owner = owner;
+        selected = new boolean[owner.snapshot().tables.size()];
+        Arrays.fill(selected, true);
+        for (AutotuneSession.Table bank : owner.snapshot().tables) {
+            int index = choices.getComponentCount();
+            JCheckBox box = new JCheckBox("Use ride data for " + bank.title, true);
+            choices.add(box);
+            box.addActionListener(e -> {
+                selected[index] = box.isSelected();
+                update();
+            });
+        }
+        details.setEditable(false);
+        details.setLineWrap(true);
+        details.setWrapStyleWord(true);
+        content.add(choices, BorderLayout.NORTH);
+        content.add(new JScrollPane(details));
+        update();
+    }
+
+    private void update() {
+        shown = owner.selectedReview(selected);
+        String problem = pane.applyProblem(owner, shown);
+        confirm.setEnabled(problem == null);
+        details.setText(describe(shown) + (problem == null ? "" : "\n" + problem));
+        details.setCaretPosition(0);
+    }
+
+    void open() {
+        JOptionPane dialog = new JOptionPane(content, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION,
+            null, new Object[]{confirm, "Cancel"}, "Cancel");
+        JDialog window = dialog.createDialog(pane, "Review VE changes");
+        confirm.addActionListener(e -> {
+            pane.refresh();
+            String problem = pane.applyProblem(owner, shown);
+            if (problem == null && !shown.sameProposal(owner.selectedReview(selected))) {
+                problem = "The proposal changed. Review the updated values.";
+            }
+            if (problem != null) {
+                JOptionPane.showMessageDialog(window, problem);
+                window.dispose();
+                return;
+            }
+            window.dispose();
+        });
+        window.setVisible(true);
+        window.dispose();
+    }
+
+    static String describe(ApplyReview plan) {
+        if (plan.refusal != null) {
+            return plan.refusal;
+        }
+        StringBuilder text = new StringBuilder(plan.usesTrimPage
+            ? "Simulation using verified live LTFT values. Assumes trims would be cleared."
+            : "Simulation with LTFT correction disabled.");
+        if (plan.learnedCells() > 0 && plan.learnedCells() < 5) {
+            text.append("\nFew cells change. Check for steps against neighboring cells.");
+        }
+        if (plan.usesTrimPage) {
+            text.append("\nTrim transfer affects both banks even when ride data is deselected.");
+        }
+        for (ApplyReview.Bank bank : plan.banks) {
+            text.append("\n\n").append(bank.title).append("\n")
+                .append(bank.learned).append(" cells changed by samples · ").append(bank.limited)
+                .append(" limited · ").append(bank.highLoad).append(" at high load");
+            if (bank.learned > 0) {
+                text.append(String.format(Locale.ROOT, "\nFuel change %+.2f%% to %+.2f%%", bank.minPercent, bank.maxPercent));
+            }
+            if (plan.usesTrimPage) {
+                text.append("\n").append(bank.trimOnly).append(" trim-only changes · ").append(bank.bounded)
+                    .append(" trims constrained by VE bounds");
+                if (bank.leftOut > 0) {
+                    text.append(String.format(Locale.ROOT, "\n%d high-load trims excluded, up to %.2f%% more fuel",
+                        bank.leftOut, bank.leftOutGain));
+                }
+            }
+        }
+        if (plan.ratioWarnings > 0) {
+            text.append("\n\nBank VE values differ by over 30% in ").append(plan.ratioWarnings).append(" cells.");
+        }
+        return text.append("\n\nNo ECU or tune changes.").toString();
+    }
+
+}

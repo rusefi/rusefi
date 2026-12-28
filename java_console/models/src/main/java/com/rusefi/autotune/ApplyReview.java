@@ -11,6 +11,8 @@ import java.util.Map;
 
 /** Immutable dry run against working pages. A working page cannot establish what is currently in ECU RAM. */
 public final class ApplyReview {
+    final ApplyPlan plan;
+    final double[][][] trims;
     public final String refusal;
     public final List<Bank> banks;
     public final int ratioWarnings;
@@ -42,13 +44,17 @@ public final class ApplyReview {
     }
 
     ApplyReview(String refusal) {
+        plan = null;
+        trims = null;
         this.refusal = refusal;
         banks = Collections.emptyList();
         ratioWarnings = 0;
         usesTrimPage = false;
     }
 
-    private ApplyReview(ApplyPlan plan, boolean usesTrimPage) {
+    private ApplyReview(ApplyPlan plan, double[][][] trims) {
+        this.plan = plan;
+        this.trims = trims;
         refusal = null;
         List<Bank> copy = new ArrayList<>();
         for (ApplyPlan.Table table : plan.tables) {
@@ -56,7 +62,7 @@ public final class ApplyReview {
         }
         banks = Collections.unmodifiableList(copy);
         ratioWarnings = plan.ratioCells;
-        this.usesTrimPage = usesTrimPage;
+        this.usesTrimPage = trims != null;
     }
 
     static ApplyReview create(IniFileModel ini, ConfigurationImage baseline, List<Autotune> tables,
@@ -83,7 +89,25 @@ public final class ApplyReview {
     static ApplyReview plan(ConfigurationImage baseline, List<Autotune> tables, double[][][] trims) {
         boolean[] selected = new boolean[tables.size()];
         Arrays.fill(selected, true);
+        return plan(baseline, tables, trims, selected);
+    }
+
+    static ApplyReview plan(ConfigurationImage baseline, List<Autotune> tables, double[][][] trims, boolean[] selected) {
+        if (selected.length != tables.size()) {
+            throw new IllegalArgumentException("Bank selection does not match the VE tables");
+        }
         ApplyPlan plan = new ApplyPlan(baseline, tables, trims, selected, tables.get(0).limits());
-        return plan.refusal == null ? new ApplyReview(plan, trims != null) : new ApplyReview(plan.refusal);
+        return plan.refusal == null ? new ApplyReview(plan, trims) : new ApplyReview(plan.refusal);
+    }
+
+    public int learnedCells() {
+        return plan == null ? 0 : plan.learnedCells();
+    }
+
+    public boolean sameProposal(ApplyReview other) {
+        return plan != null && other != null && other.plan != null
+            && Arrays.deepEquals(plan.oldBytes(), other.plan.oldBytes())
+            && Arrays.deepEquals(plan.newBytes(), other.plan.newBytes())
+            && Arrays.deepEquals(trims, other.trims);
     }
 }

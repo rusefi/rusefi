@@ -281,6 +281,12 @@ class VeAutotuneTest {
                 assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
                 assertTrue(pane.review.isEnabled());
                 assertTrue(pane.reviewText().contains("No ECU or tune changes."));
+                VeApplyWindow window = new VeApplyWindow(pane, pane.session);
+                int both = window.shown.learnedCells();
+                ((JCheckBox) window.choices.getComponent(0)).doClick(0);
+                assertTrue(window.shown.learnedCells() < both);
+                assertEquals(0, window.shown.banks.get(0).learned);
+                assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
                 VeCellGrid model = (VeCellGrid) grid(pane, 0).getModel();
                 assertNotNull(model.view.results.getToolTipText());
                 for (VeTableCells.View mode : VeTableCells.View.values()) {
