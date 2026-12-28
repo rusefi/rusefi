@@ -516,6 +516,61 @@ TEST(idle_v2, getCrankingTaperFraction) {
 	EXPECT_FLOAT_EQ(2, dut.getCrankingTaperFraction(mockedTemperature));
 }
 
+TEST(idle_v2, crankingTaperHoldOffByDefault) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	for (size_t i = 0; i < efi::size(config->afterCrankingIACtaperHoldDuration); i++) {
+		EXPECT_EQ(0, config->afterCrankingIACtaperHoldDuration[i]);
+	}
+}
+
+TEST(idle_v2, crankingTaperHold) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	StrictMock<MockOpenLoopIdler> dut;
+
+	setLinearCurve(config->afterCrankingIACtaperDurationBins, 0, 100, 1);
+	setArrayValues(config->afterCrankingIACtaperDuration, 200);
+	// 100 cycles cold, 50 cycles hot
+	setLinearCurve(config->afterCrankingIACtaperHoldDuration, 100, 50, 1);
+
+	auto runCycles = [](int count) {
+		for (int i = 0; i < count; i++) {
+			engine->rpmCalculator.onNewEngineCycle();
+		}
+	};
+
+	EXPECT_FLOAT_EQ(0, dut.getCrankingTaperFraction(0));
+
+	// hot hold is over, cold is still holding
+	runCycles(50);
+	EXPECT_FLOAT_EQ(0, dut.getCrankingTaperFraction(100));
+	EXPECT_FLOAT_EQ(0, dut.getCrankingTaperFraction(0));
+
+	// hot is 50 cycles into the taper, cold hold just ended
+	runCycles(50);
+	EXPECT_FLOAT_EQ(0.25f, dut.getCrankingTaperFraction(100));
+	EXPECT_FLOAT_EQ(0, dut.getCrankingTaperFraction(0));
+
+	// the full taper duration comes after the hold
+	runCycles(200);
+	EXPECT_FLOAT_EQ(1, dut.getCrankingTaperFraction(0));
+}
+
+// without a taper the hold must still hold, and then end
+TEST(idle_v2, crankingTaperHoldWithZeroTaper) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	StrictMock<MockOpenLoopIdler> dut;
+
+	setArrayValues(config->afterCrankingIACtaperDuration, 0);
+	setArrayValues(config->afterCrankingIACtaperHoldDuration, 10);
+
+	EXPECT_FLOAT_EQ(0, dut.getCrankingTaperFraction(50));
+	for (int i = 0; i < 11; i++) {
+		engine->rpmCalculator.onNewEngineCycle();
+	}
+	EXPECT_GT(dut.getCrankingTaperFraction(50), 1);
+}
+
 TEST(idle_v2, openLoopCoastingTable) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	IdleController dut;

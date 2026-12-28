@@ -148,12 +148,18 @@ IIdleController::Phase IdleController::determinePhase(float rpm, IIdleController
 
 /**
  * Returns a 0..1 (and beyond) fraction representing how far we have progressed through
- * the post-cranking taper. 0 = just started, 1 = taper complete. Used to blend
+ * the post-cranking taper. 0 = just started or still in the optional hold, 1 = taper complete. Used to blend
  * cranking IAC position into running open-loop position.
  */
 float IdleController::getCrankingTaperFraction(float clt) const {
   	float taperDuration = interpolate2d(clt, config->afterCrankingIACtaperDurationBins, config->afterCrankingIACtaperDuration);
-	return (float)engine->rpmCalculator.getRevolutionCounterSinceStart() / taperDuration;
+	float holdDuration = interpolate2d(clt, config->afterCrankingIACtaperDurationBins, config->afterCrankingIACtaperHoldDuration);
+	float cycles = (float)engine->rpmCalculator.getRevolutionCounterSinceStart();
+	if (cycles < holdDuration) {
+		// taper not started yet: stay at the cranking position
+		return 0;
+	}
+	return (cycles - holdDuration) / taperDuration;
 }
 
 /**
