@@ -6,6 +6,7 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
 import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
+import com.opensr5.ini.field.ScalarIniField;
 import com.opensr5.ini.field.StringIniField;
 import com.opensr5.ini.DialogModel;
 import com.opensr5.ini.ContextHelpModel;
@@ -180,9 +181,10 @@ public class CalibrationFieldFactory {
                 }
             }
         } else {
-            String currentValue = ci == null ? "" : ConfigurationImageGetterSetter.getStringValue(iniField, ci);
+            IniField editorField = displayField(iniField, ini, ci);
+            String currentValue = ci == null ? "" : ConfigurationImageGetterSetter.getStringValue(editorField, ci);
             CalibrationTextField textField = createTextField(
-                iniField, currentValue, workingImage, onChange, fieldEditorWidth);
+                editorField, currentValue, workingImage, onChange, fieldEditorWidth);
             row.add(textField);
             value = textField::getText;
             showStoredValue = textField::showStored;
@@ -207,6 +209,32 @@ public class CalibrationFieldFactory {
             installHelpOpeners(row, label);
         }
         return row;
+    }
+
+    /** Resolve the editor's scale without changing the base field used by tune I/O. */
+    static IniField displayField(IniField field, IniFileModel ini, ConfigurationImage config) {
+        if (!(field instanceof ScalarIniField) || ini == null || config == null) {
+            return field;
+        }
+        ScalarIniField scalar = (ScalarIniField) field;
+        String digits = scalar.getDigits();
+        boolean scaled = scalar.getScaleExpression() != null || scalar.getTranslateExpression() != null;
+        if (!scaled && (digits == null || !digits.trim().startsWith("{"))) {
+            return field;
+        }
+        double scale = TuningBins.resolve(scalar.getScaleExpression(), ini, config, scalar.getMultiplier());
+        if (scale == 0) {
+            return field;
+        }
+        double offset = scalar.getSerializationOffset();
+        if (scaled) {
+            // TS translates before scaling; the image getter/setter adds the offset afterwards.
+            offset = TuningBins.resolve(scalar.getTranslateExpression(), ini, config, offset) * scale;
+        }
+        ScalarIniField editor = new ScalarIniField(field.getName(), field.getOffset(), field.getUnits(),
+            scalar.getType(), scale, Integer.toString(TuningBins.digits(digits, ini, config)), offset);
+        editor.setPageIndex(field.getPageIndex());
+        return editor;
     }
 
     /**
@@ -794,7 +822,7 @@ public class CalibrationFieldFactory {
         textField.getDocument().addDocumentListener(new DocumentListener() {
             private void validate() {
                 boolean valid = workingImage == null || !textField.isTyping()
-                    || fits(iniField, workingImage, textField.getText());
+                    || tryEdit(iniField, workingImage, textField.getText()) != null;
                 textField.putClientProperty("JComponent.outline", valid ? null : "error");
             }
 
@@ -839,13 +867,23 @@ public class CalibrationFieldFactory {
         return textField;
     }
 
-    /** Whether {@code text} can be written into the setting, tried on a copy of the tune. */
-    private static boolean fits(IniField iniField, ConfigurationImage workingImage, String text) {
+    /** Try the conversion on a copy: a valid display number may overflow the stored integer. */
+    private static ConfigurationImage tryEdit(IniField field, ConfigurationImage workingImage, String text) {
         try {
-            ConfigurationImageGetterSetter.setValue2(iniField, workingImage.clone(), iniField.getName(), text);
-            return true;
+            ConfigurationImage candidate = workingImage.clone();
+            ConfigurationImageGetterSetter.setValue2(field, candidate, field.getName(), text);
+            if (field instanceof ScalarIniField) {
+                ScalarIniField scalar = (ScalarIniField) field;
+                double raw = (Double.parseDouble(text) - scalar.getSerializationOffset()) / scalar.getMultiplier();
+                double stored = scalar.getType().readRawValue(candidate.getByteBuffer(field.getOffset(), field.getSize()));
+                if (!Double.isFinite(raw) || !Double.isFinite(stored)
+                    || (scalar.getType().isInteger() && Math.round(raw) != stored)) {
+                    return null;
+                }
+            }
+            return candidate;
         } catch (Exception e) {
-            return false;
+            return null;
         }
     }
 
@@ -855,17 +893,17 @@ public class CalibrationFieldFactory {
         if (workingImage == null || !textField.isTyping()) {
             return;
         }
-        String before = ConfigurationImageGetterSetter.getStringValue(iniField, workingImage);
-        try {
-            ConfigurationImageGetterSetter.setValue2(iniField, workingImage, iniField.getName(), textField.getText());
-        } catch (Exception e) {
+        ConfigurationImage candidate = tryEdit(iniField, workingImage, textField.getText());
+        if (candidate == null) {
             textField.restoreAccepted();
             return;
         }
-        String after = ConfigurationImageGetterSetter.getStringValue(iniField, workingImage);
-        // shown as stored, which can be rounded to the setting's digits
-        textField.showStored(after);
-        if (!after.equals(before) && onChange != null) {
+        // Two different stored values can round to the same display text.
+        UnburnedChanges edit = UnburnedChanges.onPage(workingImage, candidate, iniField.getPageIndex());
+        boolean changed = edit.isChanged(iniField);
+        edit.copyField(iniField);
+        textField.showStored(ConfigurationImageGetterSetter.getStringValue(iniField, workingImage));
+        if (changed && onChange != null) {
             onChange.run();
         }
     }

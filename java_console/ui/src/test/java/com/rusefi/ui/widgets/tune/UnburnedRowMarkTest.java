@@ -33,6 +33,9 @@ public class UnburnedRowMarkTest {
         + "enableB = bits, U32, 4, [1:1], \"Disabled\", \"Enabled\"\n"
         + "injMode = bits, U08, 8, [0:1], \"Sequential\", \"Batch\", \"Simultaneous\", \"Off\"\n"
         + "useMetricOnInterface = bits, U08, 9, [0:0], \"Imperial\", \"Metric\"\n"
+        + "fanSpeed = scalar, S08, 16, \"\", {useMetricOnInterface ? 1 : 0.62137119}, 0, 0, 79, 0\n"
+        + "maxAcClt = scalar, S16, 10, {bitStringValue(unitsLabels, useMetricOnInterface)}, "
+        + "{useMetricOnInterface ? 1 : 1.8}, {useMetricOnInterface ? 0 : 17.77777}, 0, 482, 0\n"
         + "cltLow = scalar, F32, 12, {bitStringValue(unitsLabels, useMetricOnInterface)}, 1, 0, -55, 200, 1\n"
         + "[PcVariables]\nunitsLabels = bits, U08, [0:2], \"F\", \"C\"\n"
         + "[UserDefined]\ndialog = injection, \"Injection\"\n"
@@ -40,6 +43,8 @@ public class UnburnedRowMarkTest {
         + "field = \"Enable A\", enableA\n"
         + "field = \"Enable B\", enableB\n"
         + "field = \"Injection mode\", injMode\n"
+        + "field = \"Max CLT\", maxAcClt\n"
+        + "field = \"Speed\", fanSpeed\n"
         + "field = \"Lowest temperature\", cltLow\n";
 
     private static IniFileModel ini() throws IniParsingException {
@@ -49,7 +54,7 @@ public class UnburnedRowMarkTest {
     }
 
     private static ConfigurationImage burned() {
-        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[16]);
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[17]);
         image.getByteBuffer(0, 4).putFloat(440);
         image.getByteBuffer(9, 1).put((byte) 1); // metric
         image.getByteBuffer(12, 4).putFloat(-17.8f);
@@ -164,6 +169,44 @@ public class UnburnedRowMarkTest {
             String burnedText = UnburnedRowMark.referenceText(row(widget, "injectorFlow"));
             assertTrue(burnedText.startsWith("Burned: 440"), burnedText);
             assertTrue(burnedText.endsWith("cc/min"), burnedText);
+        });
+    }
+
+    @Test
+    void speedChangesAreReportedByStorageAndCannotWrap() throws Exception {
+        ConfigurationImage burned = burned();
+        burned.getContent()[9] = 0;
+        burned.getContent()[16] = 99;
+        onPage(burned, widget -> {
+            JTextField editor = find(row(widget, "fanSpeed"), JTextField.class);
+            AtomicInteger edits = new AtomicInteger();
+            widget.setOnConfigChange(image -> edits.incrementAndGet());
+            assertEquals("62", editor.getText());
+            SettingFieldInput.type(editor, "62.1");
+            assertEquals(100, widget.getWorkingImage().getContent()[16]);
+            assertEquals(1, edits.get(), "The stored speed changed even though both values display as 62 mph");
+            SettingFieldInput.type(editor, "80");
+            assertEquals(100, widget.getWorkingImage().getContent()[16], "129 kph does not fit in a signed byte");
+            assertEquals(1, edits.get());
+        });
+    }
+
+    @Test
+    void temperatureEditorAndRevertUseTheSelectedUnits() throws Exception {
+        ConfigurationImage burned = burned();
+        burned.getContent()[9] = 0;
+        burned.getByteBuffer(10, 2).putShort((short) 20);
+        onPage(burned, widget -> {
+            JComponent row = row(widget, "maxAcClt");
+            JTextField editor = find(row, JTextField.class);
+            assertEquals("68", editor.getText(), "The Imperial row shows Fahrenheit");
+            SettingFieldInput.type(editor, "86");
+            assertEquals(30, widget.getWorkingImage().getByteBuffer(10, 2).getShort());
+            assertEquals("86", editor.getText());
+            assertEquals("Burned: 68 F", UnburnedRowMark.referenceText(row));
+            find(row, JButton.class, "unburnedRevert").doClick();
+            assertEquals("68", editor.getText());
+            assertArrayEquals(burned.getContent(), widget.getWorkingImage().getContent());
         });
     }
 

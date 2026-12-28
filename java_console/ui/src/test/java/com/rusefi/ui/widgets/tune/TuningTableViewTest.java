@@ -41,6 +41,162 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.Mockito.*;
 
 public class TuningTableViewTest {
+    private static IniFileModel unitTables() throws IniParsingException {
+        String text = "[Constants]\nsignature = \"units\"\nnPages = 1\npageSize = 24\n"
+            + "pageReadCommand = \"R\"\nochBlockSize = 8\npage = 1\n"
+            + "useLambda = bits, U08, 0, [0:0], \"AFR\", \"Lambda\"\n"
+            + "metric = bits, U08, 1, [0:0], \"Imperial\", \"Metric\"\n"
+            + "temp = array, S08, 2, [2], \"\", {metric ? 1 : 1.8}, {metric ? 0 : 17.77777}, -40, 300, 0\n"
+            + "load = array, U16, 4, [2], \"\", {metric ? 1 : 0.145038}, 0, 0, {metric ? 650 : 650 * 0.145038}, 2\n"
+            + "lambdaTable = array, U08, 8, [2x2], {useLambda ? \"lambda\" : \"afr\"},"
+            + " {useLambda ? 1/147 : 1/10}, 0, {useLambda ? 0.6 : 0}, {useLambda ? 1.5 : 25}, {useLambda ? 2 : 1}\n"
+            + "adder = array, S16, 12, [2x2], \"\", {useLambda ? 0.01 : 0.147}, 0, -100, 100, 2\n"
+            + "map = array, U16, 12, [2x2], \"\", {metric ? 0.01 : 0.00145038}, 0, 0, {metric ? 650 : 650 * 0.145038}, 2\n"
+            + "[OutputChannels]\npressure = scalar, F32, 0, \"kPa\", 1, 0\n"
+            + "temperature = scalar, F32, 4, \"C\", 1, 0\n"
+            + "shownTemp = {metric ? temperature : temperature * 1.8 + 32}\n[TableEditor]\n";
+        for (String name : new String[]{"lambdaTable", "adder", "map"}) {
+            text += "table = " + name + "Tbl, " + name + "Map, \"" + name + "\", 1\n"
+                + "xBins = temp, shownTemp\nyBins = load, pressure\nzBins = " + name + "\n";
+        }
+        RawIniFile lines = IniFileReaderUtil.read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+        return IniFileReaderUtil.readIniFile(lines, "units.ini", new IniFileMetaInfoImpl(lines));
+    }
+
+    // #10945: AFR and lambda share one byte per target, including when switching units.
+    @Test
+    void targetUnitsFollowTheTuneForDisplayAndEdits() throws Exception, IniParsingException {
+        IniFileModel ini = unitTables();
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(24);
+        byte[] bytes = image.getContent();
+        java.util.Arrays.fill(bytes, 8, 12, (byte) 147);
+        bytes[8] = 115;
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = new TuningTableView("Target AFR", false, new Node());
+            ConfigurationImage burned = image.clone();
+            view.displayTable(ini, "lambdaTableTbl", image);
+            view.setBurnedImage(() -> burned);
+            JTable table = view.getTableForTests();
+            assertArrayEquals(burned.getContent(), bytes);
+            assertEquals("11.5", table.getValueAt(1, 1));
+            assertEquals("14.7", table.getValueAt(1, 2));
+            table.changeSelection(1, 1, false, false);
+            for (String key : new String[]{"typed 1", "typed 4", "typed .", "typed 7", "ENTER"}) {
+                pressKey(table, key);
+            }
+            assertEquals(147, bytes[8] & 255);
+            JComponent cell = (JComponent) table.prepareRenderer(table.getCellRenderer(1, 1), 1, 1);
+            assertTrue(cell.getToolTipText().contains("Burned: 11.5"));
+            table.setValueAt("30", 1, 1);
+            assertEquals(250, bytes[8] & 255);
+            bytes[0] = 1;
+            byte[] before = bytes.clone();
+            view.reloadFromImage();
+            assertArrayEquals(before, bytes);
+            assertEquals("1.00", table.getValueAt(1, 2));
+            table.setValueAt("0.80", 1, 2);
+            assertEquals(118, bytes[9] & 255);
+            assertEquals(250, bytes[8] & 255, "Editing another cell must preserve an untouched target");
+        });
+    }
+
+    @Test
+    void acceptingRoundedDisplayTextPreservesTheOriginalBytes() throws Exception, IniParsingException {
+        IniFileModel ini = unitTables();
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(24);
+        image.getContent()[0] = 1;
+        image.getContent()[8] = (byte) 149;
+        image.getByteBuffer(12, 2).putShort((short) 10000);
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = new TuningTableView("Targets", false, new Node());
+            view.displayTable(ini, "lambdaTableTbl", image);
+            JTable table = view.getTableForTests();
+            assertEquals("1.01", table.getValueAt(1, 1));
+            table.changeSelection(1, 1, false, false);
+            for (String key : new String[]{"typed 1", "typed .", "typed 0", "typed 1", "ENTER"}) {
+                pressKey(table, key);
+            }
+            assertEquals(149, image.getContent()[8] & 255, "Re-entering rounded lambda must keep the same target");
+            view.displayTable(ini, "mapTbl", image);
+            table.setValueAt(table.getValueAt(1, 1), 1, 1);
+            assertEquals(10000, image.getByteBuffer(12, 2).getShort(), "Unchanged psi text must keep the stored precision");
+        });
+    }
+
+    // One stored step is 1/147, finer than the two decimals lambda is shown with.
+    @Test
+    void copyAndPasteKeepsTheStoredLambda() throws Exception, IniParsingException {
+        IniFileModel ini = unitTables();
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(24);
+        byte[] bytes = image.getContent();
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = new TuningTableView("Targets", false, new Node());
+            JTable table = view.getTableForTests();
+            for (int raw = 0; raw < 256; raw++) {
+                bytes[0] = 1;
+                java.util.Arrays.fill(bytes, 8, 12, (byte) 147);
+                bytes[8] = (byte) raw;
+                view.displayTable(ini, "lambdaTableTbl", image);
+                table.changeSelection(1, 1, false, false);
+                String copied = view.selectedCellsText();
+                view.pasteCells(copied);
+                assertEquals(raw, bytes[8] & 255, "Pasting a target over itself must keep it, even outside the limits");
+                if (raw >= 89 && raw <= 220) { // the lambda limits, 0.6 to 1.5
+                    table.changeSelection(1, 2, false, false);
+                    view.pasteCells(copied);
+                    assertEquals(raw, bytes[9] & 255, "Pasting into another cell must store the same target");
+                }
+            }
+            bytes[0] = 0;
+            bytes[8] = 115;
+            view.displayTable(ini, "lambdaTableTbl", image);
+            table.changeSelection(1, 1, false, false);
+            assertEquals("11.5\n", view.selectedCellsText(), "Exact values are copied as displayed");
+        });
+    }
+
+    @Test
+    void targetAdderUsesItsOwnScale() throws Exception, IniParsingException {
+        IniFileModel ini = unitTables();
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(24);
+        image.getByteBuffer(12, 2).putShort((short) 10);
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = new TuningTableView("Adder", false, new Node());
+            view.displayTable(ini, "adderTbl", image);
+            JTable table = view.getTableForTests();
+            assertEquals("1.47", table.getValueAt(1, 1));
+            table.setValueAt("-1.47", 1, 1);
+            assertEquals(-10, image.getByteBuffer(12, 2).getShort());
+        });
+    }
+
+    @Test
+    void pressureAndTemperatureUseDisplayUnitsForCellsAxesAndRebin() throws Exception, IniParsingException {
+        IniFileModel ini = unitTables();
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(24);
+        image.getContent()[3] = 40;
+        image.getByteBuffer(4, 4).putShort((short) 50).putShort((short) 150);
+        image.getByteBuffer(12, 2).putShort((short) 10000);
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = new TuningTableView("MAP", false, new Node());
+            view.displayTable(ini, "mapTbl", image);
+            JTable table = view.getTableForTests();
+            assertEquals("32", table.getColumnName(1));
+            assertEquals("7.25", table.getValueAt(1, 0));
+            assertEquals("14.50", table.getValueAt(1, 1));
+            view.liveFeedForUnitTest().setValues(32, 50); // already Fahrenheit, raw kPa
+            assertEquals(new Point(1, 1), view.liveCell());
+            table.setValueAt("29.0076", 1, 1);
+            assertEquals(20000, image.getByteBuffer(12, 2).getShort());
+            table.setValueAt("14.5038", 1, 0);
+            assertEquals(100, image.getByteBuffer(4, 2).getShort());
+            assertNotNull(view.checkRebin(null, new Double[]{15.0, 100.0}));
+            assertNull(view.applyRebin(new Double[]{50.0, 104.0}, null));
+            assertEquals(10, image.getContent()[2]);
+            assertEquals(40, image.getContent()[3]);
+        });
+    }
+
     @Test
     public void popupTriggerOpensOnlyFromCornerHeader() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());

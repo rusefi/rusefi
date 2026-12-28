@@ -17,6 +17,7 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.config.FieldType;
 import com.rusefi.ini.reader.IniFileReaderUtil;
 import com.rusefi.core.SensorCentral;
+import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.io.LinkManager;
 import com.rusefi.ui.UIContext;
 import com.rusefi.ui.laf.GradientTitleBorder;
@@ -41,6 +42,40 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 public class CalibrationDialogWidgetTest {
+
+    // The target table can have a load override on the same page as its pressure axis.
+    @Test
+    void changingLoadSourceRefreshesTheOpenTable() throws Throwable {
+        String text = "[Constants]\npage = 1\n"
+            + "source = bits, U08, 0, [0:0], \"MAP\", \"TPS\"\n"
+            + "load = array, U08, 1, [2], \"\", {source ? 1 : 0.145038}, 0, 0, 100, 2\n"
+            + "rpm = array, U08, 3, [2], \"rpm\", 100, 0, 0, 8000, 0\n"
+            + "targets = array, U08, 5, [2x2], \"afr\", 0.1, 0, 0, 25, 1\n"
+            + "[TableEditor]\ntable = targetsTbl, targetsMap, \"Targets\", 1\n"
+            + "xBins = rpm\nyBins = load\nzBins = targets\n"
+            + "[UserDefined]\ndialog = targetsDialog, \"Targets\"\n"
+            + "field = \"Override load\", source\npanel = targetsTbl\n";
+        IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))), "load.ini", mock(IniFileMetaInfo.class));
+        SwingUtilities.invokeAndWait(() -> {
+            CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext(), new Node());
+            try {
+                ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[]{0, 50, 100, 8, 12, 115, 115, 115, 115});
+                widget.update("targetsDialog", ini, image);
+                assertEquals("7.25", findTable(widget.getContentPane()).getValueAt(1, 0));
+                JComboBox<?> selector = UiUtils.getAllComponents(widget.getContentPane()).stream()
+                    .filter(JComboBox.class::isInstance).map(JComboBox.class::cast).findFirst().orElseThrow();
+                selector.setSelectedItem("TPS");
+                assertEquals(1, widget.getWorkingImage().getContent()[0]);
+                JTable table = findTable(widget.getContentPane());
+                assertEquals("50", table.getValueAt(1, 0), "TPS uses the stored percent directly");
+                table.setValueAt("10", 1, 0);
+                assertEquals(10, widget.getWorkingImage().getContent()[1]);
+            } finally {
+                widget.destroy();
+            }
+        });
+    }
 
     @Test
     public void viewportRepaintsReuseDecorativeMosaic() throws Exception {
