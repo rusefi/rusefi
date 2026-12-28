@@ -3,8 +3,6 @@ package com.rusefi.autotune;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.ExpressionEvaluator;
 import com.opensr5.ini.IniFileModel;
-import com.opensr5.ini.VeAnalyzeFilter;
-import com.opensr5.ini.VeAnalyzeMap;
 import com.rusefi.logview.CsvLogReader;
 
 import java.io.BufferedWriter;
@@ -13,16 +11,13 @@ import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.function.IntFunction;
 
 /** Replay with the default delay, sample gates and limits. Never modifies the supplied calibration. */
@@ -38,74 +33,45 @@ public final class OfflineAnalysis {
     /** Explicit INI output channel to log label mappings for recordings from other firmware revisions. */
     public static void writeReport(IniFileModel ini, ConfigurationImage image, CsvLogReader log, Path output,
                                    Map<String, String> labels) throws IOException {
-        String unsupported = Autotune.unsupportedFirmware(ini);
-        if (unsupported != null) {
-            throw new IllegalArgumentException(unsupported);
-        }
-        List<Autotune> tables = new ArrayList<>();
-        Set<String> seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for (VeAnalyzeMap map : ini.getVeAnalyzeMaps()) {
-            if (Boolean.TRUE.equals(ExpressionEvaluator.evaluateBooleanExpression(map.getActiveCondition(), ini, image))
-                    && seen.add(map.getTableName())) {
-                Autotune table = new Autotune(ini, image, map);
-                table.setLimits(Limits.DEFAULTS);
-                table.setBandInForce(Limits.DEFAULTS.doneWithinPercent);
-                tables.add(table);
-            }
-        }
-        if (tables.isEmpty()) {
-            throw new IllegalArgumentException("No active VE analysis map");
-        }
-        AutotuneEngine engine = new AutotuneEngine(ini, tables);
-        Set<String> names = new LinkedHashSet<>();
-        engine.channels(names);
-        List<VeAnalyzeFilter> filters = new ArrayList<>();
-        for (VeAnalyzeFilter filter : ini.getVeAnalyzeFilters()) {
-            if (filter.isStandard()) {
-                if ("std_Custom".equalsIgnoreCase(filter.getName())) {
-                    continue;
-                }
-                throw new IllegalArgumentException("Unsupported filter " + filter.getName());
-            }
-            names.add(filter.getOutputChannel());
-            filters.add(filter);
-        }
-
+        AutotuneSession session = new AutotuneSession(ini, image);
+        Set<String> names = session.channels();
+        AutotuneSession.Result result;
         Map<String, IntFunction<Double>> readers = bindChannels(ini, image, log, names, labels);
         Files.createDirectory(output);
         try (BufferedWriter trace = Files.newBufferedWriter(output.resolve("samples.csv"))) {
             trace.write("time,seconds,table,alignedLambda,verdict,reversion\n");
-            engine.setListener(point -> {
+            session.setListener(point -> {
                 try {
-                    for (int i = 0; i < tables.size(); i++) {
-                        RejectReason reason = point.verdict[i];
-                        trace.write(point.time + "," + point.seconds + "," + tables.get(i).ve.field.getName()
-                            + "," + point.lambda[i] + "," + (reason == null ? "PASSED" : reason.name())
-                            + "," + point.reversion[i] + "\n");
-                    }
+                    trace.write(point.time + "," + point.seconds + "," + point.table + "," + point.alignedLambda
+                        + "," + (point.rejection == null ? "PASSED" : point.rejection.name())
+                        + "," + point.reversion + "\n");
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
             });
-            replay(log, engine, names, filters, readers);
+            replay(log, session, readers);
+            result = session.finish();
         } catch (UncheckedIOException e) {
             throw e.getCause();
+        }
+        if (result.ignoredFrames > 0) {
+            System.err.println("Ignored duplicate or out-of-order timestamps " + result.ignoredFrames);
         }
         try (BufferedWriter cells = Files.newBufferedWriter(output.resolve("cells.csv"));
              BufferedWriter rejects = Files.newBufferedWriter(output.resolve("rejections.csv"))) {
             cells.write("table,row,column,x,y,oldVe,newVe,status,hits,seconds,weight,spread,wantedPercent,offeredPercent\n");
             rejects.write("table,reason,seconds\n");
-            for (Autotune table : tables) {
+            for (AutotuneSession.Table table : result.tables) {
                 report(table, cells, rejects);
             }
         }
     }
 
-    private static void replay(CsvLogReader log, AutotuneEngine engine, Set<String> names,
-                               List<VeAnalyzeFilter> filters, Map<String, IntFunction<Double>> readers) {
-        Set<String> missing = new LinkedHashSet<>(names);
+    private static void replay(CsvLogReader log, AutotuneSession session, Map<String, IntFunction<Double>> readers) {
+        Set<String> missing = new LinkedHashSet<>(session.channels());
+        Map<String, Double> values = new HashMap<>();
         for (int i = 0; i < log.sampleCount(); i++) {
-            Map<String, Double> values = new HashMap<>();
+            values.clear();
             for (Map.Entry<String, IntFunction<Double>> reader : readers.entrySet()) {
                 Double value = reader.getValue().apply(i);
                 if (value != null && Double.isFinite(value)) {
@@ -113,19 +79,10 @@ public final class OfflineAnalysis {
                     missing.remove(reader.getKey());
                 }
             }
-            boolean pass = true;
-            for (VeAnalyzeFilter filter : filters) {
-                double value = AutotuneFrame.value(values, filter.getOutputChannel());
-                pass &= Autotune.passes(filter, value, filter.getDefaultValue());
-            }
-            engine.add(new AutotuneFrame(log.value(i, 0), values, true, pass));
+            session.add(log.value(i, 0), values, true);
         }
-        engine.finish();
         if (!missing.isEmpty()) {
             System.err.println("Channels without readings " + missing);
-        }
-        if (engine.ignoredFrames > 0) {
-            System.err.println("Ignored duplicate or out-of-order timestamps " + engine.ignoredFrames);
         }
     }
 
@@ -174,30 +131,24 @@ public final class OfflineAnalysis {
         return readers;
     }
 
-    private static void report(Autotune table, Writer cells, Writer rejects) throws IOException {
-        String name = table.ve.field.getName();
-        if (table.stopMessage() != null) {
-            System.err.println(name + " " + table.stopMessage());
+    private static void report(AutotuneSession.Table table, Writer cells, Writer rejects) throws IOException {
+        if (table.stopMessage != null) {
+            System.err.println(table.name + " " + table.stopMessage);
         }
-        for (RejectReason reason : RejectReason.values()) {
-            double seconds = table.rejectSeconds[reason.ordinal()];
-            if (seconds > 0) {
-                rejects.write(name + "," + reason.name() + "," + seconds + "\n");
-            }
+        for (Map.Entry<RejectReason, Double> entry : table.rejectedSeconds.entrySet()) {
+            rejects.write(table.name + "," + entry.getKey().name() + "," + entry.getValue() + "\n");
         }
         int changed = 0;
-        for (int row = 0; row < table.ve.y.length; row++) {
-            for (int col = 0; col < table.ve.x.length; col++) {
-                CellProposal cell = table.proposal(row, col);
-                if (cell.oldVe != cell.newVe) {
-                    changed++;
-                }
-                cells.write(name + "," + row + "," + col + "," + table.ve.x[col] + "," + table.ve.y[row]
-                    + "," + cell.oldVe + "," + cell.newVe + "," + cell.status.name() + "," + table.hits(row, col)
-                    + "," + cell.seconds + "," + cell.weight + "," + cell.spread + "," + cell.wantedPercent
-                    + "," + cell.offeredPercent + "\n");
+        for (AutotuneSession.Cell cell : table.cells) {
+            CellProposal proposal = cell.proposal;
+            if (proposal.oldVe != proposal.newVe) {
+                changed++;
             }
+            cells.write(table.name + "," + cell.row + "," + cell.column + "," + cell.x + "," + cell.y
+                + "," + proposal.oldVe + "," + proposal.newVe + "," + proposal.status.name() + "," + cell.hits
+                + "," + proposal.seconds + "," + proposal.weight + "," + proposal.spread + "," + proposal.wantedPercent
+                + "," + proposal.offeredPercent + "\n");
         }
-        System.out.println(name + " proposed changes in " + changed + " cells");
+        System.out.println(table.name + " proposed changes in " + changed + " cells");
     }
 }

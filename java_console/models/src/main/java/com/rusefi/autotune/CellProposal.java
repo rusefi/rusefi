@@ -1,12 +1,8 @@
 package com.rusefi.autotune;
 
-/**
- * What VE Autotune offers for one cell, and why. Changes are relative to the fuel the cell gets now: its VE times
- * the ECU's learned trim ({@link #effectiveVe}). The trim is moved into the VE whatever the data says, because
- * Apply clears it.
- */
-final class CellProposal {
-    enum Status {
+/** Immutable correction relative to the fuel supplied by a cell, including any accounted trim. */
+public final class CellProposal {
+    public enum Status {
         /** No point reached this cell. */
         NO_DATA,
         /** Too little clean data to change it. */
@@ -43,21 +39,21 @@ final class CellProposal {
         MISMATCH
     }
 
-    final Status status;
+    public final Status status;
     /** Measured correction factor, NaN without clean data. */
-    final double factor;
+    public final double factor;
     /** Weighted standard deviation of the clean factors. */
-    final double spread;
+    public final double spread;
     /** Clean weight in 25 Hz samples. */
-    final double weight;
+    public final double weight;
     /** Running time learned. */
-    final double seconds;
-    final double reversionShare;
+    public final double seconds;
+    public final double reversionShare;
     /** Change the data asks for after blending by weight, before limits; NaN without clean data. */
-    final double wantedPercent;
+    public final double wantedPercent;
     /** Change of {@link #newVe} over {@link #effectiveVe}: how much the cell's fuel changes. */
-    final double offeredPercent;
-    final double oldVe;
+    public final double offeredPercent;
+    public final double oldVe;
     /** The ECU's learned trim of the cell as a fraction (0.05 = 5 % more fuel), 0 when none is counted. */
     final double trim;
     /** The VE that gives the fuel the cell gets now: {@link #oldVe} x (1 + {@link #trim}). */
@@ -66,7 +62,7 @@ final class CellProposal {
     final double trimOnlyVe;
     /** Moving the trim alone would pass the INI minimum or maximum, so the cell's fuel changes. */
     final boolean trimBounded;
-    final double newVe;
+    public final double newVe;
     /** How the ECU's trim holds this leaner write back; {@link TrimHold#NONE} for all other proposals. */
     final TrimHold trimHold;
     /** The ECU's trim of the cell that holds it back, as a fraction; NaN when not held by a trim. */

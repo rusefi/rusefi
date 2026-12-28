@@ -5,7 +5,7 @@ package com.rusefi.autotune;
  * counts under the first reason that applies, in this order: table stops, engine-wide checks
  * ({@link AutotuneEngine}), then the checks of one cylinder.
  */
-enum RejectReason {
+public enum RejectReason {
     BANK_MISMATCH("Cylinder is on another fuel bank"),
     CHANNELS_UNMATCHED("Wideband and trims do not match"),
     UNITS_MISMATCH("Load reading and table use different units"),
@@ -43,7 +43,7 @@ enum RejectReason {
     /** [tag:ve_lug_filter] Low RPM with the load in the lugging filter's zone ({@link Limits#lugging}). */
     LUGGING("Engine lugging");
 
-    final String text;
+    public final String text;
 
     RejectReason(String text) {
         this.text = text;
