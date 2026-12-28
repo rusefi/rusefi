@@ -36,6 +36,11 @@ public final class AutotuneSession {
     private LiveTuning live;
     private Result finished;
     private Map<String, Double> latest = Collections.emptyMap();
+    private Enrichment displayEnrichment = Enrichment.NONE;
+
+    public Enrichment displayEnrichment() {
+        return displayEnrichment;
+    }
 
     public AutotuneSession(IniFileModel ini, ConfigurationImage image) {
         this.ini = ini;
@@ -133,6 +138,7 @@ public final class AutotuneSession {
             table.setBandInForce(limits.doneWithinPercent);
         }
         engine.waitForWarm = waitForWarm;
+        displayEnrichment = displayEnrichment.withWaitSetting(waitForWarm);
     }
 
     public String describeLimits(Limits limits) {
@@ -349,6 +355,7 @@ public final class AutotuneSession {
         engine.add(sample);
         if (engine.ignoredFrames == ignored) {
             latest = frame;
+            displayEnrichment = displayEnrichment.next(tables.get(0).enrichment(frame).withWaitSetting(engine.waitForWarm));
             if (live != null) {
                 live.sample(sample);
             }

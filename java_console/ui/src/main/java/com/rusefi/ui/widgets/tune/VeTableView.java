@@ -2,6 +2,7 @@ package com.rusefi.ui.widgets.tune;
 
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.autotune.CellProposal;
+import com.rusefi.autotune.Enrichment;
 
 import javax.swing.*;
 import java.awt.*;
@@ -19,6 +20,7 @@ final class VeTableView {
     private final VeCellAim.Axis rpm;
     private final VeCellAim.Axis load;
     boolean monitor;
+    Enrichment enrichment = Enrichment.NONE;
     private boolean unavailable;
     VeTableCells.View mode = VeTableCells.View.VE;
 
@@ -68,7 +70,7 @@ final class VeTableView {
             : !aligned ? new VeStatus.Line(VeStatus.Level.WAITING, "Waiting for readings")
             : table.rejection != null ? new VeStatus.Line(VeStatus.Level.WAITING, table.rejection.text)
             : new VeStatus.Line(VeStatus.Level.WORKING, "Readings aligned");
-        reading = aligned ? reading(shown, table.target) : VeStatusStrip.Reading.NONE;
+        reading = aligned ? reading(shown, table.target, enrichment) : VeStatusStrip.Reading.NONE;
         if (!fresh || table.liveRow < 0 || table.liveColumn < 0) {
             target = VeCellTarget.Target.empty(cylinderName(table.title));
             return;
@@ -91,14 +93,21 @@ final class VeTableView {
         return title;
     }
 
-    private static VeStatusStrip.Reading reading(double shown, double target) {
+    static VeStatusStrip.Reading reading(double shown, double target, Enrichment enrichment) {
         if (!Double.isFinite(shown) || shown <= 0) {
             return VeStatusStrip.Reading.NONE;
         }
         boolean afr = shown > 3;
         String format = afr ? "%.1f" : "%.2f";
-        return new VeStatusStrip.Reading(afr ? "AFR" : "λ", String.format(Locale.ROOT, format, shown),
-            Double.isFinite(target) && target > 0 ? String.format(Locale.ROOT, format, target) : "");
+        String unit = afr ? "AFR" : "λ";
+        String measured = String.format(Locale.ROOT, format, shown);
+        String original = Double.isFinite(target) && target > 0 ? String.format(Locale.ROOT, format, target) : "";
+        if (original.isEmpty() || !enrichment.shown()) {
+            return new VeStatusStrip.Reading(unit, measured, original);
+        }
+        double effective = enrichment.effective(Double.parseDouble(original));
+        return new VeStatusStrip.Reading(unit, measured, String.format(Locale.ROOT, format, effective),
+            enrichment.origin(original), enrichment.originShort(original));
     }
 
     static VeCellNeed.Look classify(AutotuneSession.Cell cell) {

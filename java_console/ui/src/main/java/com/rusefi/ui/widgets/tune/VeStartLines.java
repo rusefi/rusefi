@@ -39,6 +39,10 @@ final class VeStartLines {
     static List<String> facts(AutotuneSession session, LiveTrims trims, String blocker) {
         List<String> lines = new ArrayList<>();
         lines.addAll(target(session));
+        String enrichment = session.displayEnrichment().startSentence();
+        if (!enrichment.isEmpty()) {
+            lines.add(enrichment);
+        }
         lines.add(trims == null ? "LTFT correction off" : trims.status());
         lines.add(blocker == null ? "Lean rescue is optional and starts off." : blocker);
         if (session.keepsDetector()) {

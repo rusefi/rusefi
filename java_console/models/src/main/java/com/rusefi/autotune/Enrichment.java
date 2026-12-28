@@ -25,7 +25,7 @@ import java.util.Map;
  * aims at ({@link #waiting()}). That state is the newest frame's, never latched, so the words say nothing is learned
  * exactly while the frames are not learned.
  */
-final class Enrichment {
+public final class Enrichment {
     /**
      * Corrections within this of 1.00 change nothing on screen: the card shows the tune's target as before.
      * [tag:ve_wait_for_warm] The same share is the limit above which a CLT coefficient counts as warm-up enrichment
@@ -38,7 +38,7 @@ final class Enrichment {
     static final double STEADY = 0.0025;
     /** A single coefficient is named when it is this far from 1.00 (it shows as at least 0.1 %). */
     static final double PART = 0.0005;
-    static final Enrichment NONE = new Enrichment(1, 1, false, false, false);
+    public static final Enrichment NONE = new Enrichment(1, 1, false, false, false);
     /** The setting's name as the texts quote it. */
     private static final String SETTING = "\"" + "Wait for warm-up enrichment to end" + "\"";
 
@@ -142,12 +142,12 @@ final class Enrichment {
      * The screen says what the tool aims at: more than {@link #NEUTRAL} away from 1.00, or after {@link #next} still at
      * least {@link #HIDE_BELOW}.
      */
-    boolean shown() {
+    public boolean shown() {
         return shown;
     }
 
     /** The effective target: the tune's target / (IAT x CLT), in the same unit (AFR or lambda). */
-    double effective(double tuneTarget) {
+    public double effective(double tuneTarget) {
         return tuneTarget / total();
     }
 
@@ -199,12 +199,12 @@ final class Enrichment {
      * {@link #shown} is false.
      * @param tableTarget the target table's value as the card shows numbers
      */
-    String origin(String tableTarget) {
+    public String origin(String tableTarget) {
         return shown() ? originShort(tableTarget) + " for " + reasons(true) : "";
     }
 
     /** The same without the reason, "table 14.0, +4 % fuel", where the card has less room; empty when not shown. */
-    String originShort(String tableTarget) {
+    public String originShort(String tableTarget) {
         return shown() ? "table " + tableTarget + ", " + percent(total()) + " fuel" : "";
     }
 
@@ -261,13 +261,13 @@ final class Enrichment {
      * and the setting that lets a tune whose enrichment never ends learn; an IAT part that is shown on its own keeps
      * its words, for the time after warm-up.
      */
-    String startSentence() {
+    public String startSentence() {
         if (waiting) {
             String text = "The tune adds " + number((clt - 1) * 100) + " % fuel now for coolant temperature. Live "
                 + "tuning learns no readings until that extra fuel ends: a cold engine needs it, and its readings do not "
                 + "describe a warm engine. Until then the VE gets no fuel for a lean cell either. If the tune keeps "
                 + "adding this fuel when the engine is fully warm, clear " + SETTING + " under "
-                + "Settings" + ".";
+                + "VE limits.";
             Enrichment air = new Enrichment(iat, 1, known);
             return air.shown() ? text + " " + air.startSentence() : text;
         }
@@ -297,7 +297,7 @@ final class Enrichment {
      * The Details window's line: both coefficients and the effective target's divisor; [tag:ve_wait_for_warm] while
      * {@link #waiting}, that nothing is learned, the limit and the setting.
      */
-    String details() {
+    public String details() {
         if (!known) {
             return "The INI has no IAT or CLT fuel correction channel: live tuning aims at the target table.";
         }

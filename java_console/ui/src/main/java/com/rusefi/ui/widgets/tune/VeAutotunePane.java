@@ -576,6 +576,7 @@ public final class VeAutotunePane extends JPanel {
             return text.append(startText()).toString();
         }
         if (live != null) {
+            text.append(session.displayEnrichment().details()).append("\n");
             text.append(live.diagnostics(trims));
         } else {
             text.append(startText());
@@ -584,6 +585,9 @@ public final class VeAutotunePane extends JPanel {
             AutotuneSession.Table table = grid.tune;
             text.append("\n\n").append(table.title).append(" · ").append(grid.view.line.text)
                 .append("\n").append(grid.view.results.getText());
+            if (fresh && !grid.view.reading.origin.isEmpty()) {
+                text.append("\n").append(grid.view.reading.text()).append(" · ").append(grid.view.reading.origin);
+            }
             for (Map.Entry<com.rusefi.autotune.RejectReason, Double> item : table.rejectedSeconds.entrySet()) {
                 text.append(String.format(Locale.ROOT, "\n%.2f s · %s", item.getValue(), item.getKey().text));
             }
@@ -1454,6 +1458,7 @@ public final class VeAutotunePane extends JPanel {
         for (int i = 0; i < previews.size(); i++) {
             AutotuneSession.Table table = result.tables.get(i);
             previews.get(i).view.monitor = live != null && !live.selected(i);
+            previews.get(i).view.enrichment = session.displayEnrichment();
             previews.get(i).update(table, fresh);
             if (live != null) {
                 previews.get(i).showChanges(table);
