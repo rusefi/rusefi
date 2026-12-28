@@ -8,7 +8,7 @@
 #include "pch.h"
 
 #include "trigger_decoder.h"
-#include "ford_aspire.h"
+#include "engine_math.h"
 #include "dodge_neon.h"
 #include "ford_1995_inline_6.h"
 #include "event_queue.h"
@@ -22,9 +22,7 @@
 
 using ::testing::_;
 
-static int getTriggerZeroEventIndex(engine_type_e engineType) {
-	EngineTestHelper eth(engineType);
-
+static int getTriggerZeroEventIndex(EngineTestHelper& eth) {
 	initDataStructures();
 
 	const auto& triggerConfiguration = engine->triggerCentral.primaryTriggerConfiguration;
@@ -68,7 +66,11 @@ TEST(trigger, testSomethingWeird) {
 }
 
 TEST(trigger, test1995FordInline6TriggerDecoder) {
-	ASSERT_EQ( 0,  getTriggerZeroEventIndex(engine_type_e::FORD_INLINE_6_1995)) << "triggerIndex ";
+	// Finding sync advances decoder timestamps past the start of the replay below.
+	{
+		EngineTestHelper syncEngine(engine_type_e::FORD_INLINE_6_1995);
+		ASSERT_EQ(0, getTriggerZeroEventIndex(syncEngine));
+	}
 
 	EngineTestHelper eth(engine_type_e::FORD_INLINE_6_1995);
 	setTable(config->ignitionIatCorrTable, 0);
@@ -120,10 +122,12 @@ TEST(misc, testGetCoilDutyCycleIssue977) {
 TEST(misc, testFordAspire) {
 	printf("*************************************************** testFordAspire\r\n");
 
-	ASSERT_EQ( 4,  getTriggerZeroEventIndex(engine_type_e::FORD_ASPIRE_1996)) << "getTriggerZeroEventIndex";
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	eth.setTriggerType(trigger_type_e::TT_FORD_ASPIRE);
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	setSingleCoilDwell();
 
-	EngineTestHelper eth(engine_type_e::FORD_ASPIRE_1996);
-
+	ASSERT_EQ(4, getTriggerZeroEventIndex(eth));
 	ASSERT_EQ( 4,  getTriggerCentral()->triggerShape.getTriggerWaveformSynchPointIndex()) << "getTriggerWaveformSynchPointIndex";
 
 	engineConfiguration->crankingTimingAngle = 31;
@@ -369,7 +373,7 @@ TEST(trigger, testTriggerDecoder) {
 	printf("====================================================================================== testTriggerDecoder part 2\r\n");
 	testTriggerDecoder2("Dodge Neon 1995", engine_type_e::DODGE_NEON_1995, 0, 0.4931f, 0.2070f);
 
-	testTriggerDecoder2("ford aspire", engine_type_e::FORD_ASPIRE_1996, 4, 0.0000, 0.5);
+	testTriggerDecoderByTriggerType("ford aspire", trigger_type_e::TT_FORD_ASPIRE, 4, 0.0000, 0.5);
 
 	testTriggerDecoder2("dodge ram", engine_type_e::DODGE_RAM, 16, 0.5000f, 0.06f);
 

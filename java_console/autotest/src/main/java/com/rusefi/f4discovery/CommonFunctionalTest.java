@@ -31,7 +31,7 @@ import static org.junit.Assert.assertTrue;
 public class CommonFunctionalTest extends RusefiTestBase {
     @Test
     public void testChangingIgnitionMode() {
-        ecu.setEngineType(engine_type_e.FORD_ASPIRE_1996);
+        ecu.setEngineType(engine_type_e.MINIMAL_PINS);
         ecu.changeRpm(2000);
 
         // First is wasted spark
@@ -111,7 +111,10 @@ public class CommonFunctionalTest extends RusefiTestBase {
 
     @Test
     public void testRevLimiter() {
-        ecu.setEngineType(engine_type_e.FORD_ASPIRE_1996);
+        ecu.setEngineType(engine_type_e.MINIMAL_PINS);
+        // MINIMAL_PINS keeps the default engineSnifferRpmThreshold of 2500 while this test revs to 3000,
+        // and above the threshold the sniffer stops producing charts, so nextChart() would time out
+        ecu.sendCommand("set " + Integration.CMD_ENGINESNIFFERRPMTHRESHOLD + " 13000");
         ecu.changeRpm(2000);
 
         // Alpha-N mode so that we actually inject some fuel (without mocking tons of sensors)
@@ -319,7 +322,14 @@ public class CommonFunctionalTest extends RusefiTestBase {
 
     @Test
     public void testFordAspire() {
-        ecu.setEngineType(engine_type_e.FORD_ASPIRE_1996);
+        ecu.setEngineType(engine_type_e.MINIMAL_PINS);
+        ecu.sendTriggerConfigurationCommand(IoUtil.setTriggerType(com.rusefi.enums.trigger_type_e.TT_FORD_ASPIRE));
+        ecu.sendCommand("set global_trigger_offset_angle 175");
+        ecu.sendCommand("set cranking_timing_angle -37");
+        ecu.sendCommand("set ignition_mode 0"); // IM_ONE_COIL
+        // The single-coil dwell curve is flat throughout this test (200 to 2600 RPM).
+        ecu.sendCommand("set dwell 4");
+        ecu.sendCommand("set " + Integration.CMD_ENGINESNIFFERRPMTHRESHOLD + " 13000");
         ecu.sendCommand("disable cylinder_cleanup");
         ecu.sendCommand(CMD_SET_SENSOR_MOCK + " " + SensorType.Map.name() + " 69.12");
         ecu.sendCommand(CMD_SET_SENSOR_MOCK + " " + SensorType.BatteryVoltage.name() + " 12");

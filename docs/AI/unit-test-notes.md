@@ -106,6 +106,8 @@ rows at 500 Hz dominates the Kawasaki 8-1, Nissan Maxima and Suzuki K6A cranking
 replays under instrumentation. The recordings still run in full. Leave the variable
 unset when reproducing a failure locally to get the usual MSL/CSV files.
 
+`findTriggerZeroEventIndex()` feeds synthetic edges into the decoder. If a subsequent replay starts earlier, use a fresh `EngineTestHelper` for the replay to avoid `toothed_previous_time after nowNt`. See `trigger.test1995FordInline6TriggerDecoder`.
+
 `EngineTestHelper::applyTriggerWaveform()` also increments the global configuration version and notifies hardware controllers. Static ETB controllers can retain PID pointers into an earlier test's destroyed configuration when the next test skips throttle initialization (for example, without TPS sensors). A later configuration notification then reads the stale pointer in `Pid::isSame()`, detectable under Valgrind. For tests that only need trigger/cylinder geometry refreshed, use `engine->updateTriggerConfiguration()` directly; tests of global configuration changes still require ETB lifetime isolation. See the MAP sampling tests and the 2026-09-29 report.
 
 Starter tests must explicitly clear `enginePins.starterControl` in setup and cleanup. `EngineTestHelper` resets injector/coil outputs and pin registrations, but an unassigned starter retains its logical output across tests; the next `doStartCranking()` then sees an already-engaged starter and skips new-engagement behavior.

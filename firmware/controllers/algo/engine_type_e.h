@@ -13,11 +13,7 @@ enum class engine_type_e : uint16_t {
 	 * http://rusefi.com/forum/viewtopic.php?t=360
 	 */
 	DODGE_NEON_1995 = 2,
-	/**
-	 * 1996 1.3 Ford Aspire
-	 * http://rusefi.com/forum/viewtopic.php?t=375
-	 */
-	FORD_ASPIRE_1996 = 3,
+	UNUSED3 = 3, // Reserved for the retired Ford Aspire preset
 	/**
 	 * See also PROTEUS_LUA_DEMO
 	 */
