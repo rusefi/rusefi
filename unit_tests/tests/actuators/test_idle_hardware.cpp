@@ -389,8 +389,7 @@ TEST(Actuators, StepperTargetPositionAbove255Steps) {
 	getIacMotorForUnitTest().setTargetPosition(410);
 	engine->module<IdleController>()->getIdlePosition(0);
 
-	// FIXME: the output channel is 8 bits wide while idleStepperTotalSteps allows up to 3000 steps
-	EXPECT_EQ(410 - 256, engine->outputChannels.idleStepperTargetPosition);
+	EXPECT_EQ(410, engine->outputChannels.idleStepperTargetPosition);
 
 	resetIdleHardwareForUnitTest();
 }
