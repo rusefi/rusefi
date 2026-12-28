@@ -213,7 +213,7 @@ final class VeTableView {
         CellProposal p = cell.proposal;
         switch (mode) {
             case CHANGE: return String.format(Locale.ROOT, "%+.1f%%", p.offeredPercent);
-            case ERROR: return Double.isFinite(cell.errorPercent) ? String.format(Locale.ROOT, "%+.1f%%", cell.errorPercent) : "";
+            case ERROR: return VeCellExplanation.errorText(cell);
             case DATA:
                 if (cell.steadySeconds < .05 && !cell.dataCleared) {
                     return "";

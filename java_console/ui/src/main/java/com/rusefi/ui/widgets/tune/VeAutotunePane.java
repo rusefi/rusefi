@@ -606,6 +606,7 @@ public final class VeAutotunePane extends JPanel {
             if (fresh && table.liveRow >= 0 && table.liveColumn >= 0) {
                 AutotuneSession.Cell cell = grid.view.displayed(table.cell(table.liveRow, table.liveColumn));
                 text.append("\n").append(grid.view.monitor ? "Monitor only" : VeCellExplanation.reason(cell, grid.view.live))
+                    .append("\n").append(VeCellExplanation.measurement(cell))
                     .append("\n").append(VeCellExplanation.evidence(cell));
             }
         }

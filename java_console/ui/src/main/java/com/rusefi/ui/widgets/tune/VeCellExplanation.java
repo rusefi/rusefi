@@ -16,8 +16,24 @@ final class VeCellExplanation {
         if (cell.measuringAgain) {
             return time + " · measuring again";
         }
+        if (cell.errorAtEdge) {
+            return time + " · " + edgeText(cell);
+        }
         return Double.isFinite(cell.errorPercent)
             ? time + String.format(Locale.ROOT, " · measured error %+.1f%%", cell.errorPercent) : time;
+    }
+
+    static String edgeText(Cell cell) {
+        return String.format(Locale.ROOT, "more than %.1f%% %s", Math.abs(cell.errorPercent),
+            cell.errorPercent < 0 ? "rich" : "lean");
+    }
+
+    static String errorText(Cell cell) {
+        if (!Double.isFinite(cell.errorPercent)) {
+            return "";
+        }
+        String bound = cell.errorAtEdge ? (cell.errorPercent < 0 ? "<" : ">") : "";
+        return bound + String.format(Locale.ROOT, "%+.1f%%", cell.errorPercent);
     }
 
     static boolean blocked(Cell cell) {
@@ -125,6 +141,9 @@ final class VeCellExplanation {
         if (blocked(cell) || cell.checking || p.trimHold != CellProposal.TrimHold.NONE
                 || cell.locked || cell.lugOnly || p.status == CellProposal.Status.REVERSION_HELD) {
             return reason(cell);
+        }
+        if (cell.errorAtEdge) {
+            return edgeText(cell) + " · check wideband";
         }
         if (progresses(cell)) {
             return "Hold weight " + percent(cell.dueShare) + "%";

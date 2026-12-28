@@ -10,6 +10,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VeCellExplanationTest {
     @Test
+    void clippedErrorsShowBoundsInsteadOfExactMeasurements() throws IniParsingException {
+        AutotuneSession session = new AutotuneSession(ini(), image(true));
+        for (int i = 0; i < 250; i++) {
+            session.add(i * .04, frame(true, 2000, 50, .60, 1.60), true);
+        }
+        AutotuneSession.Result result = session.snapshot();
+        VeTableView view = new VeTableView(result.tables.get(0), () -> {});
+        view.mode = VeTableCells.View.ERROR;
+        AutotuneSession.Cell rich = result.tables.get(0).cell(1, 1);
+        AutotuneSession.Cell lean = result.tables.get(1).cell(1, 1);
+        assertTrue(rich.errorAtEdge && lean.errorAtEdge);
+        assertEquals("<-30.0%", view.text(rich));
+        assertEquals(">+45.0%", view.text(lean));
+        assertTrue(VeCellExplanation.measurement(rich).contains("more than 30.0% rich"));
+        assertTrue(VeCellExplanation.measurement(lean).contains("more than 45.0% lean"));
+    }
+
+    @Test
     void limitAdviceUsesMeasuredDirectionAndFlagsClippedReadings() {
         assertEquals("Session limit, still 12 % lean - Stop, then Start", VeCellExplanation.limitLine(12.1, false, true));
         assertEquals("Session limit, still 3.2 % rich - Stop, then Start", VeCellExplanation.limitLine(-3.2, false, true));
