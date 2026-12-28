@@ -303,9 +303,8 @@ TEST(ignition, trailingSpark) {
 	EXPECT_EQ(enginePins.trailingCoils[0].getLogicValue(), false);
 }
 
-// #10895: the trailing coil has no overdwell watchdog.
-// Coverage of the current behavior: sync is lost while the leading coil charges
-// and the trailing coil stays charged with nothing scheduled to discharge it.
+// #10895: sync is lost while the leading coil charges, so the trailing fire runs
+// before the trailing charge. The trailing overdwell watchdog discharges the coil.
 TEST(ignition, trailingSparkSyncLossDuringDwell) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->isFasterEngineSpinUpEnabled = false;
@@ -352,11 +351,11 @@ TEST(ignition, trailingSparkSyncLossDuringDwell) {
 	EXPECT_TRUE(enginePins.trailingCoils[0].getLogicValue());
 	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
 
-	// 9 ms later (1.5 * 6 ms dwell) the trailing coil is still charged: no watchdog discharged it.
+	// 9 ms later (1.5 * 6 ms dwell) the watchdog has discharged the trailing coil.
 	eth.moveTimeForwardMs(9);
 	eth.executeActions();
-	EXPECT_TRUE(enginePins.trailingCoils[0].getLogicValue());
-	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+	EXPECT_FALSE(enginePins.trailingCoils[0].getLogicValue());
+	EXPECT_EQ(1, engine->engineState.overDwellCanceledCounter);
 	EXPECT_EQ(0, engine->scheduler.size());
 }
 
