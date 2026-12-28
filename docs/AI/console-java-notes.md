@@ -706,8 +706,17 @@ fresh JVM so earlier tests cannot hide lazy-loading failures.
 
 Keep reusable analysis in `com.rusefi.autotune` in `:models`. Its tests run with
 `bash gradlew :models:test --tests 'com.rusefi.autotune.*'` without the Swing console
-or a connected ECU. The analysis classes are package-private so callers can eventually
-use a single engine API. The existing Swing tab still runs its own analysis.
+or a connected ECU. The Swing tab feeds every queued poll into a read-only
+`AutotuneSession` using the INI filter defaults. The visible preview and Apply still
+use the legacy calculation with the editable filters and the newest poll per refresh.
+
+Each subscription owns its queue. Stamp collection state and acquisition time at the
+poll boundary so Start/Pause cannot reclassify buffered readings. The EDT drains the
+batch outside the queue lock. Preserve remote acquisition intervals across network
+bursts. Queue overflow and resubscription start a fresh timing segment to avoid
+interpolating across lost readings. Hiding the tab preserves evidence while pausing
+collection. Reset, changed link, disconnect, RAM mismatch or a different working tune
+discards the delayed session. A fresh session starts paused.
 
 The active INI maps can share a target table while using distinct measured mixture and EGO
 channels. The VE and target load axes can also follow different output channels. Evaluate

@@ -5,7 +5,9 @@ import com.opensr5.ini.ExpressionEvaluator;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.opensr5.ini.VeAnalyzeMap;
+import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.core.SensorSubscription;
 import com.rusefi.ui.UIContext;
@@ -20,7 +22,6 @@ import java.awt.*;
 import java.awt.event.HierarchyEvent;
 import java.util.*;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Displays live filter results and a correction preview for each active VE table.
@@ -45,7 +46,10 @@ public final class VeAutotunePane extends JPanel {
     private final Set<String> channels = new LinkedHashSet<>();
     private final javax.swing.Timer timer = new javax.swing.Timer(100, e -> refresh());
     private SensorCentral.ResponseListenerToken listener;
-    private AtomicReference<Map<String, Double>> pending;
+    // The delayed engine collects in parallel. Only the original preview supplies Apply.
+    AutotuneSession session;
+    VeSampleQueue pending;
+    private VeSampleQueue.FrameClock clock;
     private long lastFrame;
     private ConfigurationImage baseline;
     private BinaryProtocol protocol;
@@ -75,14 +79,14 @@ public final class VeAutotunePane extends JPanel {
         page.add(footer, BorderLayout.SOUTH);
         add(page);
         collect.addItemListener(e -> {
+            if (pending != null) {
+                pending.setCollecting(collect.isSelected());
+            }
             collect.setText(collect.isSelected() ? "Pause" : "Start");
             collect.setIcon(collect.isSelected() ? CommandIcon.PAUSE : CommandIcon.PLAY);
             updateApply();
         });
-        reset.addActionListener(e -> {
-            baseline = null;
-            refresh();
-        });
+        reset.addActionListener(e -> resetSession());
         apply.addActionListener(e -> applyChanges());
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
@@ -91,7 +95,7 @@ public final class VeAutotunePane extends JPanel {
                     timer.start();
                 } else {
                     timer.stop();
-                    unsubscribe();
+                    pauseFeed();
                 }
             }
         });
@@ -131,12 +135,27 @@ public final class VeAutotunePane extends JPanel {
         return toolbar;
     }
 
+    void resetSession() {
+        baseline = null;
+        refresh();
+    }
+
+    /** Hiding pauses the same tune. A later subscription starts a new timing segment. */
+    void pauseFeed() {
+        VeSampleQueue previous = pending;
+        unsubscribe();
+        if (previous != null && session != null) {
+            previous.drainTo(clock, session::add);
+        }
+    }
+
     private void unsubscribe() {
         collect.setSelected(false);
         if (listener != null) {
             listener.remove();
             listener = null;
         }
+        pending = null;
         lastFrame = 0;
     }
 
@@ -150,6 +169,7 @@ public final class VeAutotunePane extends JPanel {
         ConfigurationImage image = context.getCurrentConfigurationImage();
         if (bp != protocol || ini != model || !matches(image)) {
             unsubscribe();
+            session = null;
             protocol = bp;
             ini = model;
             baseline = image == null ? null : image.clone();
@@ -160,32 +180,52 @@ public final class VeAutotunePane extends JPanel {
         }
         if (context.isOfflineMode() || bp == null || bp.isClosed() || !matches(bp.getControllerConfiguration())) {
             unsubscribe();
+            session = null;
             showFrame(Collections.emptyMap());
             status.show("Connect and sync the working tune with ECU RAM", StatusChip.Tone.WARNING);
             return;
         }
         if (listener == null) {
-            // Copy only this poll's resolved values on the connection thread. Missing channels
-            // must never fall back to cached readings from an earlier frame or connection.
-            AtomicReference<Map<String, Double>> queue = new AtomicReference<>();
-            pending = queue;
-            String[] names = channels.toArray(new String[0]);
-            SensorCentral sensors = SensorCentral.getInstance();
-            listener = sensors.addListener(() -> {
-                Map<String, Double> frame = new HashMap<>();
-                for (String name : names) {
-                    frame.put(name, sensors.getOutputChannelMap().getOrDefault(name, Double.NaN));
-                }
-                queue.set(frame);
-            }, new SensorSubscription(names));
+            subscribe();
         }
-        Map<String, Double> frame = pending.getAndSet(null);
+        Map<String, Double> frame = pending.drainTo(clock, (time, values, collecting) -> {
+            if (session != null) {
+                session.add(time, values, collecting);
+            }
+        });
         if (frame != null) {
             lastFrame = System.currentTimeMillis();
             showFrame(frame);
         } else if (System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS) {
             showFrame(Collections.emptyMap());
         }
+    }
+
+    private void subscribe() {
+        if (session == null) {
+            clock = new VeSampleQueue.FrameClock();
+            try {
+                session = new AutotuneSession(ini, baseline);
+            } catch (IllegalArgumentException unsupported) {
+                // Older firmware may still support the existing preview.
+                com.devexperts.logging.Logging.getLogging(VeAutotunePane.class)
+                    .warn("Delayed VE analysis unavailable", unsupported);
+            }
+        }
+        Set<String> requested = new LinkedHashSet<>(channels);
+        if (session != null) {
+            requested.addAll(session.channels());
+        }
+        String[] names = requested.toArray(new String[0]);
+        // Capture the queue, so an in-flight callback cannot reach a replacement tune or link.
+        VeSampleQueue queue = new VeSampleQueue(names);
+        pending = queue;
+        SensorCentral sensors = SensorCentral.getInstance();
+        listener = sensors.addListener(() -> {
+            OutputChannelSnapshot snapshot = sensors.getCurrentSnapshot();
+            queue.offer(snapshot == null ? 0 : snapshot.getSampledAtMillis(), System.nanoTime(),
+                sensors.getOutputChannelMap());
+        }, new SensorSubscription(names));
     }
 
     private void configure() {
@@ -295,8 +335,7 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         if (context.applyTuneEdit(image -> previews.forEach(p -> p.tune.apply(image)))) {
-            baseline = null;
-            refresh();
+            resetSession();
         } else {
             JOptionPane.showMessageDialog(this, "Tuning is unavailable for edits.");
         }
