@@ -36,6 +36,21 @@ class VeAutotuneTest {
         assertFalse(AutotuneSession.passes(filter, 500, 600));
     }
 
+    @Test
+    void liveRequiresExplicitTableSelection() throws Throwable {
+        AutotuneSession session = new AutotuneSession(model(), image());
+        SwingUtilities.invokeAndWait(() -> {
+            VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, com.rusefi.autotune.Limits.DEFAULTS);
+            assertFalse(dialog.start.isEnabled());
+            assertNull(dialog.selection());
+            dialog.choices[0].setSelected(true);
+            assertTrue(dialog.start.isEnabled());
+            assertTrue(dialog.selection()[0]);
+            dialog.choices[0].setSelected(false);
+            assertFalse(dialog.start.isEnabled());
+        });
+    }
+
     private static IniFileModel model() throws IniParsingException {
         return model("");
     }
