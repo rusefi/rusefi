@@ -37,10 +37,38 @@ class VeAutotuneTest {
     }
 
     @Test
+    void readinessTracksTheSameBlockersAsStart() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            VeAutotunePane pane = connected(context, ini, mock(BinaryProtocol.class));
+            try {
+                pane.settings.setSelectedComponent(pane.readinessCard);
+                assertTrue(pane.readiness.getText().contains("Waiting for fresh ECU readings"));
+                pane.pending.offer(1000, System.nanoTime(), poll());
+                pane.refresh();
+                assertTrue(pane.runLive.isEnabled());
+                assertTrue(pane.readiness.getText().contains("Review the banks"));
+                pane.collect.doClick(0);
+                pane.refresh();
+                assertFalse(pane.runLive.isEnabled());
+                assertTrue(pane.readiness.getText().contains("Pause sample collection"));
+                pane.collect.doClick(0);
+                context.setTuneReviewInProgress(true);
+                pane.refresh();
+                assertFalse(pane.runLive.isEnabled());
+                assertTrue(pane.readiness.getText().contains("finish any tune review"));
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
+    @Test
     void liveRequiresExplicitTableSelection() throws Exception, IniParsingException {
         AutotuneSession session = new AutotuneSession(model(), image());
         SwingUtilities.invokeAndWait(() -> {
-            VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, com.rusefi.autotune.Limits.DEFAULTS);
+            VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, com.rusefi.autotune.Limits.DEFAULTS, "Review");
             assertFalse(dialog.start.isEnabled());
             assertNull(dialog.selection());
             assertFalse(dialog.rescue.isSelected());

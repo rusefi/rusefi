@@ -178,11 +178,38 @@ public final class AutotuneSession {
         return engine.liveWideband[bank] == null ? tables.get(bank).shownReading(latest) : Double.NaN;
     }
 
+    /** A detached copy for the pre-start review, refreshed after target edits. */
+    public static final class Target {
+        public final String title;
+        public final String field;
+        public final Double[][] values;
+
+        private Target(Autotune table) {
+            title = table.ve.title;
+            field = table.targetField();
+            values = java.util.Arrays.stream(table.targetValues()).map(Double[]::clone).toArray(Double[][]::new);
+        }
+    }
+
+    public List<Target> targets() {
+        List<Target> targets = new ArrayList<>();
+        for (Autotune table : tables) {
+            if (table.stopMessage() == null) {
+                targets.add(new Target(table));
+            }
+        }
+        return targets;
+    }
+
+    public boolean keepsDetector() {
+        return LiveTuning.keepsDetector(ini, baseline, tables);
+    }
+
     public String rescueBlocker() {
         if (liveTrims == null || !liveTrims.supportsClear()) {
             return "Rescue requires LTFT correction and a matching trim page and load axis.";
         }
-        if (LiveTuning.keepsDetector(ini, baseline, tables)) {
+        if (keepsDetector()) {
             return "Rescue is disabled while the tuning detector suspends corrections.";
         }
         return new LeanRescue(ini, tables).unavailable;

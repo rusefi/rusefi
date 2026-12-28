@@ -193,8 +193,9 @@ public final class VeAutotunePane extends JPanel {
             if (canStart()) {
                 AutotuneSession reviewed = session;
                 ConfigurationImage shown = baseline;
-                VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, limits.current());
-                String blocked = context.isRemoteOperator() ? "Rescue requires a local connection." : session.rescueBlocker();
+                String blocked = rescueBlocker();
+                VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, limits.current(),
+                    VeStartLines.review(session, trims, fresh, blocked));
                 dialog.rescue.setEnabled(blocked == null);
                 dialog.rescue.setToolTipText(blocked);
                 boolean[] selected = dialog.open(this);
@@ -217,7 +218,12 @@ public final class VeAutotunePane extends JPanel {
         settings.addTab("Sample filters", createFiltersCard());
         settings.addTab("VE limits", new JScrollPane(limits));
         settings.addTab("Readouts and LTFT", readouts());
+        readiness.setEditable(false);
+        readiness.setLineWrap(true);
+        readiness.setWrapStyleWord(true);
+        settings.addTab("Before you start", readinessCard);
         settings.addChangeListener(e -> {
+            updateReadiness();
             if (settings.getSelectedIndex() == 2) {
                 updateDiagnostics();
             }
@@ -401,11 +407,61 @@ public final class VeAutotunePane extends JPanel {
             && !context.getLinkManager().isRemoteSupportOperator() && !context.tuneWriteSettings.isManual();
     }
 
+    final JTextArea readiness = new JTextArea(7, 60);
+    final JScrollPane readinessCard = new JScrollPane(readiness);
+
+    private String rescueBlocker() {
+        return context.isRemoteOperator() ? "Rescue requires a local connection." : session.rescueBlocker();
+    }
+
+    private String startBlocker() {
+        if (live != null || finalUpload.isRunning()) {
+            return "Finish the current live run and its uploads first.";
+        }
+        if (session == null || !synced || protocol == null) {
+            return "Connect and sync the working tune with ECU RAM.";
+        }
+        if (restarted || !fresh) {
+            return "Waiting for fresh ECU readings.";
+        }
+        if (collect.isSelected()) {
+            return "Pause sample collection before starting live tuning.";
+        }
+        if (limits.pendingEdits()) {
+            return "Apply or discard pending VE limits.";
+        }
+        if (applyTimer.isRunning() || burn.busy() || action != TrimRecovery.Action.NONE) {
+            return "Wait for Apply, Burn or trim recovery to finish.";
+        }
+        if (context.tuneWriteSettings.isManual()) {
+            return "Switch to Auto write mode in Tuning.";
+        }
+        if (!canWrite()) {
+            return "Live edits are unavailable. Check permissions and finish any tune review.";
+        }
+        if (!matches(context.getCurrentConfigurationImage()) || !matches(protocol.getControllerConfiguration())) {
+            return "Sync the working tune with ECU RAM.";
+        }
+        return null;
+    }
+
     private boolean canStart() {
-        return live == null && !restarted && session != null && fresh && !collect.isSelected() && canWrite()
-            && !limits.pendingEdits() && !applyTimer.isRunning() && !burn.busy()
-            && action == TrimRecovery.Action.NONE && matches(context.getCurrentConfigurationImage())
-            && matches(protocol.getControllerConfiguration());
+        return startBlocker() == null;
+    }
+
+    private void updateReadiness() {
+        if (settings.getSelectedComponent() != readinessCard) {
+            return;
+        }
+        String blocker = startBlocker();
+        String text = blocker == null ? "Review the banks and limits before starting." : blocker;
+        if (session != null && live == null && synced) {
+            text += "\n" + VeStartLines.review(session, trims, fresh, rescueBlocker());
+        }
+        if (!text.equals(readiness.getText())) {
+            readiness.setText(text);
+            readiness.setCaretPosition(0);
+        }
     }
 
     void startLive(AutotuneSession reviewed, boolean[] selected) {
@@ -463,6 +519,7 @@ public final class VeAutotunePane extends JPanel {
             }
         }
         runLive.setText("Stop live tuning");
+        updateReadiness();
         runLive.setToolTipText("End automatic edits. Changes already sent stay in RAM.");
         applyState.setText("Live tuning started. Waiting for fresh samples.");
     }
@@ -729,6 +786,7 @@ public final class VeAutotunePane extends JPanel {
         if (session == null) {
             burn.update(false);
             recover.setVisible(false);
+            updateReadiness();
             return;
         }
         if (listener == null) {
@@ -751,6 +809,7 @@ public final class VeAutotunePane extends JPanel {
         updateRecovery();
         runLive.setEnabled(canStart());
         restore.setEnabled(previousRun != null && canStart());
+        updateReadiness();
     }
 
     private void observeRestart(Map<String, Double> values) {

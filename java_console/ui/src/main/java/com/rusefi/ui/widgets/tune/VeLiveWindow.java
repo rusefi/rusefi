@@ -15,14 +15,14 @@ final class VeLiveWindow {
     final JButton start = new JButton("Start live tuning");
     private boolean confirmed;
 
-    VeLiveWindow(List<AutotuneSession.Table> tables, Limits limits) {
+    VeLiveWindow(List<AutotuneSession.Table> tables, Limits limits, String review) {
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.add(new JLabel("Start with fresh samples and write VE changes automatically to ECU RAM."));
-        panel.add(new JLabel("Stop leaves changes in RAM. Review and Burn separately."));
-        panel.add(new JLabel(VeStartCopy.START_LINE));
-        panel.add(new JLabel("The tuning detector may suspend corrections during the run."));
-        panel.add(new JLabel("With detection enabled, the console can resend an unchanged rear VE cell to keep corrections suspended."));
-        panel.add(new JLabel("When corrections resume after Stop, the mixture can shift while trims relearn."));
+        JTextArea facts = new JTextArea(review, 10, 62);
+        facts.setLineWrap(true);
+        facts.setWrapStyleWord(true);
+        facts.setEditable(false);
+        facts.setCaretPosition(0);
+        panel.add(new JScrollPane(facts));
         panel.add(new JLabel("Monitor lambda. Stop and reduce load if the engine runs lean."));
         panel.add(new JLabel("High-load fuel additions can go out immediately. Other changes wait at least one second between writes."));
         panel.add(new JLabel(limits.toString()));

@@ -758,6 +758,13 @@ read-back before requesting the separate LTFT save. Cockpit smoothing affects
 only the displayed readings. Sampling and tuning use unsmoothed values.
 
 Live tuning requires confirmation of the selected banks and starts a new sample queue.
+The Before you start tab and confirmation share the learner’s target values and
+wideband readiness checks. Start snapshots the main and working secondary pages
+before automatic edits and saves a named restore point asynchronously. Save
+failure warns the operator without stopping the run. Restore compares actual
+restore bytes against RAM and reports the largest VE reduction. If an engine
+previously confirmed stopped may be running after confirmation, review again.
+
 LiveWriter groups automatic VE edits through Tuning. LiveSession uses the original
 VE for cumulative limits, the sample clock for delayed readings and the monotonic
 request time for LTFT freshness. KeepArmed rechecks the same RAM bytes on the link
