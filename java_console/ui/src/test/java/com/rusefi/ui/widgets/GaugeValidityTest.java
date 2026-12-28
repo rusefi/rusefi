@@ -3,6 +3,7 @@ package com.rusefi.ui.widgets;
 import com.opensr5.ini.IniFileMetaInfo;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.TsStringFunction;
+import com.opensr5.ini.field.IniField;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.io.ConnectionStatusLogic;
@@ -19,6 +20,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import com.rusefi.ini.reader.IniFileReaderUtil;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +36,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class GaugeValidityTest {
     @Test
@@ -71,6 +76,93 @@ class GaugeValidityTest {
         assertNull(GaugeValidity.findChannel(ini, "Unpublished"), "a tune setting is not a validity output");
         assertNull(GaugeValidity.findChannel(ini, "OilPressureTarget"));
         assertNull(GaugeValidity.findChannel(null, "OilPressure"));
+    }
+
+    @Test
+    void matchesPublishedValidityFlagsToGaugeChannels() throws Exception {
+        Set<String> published = new HashSet<>();
+        String channels = Files.readString(Path.of("../../firmware/console/binary/output_channels.txt"));
+        Matcher bits = Pattern.compile("(?m)^\\s*bit (\\w+Valid);").matcher(channels);
+        while (bits.find()) {
+            published.add(bits.group(1).toLowerCase(Locale.ROOT));
+        }
+        Matcher expressions = Pattern.compile("(?m)^\\s*(\\w+Valid)\\s*=").matcher(validityExpressions());
+        while (expressions.find()) {
+            published.add(expressions.group(1).toLowerCase(Locale.ROOT));
+        }
+        int checked = 0;
+        for (String file : new String[]{"gauge_declarations.ini", "transient_gauges.ini"}) {
+            String template = Files.readString(Path.of("../../firmware/tunerstudio", file));
+            Matcher gauge = Pattern.compile("(?m)^\\s*\\w+\\s*=\\s*(\\w+),").matcher(template);
+            while (gauge.find()) {
+                String channel = gauge.group(1);
+                String flag = (channel + "Valid").toLowerCase(Locale.ROOT);
+                if (!published.contains(flag)) {
+                    continue;
+                }
+                IniFileModel ini = mock(IniFileModel.class);
+                when(ini.getAllOutputChannels()).thenReturn(Map.of(flag, mock(IniField.class)));
+                assertEquals(flag, GaugeValidity.findChannel(ini, channel), channel);
+                checked++;
+            }
+        }
+        assertEquals(52, checked, "include every standard and transient sensor gauge, including transmission slip");
+    }
+
+    @Test
+    void everyStoredValidityBitNamesItsOutputChannel() throws Exception {
+        String source = Files.readString(Path.of("../../firmware/console/binary/output_channels.txt"));
+        Set<String> channels = new HashSet<>();
+        Set<String> arrays = new HashSet<>();
+        Matcher fields = Pattern.compile("(?m)^\\s*\\w+(\\[[^\\n]+ iterate])?\\s+(?:autoscale\\s+)?(\\w+)[;\\s]").matcher(source);
+        while (fields.find()) {
+            (fields.group(1) == null ? channels : arrays).add(fields.group(2).toLowerCase(Locale.ROOT));
+        }
+        Matcher bits = Pattern.compile("(?m)^\\s*bit ((\\w+)Valid);").matcher(source);
+        int checked = 0;
+        while (bits.find()) {
+            String channel = bits.group(2).toLowerCase(Locale.ROOT);
+            assertTrue(channels.contains(channel) || arrays.contains(channel.replaceFirst("[0-9]+$", "")), bits.group(1));
+            checked++;
+        }
+        assertEquals(47, checked);
+    }
+
+    @Test
+    void derivedValidityExpressionsFollowTheirSourceBits() throws Throwable {
+        // Use the real template definitions: conversions and alternate mixture views must keep
+        // validity independent of the displayed units and value.
+        IniFileModel ini = ini("[OutputChannels]\n"
+            + "lambdaValueValid = bits, U08, 0, [0:0]\n"
+            + "lambdaValue2Valid = bits, U08, 0, [1:1]\n"
+            + "MAPValueValid = bits, U08, 0, [2:2]\n"
+            + "vehicleSpeedKphValid = bits, U08, 0, [3:3]\n" + validityExpressions());
+        SensorCentral sensors = SensorCentral.getInstance();
+        for (String value : List.of("AFRValue", "afrGasolineScale", "selectedAfrLambda1", "veAnalyzeAfrLambda1",
+                "AFRValue2", "afr2GasolineScale", "selectedAfrLambda2", "veAnalyzeAfrLambda2", "MapPressure", "vehicleSpeed")) {
+            String flag = GaugeValidity.findChannel(ini, value);
+            assertNotNull(flag, value);
+            com.rusefi.core.ISensorCentral.ListenerToken token = sensors.addListener(flag, ignored -> { });
+            try {
+                int bit = value.equals("MapPressure") ? 2 : value.equals("vehicleSpeed") ? 3 : value.contains("2") ? 1 : 0;
+                for (int bits : new int[]{0, 1, 2, 4, 8, 15, 0}) {
+                    sensors.grabSensorValues(new byte[]{0, (byte) bits}, ini, null);
+                    assertEquals((bits >> bit) & 1, sensors.getValue(flag), flag);
+                }
+            } finally {
+                token.remove();
+            }
+        }
+    }
+
+    private static String validityExpressions() throws java.io.IOException {
+        String source = Files.readString(Path.of("../../firmware/tunerstudio/tunerstudio.template.ini"));
+        Matcher expressions = Pattern.compile("(?m)^\\s*\\w+Valid\\s*=\\s*\\{[^\\n]+}").matcher(source);
+        StringBuilder result = new StringBuilder();
+        while (expressions.find()) {
+            result.append(expressions.group()).append('\n');
+        }
+        return result.toString();
     }
 
     @Test
