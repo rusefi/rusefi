@@ -15,12 +15,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.TreeMap;
 
 /** One read-only pass over the log, with the tune held fixed for the whole recording. */
 public final class OfflineReplay {
     public static void main(String[] args) throws Exception, IniParsingException {
-        if (args.length != 4) {
-            throw new IllegalArgumentException("Expected firmware.ini tune.msq recording.mlg|recording.msl new-report-directory");
+        if (args.length < 4 || args.length > 5) {
+            throw new IllegalArgumentException("Expected firmware.ini tune.msq recording.mlg|recording.msl new-report-directory [labels.properties]");
         }
         IniFileModel ini = IniFileReaderUtil.readIniFileChecked(args[0]);
         Msq msq = Msq.readTune(args[1]);
@@ -29,7 +32,17 @@ public final class OfflineReplay {
             throw new IllegalArgumentException("INI and MSQ signatures differ");
         }
         CsvLogReader log = read(Paths.get(args[2]));
-        OfflineAnalysis.writeReport(ini, msq.asImage(ini), log, Paths.get(args[3]));
+        Map<String, String> labels = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if (args.length == 5) {
+            Properties overrides = new Properties();
+            try (Reader source = Files.newBufferedReader(Paths.get(args[4]))) {
+                overrides.load(source);
+            }
+            for (String name : overrides.stringPropertyNames()) {
+                labels.put(name, overrides.getProperty(name));
+            }
+        }
+        OfflineAnalysis.writeReport(ini, msq.asImage(ini), log, Paths.get(args[3]), labels);
     }
 
     private static CsvLogReader read(Path path) throws IOException {

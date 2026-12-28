@@ -2,6 +2,7 @@ package com.rusefi.autotune;
 
 import com.rusefi.ini.reader.IniParsingException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.FileAlreadyExistsException;
@@ -70,8 +71,57 @@ class OfflineReplayTest {
     @Test
     void binaryFixtureIsFiltered() throws Exception, IniParsingException {
         OfflineReplay.main(args(resource("logview/test-log-binary-1.mlg")));
-        assertTrue(report("rejections").stream().anyMatch(line -> line.contains(",FILTERED,")));
-        assertFalse(report("cells").stream().anyMatch(line -> line.contains(",UPDATED,")));
+        assertEquals(199, report("samples").size());
+        assertEquals(0.907, rejectedSeconds("veTable", "FILTERED"), 1e-6);
+        assertEquals(256, report("cells").stream().filter(line -> line.contains(",NO_DATA,")).count());
+    }
+
+    private double rejectedSeconds(String table, String reason) throws Exception {
+        String prefix = table + "," + reason + ",";
+        return report("rejections").stream().filter(line -> line.startsWith(prefix))
+            .mapToDouble(line -> Double.parseDouble(line.substring(prefix.length()))).findFirst().getAsDouble();
+    }
+
+    @Test
+    void hd81RecordingWithSubstituteJanuaryTune() throws Exception, IniParsingException {
+        String[] args = args(resource("logview/test-log-1.msl"));
+        Path labels = temp.resolve("labels.properties");
+        Files.write(labels, java.util.Arrays.asList("lambdaValue=Rear Lambda", "VBatt=Batt V",
+            "afrGasolineScale=Rear Air/Fuel _Gas Scale", "tpsAccelFuel=Fuel: TPS acceleration add fuel m"));
+        OfflineReplay.main(new String[]{args[0], args[1], args[2], args[3], labels.toString()});
+        List<String> samples = report("samples");
+        assertEquals(2697, samples.size());
+        assertEquals(347, samples.stream().filter(line -> line.contains(",PASSED,")).count());
+        assertEquals(0.937647, Double.parseDouble(samples.get(1).split(",")[3]), 1e-6);
+        assertEquals(7.573, rejectedSeconds("veTable", "ECU_VE_MISMATCH"), 1e-6);
+        assertEquals(1.995, rejectedSeconds("veTable", "TRANSIENT"), 1e-6);
+        List<String> cells = report("cells");
+        assertEquals(10, cells.stream().filter(line -> line.contains(",LOW_DATA,")).count());
+        assertEquals(2, cells.stream().filter(line -> line.contains(",WITHIN_DEADBAND,")).count());
+        assertFalse(cells.stream().anyMatch(line -> line.contains(",UPDATED,")));
+    }
+
+    /** A substitute simulator calibration pins the software output only. It was not the tune on this ride. */
+    @Test
+    @EnabledIfSystemProperty(named = "hd81Generated", matches = ".+")
+    void twoBankHd81Replay() throws Exception, IniParsingException {
+        Path board = Paths.get(System.getProperty("hd81Generated"));
+        OfflineReplay.main(new String[]{board.resolve("tunerstudio/generated/rusefi_hd81.ini").toString(),
+            board.resolve("simulator_tune_HARLEY_2021.msq").toString(), resource("logview/test-log-1.msl").toString(),
+            temp.resolve("report").toString(), resource("hd81-labels.properties").toString()});
+        List<String> samples = report("samples");
+        assertEquals(5393, samples.size());
+        List<String> cells = report("cells");
+        assertEquals(2, cells.stream().filter(line -> line.contains(",UPDATED,")).count());
+        for (String table : new String[]{"veTable", "ve2Table"}) {
+            assertEquals(123, samples.stream().filter(line -> line.contains("," + table + ",")
+                && line.contains(",PASSED,")).count());
+            assertEquals(3.932, rejectedSeconds(table, "UNITS_MISMATCH"), 1e-6);
+            assertEquals(2.718, rejectedSeconds(table, "ECU_VE_MISMATCH"), 1e-6);
+            String[] cell = cells.stream().filter(line -> line.startsWith(table + ",0,17,")).findFirst().get().split(",");
+            assertEquals("UPDATED", cell[7]);
+            assertEquals("veTable".equals(table) ? 42.9 : 42.2, Double.parseDouble(cell[6]), 1e-6);
+        }
     }
 
     @Test

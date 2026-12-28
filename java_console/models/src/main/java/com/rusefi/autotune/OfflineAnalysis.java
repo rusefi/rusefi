@@ -14,6 +14,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -31,6 +32,12 @@ public final class OfflineAnalysis {
 
     public static void writeReport(IniFileModel ini, ConfigurationImage image, CsvLogReader log, Path output)
             throws IOException {
+        writeReport(ini, image, log, output, Collections.emptyMap());
+    }
+
+    /** Explicit INI output channel to log label mappings for recordings from other firmware revisions. */
+    public static void writeReport(IniFileModel ini, ConfigurationImage image, CsvLogReader log, Path output,
+                                   Map<String, String> labels) throws IOException {
         String unsupported = Autotune.unsupportedFirmware(ini);
         if (unsupported != null) {
             throw new IllegalArgumentException(unsupported);
@@ -64,6 +71,7 @@ public final class OfflineAnalysis {
             filters.add(filter);
         }
 
+        Map<String, IntFunction<Double>> readers = bindChannels(ini, image, log, names, labels);
         Files.createDirectory(output);
         try (BufferedWriter trace = Files.newBufferedWriter(output.resolve("samples.csv"))) {
             trace.write("time,seconds,table,alignedLambda,verdict,reversion\n");
@@ -79,7 +87,7 @@ public final class OfflineAnalysis {
                     throw new UncheckedIOException(e);
                 }
             });
-            replay(ini, image, log, engine, names, filters);
+            replay(log, engine, names, filters, readers);
         } catch (UncheckedIOException e) {
             throw e.getCause();
         }
@@ -93,9 +101,8 @@ public final class OfflineAnalysis {
         }
     }
 
-    private static void replay(IniFileModel ini, ConfigurationImage image, CsvLogReader log, AutotuneEngine engine,
-                               Set<String> names, List<VeAnalyzeFilter> filters) {
-        Map<String, IntFunction<Double>> readers = bindChannels(ini, image, log, names);
+    private static void replay(CsvLogReader log, AutotuneEngine engine, Set<String> names,
+                               List<VeAnalyzeFilter> filters, Map<String, IntFunction<Double>> readers) {
         Set<String> missing = new LinkedHashSet<>(names);
         for (int i = 0; i < log.sampleCount(); i++) {
             Map<String, Double> values = new HashMap<>();
@@ -124,7 +131,8 @@ public final class OfflineAnalysis {
 
     /** Prefer a logged channel name to its display label. Evaluate derived channels from this row only. */
     private static Map<String, IntFunction<Double>> bindChannels(IniFileModel ini, ConfigurationImage image,
-                                                                 CsvLogReader log, Set<String> names) {
+                                                                 CsvLogReader log, Set<String> names,
+                                                                 Map<String, String> labels) {
         Map<String, Integer> columns = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (int i = 1; i < log.fieldCount(); i++) {
             columns.putIfAbsent(log.name(i), i);
@@ -135,6 +143,16 @@ public final class OfflineAnalysis {
             if (column != null) {
                 aliases.put(entry.getChannel(), column);
             }
+        });
+        labels.forEach((channel, label) -> {
+            if (MapChannels.declared(ini, channel) == null) {
+                throw new IllegalArgumentException("Unknown INI output channel " + channel);
+            }
+            Integer index = columns.get(label);
+            if (index == null) {
+                throw new IllegalArgumentException("Missing log label " + label);
+            }
+            aliases.put(channel, index);
         });
         aliases.forEach(columns::putIfAbsent);
         Map<String, IntFunction<Double>> readers = new LinkedHashMap<>();

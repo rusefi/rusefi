@@ -12,6 +12,16 @@ tasks.register('replay', JavaExec) {
 // Exercise the same tune and binary log as the console without depending on Swing or ECU IO.
 processTestResources {
     from(rootProject.file('java_console/ui/src/test/resources')) {
-        include 'january.ini', 'january_tune.msq', 'logview/test-log-binary-1.mlg'
+        include 'january.ini', 'january_tune.msq', 'logview/test-log-binary-1.mlg', 'logview/test-log-1.msl'
+    }
+}
+
+// The board-specific calibration stays outside this repository.
+if (project.hasProperty('hd81Generated')) {
+    def generated = rootProject.file(project.property('hd81Generated'))
+    test {
+        inputs.files(new File(generated, 'tunerstudio/generated/rusefi_hd81.ini'),
+                     new File(generated, 'simulator_tune_HARLEY_2021.msq'))
+        systemProperty 'hd81Generated', generated.absolutePath
     }
 }
