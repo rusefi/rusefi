@@ -30,10 +30,14 @@ public final class AutotuneSession {
     private final Map<String, Double> thresholds = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> channels;
     private final AutotuneEngine engine;
+    private final IniFileModel ini;
+    private final ConfigurationImage baseline;
     private Result finished;
     private Map<String, Double> latest = Collections.emptyMap();
 
     public AutotuneSession(IniFileModel ini, ConfigurationImage image) {
+        this.ini = ini;
+        baseline = image.clone();
         String unsupported = Autotune.unsupportedFirmware(ini);
         if (unsupported != null) {
             throw new IllegalArgumentException(unsupported);
@@ -132,6 +136,11 @@ public final class AutotuneSession {
     public String highLoadRows() {
         Autotune table = tables.get(0);
         return table.highLoadRowsText(table.limits());
+    }
+
+    /** Evaluate all banks using the current limits without changing the session or any page. */
+    public ApplyReview review(Map<Integer, ConfigurationImage> workingPages) {
+        return ApplyReview.create(ini, baseline, tables, workingPages);
     }
 
     private void requireOpen() {

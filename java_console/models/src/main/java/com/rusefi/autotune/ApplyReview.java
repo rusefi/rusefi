@@ -1,0 +1,85 @@
+package com.rusefi.autotune;
+
+import com.opensr5.ConfigurationImage;
+import com.opensr5.ini.IniFileModel;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/** Immutable dry run against working pages. A working page cannot establish what is currently in ECU RAM. */
+public final class ApplyReview {
+    public final String refusal;
+    public final List<Bank> banks;
+    public final int ratioWarnings;
+    public final boolean usesTrimPage;
+
+    public static final class Bank {
+        public final String title;
+        public final int learned, trimOnly, limited, highLoad, leftOut, bounded;
+        public final double minPercent, maxPercent, leftOutGain;
+        private final double[][] values;
+
+        private Bank(ApplyPlan.Table table) {
+            title = table.tune.ve.title;
+            learned = table.learned;
+            trimOnly = table.trimMoved;
+            limited = table.limited;
+            highLoad = table.highLoadLearned;
+            leftOut = table.leftOut;
+            bounded = table.trimBounded;
+            minPercent = table.minPercent;
+            maxPercent = table.maxPercent;
+            leftOutGain = table.leftOutGain;
+            values = table.newValues;
+        }
+
+        public double proposedVe(int row, int column) {
+            return values[row][column];
+        }
+    }
+
+    private ApplyReview(String refusal) {
+        this.refusal = refusal;
+        banks = Collections.emptyList();
+        ratioWarnings = 0;
+        usesTrimPage = false;
+    }
+
+    private ApplyReview(ApplyPlan plan, boolean usesTrimPage) {
+        refusal = null;
+        List<Bank> copy = new ArrayList<>();
+        for (ApplyPlan.Table table : plan.tables) {
+            copy.add(new Bank(table));
+        }
+        banks = Collections.unmodifiableList(copy);
+        ratioWarnings = plan.ratioCells;
+        this.usesTrimPage = usesTrimPage;
+    }
+
+    static ApplyReview create(IniFileModel ini, ConfigurationImage baseline, List<Autotune> tables,
+                              Map<Integer, ConfigurationImage> pages) {
+        double[][][] trims = null;
+        if (LtftTrims.correctionEnabled(ini, baseline)) {
+            if (!LtftTrims.veUsesFuelingLoad(ini, baseline)) {
+                return new ApplyReview("VE and learned trims use different load axes.");
+            }
+            LtftTrims layout = LtftTrims.of(ini);
+            ConfigurationImage page = layout == null ? null : pages.get(layout.page);
+            if (page == null || layout.offset < 0 || layout.size > page.getContent().length - layout.offset) {
+                return new ApplyReview("LTFT correction is enabled. A complete working trim page is required.");
+            }
+            trims = layout.parse(Arrays.copyOfRange(page.getContent(), layout.offset, layout.offset + layout.size),
+                baseline.getByteOrder());
+            if (trims == null) {
+                return new ApplyReview("The working trim page contains invalid values.");
+            }
+        }
+        boolean[] selected = new boolean[tables.size()];
+        Arrays.fill(selected, true);
+        ApplyPlan plan = new ApplyPlan(baseline, tables, trims, selected, tables.get(0).limits());
+        return plan.refusal == null ? new ApplyReview(plan, trims != null) : new ApplyReview(plan.refusal);
+    }
+}

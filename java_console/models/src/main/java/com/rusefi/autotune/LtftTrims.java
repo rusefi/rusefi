@@ -1,0 +1,325 @@
+package com.rusefi.autotune;
+
+import com.opensr5.ConfigurationImage;
+import com.opensr5.ConfigurationImageGetterSetter;
+import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.field.ArrayIniField;
+import com.opensr5.ini.field.IniField;
+import org.jetbrains.annotations.Nullable;
+
+import java.nio.ByteOrder;
+
+/**
+ * Reads bank trims as fractions. With correction enabled, fuel is multiplied by 1 + trim.
+ */
+final class LtftTrims {
+    static final String[] TABLES = {"ltft_table_bank1", "ltft_table_bank2"};
+    static final String CORRECTION_ENABLED = "ltft_correctionEnabled";
+    static final String VE_OVERRIDE = "veOverrideMode";
+    static final String FUEL_ALGORITHM = "fuelAlgorithm";
+    /** veOverrideMode values: None, MAP, TPS. */
+    static final double VE_OVERRIDE_NONE = 0;
+    static final double VE_OVERRIDE_MAP = 1;
+    static final double VE_OVERRIDE_TPS = 2;
+    /** fuelAlgorithm values whose fueling load is MAP, TPS. */
+    static final double SPEED_DENSITY = 0;
+    static final double ALPHA_N = 2;
+    /** The INI allows up to 35 %; anything beyond means the read went wrong. */
+    static final double MAX_TRIM = 0.36;
+    final ArrayIniField[] fields;
+    /** TS page identifier, byte offset and length of the read that covers both tables. */
+    final int page;
+    final int offset;
+    final int size;
+
+    private LtftTrims(ArrayIniField[] fields) {
+        this.fields = fields;
+        page = fields[0].getPageIndex();
+        int start = Integer.MAX_VALUE;
+        int end = 0;
+        for (ArrayIniField field : fields) {
+            start = Math.min(start, field.getOffset());
+            end = Math.max(end, field.getOffset() + field.getSize());
+        }
+        offset = start;
+        size = end - start;
+    }
+
+    /** Null when the INI lacks either trim table or they are not on one page of their own. */
+    @Nullable
+    static LtftTrims of(IniFileModel ini) {
+        ArrayIniField[] fields = new ArrayIniField[TABLES.length];
+        for (int bank = 0; bank < TABLES.length; bank++) {
+            IniField field = ini.findIniField(TABLES[bank]).orElse(null);
+            if (!(field instanceof ArrayIniField) || field.getPageIndex() == 0
+                    || field.getPageIndex() != (fields[0] == null ? field.getPageIndex() : fields[0].getPageIndex())) {
+                return null;
+            }
+            fields[bank] = (ArrayIniField) field;
+        }
+        return new LtftTrims(fields);
+    }
+
+    /** The ECU adds the learned trims to the fuel. */
+    static boolean correctionEnabled(IniFileModel ini, ConfigurationImage image) {
+        Double enabled = Autotune.setting(ini, image, CORRECTION_ENABLED);
+        return enabled != null && enabled >= 0.5;
+    }
+
+    /**
+     * The firmware looks the trims up at the fueling load, the VE at the VE override's load: a trim cell belongs to
+     * the VE cell with the same index only when both are the same load.
+     */
+    static boolean veUsesFuelingLoad(IniFileModel ini, ConfigurationImage image) {
+        Double override = Autotune.setting(ini, image, VE_OVERRIDE);
+        if (override == null || override == VE_OVERRIDE_NONE) {
+            return true;
+        }
+        Double algorithm = Autotune.setting(ini, image, FUEL_ALGORITHM);
+        return algorithm != null && (override == VE_OVERRIDE_MAP && algorithm == SPEED_DENSITY
+            || override == VE_OVERRIDE_TPS && algorithm == ALPHA_N);
+    }
+
+    /** Output channels that tell whether the ECU loaded its stored trims. */
+    static final String LOAD_PENDING = "ltftLoadPending";
+    static final String LOAD_ERROR = "ltftLoadError";
+    static final String HITS = "ltftCntHit";
+    static final String SD_PRESENT = "sd_present";
+    /** Seconds since the ECU started. */
+    static final String UPTIME = "seconds";
+    static final String[] LOAD_CHANNELS = {LOAD_PENDING, LOAD_ERROR, HITS, SD_PRESENT, UPTIME};
+
+    /** Whether the trims in the ECU's RAM are the stored ones, as far as the console can tell. */
+    enum Load {
+        /** Loaded, or this firmware does not say. */
+        LOADED,
+        /** The ECU is still reading its stored trims. */
+        PENDING,
+        /**
+         * The ECU gave up its wait for the stored trims, and nothing shows yet that they landed: no read showed them,
+         * and the engine has not been seen to run on this connection.
+         */
+        UNPROVEN
+    }
+
+    /**
+     * After the firmware gives up waiting for the stored trims (5 s after engine start) it runs with zero trims,
+     * but the read request stays queued and runs whenever the storage becomes free. A late load is proven when a
+     * trim is not zero although nothing was learned since start, or when there is no SD card to load from. The firmware
+     * never clears ltftLoadError, so with the error on this rule alone cannot see a load of zeros or one followed by
+     * learning; {@link Proof} also counts the engine having run.
+     * @param latest the newest live frame
+     * @param trims the trims last read, or null
+     */
+    static Load load(java.util.Map<String, Double> latest, @Nullable double[][][] trims) {
+        double pending = AutotuneFrame.value(latest, LOAD_PENDING);
+        double error = AutotuneFrame.value(latest, LOAD_ERROR);
+        if (pending >= 0.5) {
+            return Load.PENDING;
+        }
+        if (!(error >= 0.5)) {
+            return Load.LOADED;
+        }
+        if (AutotuneFrame.value(latest, SD_PRESENT) == 0) {
+            return Load.LOADED;
+        }
+        return shown(latest, trims) ? Load.LOADED : Load.UNPROVEN;
+    }
+
+    /** Some trim is not zero although nothing was learned since start: the stored trims have landed. */
+    private static boolean shown(java.util.Map<String, Double> latest, @Nullable double[][][] trims) {
+        boolean anyTrim = false;
+        for (double[][] bank : trims == null ? new double[0][][] : trims) {
+            for (double[] row : bank) {
+                for (double trim : row) {
+                    anyTrim |= Math.abs(trim) > ApplyPlan.NO_TRIM;
+                }
+            }
+        }
+        return anyTrim && AutotuneFrame.value(latest, HITS) == 0;
+    }
+
+    /**
+     * [tag:ve_trim_load] What a connection proved about the load. The firmware queues one read of the stored trims per
+     * power-up: once a read was proven LOADED, that read was served, and no later load can come on the same
+     * connection. So a proof holds for the whole connection, also after a reset zeroed the trims and the hit count, or
+     * learning raised it. The firmware sets ltftLoadError on nearly every power-up with an SD card, because its 5 s
+     * wait is counted from an engine start that has not happened, while the card registers later.
+     * One read of the stored trims is queued per power-up. A flash chip serves it within a second of ignition on, so
+     * once the engine has run ({@link #RUN_SECONDS}, or a hit counted) the trims the ECU shows are the real ones, for
+     * the whole connection. The one case this does not cover: a board that keeps its trims on the SD card alone while
+     * USB holds the card; accepted.
+     */
+    static final class Proof {
+        @Nullable
+        private Object provenOn;
+        @Nullable
+        private Object acceptedOn;
+        /** [tag:ve_trim_load] The engine counts as run after this long at {@link SampleGates#MIN_RPM} or more. */
+        static final double RUN_SECONDS = 2;
+        /** A longer step between two frames starts the run again: what happened in it was not seen. */
+        static final double RUN_GAP_SECONDS = 1.5;
+        /** The engine has run on this connection. */
+        @Nullable
+        private Object ranOn;
+        /** A read on this connection showed stored trims that had landed. */
+        @Nullable
+        private Object landedOn;
+        @Nullable
+        private Object runningOn;
+        private double runningSince;
+        private double runningLast;
+        @Nullable
+        private Object uptimeOn;
+        private double uptime;
+        private int restarts;
+
+        /**
+         * One live frame.
+         * @return whether the engine counts as run on this connection from this frame on, and did not before
+         */
+        boolean frame(AutotuneFrame frame, @Nullable Object connection) {
+            if (connection == null || frame.values.isEmpty()) {
+                return false;
+            }
+            double up = frame.get(UPTIME);
+            if (connection == uptimeOn && up < uptime) {
+                // The ECU restarted on a link that outlived it.
+                forget();
+            }
+            if (!Double.isNaN(up)) {
+                uptimeOn = connection;
+                uptime = up;
+            }
+            if (frame.get(LOAD_PENDING) >= 0.5) {
+                // The ECU powered up again and queued a new read.
+                forget();
+                return false;
+            }
+            boolean running = frame.get(SampleGates.RPM) >= SampleGates.MIN_RPM;
+            double step = frame.time - runningLast;
+            if (!running) {
+                runningOn = null;
+            } else if (connection != runningOn || !(step >= 0 && step <= RUN_GAP_SECONDS)) {
+                runningOn = connection;
+                runningSince = frame.time;
+            }
+            runningLast = frame.time;
+            // The ECU counts a hit only while it learns, so only once the engine ran.
+            boolean ran = frame.get(HITS) > 0 || running && frame.time - runningSince >= RUN_SECONDS;
+            if (connection == ranOn || !ran) {
+                return false;
+            }
+            ranOn = connection;
+            return true;
+        }
+
+        /** Counts what {@link #forget} was told: trims read at another count are of a power-up before. */
+        int restarts() {
+            return restarts;
+        }
+
+        /** The ECU restarted: what was known, and every read of the trims so far, is about the power-up before. */
+        void forget() {
+            restarts++;
+            provenOn = null;
+            acceptedOn = null;
+            ranOn = null;
+            landedOn = null;
+            runningOn = null;
+        }
+
+        /**
+         * A read of the trims taken now may be from before the stored ones landed: the ECU gave up its wait for them
+         * (ltftLoadError), the engine has not run on this connection, and no read showed them. Also without an SD card,
+         * as a flash chip serves them only once the ignition is on.
+         */
+        boolean beforeRun(java.util.Map<String, Double> latest, @Nullable Object connection) {
+            return connection != null && connection != ranOn && connection != landedOn
+                && AutotuneFrame.value(latest, LOAD_ERROR) >= 0.5;
+        }
+
+        private void landed(java.util.Map<String, Double> latest, @Nullable double[][][] trims, Object connection) {
+            if (!latest.isEmpty() && shown(latest, trims)) {
+                landedOn = connection;
+            }
+        }
+
+        /**
+         * @param latest the newest live frame; an empty one proves nothing
+         * @param connection the connection the trims were read on, or null
+         */
+        Load load(java.util.Map<String, Double> latest, @Nullable double[][][] trims, @Nullable Object connection) {
+            Load load = LtftTrims.load(latest, trims);
+            if (connection == null) {
+                return load;
+            }
+            if (load != Load.PENDING) {
+                landed(latest, trims, connection);
+            }
+            if (load == Load.LOADED && !latest.isEmpty()) {
+                provenOn = connection;
+            }
+            return load == Load.UNPROVEN && (connection == provenOn || connection == ranOn || connection == acceptedOn)
+                ? Load.LOADED : load;
+        }
+
+        /**
+         * [tag:ve_lean_rescue] The load is proven for these trims on this connection, not only accepted by the user: no
+         * stored trims can land over them later.
+         */
+        boolean proven(java.util.Map<String, Double> latest, @Nullable double[][][] trims, @Nullable Object connection) {
+            Load load = LtftTrims.load(latest, trims);
+            if (connection == null || load == Load.PENDING) {
+                return false;
+            }
+            landed(latest, trims, connection);
+            if (load == Load.LOADED && !latest.isEmpty()) {
+                provenOn = connection;
+            }
+            return connection == provenOn || connection == ranOn;
+        }
+
+        /** The user chose to go on on this connection although a load may still land later. */
+        void accept(@Nullable Object connection) {
+            acceptedOn = connection;
+        }
+
+        boolean accepted(@Nullable Object connection) {
+            return connection != null && connection == acceptedOn;
+        }
+    }
+
+    /**
+     * Trims per bank as fractions, [bank][row][col] in the VE tables' orientation; null when the data is short or a
+     * value is not a plausible trim.
+     * @param data the bytes from {@link #offset}, {@link #size} long
+     * @param order [tag:image_byte_order] the byte order of the main page
+     */
+    @Nullable
+    double[][][] parse(@Nullable byte[] data, ByteOrder order) {
+        if (data == null || data.length != size) {
+            return null;
+        }
+        byte[] bytes = new byte[offset + size];
+        System.arraycopy(data, 0, bytes, offset, size);
+        ConfigurationImage image = new ConfigurationImage(bytes, order);
+        double[][][] trims = new double[fields.length][][];
+        for (int bank = 0; bank < fields.length; bank++) {
+            Double[][] values = ConfigurationImageGetterSetter.getArrayValues(fields[bank], image);
+            trims[bank] = new double[values.length][];
+            for (int row = 0; row < values.length; row++) {
+                trims[bank][row] = new double[values[row].length];
+                for (int col = 0; col < values[row].length; col++) {
+                    double trim = values[row][col] / fields[bank].getMultiplier();
+                    if (!(Math.abs(trim) <= MAX_TRIM)) {
+                        return null;
+                    }
+                    trims[bank][row][col] = trim;
+                }
+            }
+        }
+        return trims;
+    }
+
+}

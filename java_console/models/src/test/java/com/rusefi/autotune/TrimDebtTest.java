@@ -1,0 +1,674 @@
+package com.rusefi.autotune;
+
+import java.util.Properties;
+import org.junit.jupiter.api.Test;
+
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.rusefi.autotune.AutotuneTestModel.trims;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** The record of cleared trims a console restart must not forget, and its check on the next connection. */
+class TrimDebtTest {
+    private static final String SIGNATURE = "rusEFI test";
+    private static final int[][] LAYOUT = {{18, 3}, {58, 3}};
+    private static final byte[][] TRIM_FREE = {{1, 2, 3}, {4, 5, 6}};
+    /** The VE the trims were moved into. */
+    private static final byte[][] MOVED = {{2, 2, 3}, {4, 6, 6}};
+    /** A VE that holds the trims and was burned: the moved one with one more cell changed. */
+    private static final byte[][] BURNED = {{2, 2, 3}, {4, 6, 7}};
+    private static final double[][][] OLD = {learned(0.04), learned(-0.02)};
+
+    /**
+     * Learned trims of about {@code trim} as the firmware leaves them: float32, each cell its own value (a few
+     * millionths apart), so that they tell the moved trims from learned ones ({@link TrimMove#stored}).
+     */
+    static double[][] learned(double trim) {
+        double[][] trims = trims(trim);
+        int cell = 0;
+        for (double[] row : trims) {
+            for (int col = 0; col < row.length; col++) {
+                row[col] = (float) (trim + Math.copySign(3.1e-6 * ++cell, trim));
+            }
+        }
+        return trims;
+    }
+
+    private static TrimDebt debt() {
+        TrimDebt debt = new TrimDebt(TRIM_FREE, OLD, MOVED, null);
+        debt.burned(BURNED);
+        return debt;
+    }
+
+    @Test
+    void theRecordComesBackAfterARestartAndADamagedOneIsDropped() {
+        Properties node = new Properties();
+        TrimDebt debt = debt();
+        debt.saved = true;
+        debt.save(node, SIGNATURE, LAYOUT);
+        TrimDebt loaded = TrimDebt.load(node);
+        assertNotNull(loaded);
+        assertTrue(loaded.fits(SIGNATURE, LAYOUT));
+        assertFalse(loaded.fits("rusEFI other", LAYOUT));
+        assertFalse(loaded.fits(SIGNATURE, new int[][]{{18, 3}}));
+        assertArrayEquals(TRIM_FREE, loaded.trimFreeVe);
+        assertArrayEquals(MOVED, loaded.movedVe);
+        // Float32, as the ECU keeps them: bit for bit.
+        assertEquals(OLD[0][2][3], loaded.flashTrims[0][2][3], 0);
+        assertEquals(OLD[1][0][0], loaded.flashTrims[1][0][0], 0);
+        assertEquals(debt.burned(), loaded.burned());
+        assertTrue(loaded.saved);
+        assertFalse(TrimDebt.damaged(node));
+
+        for (String key : new String[]{"trim_free_ve", "moved_ve", "flash_trims", "burned", "tables", "trims_shape", "version"}) {
+            Properties broken = new Properties();
+            debt.save(broken, SIGNATURE, LAYOUT);
+            broken.setProperty(key, "x,y");
+            assertNull(TrimDebt.load(broken), key);
+            assertTrue(TrimDebt.damaged(broken), key);
+        }
+        assertNull(TrimDebt.load(new Properties()));
+        assertFalse(TrimDebt.damaged(new Properties()), "nothing saved is not damaged");
+    }
+
+    @Test
+    void whatIsStoredIsBounded() {
+        TrimDebt debt = debt();
+        for (int i = 0; i < 3 * TrimDebt.MAX_BURNED; i++) {
+            debt.burned(new byte[][]{{2, 2, 3}, {4, 6, (byte) i}});
+        }
+        assertEquals(TrimDebt.MAX_BURNED, debt.burned().size());
+        assertFalse(debt.containsTrims(BURNED), "the oldest burned VEs are dropped");
+        assertTrue(debt.containsTrims(new byte[][]{{2, 2, 3}, {4, 6, (byte) (3 * TrimDebt.MAX_BURNED - 1)}}));
+        debt.burned(TRIM_FREE);
+        assertFalse(debt.containsTrims(TRIM_FREE), "the VE the trims belong to never contains them");
+        Properties node = new Properties();
+        debt.save(node, SIGNATURE, LAYOUT);
+        int size = 0;
+        for (Object value : node.values()) {
+            size += value.toString().length();
+        }
+        assertTrue(size < 2000, size + " characters");
+    }
+
+    @Test
+    void theTrimsAreClearedOnlyOnAVeThatContainsThem() {
+        TrimDebt debt = debt();
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(BURNED, copy(OLD)));
+        assertEquals(TrimDebt.Check.BELONG, debt.check(TRIM_FREE, OLD));
+        assertEquals(TrimDebt.Check.UNKNOWN, debt.check(new byte[][]{{7, 7, 7}, {7, 7, 7}}, OLD));
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{trims(0), trims(0)}));
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{trims(0.04), trims(0.01)}));
+        // The VE they belong to with the trims cleared: the ECU saved the cleared trims before a VE with them was burned.
+        assertEquals(TrimDebt.Check.LOST, debt.check(TRIM_FREE, new double[][][]{trims(0), trims(0)}));
+        // Read back through the console's x 100 percent they are the old ones; trims near them are not.
+        double[][][] readBack = copy(OLD);
+        for (double[][] bank : readBack) {
+            for (double[] row : bank) {
+                for (int col = 0; col < row.length; col++) {
+                    row[col] = (double) (float) (row[col] * 100) / 100;
+                }
+            }
+        }
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(BURNED, readBack));
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{learned(0.043), learned(-0.018)}));
+    }
+
+    @Test
+    void withoutABurnedVeThatContainsThemOldTrimsCannotCountTwice() {
+        TrimDebt debt = new TrimDebt(TRIM_FREE, OLD, MOVED, null);
+        byte[][] tweaked = {{1, 2, 9}, {4, 5, 6}};
+        assertEquals(TrimDebt.Check.NEVER_BURNED, debt.check(tweaked, OLD));
+        assertEquals(TrimDebt.Check.BELONG, debt.check(TRIM_FREE, OLD));
+        // The moved VE in RAM under the old trims counts them twice now, burned or not; so may a VE that is neither
+        // the trim-free one nor edited from it, burned by another tool.
+        assertEquals(TrimDebt.Check.UNKNOWN, debt.check(new byte[][]{{7, 7, 7}, {7, 7, 7}}, OLD));
+        assertEquals(TrimDebt.Check.UNKNOWN, debt.check(MOVED, OLD));
+        assertEquals(TrimDebt.Check.UNKNOWN, debt.check(new byte[][]{{3, 2, 3}, {4, 6, 6}}, OLD));
+        // A hand-edited trim-free VE burned is no VE that contains them.
+        debt.burned(tweaked);
+        assertEquals(TrimDebt.Check.NEVER_BURNED, debt.check(tweaked, OLD));
+        debt.burned(BURNED);
+        assertEquals(TrimDebt.Check.UNKNOWN, debt.check(tweaked, OLD));
+    }
+
+    @Test
+    void aVeEditedByHandFromTheTrimFreeOneNeverCountsAsContainingTheTrims() {
+        TrimDebt debt = debt();
+        // Restore brought the trim-free VE back, one cell was tweaked by hand and burned.
+        byte[][] tweaked = {{1, 2, 9}, {4, 5, 6}};
+        debt.burned(tweaked);
+        assertFalse(debt.containsTrims(tweaked));
+        assertFalse(debt.containsTrims(BURNED), "the flash holds the tweaked VE now");
+        assertFalse(debt.knows(tweaked));
+        assertEquals(TrimDebt.Check.NEVER_BURNED, debt.check(tweaked, OLD), "its trims are never cleared");
+        // Half of the moved bytes back at their trim-free value is not enough either.
+        byte[][] half = {{1, 2, 3}, {4, 6, 6}};
+        debt.burned(half);
+        assertFalse(debt.containsTrims(half));
+        assertEquals(TrimDebt.Check.NEVER_BURNED, debt.check(half, OLD));
+        // A VE live tuning changed further from the moved one still contains them.
+        byte[][] further = {{3, 2, 3}, {4, 6, 6}};
+        debt.burned(further);
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(further, OLD));
+        assertTrue(debt.knows(MOVED));
+        assertTrue(debt.knows(TRIM_FREE));
+    }
+
+    private static final byte[][] BRIDGE = {{2, 2, 3}, {4, 5, 6}};
+
+    @Test
+    void theInBetweenVeIsKnownCountsAsContainingTheTrimsOnceBurnedAndIsKeptOverARestart() {
+        TrimDebt debt = new TrimDebt(TRIM_FREE, OLD, MOVED, BRIDGE);
+        assertTrue(debt.knows(BRIDGE));
+        assertTrue(debt.holdsTrims(BRIDGE));
+        // Burned: it holds the positive trims, so old trims on it are cleared like on any VE that contains them.
+        debt.burned(BRIDGE);
+        assertTrue(debt.containsTrims(BRIDGE));
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(BRIDGE, OLD));
+        Properties node = new Properties();
+        debt.save(node, SIGNATURE, LAYOUT);
+        TrimDebt loaded = TrimDebt.load(node);
+        assertNotNull(loaded);
+        assertArrayEquals(BRIDGE, loaded.bridgeVe);
+        assertTrue(loaded.containsTrims(BRIDGE));
+        node.setProperty("bridge_ve", "x,y");
+        assertNull(TrimDebt.load(node));
+        // A move in one step has the moved VE as its in-between one.
+        Properties single = new Properties();
+        debt().save(single, SIGNATURE, LAYOUT);
+        assertArrayEquals(MOVED, TrimDebt.load(single).bridgeVe);
+    }
+
+    @Test
+    void anInBetweenVeEditedByHandStillHoldsTheTrimsWhenMostTrimsAreNegative() {
+        byte[][] trimFree = {{10, 10, 10}, {10, 10, 10}};
+        // Two cells go up (positive trims), four go down: the in-between VE keeps the trim-free value in those four.
+        byte[][] moved = {{12, 8, 8}, {8, 8, 12}};
+        byte[][] bridge = {{12, 10, 10}, {10, 10, 12}};
+        byte[][] edited = {{12, 10, 10}, {10, 11, 12}};
+        TrimDebt debt = new TrimDebt(trimFree, OLD, moved, bridge);
+        assertTrue(debt.holdsTrims(edited));
+        debt.burned(edited);
+        assertTrue(debt.containsTrims(edited));
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(edited, OLD), "its positive trims are not counted twice");
+        // Unburned it is not known either: the old trims on it may count twice.
+        TrimDebt unburned = new TrimDebt(trimFree, OLD, moved, bridge);
+        assertEquals(TrimDebt.Check.UNKNOWN, unburned.check(edited, OLD));
+        // The trim-free VE edited by hand still does not hold them.
+        byte[][] tweaked = {{10, 10, 10}, {10, 11, 10}};
+        assertFalse(debt.holdsTrims(tweaked));
+        assertEquals(TrimDebt.Check.NEVER_BURNED, unburned.check(tweaked, OLD));
+    }
+
+    @Test
+    void aMoveThatDidNotFinishIsResumedAndNothingElseIs() {
+        double[][][] clear = {trims(0), trims(0)};
+        TrimDebt debt = new TrimDebt(TRIM_FREE, OLD, MOVED, BRIDGE);
+        debt.moving = true;
+        // [tag:ve_trim_move] Every state a stopped move leaves with the trims moved or cleared.
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(BRIDGE, OLD));
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(BRIDGE, clear));
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(MOVED, OLD));
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(TRIM_FREE, clear));
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(BURNED, clear), "a hand edit: Start asks first");
+        // Nothing done yet, or other trims: a fresh plan.
+        assertEquals(TrimDebt.Check.BELONG, debt.check(TRIM_FREE, OLD));
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BRIDGE, new double[][][]{trims(0.1), trims(0)}));
+        assertFalse(debt.savesAfterBurn(BRIDGE), "no save while the move runs or stopped");
+        assertTrue(TrimDebt.resumes(TrimDebt.Check.UNFINISHED));
+        assertTrue(TrimDebt.resumes(TrimDebt.Check.LOST));
+        assertFalse(TrimDebt.resumes(TrimDebt.Check.NOT_BACK));
+
+        Properties node = new Properties();
+        debt.save(node, SIGNATURE, LAYOUT);
+        TrimDebt loaded = TrimDebt.load(node);
+        assertTrue(loaded.moving, "a console restart keeps the unfinished move");
+        TrimMove.Plan plan = loaded.plan(new int[]{18, 58}, new int[]{1, 1});
+        assertArrayEquals(BRIDGE, plan.between);
+        assertArrayEquals(MOVED, plan.target);
+        assertArrayEquals(TRIM_FREE, plan.old);
+
+        debt.moving = false;
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(MOVED, clear));
+        assertEquals(TrimDebt.Check.LOST, debt.check(TRIM_FREE, clear), "an Undo after the move");
+        assertTrue(debt.savesAfterBurn(MOVED));
+        assertTrue(debt.savesAfterBurn(BRIDGE));
+        assertFalse(debt.savesAfterBurn(TRIM_FREE));
+    }
+
+    /**
+     * A second move from the VE the first one moved its trims into replaces the record. Until the first clear is
+     * saved, the ECU's flash may still hold the first trims: after a key cycle they count twice on every VE that
+     * comes from the first move, and are cleared there too.
+     */
+    @Test
+    void aChainedMoveCarriesOverTheTrimsFlashMayStillHold() {
+        double[][][] second = {learned(0.03), learned(0.01)};
+        byte[][] target2 = {{3, 2, 3}, {4, 7, 6}};
+        TrimDebt first = new TrimDebt(TRIM_FREE, OLD, MOVED, BRIDGE);
+        first.burned(MOVED);
+        assertEquals(TrimDebt.Check.NOT_BACK, new TrimDebt(MOVED, second, target2, null).check(target2, OLD),
+            "without the earlier trims the record would miss them");
+
+        TrimDebt chained = TrimDebt.next(first, MOVED, second, target2, null);
+        chained.burned(target2);
+        assertEquals(TrimDebt.Check.CLEAR, chained.check(target2, OLD));
+        // The first move's target contains them, but this record does not know it as burned: it cannot tell.
+        assertEquals(TrimDebt.Check.UNKNOWN, chained.check(MOVED, OLD));
+        assertEquals(TrimDebt.Check.UNKNOWN, chained.check(new byte[][]{{9, 9, 9}, {9, 9, 9}}, OLD));
+        // The second trims keep their own rules.
+        assertEquals(TrimDebt.Check.CLEAR, chained.check(target2, second));
+        assertEquals(TrimDebt.Check.BELONG, chained.check(MOVED, second));
+
+        Properties node = new Properties();
+        chained.save(node, SIGNATURE, LAYOUT);
+        TrimDebt loaded = TrimDebt.load(node);
+        assertEquals(TrimDebt.Check.CLEAR, loaded.check(target2, OLD), "kept over a console restart");
+        node.setProperty("earlier_trims", "x,y");
+        assertNull(TrimDebt.load(node));
+
+        // A move from the VE the first trims belong to does not carry them: there they are no double count.
+        TrimDebt fresh = TrimDebt.next(first, TRIM_FREE, second, target2, null);
+        assertNotEquals(TrimDebt.Check.CLEAR, fresh.check(TRIM_FREE, OLD));
+
+        // The chained move stopped before a write: the ECU runs its start VE with the second trims, which belong
+        // there. The check keeps the record for the first trims, and so does the record of the next move from there.
+        chained.moving = true;
+        assertEquals(TrimDebt.Check.BELONG, chained.check(MOVED, second));
+        assertFalse(chained.settled(TrimDebt.Check.BELONG), "the first trims may still be in flash");
+        assertFalse(chained.moving);
+        byte[][] target3 = {{3, 3, 3}, {4, 7, 6}};
+        TrimDebt again = TrimDebt.next(chained, MOVED, second, target3, null);
+        again.burned(target3);
+        assertEquals(TrimDebt.Check.CLEAR, again.check(target3, OLD));
+        assertTrue(first.settled(TrimDebt.Check.BELONG), "without earlier trims nothing is owed");
+        assertFalse(first.settled(TrimDebt.Check.UNKNOWN));
+    }
+
+    private static final byte[][] VE0 = {{10, 10, 10}, {10, 10, 10}};
+    private static final byte[][] VE1 = {{11, 12, 10}, {9, 11, 10}};
+    private static final byte[][] VE2 = {{12, 13, 10}, {9, 12, 10}};
+    private static final byte[][] VE3 = {{13, 14, 10}, {9, 13, 10}};
+    private static final double[][][] T1 = {learned(0.04), learned(-0.02)};
+    private static final double[][][] T2 = {learned(0.03), learned(0.01)};
+    private static final double[][][] T3 = {learned(0.02), learned(0.015)};
+
+    /**
+     * Only a VE that holds the moved values counts as containing the trims. A VE from before an earlier move of the
+     * chain, or another tune, differs from the trim-free VE as well, but holds hardly any moved value: burned, it is
+     * not remembered, no save is sent after its Burn, and trims on it are never cleared.
+     */
+    @Test
+    void anOlderOrAForeignVeBurnedIsNotTakenForOneThatContainsTheTrims() {
+        TrimDebt second = TrimDebt.next(new TrimDebt(VE0, T1, VE1, null), VE1, T2, VE2, null);
+        assertFalse(second.holdsTrims(VE0));
+        assertFalse(second.savesAfterBurn(VE0));
+        second.burned(VE0);
+        assertFalse(second.containsTrims(VE0));
+        assertNotEquals(TrimDebt.Check.CLEAR, second.check(VE0, T1), "the first trims belong to that VE");
+        assertNotEquals(TrimDebt.Check.CLEAR, second.check(VE0, T2));
+
+        TrimDebt debt = new TrimDebt(TRIM_FREE, OLD, MOVED, null);
+        byte[][] foreign = {{7, 7, 7}, {7, 7, 7}};
+        assertFalse(debt.holdsTrims(foreign));
+        assertFalse(debt.savesAfterBurn(foreign));
+        debt.burned(foreign);
+        assertFalse(debt.containsTrims(foreign));
+        assertEquals(TrimDebt.Check.UNKNOWN, debt.check(foreign, OLD));
+        // The moved VE itself and VEs live tuning changed further since still do, every moved cell changed included;
+        // a VE far beyond the moved one does not.
+        assertTrue(second.holdsTrims(VE2));
+        assertTrue(second.holdsTrims(new byte[][]{{13, 13, 10}, {9, 12, 10}}));
+        assertTrue(second.holdsTrims(VE3));
+        assertFalse(second.holdsTrims(new byte[][]{{15, 16, 10}, {9, 15, 10}}));
+    }
+
+    /**
+     * Three moves on one day with USB held: no save of a clear lands, so the flash holds the trims the second move
+     * moved (saved by the firmware while riding before that day). Back on the burned VE of the third move they count
+     * twice and are cleared; so are the first move's.
+     */
+    @Test
+    void aChainOfThreeMovesCarriesEveryTrimSetFlashMayStillHold() {
+        TrimDebt first = new TrimDebt(VE0, T1, VE1, null);
+        TrimDebt second = TrimDebt.next(first, VE1, T2, VE2, null);
+        TrimDebt third = TrimDebt.next(second, VE2, T3, VE3, null);
+        third.burned(VE3);
+        assertEquals(TrimDebt.Check.CLEAR, third.check(VE3, T2));
+        assertEquals(TrimDebt.Check.CLEAR, third.check(VE3, T1));
+        assertEquals(TrimDebt.Check.CLEAR, third.check(VE3, T3));
+        assertFalse(third.settled(TrimDebt.Check.BELONG));
+
+        Properties node = new Properties();
+        third.save(node, SIGNATURE, LAYOUT);
+        TrimDebt loaded = TrimDebt.load(node);
+        assertNotNull(loaded);
+        assertEquals(TrimDebt.Check.CLEAR, loaded.check(VE3, T2), "kept over a console restart");
+        assertEquals(TrimDebt.Check.CLEAR, loaded.check(VE3, T1));
+
+        // Bounded: the oldest carried set goes.
+        TrimDebt chain = third;
+        byte[][] from = VE3;
+        for (int move = 0; move <= TrimDebt.MAX_EARLIER; move++) {
+            byte[][] to = {{(byte) (from[0][0] + 1), (byte) (from[0][1] + 1), 10}, {9, (byte) (from[1][1] + 1), 10}};
+            chain = TrimDebt.next(chain, from, new double[][][]{learned(0.011 + move * 0.001), learned(0.012)}, to,
+                null);
+            from = to;
+        }
+        chain.burned(from);
+        assertNotEquals(TrimDebt.Check.CLEAR, chain.check(from, T3));
+        Properties bounded = new Properties();
+        chain.save(bounded, SIGNATURE, LAYOUT);
+        assertNotNull(TrimDebt.load(bounded));
+    }
+
+    /**
+     * The ECU saves its trims every 1000 learning hits, not at power-off, and loads them bit for bit: a key cycle
+     * loads the moved trims or an older save of them, in which every cell not learned since holds exactly its moved
+     * value. Three such cells that tell are enough; a trim learned since practically never hits the moved value.
+     */
+    @Test
+    void storedTrimsAreRecognisedByCellsThatHoldExactlyTheirMovedTrim() {
+        TrimDebt debt = debt();
+        double[][][] lagging = copy(OLD);
+        lagging[1][2][3] = -0.01;
+        lagging[0][3][1] = 0.03;
+        assertFalse(TrimMove.same(OLD, lagging));
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(BURNED, lagging));
+        assertEquals(TrimDebt.Check.BELONG, debt.check(TRIM_FREE, lagging));
+
+        // An older save, or the old trims back and learned over since: three cells never visited are enough.
+        double[][][] learnedOver = scattered(11);
+        for (int cell = 0; cell < 3; cell++) {
+            learnedOver[cell % 2][cell][cell] = OLD[cell % 2][cell][cell];
+        }
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(BURNED, learnedOver));
+        learnedOver[0][0][0] = (float) (OLD[0][0][0] + 1e-5);
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, learnedOver), "two cells are not enough");
+
+        // Cells that say nothing: about zero, clamped at a limit or typed in (on a 0.1 % step), or shared.
+        double[][][] few = {trims(0), trims(0.2)};
+        few[0][0][0] = (float) 0.0371;
+        few[0][1][2] = (float) -0.0518;
+        few[1][3][4] = (float) -0.15;
+        TrimDebt sparse = new TrimDebt(TRIM_FREE, few, MOVED, null);
+        sparse.burned(BURNED);
+        assertEquals(TrimDebt.Check.CLEAR, sparse.check(BURNED, copy(few)));
+        double[][][] oneLearned = copy(few);
+        oneLearned[0][1][2] = (float) -0.0262;
+        assertEquals(TrimDebt.Check.NOT_BACK, sparse.check(BURNED, oneLearned), "with fewer, all that tell");
+        // Only clamped, zero and shared trims: nothing tells, so they are never recognised.
+        double[][][] silent = {trims(0), trims(0.2)};
+        silent[1][3][4] = (float) -0.15;
+        TrimDebt mute = new TrimDebt(TRIM_FREE, silent, MOVED, null);
+        mute.burned(BURNED);
+        assertEquals(TrimDebt.Check.NOT_BACK, mute.check(BURNED, copy(silent)));
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{trims(0.04), trims(-0.02)}),
+            "trims clamped where the moved ones were about the same");
+        assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{trims(0), trims(0)}));
+    }
+
+    /**
+     * Learned trims as the firmware keeps them: float32, each cell its own value. Seeded, about 1 % to 20 %, both
+     * signs.
+     */
+    static double[][][] scattered(long seed) {
+        java.util.Random random = new java.util.Random(seed);
+        double[][][] trims = {trims(0), trims(0)};
+        for (double[][] bank : trims) {
+            for (double[] row : bank) {
+                for (int col = 0; col < row.length; col++) {
+                    row[col] = (float) ((random.nextBoolean() ? 1 : -1) * (0.01 + 0.19 * random.nextDouble()));
+                }
+            }
+        }
+        return trims;
+    }
+
+    /**
+     * A move whose trims and corrections only take fuel out has the trim-free VE as its in-between VE. That VE does not
+     * hold the trims: burning it (after an Undo) sends no save and is not remembered, and the trims on it belong.
+     */
+    @Test
+    void aMoveThatOnlyTakesFuelOutDoesNotCountTheTrimFreeVeAsHoldingTheTrims() {
+        double[][][] negative = {learned(-0.03), learned(-0.02)};
+        byte[][] moved = {{9, 9, 9}, {9, 9, 9}};
+        TrimDebt debt = new TrimDebt(VE0, negative, moved, VE0);
+        assertFalse(debt.holdsTrims(VE0));
+        assertFalse(debt.savesAfterBurn(VE0));
+        assertTrue(debt.holdsTrims(moved));
+        assertEquals(TrimDebt.Check.BELONG, debt.check(VE0, negative));
+        debt.burned(VE0);
+        assertFalse(debt.containsTrims(VE0));
+        assertEquals(TrimDebt.Check.BELONG, debt.check(VE0, negative));
+        // A new move from there carries nothing.
+        TrimDebt next = TrimDebt.next(debt, VE0, T2, VE2, null);
+        assertEquals(TrimDebt.Check.NOT_BACK, next.check(VE2, negative));
+    }
+
+    /**
+     * A move made with the earlier move's trims back on the VE that contains them (a late load) records them as its
+     * own. On that VE they do not belong: the check never says so, and the record stays.
+     */
+    @Test
+    void earlierTrimsTakenByANewMoveAreNeverSaidToBelongToItsStartVe() {
+        TrimDebt first = new TrimDebt(VE0, T1, VE1, null);
+        first.burned(VE1);
+        assertEquals(TrimDebt.Check.CLEAR, first.check(VE1, T1));
+        TrimDebt second = TrimDebt.next(first, VE1, T1, VE2, null);
+        TrimDebt.Check check = second.check(VE1, T1);
+        assertEquals(TrimDebt.Check.UNKNOWN, check);
+        assertFalse(second.settled(check));
+        second.burned(VE2);
+        assertEquals(TrimDebt.Check.CLEAR, second.check(VE2, T1));
+    }
+
+    /** One VE table of 16 cells as the ECU stores them: U16, little endian. */
+    private static byte[][] u16(int[] raw) {
+        byte[] bytes = new byte[raw.length * 2];
+        for (int i = 0; i < raw.length; i++) {
+            bytes[2 * i] = (byte) raw[i];
+            bytes[2 * i + 1] = (byte) (raw[i] >> 8);
+        }
+        return new byte[][]{bytes};
+    }
+
+    /** Eight trims in the first two rows of a 4 x 4 bank, each its own float32 value. */
+    private static double[][][] eight(float... values) {
+        double[][][] trims = new double[1][4][4];
+        for (int i = 0; i < values.length; i++) {
+            trims[0][i / 4][i % 4] = values[i];
+        }
+        return trims;
+    }
+
+    private static int[] moved(int[] ve, double[][][] trims) {
+        int[] moved = new int[ve.length];
+        for (int i = 0; i < ve.length; i++) {
+            moved[i] = (int) Math.round(ve[i] * (1 + trims[0][i / 4][i % 4]));
+        }
+        return moved;
+    }
+
+    private static int[] larger(int[] a, int[] b) {
+        int[] larger = new int[a.length];
+        for (int i = 0; i < a.length; i++) {
+            larger[i] = Math.max(a[i], b[i]);
+        }
+        return larger;
+    }
+
+    /** {@code by} more in the first {@code cells} cells, as live tuning adds fuel where the engine ran. */
+    private static int[] plus(int[] ve, int cells, int by) {
+        int[] more = ve.clone();
+        for (int i = 0; i < cells; i++) {
+            more[i] += by;
+        }
+        return more;
+    }
+
+    private static int[] flat(int value) {
+        int[] ve = new int[16];
+        java.util.Arrays.fill(ve, value);
+        return ve;
+    }
+
+    private static final double[][][] SMALL = eight(0.0031234f, -0.0042345f, 0.0053456f, 0.0064567f, -0.0035678f,
+        0.0046789f, 0.0027891f, -0.0048912f);
+
+    /**
+     * Small trims (0.27 % to 0.65 %, 2 to 3 LSB of a VE of 50.0) moved by Start, then live tuning adds 3 % in five of
+     * the eight trim cells: far beyond the move, so values alone no longer tell that the VE holds the trims. The record
+     * follows VE Autotune's own write: its Burn is remembered and saves the cleared trims, the old trims back on it
+     * after a key cycle are cleared; a few hand edits on top keep that.
+     */
+    @Test
+    void aVeLiveTuningWroteFarFromTheMoveStillHoldsTheTrims() {
+        int[] free = flat(500);
+        int[] moved = moved(free, SMALL);
+        int[] live = plus(moved, 5, 15);
+        TrimDebt debt = TrimDebt.next(null, u16(free), SMALL, u16(moved), u16(larger(free, moved)));
+        assertNull(debt.writtenVe(), "a new record starts without one");
+        assertFalse(debt.holdsTrims(u16(live)), "values alone do not tell");
+        debt.moving = true;
+        debt.wrote(u16(moved), u16(live));
+        assertNull(debt.writtenVe(), "not while the move runs");
+        debt.moving = false;
+        debt.wrote(u16(moved), u16(live));
+
+        assertTrue(debt.holdsTrims(u16(live)));
+        assertTrue(debt.savesAfterBurn(u16(live)));
+        assertTrue(debt.knows(u16(live)), "the reset in RAM on it is still owed a save");
+        debt.burned(u16(live));
+        assertTrue(debt.containsTrims(u16(live)));
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(u16(live), SMALL));
+
+        int[] edited = live.clone();
+        edited[0] += 3;
+        edited[6] -= 2;
+        edited[12] += 20;
+        assertTrue(debt.holdsTrims(u16(edited)), "a few hand edits on top");
+        debt.burned(u16(edited));
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(u16(edited), SMALL));
+
+        assertFalse(debt.holdsTrims(u16(free)), "the trim-free VE");
+        assertFalse(debt.holdsTrims(u16(flat(470))), "another tune, leaner");
+        assertFalse(debt.holdsTrims(u16(flat(600))), "another tune, far richer");
+        debt.wrote(u16(live), u16(free));
+        assertArrayEquals(u16(live), debt.writtenVe(), "the trim-free VE never becomes the written VE");
+        debt.wrote(u16(flat(470)), u16(flat(480)));
+        assertArrayEquals(u16(live), debt.writtenVe(), "nor one written on top of a VE that does not hold them");
+
+        Properties node = new Properties();
+        debt.save(node, SIGNATURE, new int[][]{{18, 32}});
+        TrimDebt loaded = TrimDebt.load(node);
+        assertNotNull(loaded);
+        assertArrayEquals(u16(live), loaded.writtenVe(), "kept over a console restart");
+        assertTrue(loaded.holdsTrims(u16(live)));
+        node.setProperty("written_ve", "x,y");
+        assertNull(TrimDebt.load(node));
+
+        // Live tuning took a raised cell back to its trim-free value: its own choice, not an upload that landed in part.
+        int[] back = live.clone();
+        back[2] = free[2];
+        debt.wrote(u16(live), u16(back));
+        debt.burned(u16(back));
+        assertTrue(debt.containsTrims(u16(back)));
+        int[] editedBack = back.clone();
+        editedBack[12] += 5;
+        debt.burned(u16(editedBack));
+        assertFalse(debt.containsTrims(u16(editedBack)), "edited since: the cell may be a part that did not land");
+    }
+
+    /**
+     * The in-between VE raises a U16 cell across a multiple of 256 (500 = 0x01F4 to 517 = 0x0205). A burned VE whose
+     * cell shares only one byte with its trim-free value is not back at that value: its Burn is remembered. Only the
+     * cell exactly at its trim-free value is an upload that landed in part.
+     */
+    @Test
+    void aCellSharingOneByteWithItsTrimFreeValueIsNotTakenForAPartOfTheUploadThatDidNotLand() {
+        double[][][] trims = eight(0.0341234f, -0.0042345f, 0.0053456f, 0.0064567f, -0.0035678f, 0.0046789f,
+            0.0027891f, -0.0048912f);
+        int[] free = flat(500);
+        int[] moved = moved(free, trims);
+        assertEquals(517, moved[0]);
+        int[] bridge = larger(free, moved);
+        TrimDebt debt = TrimDebt.next(null, u16(free), trims, u16(moved), u16(bridge));
+
+        int[] highByte = bridge.clone();
+        highByte[0] = 0x01FF;
+        assertTrue(debt.holdsTrims(u16(highByte)));
+        debt.burned(u16(highByte));
+        assertTrue(debt.containsTrims(u16(highByte)), "only the high byte is the trim-free one");
+
+        int[] lowByte = bridge.clone();
+        lowByte[0] = 0x02F4;
+        assertTrue(debt.holdsTrims(u16(lowByte)));
+        debt.burned(u16(lowByte));
+        assertTrue(debt.containsTrims(u16(lowByte)), "only the low byte is the trim-free one");
+
+        int[] back = bridge.clone();
+        back[0] = free[0];
+        assertTrue(debt.holdsTrims(u16(back)));
+        debt.burned(u16(back));
+        assertFalse(debt.containsTrims(u16(back)), "the cell is at its trim-free value");
+    }
+
+    /** VE Autotune's writes after a move that only takes fuel out: the trim-free VE still never holds the trims. */
+    @Test
+    void writesAfterAMoveThatOnlyTakesFuelOutKeepTheTrimFreeVeApart() {
+        double[][][] negative = eight(-0.0131234f, -0.0142345f, -0.0153456f, -0.0164567f, -0.0135678f, -0.0146789f,
+            -0.0127891f, -0.0148912f);
+        int[] free = flat(500);
+        int[] moved = moved(free, negative);
+        TrimDebt debt = TrimDebt.next(null, u16(free), negative, u16(moved), u16(free));
+        int[] live = plus(moved, 5, 40);
+        debt.wrote(u16(moved), u16(live));
+        assertTrue(debt.holdsTrims(u16(live)));
+        debt.wrote(u16(live), u16(free));
+        assertFalse(debt.holdsTrims(u16(free)));
+        assertFalse(debt.savesAfterBurn(u16(free)));
+        debt.burned(u16(free));
+        assertEquals(TrimDebt.Check.BELONG, debt.check(u16(free), negative));
+    }
+
+    /**
+     * Start moves trims, live tuning adds 5 % in five of the eight trim cells, a second Start moves the trims learned
+     * since from that VE. No save landed: after a key cycle the first trims come back on the burned VE of the second
+     * move and are cleared. An older VE of the chain still does not hold the second trims.
+     */
+    @Test
+    void aSecondMoveFromALiveTunedVeCarriesTheFirstTrims() {
+        double[][][] first = eight(0.0131234f, -0.0142345f, 0.0153456f, 0.0164567f, -0.0135678f, 0.0146789f,
+            0.0127891f, -0.0148912f);
+        double[][][] second = eight(0.0021234f, -0.0032345f, 0.0023456f, 0.0024567f, -0.0025678f, 0.0026789f,
+            0.0027891f, -0.0028912f);
+        int[] start = flat(500);
+        int[] moved = moved(start, first);
+        TrimDebt record = TrimDebt.next(null, u16(start), first, u16(moved), u16(larger(start, moved)));
+        int[] live = plus(moved, 5, 25);
+        record.wrote(u16(moved), u16(live));
+        int[] moved2 = moved(live, second);
+        TrimDebt next = TrimDebt.next(record, u16(live), second, u16(moved2), u16(larger(live, moved2)));
+        assertNull(next.writtenVe(), "a new record starts without one");
+        next.burned(u16(moved2));
+        assertEquals(TrimDebt.Check.CLEAR, next.check(u16(moved2), first));
+        assertEquals(TrimDebt.Check.CLEAR, next.check(u16(moved2), second));
+
+        int[] live2 = plus(moved2, 5, 25);
+        next.wrote(u16(moved2), u16(live2));
+        next.burned(u16(live2));
+        assertEquals(TrimDebt.Check.CLEAR, next.check(u16(live2), first));
+        assertFalse(next.holdsTrims(u16(live)), "the VE the second trims belong to");
+        assertFalse(next.holdsTrims(u16(moved)), "an older VE of the chain");
+        assertFalse(next.holdsTrims(u16(start)));
+    }
+
+    private static double[][][] copy(double[][][] source) {
+        return java.util.Arrays.stream(source).map(bank -> java.util.Arrays.stream(bank)
+            .map(double[]::clone).toArray(double[][]::new)).toArray(double[][][]::new);
+    }
+}

@@ -71,6 +71,7 @@ class VeAutotuneTest {
             pane.refresh();
             assertEquals(2, pane.tables.getTabCount());
             assertFalse(pane.collect.isEnabled());
+            assertFalse(pane.review.isEnabled());
             assertFalse(pane.limits.use.isEnabled());
             assertEquals("80.0", grid(pane, 0).getValueAt(1, 2));
         });
@@ -271,6 +272,8 @@ class VeAutotuneTest {
                 pane.refresh();
                 assertTrue(chipTexts(pane).contains("Pass"));
                 assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
+                assertTrue(pane.review.isEnabled());
+                assertTrue(pane.reviewText().contains("No ECU or tune changes."));
                 VeCellGrid model = (VeCellGrid) grid(pane, 0).getModel();
                 assertNotNull(model.view.results.getToolTipText());
                 for (VeTableCells.View mode : VeTableCells.View.values()) {

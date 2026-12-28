@@ -3,6 +3,7 @@ package com.rusefi.ui.widgets.tune;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
+import com.rusefi.autotune.ApplyReview;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.OutputChannelSnapshot;
@@ -24,6 +25,7 @@ import java.util.List;
 public final class VeAutotunePane extends JPanel {
     private final UIContext context;
     final StatusChip status = new StatusChip();
+    final JButton review = new JButton("Review plan");
     final JLabel summary = new JLabel();
     final JToggleButton collect = new JToggleButton("Start", CommandIcon.PLAY);
     final VeLimitsPanel limits = new VeLimitsPanel(this::drainAnalysis, this::displaySnapshot);
@@ -103,6 +105,14 @@ public final class VeAutotunePane extends JPanel {
         left.setOpaque(false);
         left.add(new JoinedButtons(collect));
         left.add(new JoinedButtons(reset));
+        review.setEnabled(false);
+        review.addActionListener(e -> {
+            refresh();
+            if (session != null) {
+                JOptionPane.showMessageDialog(this, reviewText(), "VE plan · read-only", JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+        left.add(new JoinedButtons(review));
 
         // a row that centres the chips vertically on the taller buttons, where FlowLayout would top-align them
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, JoinedButtons.ROW_GAP, 0) {
@@ -232,6 +242,7 @@ public final class VeAutotunePane extends JPanel {
         checks.clear();
         previews.clear();
         session = null;
+        review.setEnabled(false);
         limits.bind(null);
         collect.setEnabled(false);
         status.show("Waiting for a tune", StatusChip.Tone.NEUTRAL);
@@ -262,6 +273,7 @@ public final class VeAutotunePane extends JPanel {
                 addFilterRow(bold("INI options"), new JLabel(String.join(", ", ini.getVeAnalyzeOptions())),
                     new JLabel(), new JLabel(), new JLabel());
             }
+            review.setEnabled(session != null);
             status.show(synced ? "Waiting for live data" : "Connect and sync the working tune with ECU RAM",
                 synced ? StatusChip.Tone.NEUTRAL : StatusChip.Tone.WARNING);
         } catch (RuntimeException ex) {
@@ -273,6 +285,37 @@ public final class VeAutotunePane extends JPanel {
         }
         revalidate();
         repaint();
+    }
+
+    String reviewText() {
+        ApplyReview plan = session.review(context.getWorkingSecondaryTunePages());
+        if (plan.refusal != null) {
+            return plan.refusal;
+        }
+        StringBuilder text = new StringBuilder(plan.usesTrimPage
+            ? "Simulation using working LTFT values. Assumes trims would be cleared.\n"
+                + "The live grid excludes this transfer. ECU trim values are unverified."
+            : "Simulation with LTFT correction disabled.");
+        for (ApplyReview.Bank bank : plan.banks) {
+            text.append("\n\n").append(bank.title).append("\n")
+                .append(bank.learned).append(" cells changed by samples · ").append(bank.limited)
+                .append(" limited · ").append(bank.highLoad).append(" at high load");
+            if (bank.learned > 0) {
+                text.append(String.format(Locale.ROOT, "\nFuel change %+.2f%% to %+.2f%%", bank.minPercent, bank.maxPercent));
+            }
+            if (plan.usesTrimPage) {
+                text.append("\n").append(bank.trimOnly).append(" trim-only changes · ").append(bank.bounded)
+                    .append(" trims constrained by VE bounds");
+                if (bank.leftOut > 0) {
+                    text.append(String.format(Locale.ROOT, "\n%d high-load trims excluded, up to %.2f%% more fuel",
+                        bank.leftOut, bank.leftOutGain));
+                }
+            }
+        }
+        if (plan.ratioWarnings > 0) {
+            text.append("\n\nBank VE values differ by over 30% in ").append(plan.ratioWarnings).append(" cells.");
+        }
+        return text.append("\n\nNo ECU or tune changes.").toString();
     }
 
     private void displaySnapshot() {

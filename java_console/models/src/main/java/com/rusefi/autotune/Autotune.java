@@ -1621,7 +1621,13 @@ final class Autotune {
     }
 
     CellProposal proposal(int row, int col) {
-        return proposal(row, col, 0, locked[row][col], false);
+        double trim = trim(row, col);
+        CellProposal cell = proposal(row, col, trim, locked[row][col]);
+        if (!Double.isNaN(leftOutRemoveLimit) && cell.newVe < cell.oldVe
+                && ApplyPlan.isLeftOut(trim, highLoadRows(limits)[row], leftOutRemoveLimit)) {
+            return cell.keptForLeftOutTrim();
+        }
+        return cell;
     }
 
 

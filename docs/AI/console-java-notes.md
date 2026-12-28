@@ -712,6 +712,12 @@ only for display. The position marker follows the newest poll. Readings and reje
 reasons follow the latest judged point, which can lag behind while the engine waits
 for wideband data. The tab has no write path.
 
+Review plan simulates all banks from the session baseline and working secondary
+pages. With LTFT correction enabled it requires a complete trim page and matching
+load axes. The grid excludes trim transfer. The review models clearing trims, so
+its values can differ from the grid. Working pages do not establish live ECU
+trim state. Trim debt records use in-memory Properties and have no disk binding.
+
 The INI supplies the initial filter thresholds. Drain buffered polls before changing
 them so the new threshold only affects future readings. Reset clears evidence and
 keeps the thresholds for the same INI. In Preview limits, Use limits validates the

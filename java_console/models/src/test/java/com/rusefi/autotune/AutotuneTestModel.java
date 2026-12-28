@@ -393,4 +393,33 @@ final class AutotuneTestModel {
         table.setLimits(Limits.DEFAULTS.withPercents(new double[]{5, 2, 15, 6, 15, 30}).withDoneWithin(0.5));
         return table;
     }
+
+    static ConfigurationImage ltftCorrecting(ConfigurationImage image) {
+        ConfigurationImage copy = image.clone();
+        copy.getContent()[139] |= LTFT_CORRECTION_BIT;
+        return copy;
+    }
+
+    /** The trim page as the ECU sends it: trims as fractions per bank, [row][col]. */
+    static byte[] ltftPage(double[][] bank1, double[][] bank2) {
+        ByteBuffer buffer = ByteBuffer.allocate(LTFT_PAGE_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        double[][][] banks = {bank1, bank2};
+        for (int bank = 0; bank < 2; bank++) {
+            for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
+                for (int col = 0; col < RPM_BINS.length; col++) {
+                    buffer.putFloat(bank * 80 + (row * RPM_BINS.length + col) * 4, (float) banks[bank][row][col]);
+                }
+            }
+        }
+        return buffer.array();
+    }
+
+    /** One trim in every cell of a table. */
+    static double[][] trims(double trim) {
+        double[][] trims = new double[LOAD_BINS_KPA.length][RPM_BINS.length];
+        for (double[] row : trims) {
+            java.util.Arrays.fill(row, trim);
+        }
+        return trims;
+    }
 }
