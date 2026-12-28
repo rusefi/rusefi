@@ -824,6 +824,10 @@ until collection starts. Current locks take precedence. The result card and
 highlights follow the displayed categories for banks selected in the run.
 Session-limit membership and residual error stay fixed at Stop. The overlay
 must never supply evidence to Apply or the next live session.
+Outside live tuning the grid uses Autotune.shownProposal so it agrees with Apply
+when retained data suggests a removal before fresh readings confirm it.
+Keep done-cell hysteresis disabled in production. DoneHoldTest demonstrates
+that retaining the old data can delay an addition when a rich cell turns lean.
 
 Details reports feed rate from poll timestamps and resets it on resubscription.
 Only a full sensor log warrants the warning about polling every channel.
