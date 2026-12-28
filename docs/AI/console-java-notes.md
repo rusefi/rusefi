@@ -26,6 +26,13 @@ a disconnect clears the overlay, and the same zero flag in the next frame must r
 Paint after children and outside the circular gauge's artwork cache so a validity-only change
 repaints the overlay without changing the title, units, numeric value, or cached dial.
 
+`LogChart` applies the same case-insensitive `<channel>Valid` convention to recorded
+column names. Explicit zero flags mask display samples as NaN before smoothing and
+pixel-column aggregation, so neither operation bridges invalid intervals. Missing or
+unknown validity flags leave samples visible. This is display-only: statistics, scales,
+and exports still use the recorded values. Matching uses the columns in the log, not
+the live ECU's INI or the dashboard overlay preference.
+
 ### Console Swing invariant: one glass pane per frame
 
 A `JFrame` has exactly one glass pane (`JFrame.setGlassPane` delegates to `getRootPane().setGlassPane`). In the console TWO subsystems both grab the main frame's glass pane: `MainFrame`'s `FrameOverlay`s (config error, unsaved-tune, firmware-update prompts) and `TabbedPanel.installGlassPane()` (the loading/updating/critical-error `statusGlassPane`). They only coexist because `installGlassPane` runs once early (on the tabbedPane's `SHOWING_CHANGED` `invokeLater`) and `showOverlay` save/restores `previousGlassPane`. Any `FrameOverlay` shown *during* start-up races that install and gets silently replaced by the invisible status pane while `activeOverlay` still points at the orphan - the overlay is logically "up" but never on screen (issue #10219, config-error overlay shown at connect time). If you add or move a start-up overlay, make it displacement-aware: re-assert when `frame.getGlassPane() != yourOverlay` (see `ConfigErrorOverlayController`'s `displaced` predicate). A single glass-pane arbiter would remove the whole class of bug.
