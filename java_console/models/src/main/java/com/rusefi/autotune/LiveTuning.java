@@ -89,6 +89,14 @@ public final class LiveTuning {
         writer.tick(now, () -> latest, engine.judgedTimes(), engineRunning ? null : "Waiting for running engine");
     }
 
+    public boolean canRestore(ConfigurationImage image) {
+        return !writer.active() && !writer.inFlight() && writer.holdsLastWrite(image) && !session.holdsStart(image);
+    }
+
+    public boolean restore(double now) {
+        return writer.restore(now);
+    }
+
     public boolean active() {
         return writer.active();
     }

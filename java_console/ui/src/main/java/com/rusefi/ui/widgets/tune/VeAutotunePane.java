@@ -159,6 +159,15 @@ public final class VeAutotunePane extends JPanel {
         });
         left.add(new JoinedButtons(review));
         left.add(new JoinedButtons(runLive));
+        restore.setVisible(false);
+        restore.addActionListener(e -> {
+            LiveTuning reviewed = previousRun;
+            if (JOptionPane.showConfirmDialog(this, "Return VE to the start of this run in ECU RAM? LTFT stays in place.",
+                    "Restore starting VE", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) {
+                restoreStart(reviewed);
+            }
+        });
+        left.add(restore);
         left.add(new JoinedButtons(burn.button));
         left.add(recover);
 
@@ -187,6 +196,50 @@ public final class VeAutotunePane extends JPanel {
     private static final String START_HINT = "Pause collection, apply pending limits and sync ECU RAM in Auto write mode.";
     final JButton runLive = new JButton("Live tuning…");
     private final JButton reset = new JButton("Reset", CommandIcon.RESET);
+    final JButton restore = new JButton("Restore starting VE");
+    LiveTuning previousRun;
+    private VeLiveEcu previousEcu;
+    private ConfigurationImage previousImage;
+
+    private void forgetRun() {
+        if (previousEcu != null) {
+            previousEcu.close();
+        }
+        previousRun = null;
+        previousEcu = null;
+        previousImage = null;
+        restore.setVisible(false);
+    }
+
+    private boolean stillCurrent() {
+        return previousRun != null && previousEcu.connection() != null && previousEcu.working() != null
+            && previousEcu.ram() != null && Arrays.equals(previousImage.getContent(), previousEcu.working().getContent())
+            && Arrays.equals(previousImage.getContent(), previousEcu.ram().getContent());
+    }
+
+    void restoreStart(LiveTuning reviewed) {
+        refresh();
+        if (reviewed == null || reviewed != previousRun || !stillCurrent() || !canStart()
+                || !reviewed.canRestore(previousImage)) {
+            applyState.setText("Cannot restore. Check the connection, working tune and ECU RAM.");
+            return;
+        }
+        if (!reviewed.restore(monotonicMillis() / 1000.0)) {
+            applyState.setText("Tuning refused the restore.");
+            return;
+        }
+        live = previousRun;
+        liveEcu = previousEcu;
+        previousEcu = null;
+        forgetRun();
+        baseline = liveEcu.working().clone();
+        review.setEnabled(false);
+        reset.setEnabled(false);
+        burn.update(false);
+        limits.freeze();
+        awaitFinalUpload("Restoring starting VE.");
+    }
+
     private LiveTuning live;
     private VeLiveEcu liveEcu;
     // A hidden tab stops its feed timer, but Tuning can still be uploading the final edit.
@@ -214,6 +267,7 @@ public final class VeAutotunePane extends JPanel {
             applyState.setText("Tune or connection changed. Review live tuning again.");
             return;
         }
+        forgetRun();
         long received = lastFrame;
         unsubscribe();
         configure();
@@ -284,7 +338,16 @@ public final class VeAutotunePane extends JPanel {
 
     private void finishLive(String reason) {
         finalUpload.stop();
-        liveEcu.close();
+        if (liveEcu.connection() != null && matches(liveEcu.ram()) && matches(liveEcu.working())
+                && live.canRestore(baseline)) {
+            previousRun = live;
+            previousEcu = liveEcu;
+            previousImage = baseline.clone();
+            restore.setVisible(true);
+            restore.setEnabled(false);
+        } else {
+            liveEcu.close();
+        }
         applyState.setText(reason + " Review RAM changes in Tuning before Burn.");
         live = null;
         liveEcu = null;
@@ -368,6 +431,9 @@ public final class VeAutotunePane extends JPanel {
                 return;
             }
         }
+        if (previousRun != null && !stillCurrent()) {
+            forgetRun();
+        }
         runLive.setEnabled(false);
         BinaryProtocol bp = context.getBinaryProtocol();
         if ((bp != protocol || bp == null || bp.isClosed() || ini != context.iniFileState.getIniFileModel()
@@ -422,6 +488,7 @@ public final class VeAutotunePane extends JPanel {
         }
         updateRecovery();
         runLive.setEnabled(canStart());
+        restore.setEnabled(previousRun != null && canStart());
     }
 
     private boolean drainAnalysis() {

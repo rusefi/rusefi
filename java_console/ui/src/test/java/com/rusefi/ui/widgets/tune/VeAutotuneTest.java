@@ -68,7 +68,9 @@ class VeAutotuneTest {
             BinaryProtocol ecu = mock(BinaryProtocol.class);
             VeAutotunePane pane = connected(context, ini, ecu);
             List<ConfigurationImage> edits = new ArrayList<>();
+            List<Object> undo = new ArrayList<>();
             context.setGroupedTuneEditor((edit, group) -> {
+                undo.add(group);
                 ConfigurationImage next = context.getCurrentConfigurationImage().clone();
                 edit.accept(next);
                 edits.add(next);
@@ -121,6 +123,18 @@ class VeAutotuneTest {
                 assertNotSame(active, pane.session);
                 assertFalse(pane.collect.isSelected());
                 assertEquals(1, edits.size());
+                pane.pending.offer(20000, System.nanoTime(), poll());
+                pane.refresh();
+                assertTrue(pane.restore.isEnabled());
+                pane.restoreStart(pane.previousRun);
+                assertEquals(2, edits.size());
+                assertSame(undo.get(0), undo.get(1));
+                assertArrayEquals(image().getContent(), edits.get(1).getContent());
+                assertTrue(pane.applyState.getText().contains("Waiting"));
+                when(ecu.getControllerConfiguration()).thenReturn(edits.get(1));
+                pane.refresh();
+                assertTrue(pane.applyState.getText().contains("RAM confirmed"));
+                assertNull(pane.previousRun);
             } finally {
                 pane.pauseFeed();
             }
