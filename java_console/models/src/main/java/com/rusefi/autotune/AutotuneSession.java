@@ -135,6 +135,11 @@ public final class AutotuneSession {
         engine.waitForWarm = waitForWarm;
     }
 
+    public String describeLimits(Limits limits) {
+        return limits.stepText() + ", " + limits.sessionText() + ", high load from "
+            + Limits.number(highLoadStart(limits)) + " " + loadUnit() + ", " + limits.bandText();
+    }
+
     public String highLoadRows() {
         Autotune table = tables.get(0);
         return table.highLoadRowsText(table.limits());

@@ -4,6 +4,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.util.Locale;
+import java.util.function.Function;
+import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 
 /**
@@ -245,6 +247,103 @@ public final class Limits {
         return withLugFilter(false, lugRpm, lugKpa);
     }
 
+    /**
+     * Reads the saved limits; a missing or damaged value is its default, and a set that does not fit is the defaults.
+     * The old defaults stored without the marker are the defaults too ([tag:ve_limits_marker]).
+     */
+    public static Limits load(Function<String, String> node) {
+        double[] values = new double[Setting.values().length];
+        for (Setting setting : Setting.values()) {
+            double value = stored(node, setting.key);
+            values[setting.ordinal()] = Double.isNaN(value) || !setting.allows(value) ? setting.defaultPercent : value;
+        }
+        if (!valid(values) || oldDefaultsNeverChosen(node)) {
+            values = defaults();
+        }
+        double kpa = stored(node, HIGH_LOAD_KPA_KEY);
+        if (Double.isNaN(kpa) || kpa < MIN_HIGH_LOAD_KPA || kpa > MAX_HIGH_LOAD_KPA) {
+            kpa = DEFAULT_HIGH_LOAD_KPA;
+        }
+        String unit = node.apply(HIGH_LOAD_OTHER_UNIT_KEY);
+        double done = stored(node, DONE_WITHIN_KEY);
+        if (Double.isNaN(done) || !doneWithinAllowed(done) || oldBandNeverChosen(node)) {
+            done = DEFAULT_DONE_WITHIN_PERCENT;
+        }
+        return new Limits(values, kpa, stored(node, HIGH_LOAD_OTHER_KEY), unit, done, storedLugOn(node),
+            storedLugRpm(node), storedLugKpa(node));
+    }
+
+    /** [tag:ve_lug_filter] The stored switch; absent or damaged: on. */
+    private static boolean storedLugOn(Function<String, String> node) {
+        return !"false".equals(node.apply(LUG_ON_KEY));
+    }
+
+    private static double storedLugRpm(Function<String, String> node) {
+        double rpm = stored(node, LUG_RPM_KEY);
+        return Double.isNaN(rpm) || lugRpmProblem(rpm) != null ? DEFAULT_LUG_RPM : rpm;
+    }
+
+    private static double storedLugKpa(Function<String, String> node) {
+        double kpa = stored(node, LUG_KPA_KEY);
+        return Double.isNaN(kpa) || lugKpaProblem(kpa) != null ? DEFAULT_LUG_KPA : kpa;
+    }
+
+    /**
+     * [tag:ve_limits_marker] No marker, and all six stored percentages are exactly the old defaults: saved before the
+     * defaults changed, by a user who may never have chosen them.
+     */
+    private static boolean oldDefaultsNeverChosen(Function<String, String> node) {
+        if (node.apply(LIMITS_MARKER_KEY) != null) {
+            return false;
+        }
+        for (Setting setting : Setting.values()) {
+            if (!(stored(node, setting.key) == OLD_DEFAULT_PERCENTS[setting.ordinal()])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** [tag:ve_band_marker] No marker, and the stored band is exactly the old default: never chosen. */
+    private static boolean oldBandNeverChosen(Function<String, String> node) {
+        return node.apply(DONE_WITHIN_MARKER_KEY) == null
+            && stored(node, DONE_WITHIN_KEY) == OLD_DEFAULT_DONE_WITHIN_PERCENT;
+    }
+
+    private static double stored(Function<String, String> node, String key) {
+        String text = node.apply(key);
+        if (text == null) {
+            return Double.NaN;
+        }
+        try {
+            double value = Double.parseDouble(text);
+            return Double.isFinite(value) ? value : Double.NaN;
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+    }
+
+    /** A null value removes a previously stored setting. */
+    public void save(BiConsumer<String, String> put) {
+        for (Setting setting : Setting.values()) {
+            put.accept(setting.key, Double.toString(percent(setting)));
+        }
+        put.accept(LIMITS_MARKER_KEY, "true");
+        put.accept(HIGH_LOAD_KPA_KEY, Double.toString(highLoadKpa));
+        put.accept(DONE_WITHIN_KEY, Double.toString(doneWithinPercent));
+        put.accept(DONE_WITHIN_MARKER_KEY, "true");
+        put.accept(LUG_ON_KEY, Boolean.toString(lugOn));
+        put.accept(LUG_RPM_KEY, Double.toString(lugRpm));
+        put.accept(LUG_KPA_KEY, Double.toString(lugKpa));
+        if (Double.isNaN(highLoadOther)) {
+            put.accept(HIGH_LOAD_OTHER_KEY, null);
+            put.accept(HIGH_LOAD_OTHER_UNIT_KEY, null);
+        } else {
+            put.accept(HIGH_LOAD_OTHER_KEY, Double.toString(highLoadOther));
+            put.accept(HIGH_LOAD_OTHER_UNIT_KEY, highLoadOtherUnit);
+        }
+    }
+
     /** Validate all editable preview fields before any table adopts a new limit. */
     public Limits preview(double step, double leaner, double richer, double band,
                           boolean lug, double rpm, double kpa) {
@@ -252,6 +351,13 @@ public final class Limits {
         values[Setting.STEP.ordinal()] = step;
         values[Setting.STEP_LEANER_HIGH_LOAD.ordinal()] = leaner;
         values[Setting.STEP_RICHER_HIGH_LOAD.ordinal()] = richer;
+        return validated(values, band, lug, rpm, kpa);
+    }
+
+    public Limits validated(double[] values, double band, boolean lug, double rpm, double kpa) {
+        if (values.length != Setting.values().length) {
+            throw new IllegalArgumentException("Expected all change limits");
+        }
         String[] errors = problems(values);
         for (Setting setting : Setting.values()) {
             check(setting.label, errors[setting.ordinal()]);

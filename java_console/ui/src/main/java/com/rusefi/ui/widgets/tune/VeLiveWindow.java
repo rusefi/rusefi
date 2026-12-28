@@ -1,7 +1,6 @@
 package com.rusefi.ui.widgets.tune;
 
 import com.rusefi.autotune.AutotuneSession;
-import com.rusefi.autotune.Limits;
 
 import javax.swing.*;
 import java.awt.*;
@@ -15,7 +14,7 @@ final class VeLiveWindow {
     final JButton start = new JButton("Start live tuning");
     private boolean confirmed;
 
-    VeLiveWindow(List<AutotuneSession.Table> tables, Limits limits, String review) {
+    VeLiveWindow(List<AutotuneSession.Table> tables, String limits, String review) {
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         JTextArea facts = new JTextArea(review, 10, 62);
         facts.setLineWrap(true);
@@ -25,7 +24,7 @@ final class VeLiveWindow {
         panel.add(new JScrollPane(facts));
         panel.add(new JLabel("Monitor lambda. Stop and reduce load if the engine runs lean."));
         panel.add(new JLabel("High-load fuel additions can go out immediately. Other changes wait at least one second between writes."));
-        panel.add(new JLabel(limits.toString()));
+        panel.add(new JLabel(limits));
         choices = new JCheckBox[tables.size()];
         for (int i = 0; i < choices.length; i++) {
             AutotuneSession.Table table = tables.get(i);

@@ -36,7 +36,7 @@ public final class VeAutotunePane extends JPanel {
     final JButton review = new JButton("Review plan");
     final JLabel summary = new JLabel();
     final JToggleButton collect = new JToggleButton("Start", CommandIcon.PLAY);
-    final VeLimitsPanel limits = new VeLimitsPanel(this::drainAnalysis, this::displaySnapshot);
+    final VeLimitsPanel limits;
     private final JPanel filters = new JPanel(new GridBagLayout());
     private int filterRow;
     final JTabbedPane tables = new JTabbedPane();
@@ -197,6 +197,7 @@ public final class VeAutotunePane extends JPanel {
         memory = new VeCellMemory(preferences);
         this.clockMillis = clockMillis;
         this.context = context;
+        limits = new VeLimitsPanel(this::drainAnalysis, this::displaySnapshot, preferences, savePreferences);
         burn = new VeBurn(context, applyState::setText);
         recover.setVisible(false);
         recover.addActionListener(e -> confirmRecovery());
@@ -213,7 +214,7 @@ public final class VeAutotunePane extends JPanel {
                 AutotuneSession reviewed = session;
                 ConfigurationImage shown = baseline;
                 String blocked = rescueBlocker();
-                VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, limits.current(),
+                VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, session.describeLimits(limits.current()),
                     VeStartLines.review(session, trims, fresh, blocked));
                 dialog.rescue.setEnabled(blocked == null);
                 dialog.rescue.setToolTipText(blocked);
@@ -534,7 +535,7 @@ public final class VeAutotunePane extends JPanel {
         if (session == null || !synced) {
             return "Connect and sync the working tune with ECU RAM.";
         }
-        return VeStartLines.review(session, trims, fresh, rescueBlocker()) + "\n" + limits.current()
+        return VeStartLines.review(session, trims, fresh, rescueBlocker()) + "\n" + session.describeLimits(limits.current())
             + "\nSelect the banks to change. Unselected banks are monitored only."
             + "\nRescue requires separate consent at each Start. Restore VE cannot undo saved trim changes.";
     }

@@ -139,7 +139,7 @@ class VeAutotuneTest {
     void liveRequiresExplicitTableSelection() throws Exception, IniParsingException {
         AutotuneSession session = new AutotuneSession(model(), image());
         SwingUtilities.invokeAndWait(() -> {
-            VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, com.rusefi.autotune.Limits.DEFAULTS, "Review");
+            VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, session.describeLimits(com.rusefi.autotune.Limits.DEFAULTS), "Review");
             assertFalse(dialog.start.isEnabled());
             assertNull(dialog.selection());
             assertFalse(dialog.rescue.isSelected());
