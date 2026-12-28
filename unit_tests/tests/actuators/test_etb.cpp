@@ -1109,9 +1109,9 @@ TEST(etb, tractionControlEtbDrop) {
 	engineConfiguration->tractionControlEtbDrop[lastYIndex - 1][lastXIndex - 1] = 15;
 	engineConfiguration->tractionControlEtbDrop[lastYIndex][lastXIndex] = 15;
 
-	// we expect here that the first values are 37, and the last on the rigth side of the table are 62
+	// 40 km/h is between the -15 and -10 cells of the lowest slip row, the last cell on the right side is +15
 
-	EXPECT_EQ(37, etb.getSetpoint().value_or(-1));
+	EXPECT_EQ(34, etb.getSetpoint().value_or(-1));
 
 	Sensor::setMockValue(SensorType::VehicleSpeed, 120.0);
 	Sensor::setMockValue(SensorType::WheelSlipRatio, 1.2f);
@@ -1191,13 +1191,13 @@ TEST(etb, tractionControlEtbDropAxes) {
 	EtbController1 etb;
 	etb.init(DC_Throttle1, nullptr, nullptr, &pedalMap);
 
-	// FIXME: axes are swapped, the drop is not applied at high slip and low speed...
+	// the drop is applied at high slip and low speed
 	Sensor::setMockValue(SensorType::VehicleSpeed, 10);
 	Sensor::setMockValue(SensorType::WheelSlipRatio, 1.2f);
-	EXPECT_EQ(47, etb.getSetpoint().value_or(-1));
+	EXPECT_EQ(27, etb.getSetpoint().value_or(-1));
 
-	// ...but is applied without slip at high speed
+	// and not without slip at high speed
 	Sensor::setMockValue(SensorType::VehicleSpeed, 120);
 	Sensor::setMockValue(SensorType::WheelSlipRatio, 0.9f);
-	EXPECT_EQ(27, etb.getSetpoint().value_or(-1));
+	EXPECT_EQ(47, etb.getSetpoint().value_or(-1));
 }
