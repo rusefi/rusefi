@@ -888,3 +888,25 @@ TEST(idle_v2, idleReturnRampStartsAtActualRpm) {
 	ASSERT_TRUE(dut.isIdling);
 	EXPECT_NEAR(1290, dut.getTargetRpm(80).ClosedLoopTarget, 1);
 }
+
+// boards may shorten these curves in prepend.txt, the defaults have to stay usable at any size
+template<typename T, size_t N>
+static void expectAscending(const char *name, const T (&bins)[N]) {
+	for (size_t i = 1; i < N; i++) {
+		EXPECT_LT(static_cast<float>(bins[i - 1]), static_cast<float>(bins[i])) << name << " at " << i;
+	}
+}
+
+TEST(defaultCurves, usableAtAnyCurveSize) {
+	EngineTestHelper eth(engine_type_e::MINIMAL_PINS);
+
+	expectAscending("crankingFuelBins", config->crankingFuelBins);
+	expectAscending("cltIdleRpmBins", config->cltIdleRpmBins);
+	expectAscending("iatFuelCorrBins", config->iatFuelCorrBins);
+
+	EXPECT_GE(config->crankingFuelCoef[0], 2);
+	EXPECT_GE(config->crankingFuelCoef[CRANKING_CURVE_SIZE - 1], 1);
+	EXPECT_GE(config->cltIdleRpm[0], 1300);
+	EXPECT_GE(config->cltIdleRpm[CLT_CURVE_SIZE - 1], 900);
+	EXPECT_FLOAT_EQ(110, config->iatFuelCorrBins[IAT_CURVE_SIZE - 1]);
+}
