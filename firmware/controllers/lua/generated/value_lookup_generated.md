@@ -1963,6 +1963,9 @@ Include CAN bus in trace using Elmue SLCAN prefixes (CAN1: none, CAN2: &, CAN3: 
 ### useCustomSdLoggingProfile
 
 
+### malfunctionIndicatorKeyOnDisabled
+Check engine light with the key on and the engine stopped. On: lit, to show that the light works. Off: stays dark. Active error codes are shown either way.
+
 ### gearDetectionUseOutputShaftSpeed
 Driveshaft reference for gear detection. Main Vehicle Speed uses wheel revolutions/km and final drive ratio. Output Shaft Speed reads shaft RPM directly and requires an OSS provider.
 

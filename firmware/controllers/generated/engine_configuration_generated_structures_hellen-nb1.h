@@ -2848,7 +2848,7 @@ struct engine_configuration_s {
 	 */
 	int8_t gapVvtTrackingLengthOverride;
 	/**
-	 * Check engine light, also malfunction indicator light. Solid while ignition is on and the engine is stopped, blinks active error codes.
+	 * Check engine light, also malfunction indicator light. Solid while ignition is on and the engine is stopped (see malfunctionIndicatorKeyOnDisabled), blinks active error codes.
 	 * offset 786
 	 */
 	output_pin_e malfunctionIndicatorPin;
@@ -6269,8 +6269,9 @@ struct engine_configuration_s {
 	offset 3616 bit 6 */
 	bool unusedBit_Fancy7 : 1 {};
 	/**
+	 * Check engine light with the key on and the engine stopped. On: lit, to show that the light works. Off: stays dark. Active error codes are shown either way.
 	offset 3616 bit 7 */
-	bool unusedBit_Fancy8 : 1 {};
+	bool malfunctionIndicatorKeyOnDisabled : 1 {};
 	/**
 	offset 3616 bit 8 */
 	bool unusedBit_Fancy9 : 1 {};

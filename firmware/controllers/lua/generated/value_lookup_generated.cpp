@@ -1969,6 +1969,9 @@ float getConfigValueByHash(const int hash) {
 // useCustomSdLoggingProfile
 		case -451785476:
 			return engineConfiguration->useCustomSdLoggingProfile;
+// malfunctionIndicatorKeyOnDisabled
+		case 1779985888:
+			return engineConfiguration->malfunctionIndicatorKeyOnDisabled;
 // gearDetectionUseOutputShaftSpeed
 		case 209205704:
 			return engineConfiguration->gearDetectionUseOutputShaftSpeed;
@@ -5762,6 +5765,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case -451785476:
 	{
 		engineConfiguration->useCustomSdLoggingProfile = (int)value;
+		return 1;
+	}
+		case 1779985888:
+	{
+		engineConfiguration->malfunctionIndicatorKeyOnDisabled = (int)value;
 		return 1;
 	}
 		case 209205704:
