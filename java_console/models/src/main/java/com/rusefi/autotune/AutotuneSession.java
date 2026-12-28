@@ -516,6 +516,7 @@ public final class AutotuneSession {
         /** Full blend weight is independent of the writer's scheduling rules. */
         public final double fullWeight;
         public final boolean highLoad;
+        public final boolean guarded;
         public final double stepLimitPercent;
         public final boolean checking;
         @Nullable public final String removalStop;
@@ -549,6 +550,7 @@ public final class AutotuneSession {
             fullWeight = source.fullWeight(proposal.needPercent / 100);
             confidence = Math.min(1, proposal.weight / fullWeight);
             highLoad = source.highLoad[row];
+            guarded = source.guardedRows(source.limits())[row];
             boolean leaner = proposal.needPercent < 0;
             Limits limits = source.limits();
             stepLimitPercent = 100 * (leaner ? limits.maxStepDown(highLoad) : limits.maxStepUp(highLoad));

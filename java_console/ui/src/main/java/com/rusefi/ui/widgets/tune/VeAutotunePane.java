@@ -1446,7 +1446,9 @@ public final class VeAutotunePane extends JPanel {
                 ? new VeStatus.Line(VeStatus.Level.DANGER, "Lean at high load · Reduce load") : view.line;
             cockpit.cylinders.show(bank, line, view.reading);
             if (previews.size() <= 2 || bank == selected) {
-                targets.add(view.target);
+                targets.add(previews.size() == 2
+                    ? VeBothCells.paired(view, previews.get(1 - bank).view, live != null && live.writing() && collect.isSelected())
+                    : view.target);
             }
             for (int i = 0; i < counts.length; i++) {
                 counts[i] += view.counts[i];
@@ -1472,6 +1474,7 @@ public final class VeAutotunePane extends JPanel {
             previews.get(i).view.monitor = live != null && !live.selected(i);
             previews.get(i).view.enrichment = session.displayEnrichment();
             previews.get(i).update(table, fresh);
+            previews.get(i).view.countBlock(table, monotonicMillis() / 1000.0, live != null && live.inFlight());
             if (live != null) {
                 previews.get(i).showChanges(table);
                 tables.setTitleAt(i, table.title + (live.selected(i) ? " · " + live.changed(i) + " changed" : " · Monitor"));

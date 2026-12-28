@@ -3,6 +3,7 @@ package com.rusefi.ui.widgets.tune;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.autotune.CellProposal;
 import com.rusefi.autotune.Enrichment;
+import com.rusefi.autotune.RejectReason;
 
 import javax.swing.*;
 import java.awt.*;
@@ -15,6 +16,8 @@ final class VeTableView {
     VeStatus.Line line;
     VeStatusStrip.Reading reading;
     VeCellTarget.Target target;
+    AutotuneSession.Cell current;
+    private double blockedSince = Double.NaN;
     final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
     final JLabel results = new JLabel();
     private final VeSteadyAim steady = new VeSteadyAim();
@@ -97,13 +100,30 @@ final class VeTableView {
         VeCellAim aim = stopped == null ? steady.aim() : stopped;
         String name = cylinderName(table.title);
         if (!aim.hasPoint()) {
+            current = null;
             target = new VeCellTarget.Target(name, aim, "", null, "", null);
             return;
         }
-        AutotuneSession.Cell current = table.cell(aim.row(), aim.column());
+        current = table.cell(aim.row(), aim.column());
         target = new VeCellTarget.Target(name, aim, String.format(Locale.ROOT, "%.1f", current.proposal.newVe),
             null, label(current), null, monitor || unavailable ? "" : VeCellExplanation.detail(current))
             .withDrawn(steady.drawn());
+    }
+
+    void countBlock(AutotuneSession.Table table, double now, boolean uploading) {
+        if (!live || current == null || table.rejection == null || VeBothCells.holdCures(table.rejection)
+                || uploading && table.rejection == RejectReason.ECU_VE_MISMATCH) {
+            blockedSince = Double.NaN;
+        } else if (!(blockedSince <= now)) {
+            blockedSince = now;
+        }
+        lasting = now - blockedSince >= 3;
+    }
+
+    private boolean lasting;
+
+    boolean lastingBlock() {
+        return monitor || unavailable || lasting || current.lugOnly;
     }
 
     static String cylinderName(String title) {

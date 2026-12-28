@@ -246,6 +246,10 @@ public final class LiveTuning {
         return writer.active();
     }
 
+    public boolean writing() {
+        return active() && writer.state() != LiveWriter.State.PAUSED;
+    }
+
     public boolean inFlight() {
         return writer.inFlight();
     }
