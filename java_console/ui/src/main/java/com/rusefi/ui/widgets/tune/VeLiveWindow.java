@@ -17,7 +17,7 @@ final class VeLiveWindow {
     VeLiveWindow(List<AutotuneSession.Table> tables, Limits limits) {
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         panel.add(new JLabel("Start with fresh samples and write VE changes automatically to ECU RAM."));
-        panel.add(new JLabel("Stop leaves changes in RAM. Review and Burn separately in Tuning."));
+        panel.add(new JLabel("Stop leaves changes in RAM. Review and Burn separately."));
         panel.add(new JLabel("LTFT stays in place. The tuning detector may suspend corrections during the run."));
         panel.add(new JLabel("With detection enabled, the console can resend an unchanged rear VE cell to keep corrections suspended."));
         panel.add(new JLabel("When corrections resume after Stop, the mixture can shift while trims relearn."));

@@ -18,6 +18,20 @@ final class VeBurn {
     private final Consumer<String> message;
     private BinaryProtocol link;
     private ApplySequence applied;
+    private ConfigurationImage liveImage;
+
+    void trackLive(ConfigurationImage image) {
+        liveImage = image == null ? null : image.clone();
+        button.setEnabled(false);
+    }
+
+    boolean liveDue() {
+        return liveImage != null;
+    }
+
+    private boolean matchesLive(ConfigurationImage image) {
+        return liveImage != null && image != null && Arrays.equals(image.getContent(), liveImage.getContent());
+    }
     private TrimRecovery recovery;
     private int generation;
     private boolean saving;
@@ -47,6 +61,7 @@ final class VeBurn {
         if (protocol != link) {
             generation++;
             saving = false;
+            trackLive(null);
             link = protocol;
         }
         applied = sequence;
@@ -62,8 +77,13 @@ final class VeBurn {
     }
 
     private boolean ready() {
-        return connected() && !busy() && applied != null && applied.appliedToRam()
-            && applied.wrote(context.getCurrentConfigurationImage()) && applied.wrote(link.getControllerConfiguration())
+        if (!connected() || busy()) {
+            return false;
+        }
+        ConfigurationImage working = context.getCurrentConfigurationImage();
+        ConfigurationImage ram = link.getControllerConfiguration();
+        boolean liveReady = matchesLive(working) && matchesLive(ram);
+        return (liveReady || applied != null && applied.appliedToRam() && applied.wrote(working) && applied.wrote(ram))
             && context.isTuneTakenIn() && !context.isTuneReviewInProgress()
             && context.isRemoteTuningAllowed() && context.getLinkManager().canEditRemoteTune();
     }
@@ -87,6 +107,10 @@ final class VeBurn {
     private void burned(ConfigurationImage image) {
         if (!connected() || image == null || applied != null && applied.busy()) {
             return;
+        }
+        if (matchesLive(image)) {
+            trackLive(null);
+            message.accept("The ECU acknowledged the live VE burn.");
         }
         if (applied != null && applied.wrote(image)) {
             applied.burned(image);

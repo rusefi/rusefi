@@ -126,6 +126,18 @@ class VeAutotuneTest {
                 pane.pending.offer(20000, System.nanoTime(), poll());
                 pane.refresh();
                 assertTrue(pane.restore.isEnabled());
+                List<ConfigurationImage> burns = new ArrayList<>();
+                context.setTuneBurner(failed -> burns.add(context.getCurrentConfigurationImage()),
+                    () -> false, () -> true);
+                assertTrue(pane.burn.liveDue());
+                pane.burn.confirm(ecu, image());
+                assertTrue(burns.isEmpty());
+                pane.burn.confirm(ecu, target);
+                assertEquals(1, burns.size());
+                context.publishTuneBurn(target, false);
+                assertTrue(pane.burn.liveDue());
+                context.publishTuneBurn(target, true);
+                assertFalse(pane.burn.liveDue());
                 pane.restoreStart(pane.previousRun);
                 assertEquals(2, edits.size());
                 assertSame(undo.get(0), undo.get(1));
@@ -135,6 +147,7 @@ class VeAutotuneTest {
                 pane.refresh();
                 assertTrue(pane.applyState.getText().contains("RAM confirmed"));
                 assertNull(pane.previousRun);
+                assertTrue(pane.burn.liveDue(), "restoring burned changes also needs a burn");
             } finally {
                 pane.pauseFeed();
             }
@@ -168,6 +181,18 @@ class VeAutotuneTest {
                 assertTrue(pane.applyState.getText().contains("expired"));
 
                 pane.pending.offer(20000, System.nanoTime(), poll());
+                pane.refresh();
+                pane.startLive(pane.session, selected);
+                assertTrue(pane.collect.isSelected());
+                Map<String, Double> frame = poll();
+                frame.put("seconds", 90.0);
+                pane.pending.offer(21000, System.nanoTime(), frame);
+                frame.put("seconds", 1.0);
+                pane.pending.offer(21100, System.nanoTime(), frame);
+                pane.refresh();
+                assertFalse(pane.collect.isSelected());
+                assertTrue(pane.applyState.getText().contains("restarted"));
+                pane.pending.offer(22000, System.nanoTime(), frame);
                 pane.refresh();
                 pane.startLive(pane.session, selected);
                 assertTrue(pane.collect.isSelected());

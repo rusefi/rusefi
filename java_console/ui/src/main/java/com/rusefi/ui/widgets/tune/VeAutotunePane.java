@@ -53,6 +53,10 @@ public final class VeAutotunePane extends JPanel {
     private TrimRecovery.Action action = TrimRecovery.Action.NONE;
     final JButton recover = new JButton("Recover trims");
     final VeBurn burn;
+    private double uptime = Double.NaN;
+    private double loadError = Double.NaN;
+    private boolean restarted;
+    private boolean restoring;
     private double latestRpm = Double.NaN;
     java.nio.file.Path recoveryDirectory = java.nio.file.Paths.get(System.getProperty("user.home"), ".rusefi", "ve-trims");
     final JTextArea applyState = new JTextArea(2, 40);
@@ -228,6 +232,7 @@ public final class VeAutotunePane extends JPanel {
             applyState.setText("Tuning refused the restore.");
             return;
         }
+        restoring = true;
         live = previousRun;
         liveEcu = previousEcu;
         previousEcu = null;
@@ -255,7 +260,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private boolean canStart() {
-        return live == null && session != null && fresh && !collect.isSelected() && canWrite()
+        return live == null && !restarted && session != null && fresh && !collect.isSelected() && canWrite()
             && !limits.pendingEdits() && !applyTimer.isRunning() && !burn.busy()
             && action == TrimRecovery.Action.NONE && matches(context.getCurrentConfigurationImage())
             && matches(protocol.getControllerConfiguration());
@@ -338,8 +343,14 @@ public final class VeAutotunePane extends JPanel {
 
     private void finishLive(String reason) {
         finalUpload.stop();
-        if (liveEcu.connection() != null && matches(liveEcu.ram()) && matches(liveEcu.working())
-                && live.canRestore(baseline)) {
+        boolean confirmed = !restarted && !live.inFlight() && liveEcu.connection() != null
+            && matches(liveEcu.ram()) && matches(liveEcu.working());
+        if (confirmed && (restoring || live.canRestore(baseline))) {
+            burn.bind(protocol, null, recovery);
+            burn.trackLive(baseline);
+        }
+        restoring = false;
+        if (confirmed && live.canRestore(baseline)) {
             previousRun = live;
             previousEcu = liveEcu;
             previousImage = baseline.clone();
@@ -348,7 +359,7 @@ public final class VeAutotunePane extends JPanel {
         } else {
             liveEcu.close();
         }
-        applyState.setText(reason + " Review RAM changes in Tuning before Burn.");
+        applyState.setText(reason + (burn.liveDue() ? " Changes in RAM. Burn to keep them after power off." : ""));
         live = null;
         liveEcu = null;
         configured = false;
@@ -364,6 +375,11 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         drainAnalysis();
+        if (restarted) {
+            live.stop("ECU restarted.");
+            finishLive("ECU restarted. Verify VE and LTFT before starting again.");
+            return;
+        }
         if (System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS
                 || fresh && (System.nanoTime() - pending.lastArrival()) / 1_000_000 > LiveChannelFeed.STALE_MILLIS) {
             stopLive("Live tuning stopped because live data expired.");
@@ -436,6 +452,10 @@ public final class VeAutotunePane extends JPanel {
         }
         runLive.setEnabled(false);
         BinaryProtocol bp = context.getBinaryProtocol();
+        if (bp != protocol) {
+            uptime = Double.NaN;
+            loadError = Double.NaN;
+        }
         if ((bp != protocol || bp == null || bp.isClosed() || ini != context.iniFileState.getIniFileModel()
                 || recoveryLink != null && recoveryLink != bp) && !applyTimer.isRunning()) {
             sequence = null;
@@ -495,7 +515,31 @@ public final class VeAutotunePane extends JPanel {
         if (session == null || pending == null) {
             return false;
         }
-        Map<String, Double> frame = pending.drainTo(clock, session::add);
+        // Check every poll. A short LTFT reload can start and end between two UI updates.
+        restarted = false;
+        Map<String, Double> frame = pending.drainTo(clock, (time, values, collecting) -> {
+            double seconds = values.getOrDefault("seconds", Double.NaN);
+            double error = values.getOrDefault("ltftLoadError", Double.NaN);
+            restarted |= seconds < uptime || trims != null && (values.getOrDefault("ltftLoadPending", 0.0) >= 0.5
+                || error >= 0.5 && loadError < 0.5);
+            if (Double.isFinite(seconds)) {
+                uptime = seconds;
+            }
+            if (Double.isFinite(error)) {
+                loadError = error;
+            }
+            session.add(time, values, collecting && !restarted);
+        });
+        if (restarted) {
+            if (burn.liveDue() || previousRun != null) {
+                applyState.setText("ECU restarted. Verify VE and LTFT before starting again.");
+                forgetRun();
+                burn.trackLive(null);
+            }
+            if (live != null) {
+                return false;
+            }
+        }
         if (frame == null) {
             return false;
         }
@@ -552,6 +596,7 @@ public final class VeAutotunePane extends JPanel {
 
     private void subscribe() {
         Set<String> channels = new LinkedHashSet<>(session.channels());
+        channels.add("seconds");
         if (trims != null) {
             trims.channels(channels);
         }
