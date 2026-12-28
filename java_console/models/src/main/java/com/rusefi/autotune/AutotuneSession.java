@@ -179,6 +179,23 @@ public final class AutotuneSession {
         return null;
     }
 
+    public ApplySequence apply(ApplyReview shown, boolean[] selected, ApplySequence.Ecu link, double now) {
+        requireOpen();
+        ApplyReview current = selectedReview(selected);
+        String problem = applyProblem(current);
+        if (problem != null || current.usesTrimPage || !shown.sameProposal(current)
+                || link.connection() == null || !matches(link.working()) || !matches(link.ram())) {
+            throw new IllegalStateException(problem == null ? "Review the current tune again." : problem);
+        }
+        ApplySequence sequence = new ApplySequence(current.plan, link);
+        sequence.start(now);
+        return sequence;
+    }
+
+    private boolean matches(ConfigurationImage image) {
+        return image != null && java.util.Arrays.equals(baseline.getContent(), image.getContent());
+    }
+
     private void requireOpen() {
         if (finished != null) {
             throw new IllegalStateException("Autotune session is finished");

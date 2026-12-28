@@ -4,6 +4,7 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.ApplyReview;
+import com.rusefi.autotune.ApplySequence;
 import com.rusefi.autotune.LiveTrims;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.binaryprotocol.BinaryProtocol;
@@ -22,7 +23,7 @@ import java.awt.event.HierarchyEvent;
 import java.util.*;
 import java.util.List;
 
-/** Read-only VE preview. Every sensor poll goes to the session, and Swing renders one snapshot per batch. */
+/** VE analysis and confirmed manual Apply. Every sensor poll goes to the session, and Swing renders one snapshot per batch. */
 public final class VeAutotunePane extends JPanel {
     private final UIContext context;
     final StatusChip status = new StatusChip();
@@ -42,6 +43,9 @@ public final class VeAutotunePane extends JPanel {
     private final javax.swing.Timer timer = new javax.swing.Timer(100, e -> refresh());
     private SensorCentral.ResponseListenerToken listener;
     private LiveTrims trims;
+    private ApplySequence sequence;
+    final JTextArea applyState = new JTextArea(2, 40);
+    private final javax.swing.Timer applyTimer = new javax.swing.Timer(100, e -> pollApply());
     private final JLabel footer = new JLabel();
     AutotuneSession session;
     VeSampleQueue pending;
@@ -73,9 +77,16 @@ public final class VeAutotunePane extends JPanel {
         split.setResizeWeight(0.7);
         split.setDividerLocation(460);
         page.add(split);
-        footer.setText("Read-only preview");
+        footer.setText("VE preview");
         footer.setForeground(themed("Console.Tuning.mutedForeground", Color.GRAY));
-        page.add(footer, BorderLayout.SOUTH);
+        JPanel bottom = new JPanel(new BorderLayout());
+        applyState.setEditable(false);
+        applyState.setOpaque(false);
+        applyState.setLineWrap(true);
+        applyState.setWrapStyleWord(true);
+        bottom.add(footer, BorderLayout.NORTH);
+        bottom.add(applyState);
+        page.add(bottom, BorderLayout.SOUTH);
         add(page);
         collect.addItemListener(e -> {
             if (pending != null) {
@@ -174,6 +185,9 @@ public final class VeAutotunePane extends JPanel {
 
     void refresh() {
         BinaryProtocol bp = context.getBinaryProtocol();
+        if (sequence != null && !sequence.busy() && sequence.tuneChanged(context.getCurrentConfigurationImage())) {
+            applyState.setText(sequence.message());
+        }
         IniFileModel model = context.iniFileState.getIniFileModel();
         ConfigurationImage image = context.getCurrentConfigurationImage();
         ConfigurationImage ram = context.isOfflineMode() || bp == null || bp.isClosed()
@@ -294,7 +308,7 @@ public final class VeAutotunePane extends JPanel {
         previews.clear();
         session = null;
         trims = null;
-        footer.setText("Read-only preview");
+        footer.setText("VE preview");
         review.setEnabled(false);
         limits.bind(null);
         collect.setEnabled(false);
@@ -361,11 +375,42 @@ public final class VeAutotunePane extends JPanel {
                 || !context.getLinkManager().canEditRemoteTune()) {
             return "Tuning is unavailable or this connection cannot edit the tune.";
         }
+        if (sequence != null && sequence.busy()) {
+            return "Wait for the previous Apply to finish.";
+        }
+        if (plan.usesTrimPage) {
+            return "Apply is unavailable with LTFT correction enabled.";
+        }
         return owner.applyProblem(plan);
     }
 
+    void apply(AutotuneSession owner, ApplyReview shown, boolean[] selected) {
+        refresh();
+        String problem = applyProblem(owner, shown);
+        if (problem != null) {
+            applyState.setText(problem);
+            return;
+        }
+        try {
+            sequence = owner.apply(shown, selected, new VeLiveEcu(context, protocol), monotonicMillis() / 1000.0);
+            pollApply();
+        } catch (IllegalStateException refused) {
+            applyState.setText(refused.getMessage());
+        }
+    }
+
+    void pollApply() {
+        sequence.tick(monotonicMillis() / 1000.0);
+        applyState.setText(sequence.message());
+        if (sequence.busy()) {
+            applyTimer.start();
+        } else {
+            applyTimer.stop();
+        }
+    }
+
     private void updateFooter() {
-        footer.setText("Read-only preview · " + (trims == null ? "Hover over a cell for evidence" : trims.status()));
+        footer.setText("VE preview · " + (trims == null ? "Hover over a cell for evidence" : trims.status()));
     }
 
     private void displaySnapshot() {

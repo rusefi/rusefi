@@ -16,7 +16,7 @@ final class VeApplyWindow {
     final JPanel content = new JPanel(new BorderLayout(8, 8));
     final JPanel choices = new JPanel(new GridLayout(0, 1));
     private final JTextArea details = new JTextArea(16, 56);
-    private final JButton confirm = new JButton("Confirm review");
+    private final JButton confirm = new JButton("Apply to ECU RAM");
     ApplyReview shown;
 
     VeApplyWindow(VeAutotunePane pane, AutotuneSession owner) {
@@ -65,6 +65,7 @@ final class VeApplyWindow {
                 return;
             }
             window.dispose();
+            pane.apply(owner, shown, selected);
         });
         window.setVisible(true);
         window.dispose();
@@ -102,7 +103,7 @@ final class VeApplyWindow {
         if (plan.ratioWarnings > 0) {
             text.append("\n\nBank VE values differ by over 30% in ").append(plan.ratioWarnings).append(" cells.");
         }
-        return text.append("\n\nNo ECU or tune changes.").toString();
+        return text.append("\n\nApply edits the working tune. Burn separately to keep changes after power off.").toString();
     }
 
 }

@@ -5,6 +5,7 @@ import com.opensr5.ini.IniFileMetaInfo;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.AutotuneSession;
+import com.rusefi.autotune.ApplyReview;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.ini.reader.IniFileReaderUtil;
@@ -280,7 +281,7 @@ class VeAutotuneTest {
                 assertTrue(chipTexts(pane).contains("Pass"));
                 assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
                 assertTrue(pane.review.isEnabled());
-                assertTrue(pane.reviewText().contains("No ECU or tune changes."));
+                assertTrue(pane.reviewText().contains("Burn separately"));
                 VeApplyWindow window = new VeApplyWindow(pane, pane.session);
                 int both = window.shown.learnedCells();
                 ((JCheckBox) window.choices.getComponent(0)).doClick(0);
@@ -375,6 +376,55 @@ class VeAutotuneTest {
                 assertTrue(pane.reviewText().contains("verified live LTFT"), pane.reviewText());
                 assertEquals("88.0", grid(pane, 0).getValueAt(1, 2));
                 assertEquals(80, main[5]);
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
+    @Test
+    void confirmedApplyUsesOneTuneEditAndWaitsForRam() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            VeAutotunePane pane = connected(context, ini, ecu);
+            List<ConfigurationImage> edits = new ArrayList<>();
+            context.setTuneEditor(edit -> {
+                ConfigurationImage target = image();
+                edit.accept(target);
+                edits.add(target);
+                context.fireConfigImageChanged(target);
+                return true;
+            });
+            try {
+                pane.pending.offer(1000, 0, poll());
+                pane.refresh();
+                pane.collect.doClick(0);
+                for (int i = 1; i <= 400; i++) {
+                    pane.pending.offer(1000 + i * 40, 0, poll());
+                }
+                pane.refresh();
+                AutotuneSession owner = pane.session;
+                boolean[] selected = {true, false};
+                pane.apply(owner, owner.selectedReview(selected), selected);
+                assertTrue(edits.isEmpty());
+                pane.collect.doClick(0);
+                for (int i = 401; i <= 500; i++) {
+                    pane.pending.offer(1000 + i * 40, 0, poll());
+                }
+                pane.refresh();
+                ApplyReview plan = owner.selectedReview(selected);
+                pane.apply(owner, plan, selected);
+                assertEquals(1, edits.size(), pane.applyState.getText());
+                assertNotEquals(80, edits.get(0).getContent()[5]);
+                assertEquals(100, edits.get(0).getContent()[9]);
+                assertFalse(pane.applyState.getText().startsWith("Applied"));
+                when(ecu.getControllerConfiguration()).thenReturn(edits.get(0));
+                pane.pollApply();
+                assertTrue(pane.applyState.getText().startsWith("Applied"), pane.applyState.getText());
+                pane.apply(owner, plan, selected);
+                assertEquals(1, edits.size());
             } finally {
                 pane.pauseFeed();
             }

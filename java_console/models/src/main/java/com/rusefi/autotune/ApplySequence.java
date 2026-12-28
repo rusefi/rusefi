@@ -14,9 +14,9 @@ import java.util.function.Consumer;
  * asks {@link TrimMove#next} and does what it says, until DONE or a STOP. A STOP is final; pressing Start or Apply
  * again is the only way on. What the ECU's flash holds afterwards is the record's business ({@link TrimDebt}).
  */
-final class ApplySequence {
+public final class ApplySequence {
     /** The ECU as the sequence needs it. Callbacks come back on the sequence's thread. */
-    interface Ecu {
+    public interface Ecu {
         /** Edits the working tune as one undo step; false when Tuning takes no edits now. */
         boolean edit(Consumer<ConfigurationImage> edit);
 
@@ -255,12 +255,12 @@ final class ApplySequence {
         return phase;
     }
 
-    String message() {
+    public String message() {
         return message;
     }
 
     /** Still needs ticks. */
-    boolean busy() {
+    public boolean busy() {
         return phase == Phase.SENDING || phase == Phase.READING || phase == Phase.CLEARING;
     }
 
@@ -280,7 +280,7 @@ final class ApplySequence {
     }
 
     /** The working tune changed: an Apply without trims says an Undo and a Redo. True when the message changed. */
-    boolean tuneChanged(@Nullable ConfigurationImage working) {
+    public boolean tuneChanged(@Nullable ConfigurationImage working) {
         String was = message;
         if (move == null && phase == Phase.APPLIED) {
             message = plain.mostlyOld(working) ? UNDONE : message.equals(UNDONE) && wrote(working)
@@ -298,7 +298,7 @@ final class ApplySequence {
     }
 
     /** This sequence's last write turned the VE tables into those of {@code after}. */
-    boolean wrote(@Nullable ConfigurationImage after) {
+    public boolean wrote(@Nullable ConfigurationImage after) {
         return lastWrite != null && Arrays.deepEquals(veBytes(after), lastWrite);
     }
 
@@ -307,7 +307,7 @@ final class ApplySequence {
         return move != null ? move.ve(image) : plain.veBytes(image);
     }
 
-    void tick(double now) {
+    public void tick(double now) {
         lastTick = now;
         if (move == null) {
             if (phase == Phase.SENDING) {
@@ -332,7 +332,15 @@ final class ApplySequence {
         }
     }
 
+    public boolean appliedToRam() {
+        return phase == Phase.APPLIED;
+    }
+
     private void plainSent() {
+        if (connection == null || connection != ecu.connection()) {
+            fail("Connection changed. Verify the VE tables in Tuning.");
+            return;
+        }
         ConfigurationImage ram = ecu.ram();
         byte[][] working = plain.veBytes(ecu.working());
         if (ram == null || working == null || !Arrays.deepEquals(plain.veBytes(ram), working)) {
