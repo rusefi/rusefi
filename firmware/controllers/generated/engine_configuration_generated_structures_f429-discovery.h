@@ -10048,8 +10048,19 @@ struct persistent_config_s {
 	 * offset 18144
 	 */
 	uint32_t sdLoggingSchemaId;
+	/**
+	 * units: kPa
+	 * offset 18148
+	 */
+	uint16_t dwellMapBins[DWELL_CURVE_SIZE] = {};
+	/**
+	 * Percentage of voltage-corrected dwell in 5% steps
+	 * units: %
+	 * offset 18164
+	 */
+	scaled_channel<uint8_t, 1, 5> dwellMapValues[DWELL_CURVE_SIZE] = {};
 };
-static_assert(sizeof(persistent_config_s) == 18148);
+static_assert(sizeof(persistent_config_s) == 18172);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition-all.jar based on (unknown script) integration/rusefi_config.txt
