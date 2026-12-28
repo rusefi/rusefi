@@ -362,7 +362,7 @@ TEST(GearDetector, SlipSignedPercentAndTelemetry) {
 	ASSERT_TRUE(dut.isSlipValid());
 	EXPECT_NEAR(10, dut.getSlipPercent(), 0.001f);
 	updateTunerStudioState();
-	EXPECT_TRUE(engine->outputChannels.transmissionSlipValid);
+	EXPECT_TRUE(engine->outputChannels.transmissionSlipPercentValid);
 	EXPECT_NEAR(10, engine->outputChannels.transmissionSlipPercent, 0.001f);
 	EXPECT_FLOAT_EQ(1000, engine->outputChannels.outputShaftSpeed);
 
@@ -381,7 +381,7 @@ TEST(GearDetector, SlipSignedPercentAndTelemetry) {
 	EXPECT_FALSE(dut.isSlipValid());
 	EXPECT_FLOAT_EQ(0, dut.getSlipPercent());
 	updateTunerStudioState();
-	EXPECT_FALSE(engine->outputChannels.transmissionSlipValid);
+	EXPECT_FALSE(engine->outputChannels.transmissionSlipPercentValid);
 	EXPECT_FLOAT_EQ(0, engine->outputChannels.transmissionSlipPercent);
 }
 
@@ -595,7 +595,7 @@ TEST(GearDetector, OutputShaftTimeoutClearsGearAndSlipThenRecovers) {
 	EXPECT_EQ(0, dut.get().Value);
 	EXPECT_FALSE(dut.isSlipValid());
 	updateTunerStudioState();
-	EXPECT_FALSE(engine->outputChannels.transmissionSlipValid);
+	EXPECT_FALSE(engine->outputChannels.transmissionSlipPercentValid);
 	EXPECT_FLOAT_EQ(0, engine->outputChannels.transmissionSlipPercent);
 	EXPECT_FLOAT_EQ(0, engine->outputChannels.outputShaftSpeed);
 

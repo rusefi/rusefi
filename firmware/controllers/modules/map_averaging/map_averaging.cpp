@@ -141,7 +141,7 @@ void MapAverager::onAdcSample(float instantVoltage, bool channelReady) {
 	// Hardware starts ADC callbacks before the channel token and initMap's
 	// converter are ready. Missing initialization is not a sensor fault.
 	if (!channelReady || !m_function) {
-		engine->outputChannels.isMapValid = false;
+		engine->outputChannels.instantMAPValueValid = false;
 #if EFI_TUNER_STUDIO
 		engine->outputChannels.instantMAPValue = 0;
 #endif
@@ -153,9 +153,9 @@ void MapAverager::onAdcSample(float instantVoltage, bool channelReady) {
 	if (!mapResult) {
 		// hopefully this warning is not too much CPU consumption for fast ADC callback
 		warning(ObdCode::CUSTOM_INSTANT_MAP_DECODING, "Invalid MAP at %f", instantVoltage);
-		engine->outputChannels.isMapValid = false;
+		engine->outputChannels.instantMAPValueValid = false;
 	} else {
-		engine->outputChannels.isMapValid = true;
+		engine->outputChannels.instantMAPValueValid = true;
 	}
 
 #if EFI_TUNER_STUDIO

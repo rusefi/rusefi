@@ -482,7 +482,7 @@ static void updateVehicleSpeed() {
 	engine->outputChannels.speedToRpmRatio = engine->module<GearDetector>()->getGearboxRatio();
 	engine->outputChannels.detectedGear = static_cast<int8_t>(Sensor::getOr(SensorType::DetectedGear, gear_e::INVALID));
 	engine->outputChannels.transmissionSlipPercent = engine->module<GearDetector>()->getSlipPercent();
-	engine->outputChannels.transmissionSlipValid = engine->module<GearDetector>()->isSlipValid();
+	engine->outputChannels.transmissionSlipPercentValid = engine->module<GearDetector>()->isSlipValid();
 #endif
 #endif /* EFI_VEHICLE_SPEED */
 }
