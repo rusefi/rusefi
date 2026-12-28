@@ -146,18 +146,32 @@ static void prepareCylinderIgnitionSchedule(angle_t dwellAngleDuration, floatms_
 #endif /* FUEL_MATH_EXTREME_LOGGING */
 }
 
-static void chargeTrailingSpark(IgnitionOutputPin* pin) {
-#if SPARK_EXTREME_LOGGING
-	efiPrintf("chargeTrailingSpark %s", pin->getName());
-#endif /* SPARK_EXTREME_LOGGING */
-	pin->setHigh();
-}
-
-static void fireTrailingSpark(IgnitionOutputPin* pin) {
+static void fireTrailingSpark(IgnitionEvent* event) {
+	IgnitionOutputPin* pin = &enginePins.trailingCoils[event->coilIndex];
 #if SPARK_EXTREME_LOGGING
 	efiPrintf("fireTrailingSpark %s", pin->getName());
 #endif /* SPARK_EXTREME_LOGGING */
 	pin->setLow();
+	engine->scheduler.cancel(&event->trailingOverDwellTimer);
+}
+
+static void overFireTrailingSpark(IgnitionEvent* event) {
+	engine->engineState.overDwellCanceledCounter++;
+	fireTrailingSpark(event);
+}
+
+static void chargeTrailingSpark(IgnitionEvent* event) {
+	IgnitionOutputPin* pin = &enginePins.trailingCoils[event->coilIndex];
+#if SPARK_EXTREME_LOGGING
+	efiPrintf("chargeTrailingSpark %s", pin->getName());
+#endif /* SPARK_EXTREME_LOGGING */
+	pin->setHigh();
+
+	// [tag:overdwell] The trailing fire is scheduled by the leading fire and can run
+	// before this charge, so the trailing coil keeps its own deadline.
+	efitick_t fireTime = sumTickAndFloat(getTimeNowNt(), MSF2NT(1.5f * event->sparkDwell));
+	engine->scheduler.schedule("trailing overdwell", &event->trailingOverDwellTimer, fireTime,
+		action_s::make<overFireTrailingSpark>(event));
 }
 
 static void overFireSparkAndPrepareNextSchedule(IgnitionEvent *event) {
@@ -272,7 +286,7 @@ void fireSparkAndPrepareNextSchedule(IgnitionEvent *event) {
 			// Trailing sparks are enabled - schedule an event for the corresponding trailing coil
 			scheduleByAngle(
 				&event->trailingSparkFire, nowNt, engine->ignitionState.trailingSparkAngle,
-				action_s::make<fireTrailingSpark>( &enginePins.trailingCoils[event->coilIndex] )
+				action_s::make<fireTrailingSpark>( event )
 			);
 		}
 
@@ -372,11 +386,10 @@ void turnSparkPinHighStartCharging(IgnitionEvent *event) {
 
 
 	if (engineConfiguration->enableTrailingSparks) {
-		IgnitionOutputPin *output = &enginePins.trailingCoils[event->coilIndex];
 		// Trailing sparks are enabled - schedule an event for the corresponding trailing coil
 		scheduleByAngle(
 			&event->trailingSparkCharge, nowNt, engine->ignitionState.trailingSparkAngle,
-			action_s::make<chargeTrailingSpark>( output )
+			action_s::make<chargeTrailingSpark>( event )
 		);
 	}
 }

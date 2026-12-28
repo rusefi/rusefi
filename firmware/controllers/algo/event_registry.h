@@ -61,6 +61,7 @@ public:
 
 	scheduling_s trailingSparkCharge;
 	scheduling_s trailingSparkFire;
+	scheduling_s trailingOverDwellTimer;
 
 	// How many additional sparks should we fire after the first one?
 	// For single sparks, this should be zero.
