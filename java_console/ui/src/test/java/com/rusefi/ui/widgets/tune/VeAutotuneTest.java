@@ -441,7 +441,7 @@ class VeAutotuneTest {
         });
     }
 
-    private static JTable grid(VeAutotunePane pane, int tab) {
+    static JTable grid(VeAutotunePane pane, int tab) {
         return find((java.awt.Container) pane.tables.getComponentAt(tab), JTable.class);
     }
 

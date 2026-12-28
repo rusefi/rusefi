@@ -811,6 +811,16 @@ Only RAM-confirmed live and Apply changes create persistent touched marks.
 Marks are keyed by ECU identity and VE field, checked against axes and current
 VE, and kept separate from session evidence. Without a UID or VIN the marks
 share a fallback identity. The Done badge takes precedence over Touched.
+VeCellNeed classifies the displayed error against its band. A temporary hold can
+block a write while the cell still needs work. Paired guidance uses each bank's
+own steadied point. Never ask for a hold in either bank's guarded rows. Lean
+warnings use the interpolation weights at the actual lean reading.
+
+After Stop, VeTableView overlays the stopped readings on the empty preview
+until collection starts. Current locks take precedence. The result card and
+highlights follow the displayed categories for banks selected in the run.
+Session-limit membership and residual error stay fixed at Stop. The overlay
+must never supply evidence to Apply or the next live session.
 
 Details reports feed rate from poll timestamps and resets it on resubscription.
 Only a full sensor log warrants the warning about polling every channel.

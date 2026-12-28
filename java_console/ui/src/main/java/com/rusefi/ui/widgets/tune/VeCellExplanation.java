@@ -32,7 +32,7 @@ final class VeCellExplanation {
         return Double.isFinite(error) && Math.abs(error) >= .05 ? error : Double.NaN;
     }
 
-    static String limitLine(double error, boolean edge) {
+    static String limitLine(double error, boolean edge, boolean live) {
         String line = "Session limit";
         if (Double.isFinite(remaining(error))) {
             double magnitude = Math.abs(error);
@@ -42,7 +42,7 @@ final class VeCellExplanation {
             }
             line += (edge ? ", more than " : ", still ") + amount + " % " + (error > 0 ? "lean" : "rich");
         }
-        return line + " - Stop, then Start";
+        return line + (live ? " - Stop, then Start" : " at Stop");
     }
 
     static String limitAdvice(double error) {
@@ -51,6 +51,10 @@ final class VeCellExplanation {
     }
 
     static String reason(Cell cell) {
+        return reason(cell, true);
+    }
+
+    static String reason(Cell cell, boolean live) {
         CellProposal p = cell.proposal;
         if (cell.locked) {
             return "Locked against automatic changes";
@@ -59,7 +63,7 @@ final class VeCellExplanation {
             return "Lugging filter excludes this area";
         }
         if (VeCellNeed.atLimit(p)) {
-            return limitLine(cell.errorPercent, cell.errorAtEdge) + ". " + limitAdvice(cell.errorPercent);
+            return limitLine(cell.errorPercent, cell.errorAtEdge, live) + ". " + limitAdvice(cell.errorPercent);
         }
         if (cell.removalStop != null) {
             return cell.removalStop;
@@ -110,9 +114,13 @@ final class VeCellExplanation {
     }
 
     static String detail(Cell cell) {
+        return detail(cell, true);
+    }
+
+    static String detail(Cell cell, boolean live) {
         CellProposal p = cell.proposal;
         if (VeCellNeed.atLimit(p)) {
-            return limitLine(cell.errorPercent, cell.errorAtEdge);
+            return limitLine(cell.errorPercent, cell.errorAtEdge, live);
         }
         if (blocked(cell) || cell.checking || p.trimHold != CellProposal.TrimHold.NONE
                 || cell.locked || cell.lugOnly || p.status == CellProposal.Status.REVERSION_HELD) {

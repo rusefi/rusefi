@@ -21,6 +21,31 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void stoppedReadingsFollowLocksAndStayOutOfTheNextPreview() throws Exception, IniParsingException {
+        ride(r -> {
+            r.onTarget = true;
+            r.begin();
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            VeCellGrid grid = (VeCellGrid) VeAutotuneTest.grid(r.pane, 0).getModel();
+            assertEquals(1, grid.view.counts[0]);
+            assertTrue(r.pane.report.textForUnitTest().contains("Done: " + grid.tune.title + " 1,"), r.pane.report.textForUnitTest());
+            assertEquals(0, grid.tune.cell(1, 1).steadySeconds);
+            r.pane.toggleLock(0, grid.tune.cell(1, 1));
+            assertEquals(0, grid.view.counts[0]);
+            assertTrue(r.pane.report.textForUnitTest().contains("Done: " + grid.tune.title + " 0,"));
+            r.pane.toggleLock(0, grid.tune.cell(1, 1));
+            assertEquals(1, grid.view.counts[0]);
+            r.pane.collect.setSelected(true);
+            assertEquals(0, grid.view.counts[0]);
+            assertTrue(r.pane.report.textForUnitTest().contains("Done: none yet"));
+            r.hold(2000, 50, 4);
+            assertEquals(1, grid.view.counts[0]);
+            assertTrue(r.pane.report.textForUnitTest().contains("Done: " + grid.tune.title + " 1,"));
+        });
+    }
+
+    @Test
     void leanWarningUsesLockedShareAtLastLeanPointInThisBank() throws Exception, IniParsingException {
         ride(r -> {
             r.begin();
@@ -233,6 +258,7 @@ class VeLivePaneReferenceTraceTest {
 
         boolean override;
         boolean leanPull;
+        boolean onTarget;
 
         void begin() {
             hold(2000, 50, 2);
@@ -334,6 +360,9 @@ class VeLivePaneReferenceTraceTest {
                     Map<String, Double> values = frame(true, rpm, load, leanPull ? 1.25 :
                         (override ? 1.10 / 1.02 : 1.10) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
                         (override ? .92 / .97 : .92) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
+                    if (onTarget) {
+                        values = frame(true, rpm, load, 1, 1);
+                    }
                     values.put("ltftLoadPending", 0.0);
                     values.put("ltftLoadError", 0.0);
                     if (override) {

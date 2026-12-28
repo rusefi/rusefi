@@ -75,10 +75,13 @@ public final class VeAutotunePane extends JPanel {
     }
     final VeResultCard report = new VeResultCard(this::closeReport, this::showReportCells);
     private VeSessionResult result;
+    private VeSessionResult.Line highlighted;
+    private boolean reviewingStop;
     private AutotuneSession.Result stopped;
     private ConfigurationImage stoppedImage;
 
     private void closeReport() {
+        highlighted = null;
         settings.setSelectedIndex(0);
         for (VeCellGrid grid : previews) {
             grid.mark(Collections.emptyList());
@@ -86,12 +89,15 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void clearReport() {
+        reviewingStop = false;
+        highlighted = null;
         stopped = null;
         stoppedImage = null;
         result = null;
         settings.remove(report);
         for (VeCellGrid grid : previews) {
             grid.mark(Collections.emptyList());
+            grid.view.stopped = null;
             grid.clearChanges();
         }
     }
@@ -100,6 +106,7 @@ public final class VeAutotunePane extends JPanel {
         if (result == null || result.tables() != previews.size()) {
             return;
         }
+        highlighted = line;
         int first = -1;
         for (int bank = 0; bank < previews.size(); bank++) {
             List<int[]> cells = result.cells(line, bank);
@@ -317,6 +324,10 @@ public final class VeAutotunePane extends JPanel {
         page.add(bottom, BorderLayout.SOUTH);
         add(page);
         collect.addItemListener(e -> {
+            if (collect.isSelected() && reviewingStop) {
+                reviewingStop = false;
+                displaySnapshot();
+            }
             if (pending != null) {
                 pending.setCollecting(collect.isSelected());
             }
@@ -593,8 +604,8 @@ public final class VeAutotunePane extends JPanel {
                 text.append(String.format(Locale.ROOT, "\n%.2f s · %s", item.getValue(), item.getKey().text));
             }
             if (fresh && table.liveRow >= 0 && table.liveColumn >= 0) {
-                AutotuneSession.Cell cell = table.cell(table.liveRow, table.liveColumn);
-                text.append("\n").append(grid.view.monitor ? "Monitor only" : VeCellExplanation.reason(cell))
+                AutotuneSession.Cell cell = grid.view.displayed(table.cell(table.liveRow, table.liveColumn));
+                text.append("\n").append(grid.view.monitor ? "Monitor only" : VeCellExplanation.reason(cell, grid.view.live))
                     .append("\n").append(VeCellExplanation.evidence(cell));
             }
         }
@@ -723,6 +734,7 @@ public final class VeAutotunePane extends JPanel {
         }
         if (confirmed && !restoring) {
             stopped = session.snapshot();
+            reviewingStop = true;
             stoppedImage = baseline.clone();
             result = VeSessionResult.atStop(stopped, live);
             report.setResult(result);
@@ -1181,6 +1193,10 @@ public final class VeAutotunePane extends JPanel {
                 if (stopped != null) {
                     grid.showChanges(stopped.tables.get(bank));
                 }
+                if (reviewingStop) {
+                    grid.view.stopped = stopped.tables.get(bank);
+                    grid.update(table, false);
+                }
                 previews.add(grid);
                 tables.addTab(table.title, grid.panel);
             }
@@ -1480,6 +1496,7 @@ public final class VeAutotunePane extends JPanel {
         int changed = 0;
         for (int i = 0; i < previews.size(); i++) {
             AutotuneSession.Table table = result.tables.get(i);
+            previews.get(i).view.stopped = reviewingStop ? stopped.tables.get(i) : null;
             previews.get(i).view.live = live != null;
             previews.get(i).view.monitor = live != null && !live.selected(i);
             previews.get(i).view.enrichment = session.displayEnrichment();
@@ -1498,7 +1515,20 @@ public final class VeAutotunePane extends JPanel {
                 }
             }
         }
+        if (this.result != null) {
+            this.result.refresh(previews);
+            report.setResult(this.result);
+            if (highlighted != null) {
+                for (int bank = 0; bank < previews.size(); bank++) {
+                    previews.get(bank).mark(this.result.cells(highlighted, bank), false);
+                }
+            }
+        }
         updateCockpit();
+        if (reviewingStop) {
+            summary.setText("Showing readings at Stop. Start collection for a new preview.");
+            return;
+        }
         summary.setText(sampled + (sampled == 1 ? " cell" : " cells") + " with data · "
             + changed + (changed == 1 ? " proposed change" : " proposed changes"));
         updateStatus();

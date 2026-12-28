@@ -23,6 +23,7 @@ final class VeTableView {
     private final VeSteadyAim steady = new VeSteadyAim();
     private final VeCellAim.Axis rpm;
     private final VeCellAim.Axis load;
+    AutotuneSession.Table stopped;
     boolean monitor;
     boolean live;
     Enrichment enrichment = Enrichment.NONE;
@@ -69,12 +70,21 @@ final class VeTableView {
         steady.clear();
     }
 
+    // Stopped readings are display-only. The new preview owns locks and starts without evidence.
+    AutotuneSession.Cell displayed(AutotuneSession.Cell cell) {
+        if (stopped == null || cell.locked) {
+            return cell;
+        }
+        AutotuneSession.Cell previous = stopped.cell(cell.row, cell.column);
+        return previous.locked ? cell : previous;
+    }
+
     void update(AutotuneSession.Table table, boolean fresh, double shown) {
         unavailable = table.stopMessage != null;
         java.util.Arrays.fill(counts, 0);
         empty = 0;
         for (AutotuneSession.Cell cell : table.cells) {
-            switch (look(cell)) {
+            switch (look(displayed(cell))) {
                 case DONE: counts[0]++; break;
                 case STILL_OFF: counts[1]++; break;
                 case RIDE_MORE: counts[2]++; break;
@@ -96,17 +106,17 @@ final class VeTableView {
         if (!fresh) {
             clearAim();
         }
-        VeCellAim stopped = fresh ? VeCellAim.notRunning(table.rpm) : null;
-        VeCellAim aim = stopped == null ? steady.aim() : stopped;
+        VeCellAim idle = fresh ? VeCellAim.notRunning(table.rpm) : null;
+        VeCellAim aim = idle == null ? steady.aim() : idle;
         String name = cylinderName(table.title);
         if (!aim.hasPoint()) {
             current = null;
             target = new VeCellTarget.Target(name, aim, "", null, "", null);
             return;
         }
-        current = table.cell(aim.row(), aim.column());
+        current = displayed(table.cell(aim.row(), aim.column()));
         target = new VeCellTarget.Target(name, aim, String.format(Locale.ROOT, "%.1f", current.proposal.newVe),
-            null, label(current), null, monitor || unavailable ? "" : VeCellExplanation.detail(current))
+            null, label(current), null, monitor || unavailable ? "" : VeCellExplanation.detail(current, live))
             .withDrawn(steady.drawn());
     }
 

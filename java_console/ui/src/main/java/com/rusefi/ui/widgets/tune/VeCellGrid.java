@@ -54,13 +54,17 @@ final class VeCellGrid extends AbstractTableModel {
     }
 
     void mark(java.util.List<int[]> cells) {
+        mark(cells, true);
+    }
+
+    void mark(java.util.List<int[]> cells, boolean scroll) {
         for (boolean[] row : marked) {
             java.util.Arrays.fill(row, false);
         }
         for (int[] cell : cells) {
             marked[cell[0]][cell[1]] = true;
         }
-        if (!cells.isEmpty()) {
+        if (scroll && !cells.isEmpty()) {
             int[] first = cells.get(0);
             grid.scrollRectToVisible(grid.getCellRect(tune.rows - first[0] - 1, first[1] + 1, true));
         }
@@ -180,7 +184,7 @@ final class VeCellGrid extends AbstractTableModel {
                 setBorder(BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING));
                 return this;
             }
-            AutotuneSession.Cell cell = tune.cell(y, x);
+            AutotuneSession.Cell cell = view.displayed(tune.cell(y, x));
             double change = changes[y][x];
             VeCellMemory.Mark touched = memory == null ? null : memory.at(tune.name, y, x, cell.proposal.oldVe);
             VeTableCells.Mark badge = view.badge(cell, touched != null);
@@ -194,7 +198,7 @@ final class VeCellGrid extends AbstractTableModel {
             double original = proposal.oldVe;
             double proposed = proposal.newVe;
             String reason = view.monitor ? "Monitoring only. This bank is excluded from live writes."
-                : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.reason(cell);
+                : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.reason(cell, view.live);
             setToolTipText(String.format(Locale.ROOT,
                 "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %s<br>weight %.2f<br>%s"
                     + "<br>Target band ±%.1f%% · step limit %.1f%% · spread %s"
@@ -288,7 +292,7 @@ final class VeCellGrid extends AbstractTableModel {
             return String.format(Locale.ROOT, "%.1f", tune.cell(y, 0).y);
         }
         int x = column - 1;
-        return view.text(tune.cell(y, x));
+        return view.text(view.displayed(tune.cell(y, x)));
     }
 
     /** Space between tiles, as in Tuning tables. */

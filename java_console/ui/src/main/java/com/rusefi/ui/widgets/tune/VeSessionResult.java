@@ -80,6 +80,17 @@ final class VeSessionResult {
         this.connected = connected;
     }
 
+    /** Only session-limit membership and its measured error stay fixed at Stop. */
+    void refresh(List<VeCellGrid> grids) {
+        for (int bank = 0; bank < grids.size(); bank++) {
+            VeCellGrid grid = grids.get(bank);
+            learnable[bank] = grid.tune.stopMessage == null;
+            for (AutotuneSession.Cell cell : grid.tune.cells) {
+                looks[bank][cell.row][cell.column] = grid.view.look(grid.view.displayed(cell));
+            }
+        }
+    }
+
     /** The VE tables of the tune, counted or not. */
     int tables() {
         return names.length;
