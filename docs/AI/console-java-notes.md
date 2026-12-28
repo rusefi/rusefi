@@ -5,7 +5,10 @@ Swing invariants, headless tests, keyboard shortcuts, themes and Java version co
 ### Sensor gauge validity
 
 `GaugeValidity` [tag:sensor_gauge_validity] matches `<output channel>Valid` case-insensitively
-against the loaded INI's scalar/bit and expression output channels.
+against the loaded INI's scalar/bit and expression output channels. Firmware bits use the measured
+output's name (`RPMValue` → `RPMValueValid`). Derived displays declare corresponding INI
+expressions (`selectedAfrLambda1Valid = { lambdaValueValid }`), so the Tuner needs no
+sensor-specific alias table. Renaming a bit must preserve its position in `output_channels.txt`.
 Do not infer validity from gauge titles, `Active` expressions, tune settings, or cached channels
 that the current INI does not declare. Zero means invalid; unread (NaN) means unknown.
 `GaugeScale` resolves thresholds from tune settings, not live output frames. Keep validity out
