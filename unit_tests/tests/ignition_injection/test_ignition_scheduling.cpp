@@ -303,6 +303,63 @@ TEST(ignition, trailingSpark) {
 	EXPECT_EQ(enginePins.trailingCoils[0].getLogicValue(), false);
 }
 
+// #10895: the trailing coil has no overdwell watchdog.
+// Coverage of the current behavior: sync is lost while the leading coil charges
+// and the trailing coil stays charged with nothing scheduled to discharge it.
+TEST(ignition, trailingSparkSyncLossDuringDwell) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->isFasterEngineSpinUpEnabled = false;
+
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _))
+		.WillRepeatedly(Return(AirmassResult{0.1008f, 50.0f}));
+
+	setupSimpleTestEngineWithMafAndTT_ONE_trigger(&eth);
+	engineConfiguration->cylindersCount = 1;
+	engineConfiguration->firingOrder = FO_1;
+	engineConfiguration->isInjectionEnabled = false;
+	engineConfiguration->isIgnitionEnabled = true;
+	engineConfiguration->enableTrailingSparks = true;
+	// At 200 RPM one degree takes 833 us, so 10 degrees is 8.3 ms: longer than the 6 ms cranking dwell.
+	setTable(config->trailingSparkTable, 10);
+	setWholeTimingTable(0);
+
+	eth.fireTriggerEventsWithDuration(300);
+	eth.fireTriggerEventsWithDuration(300);
+	eth.smartFireRise(300);
+	eth.executeActions();
+	ASSERT_NEAR(200, Sensor::getOrZero(SensorType::Rpm), 1);
+	ASSERT_FLOAT_EQ(6, engine->ignitionState.getDwell());
+
+	// This tooth schedules the leading charge 289 ms later.
+	eth.fireFall(300);
+	eth.moveTimeForwardMs(290);
+	eth.executeActions();
+	EXPECT_TRUE(enginePins.coils[0].getLogicValue());
+	EXPECT_FALSE(enginePins.trailingCoils[0].getLogicValue());
+
+	// RPM drops to zero, so angles can no longer be converted to time.
+	engine->OnTriggerSynchronizationLost();
+
+	// Leading fires after its 6 ms dwell. The trailing fire it schedules runs right away.
+	eth.moveTimeForwardMs(6);
+	eth.executeActions();
+	EXPECT_FALSE(enginePins.coils[0].getLogicValue());
+	EXPECT_FALSE(enginePins.trailingCoils[0].getLogicValue());
+
+	// The trailing charge was scheduled before sync loss and still runs, 8.3 ms after the leading charge.
+	eth.moveTimeForwardMs(3);
+	eth.executeActions();
+	EXPECT_TRUE(enginePins.trailingCoils[0].getLogicValue());
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+
+	// 9 ms later (1.5 * 6 ms dwell) the trailing coil is still charged: no watchdog discharged it.
+	eth.moveTimeForwardMs(9);
+	eth.executeActions();
+	EXPECT_TRUE(enginePins.trailingCoils[0].getLogicValue());
+	EXPECT_EQ(0, engine->engineState.overDwellCanceledCounter);
+	EXPECT_EQ(0, engine->scheduler.size());
+}
+
 TEST(ignition, CylinderTimingTrim) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
