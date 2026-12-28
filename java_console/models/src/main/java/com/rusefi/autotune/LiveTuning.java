@@ -207,6 +207,37 @@ public final class LiveTuning {
         return !writer.active() && !writer.inFlight() && writer.holdsLastWrite(image) && !session.holdsStart(image);
     }
 
+    public static final class RestoreCut {
+        public final int cells;
+        public final double largestFraction;
+
+        private RestoreCut(int cells, double largestFraction) {
+            this.cells = cells;
+            this.largestFraction = largestFraction;
+        }
+    }
+
+    /** Compare with the actual restore bytes, including any accepted hand edits. */
+    public RestoreCut restoreCut(ConfigurationImage now) {
+        ConfigurationImage restored = now.clone();
+        session.restore(restored);
+        int cells = 0;
+        double largest = 0;
+        for (Autotune tune : session.tunes) {
+            Double[][] before = com.opensr5.ConfigurationImageGetterSetter.getArrayValues(tune.ve.field, now);
+            Double[][] after = com.opensr5.ConfigurationImageGetterSetter.getArrayValues(tune.ve.field, restored);
+            for (int row = 0; row < before.length; row++) {
+                for (int col = 0; col < before[row].length; col++) {
+                    if (before[row][col] > 0 && after[row][col] < before[row][col] - 1e-9) {
+                        cells++;
+                        largest = Math.max(largest, 1 - after[row][col] / before[row][col]);
+                    }
+                }
+            }
+        }
+        return new RestoreCut(cells, largest);
+    }
+
     public boolean restore(double now) {
         return writer.restore(now);
     }

@@ -101,7 +101,7 @@ class VeLivePaneReferenceTraceTest {
             assertArrayEquals(start.getContent(), copies.get(0).getContent());
             assertArrayEquals(first.getContent(), copies.get(1).getContent());
             context.publishTuneBurn(ram, true);
-            pane.restoreStart(pane.previousRun);
+            pane.restoreStart(pane.previousRun, message -> true);
             hold(3000, 70, 1);
             assertArrayEquals(first.getContent(), ram.getContent());
         }
@@ -130,7 +130,21 @@ class VeLivePaneReferenceTraceTest {
             pane.burn.confirm(ecu, ram);
             assertEquals(1, burns);
             context.publishTuneBurn(ram, true);
-            pane.restoreStart(pane.previousRun);
+            pane.restoreStart(pane.previousRun, message -> {
+                assertTrue(message.contains("reduces VE"));
+                assertTrue(message.contains("engine may be running"));
+                return false;
+            });
+            assertNotNull(pane.previousRun);
+            pane.pending.offer(1000 + millis, System.nanoTime(), frame(true, 0, 50, 1, 1));
+            pane.restoreStart(pane.previousRun, message -> {
+                assertFalse(message.contains("engine may be running"));
+                pane.pending.offer(1040 + millis, System.nanoTime(), frame(true, 2000, 50, 1, 1));
+                return true;
+            });
+            assertNotNull(pane.previousRun);
+            assertTrue(pane.applyState.getText().contains("Engine state changed"));
+            pane.restoreStart(pane.previousRun, message -> true);
             hold(3000, 90, 1);
             assertArrayEquals(start.getContent(), ram.getContent());
         }

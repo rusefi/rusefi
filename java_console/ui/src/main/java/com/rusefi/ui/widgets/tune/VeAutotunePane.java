@@ -280,13 +280,9 @@ public final class VeAutotunePane extends JPanel {
         left.add(new JoinedButtons(review));
         left.add(new JoinedButtons(runLive));
         restore.setVisible(false);
-        restore.addActionListener(e -> {
-            LiveTuning reviewed = previousRun;
-            if (JOptionPane.showConfirmDialog(this, "Return VE to the start of this run in ECU RAM? LTFT stays in place.",
-                    "Restore starting VE", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) {
-                restoreStart(reviewed);
-            }
-        });
+        restore.addActionListener(e -> restoreStart(previousRun, message ->
+            JOptionPane.showConfirmDialog(this, message, "Restore starting VE",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION));
         left.add(restore);
         left.add(new JoinedButtons(burn.button));
         left.add(recover);
@@ -337,11 +333,40 @@ public final class VeAutotunePane extends JPanel {
             && Arrays.equals(previousImage.getContent(), previousEcu.ram().getContent());
     }
 
-    void restoreStart(LiveTuning reviewed) {
+    private boolean readyToRestore(LiveTuning reviewed) {
         refresh();
         if (reviewed == null || reviewed != previousRun || !stillCurrent() || !canStart()
                 || !reviewed.canRestore(previousImage)) {
             applyState.setText("Cannot restore. Check the connection, working tune and ECU RAM.");
+            return false;
+        }
+        return true;
+    }
+
+    private boolean stoppedNow() {
+        return fresh && latestRpm == 0 && pending != null && pending.lastArrival() != 0
+            && System.nanoTime() - pending.lastArrival() <= LiveChannelFeed.STALE_MILLIS * 1_000_000L;
+    }
+
+    void restoreStart(LiveTuning reviewed, java.util.function.Predicate<String> confirm) {
+        if (!readyToRestore(reviewed)) {
+            return;
+        }
+        LiveTuning.RestoreCut cut = reviewed.restoreCut(previousImage);
+        boolean stopped = stoppedNow();
+        String message = "Return VE to the start of this run in ECU RAM? LTFT stays in place.";
+        if (cut.cells > 0) {
+            message += String.format(java.util.Locale.ROOT,
+                "\nThis reduces VE in %d cells by up to %.1f%%.", cut.cells, 100 * cut.largestFraction);
+            if (!stopped) {
+                message += "\nThe engine may be running. Removing fuel can make the mixture lean.";
+            }
+        }
+        if (!confirm.test(message) || !readyToRestore(reviewed)) {
+            return;
+        }
+        if (cut.cells > 0 && stopped && !stoppedNow()) {
+            applyState.setText("Engine state changed. Review Restore again.");
             return;
         }
         if (!reviewed.restore(monotonicMillis() / 1000.0)) {

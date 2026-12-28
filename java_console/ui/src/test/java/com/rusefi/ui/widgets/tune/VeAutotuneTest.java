@@ -178,7 +178,7 @@ class VeAutotuneTest {
                 assertTrue(pane.burn.liveDue());
                 context.publishTuneBurn(target, true);
                 assertFalse(pane.burn.liveDue());
-                pane.restoreStart(pane.previousRun);
+                pane.restoreStart(pane.previousRun, message -> true);
                 assertEquals(2, edits.size());
                 assertSame(undo.get(0), undo.get(1));
                 ConfigurationImage expected = image();
