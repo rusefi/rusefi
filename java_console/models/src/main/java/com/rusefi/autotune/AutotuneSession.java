@@ -33,6 +33,7 @@ public final class AutotuneSession {
     private final IniFileModel ini;
     private final ConfigurationImage baseline;
     private LiveTrims liveTrims;
+    private LiveTuning live;
     private Result finished;
     private Map<String, Double> latest = Collections.emptyMap();
 
@@ -137,6 +138,15 @@ public final class AutotuneSession {
     public String highLoadRows() {
         Autotune table = tables.get(0);
         return table.highLoadRowsText(table.limits());
+    }
+
+    public LiveTuning beginLive(boolean[] selected) {
+        requireOpen();
+        if (live != null) {
+            throw new IllegalStateException("Live tuning already started");
+        }
+        live = new LiveTuning(engine, tables, selected, ini, baseline);
+        return live;
     }
 
     /** Call once per live connection before subscribing. Returns null with correction disabled. */
@@ -253,6 +263,9 @@ public final class AutotuneSession {
         engine.add(sample);
         if (engine.ignoredFrames == ignored) {
             latest = frame;
+            if (live != null) {
+                live.sample(sample);
+            }
             if (liveTrims != null) {
                 liveTrims.frame(new AutotuneFrame(time, new HashMap<>(values), collecting, pass));
             }

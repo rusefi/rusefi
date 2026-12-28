@@ -1,0 +1,41 @@
+package com.rusefi.autotune;
+
+import com.opensr5.ConfigurationImage;
+import com.rusefi.ini.reader.IniParsingException;
+import org.junit.jupiter.api.Test;
+
+import static com.rusefi.autotune.AutotuneTestModel.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class LiveTuningTest {
+    @Test
+    void replayChangesOnlyTheSelectedBankAndLeavesTheInputIntact() throws IniParsingException {
+        ConfigurationImage base = image(true);
+        byte[] original = base.getContent().clone();
+        AutotuneSession analysis = new AutotuneSession(ini(), base);
+        assertThrows(IllegalArgumentException.class, () -> analysis.beginLive(new boolean[2]));
+        LiveTuning live = analysis.beginLive(new boolean[]{true, false});
+        for (int i = 0; i < 500; i++) {
+            analysis.add(i * 0.04, frame(true, 2000, 50, 1.12, 1.1), true);
+        }
+        ConfigurationImage result = live.simulate(20, base);
+        assertArrayEquals(original, base.getContent());
+        assertFalse(java.util.Arrays.equals(base.getRange(18, 40), result.getRange(18, 40)));
+        assertArrayEquals(base.getRange(58, 40), result.getRange(58, 40));
+    }
+
+    @Test
+    void sustainedHighLoadWarningIsPerBankAndExpires() throws IniParsingException {
+        AutotuneSession analysis = new AutotuneSession(ini(), image(true));
+        LiveTuning live = analysis.beginLive(new boolean[]{true, true});
+        for (int i = 0; i < 250; i++) {
+            analysis.add(i * 0.04, frame(true, 3000, 90, 1.23, 1), true);
+        }
+        assertTrue(live.lean(0));
+        assertFalse(live.lean(1));
+        for (int i = 250; i < 300; i++) {
+            analysis.add(i * 0.04, frame(true, 3000, 50, 1, 1), true);
+        }
+        assertFalse(live.lean(0));
+    }
+}

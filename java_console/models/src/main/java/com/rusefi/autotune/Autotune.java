@@ -1919,6 +1919,14 @@ final class Autotune {
 
 
 
+    /** Writes one VE value into the image, as the field stores it. */
+    void writeVe(ConfigurationImage image, int row, int col, double value) {
+        ArrayIniField field = ve.field;
+        ConfigurationImage.setScalarValue(image.getByteBuffer(field.getOffset(row, col),
+            field.getType().getStorageSize()), field.getType(), Double.toString(value),
+            Field.NO_BIT_OFFSET, field.getMultiplier(), 0);
+    }
+
     /** One VE value of the image, as the field stores it. */
     double readVe(ConfigurationImage image, int row, int col) {
         return ConfigurationImageGetterSetter.getArrayValues(ve.field, image)[row][col];
