@@ -831,7 +831,7 @@ public class SettingsMenuTree {
 
     /**
      * The labelled settings of a page and then its command buttons, including those of panels inside it,
-     * each once, in page order.
+     * each label of a setting once, in page order.
      */
     private List<SettingRow> settingsOf(SubMenuModel page) {
         IniFileModel ini = iniSupplier.get();
@@ -860,7 +860,8 @@ public class SettingsMenuTree {
             // "!red" and "#blue" labels are notes and headings on the page, not settings
             boolean note = label.startsWith("!") || label.startsWith("#");
             if (field.getKey() != null && !field.getKey().isEmpty() && !label.isEmpty() && !note) {
-                settings.putIfAbsent(field.getKey(), new SettingRow(page, field.getKey(), label));
+                // a page can name one setting differently depending on the tune: each name can be searched
+                settings.putIfAbsent("field:" + field.getKey() + ":" + label, new SettingRow(page, field.getKey(), label));
             }
         }
         for (DialogModel.Command command : dialog.getCommandsOfCurrentDialog()) {
