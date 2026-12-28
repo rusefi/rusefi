@@ -481,8 +481,10 @@ public final class AutotuneSession {
             String removalStop = live == null ? null : live.removalStop(bank);
             for (int row = 0; row < source.ve.y.length; row++) {
                 for (int col = 0; col < source.ve.x.length; col++) {
-                    copies.add(new Cell(source, row, col, removalStop, live == null ? source.proposal(row, col)
-                        : live.proposal(bank, row, col), live == null ? 0 : live.changePercent(bank, row, col)));
+                    CellProposal proposal = live == null ? source.proposal(row, col) : live.proposal(bank, row, col);
+                    copies.add(new Cell(source, row, col, removalStop, proposal,
+                        live == null ? 0 : live.changePercent(bank, row, col),
+                        live == null ? Double.NaN : live.dueShare(bank, row, col, proposal)));
                 }
             }
             cells = Collections.unmodifiableList(copies);
@@ -509,9 +511,13 @@ public final class AutotuneSession {
         public final double changePercent;
         /** Fraction of the full evidence weight used for this correction. */
         public final double confidence;
+        /** Live evidence relative to the hold threshold. This does not imply an upload. */
+        public final double dueShare;
         public final CellProposal proposal;
 
-        private Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal, double changePercent) {
+        private Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal,
+                     double changePercent, double dueShare) {
+            this.dueShare = dueShare;
             this.row = row;
             this.column = column;
             x = source.ve.x[column];

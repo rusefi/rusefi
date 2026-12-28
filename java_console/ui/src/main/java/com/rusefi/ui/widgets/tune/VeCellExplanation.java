@@ -56,9 +56,22 @@ final class VeCellExplanation {
         }
     }
 
+    static int percent(double share) {
+        return share >= 1 ? 100 : (int) Math.min(99, Math.floor(100 * share + 1e-9));
+    }
+
+    static boolean progresses(Cell cell) {
+        return Double.isFinite(cell.dueShare) && !blocked(cell) && !cell.locked && !cell.checking
+            && (cell.proposal.status == CellProposal.Status.LOW_DATA || cell.proposal.newVe != cell.proposal.oldVe)
+            && !(Math.abs(cell.errorPercent) < cell.bandPercent);
+    }
+
     static String evidence(Cell cell) {
-        return String.format(Locale.ROOT, "Evidence %.0f%% · %.1f more weight for full blending",
-            cell.confidence * 100, Math.max(0, cell.fullWeight - cell.proposal.weight));
+        if (progresses(cell)) {
+            return "Hold weight " + percent(cell.dueShare) + "% · timing and write checks still apply";
+        }
+        return String.format(Locale.ROOT, "Evidence %d%% · %.1f more weight for full blending",
+            percent(cell.confidence), Math.max(0, cell.fullWeight - cell.proposal.weight));
     }
 
     static String detail(Cell cell) {
@@ -67,7 +80,10 @@ final class VeCellExplanation {
                 || VeTableView.classify(cell) == VeCellNeed.Look.CANNOT) {
             return reason(cell);
         }
+        if (progresses(cell)) {
+            return "Hold weight " + percent(cell.dueShare) + "%";
+        }
         return Double.isFinite(p.wantedPercent)
-            ? String.format(Locale.ROOT, "Wants %+.1f%% · data %.0f%%", p.wantedPercent, cell.confidence * 100) : "";
+            ? String.format(Locale.ROOT, "Wants %+.1f%% · data %d%%", p.wantedPercent, percent(cell.confidence)) : "";
     }
 }

@@ -344,6 +344,14 @@ public final class LiveTuning {
         return guard.lean(bank, latest);
     }
 
+    double dueShare(int bank, int row, int column, CellProposal cell) {
+        if (writer == null || !active() || !selected(bank) || cell.weight <= 0 || cell.checking
+                || cell.waitsForTrims() || cell.status != CellProposal.Status.LOW_DATA && cell.newVe == cell.oldVe) {
+            return Double.NaN;
+        }
+        return session.dueShare(bank, row, column, cell);
+    }
+
     public CellProposal proposal(int bank, int row, int column) {
         return session.shownProposal(bank, row, column);
     }

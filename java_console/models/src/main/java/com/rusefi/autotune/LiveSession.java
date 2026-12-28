@@ -514,8 +514,12 @@ final class LiveSession {
      * ([tag:ve_kept_data_never_holds_fuel]). 1 or more: due by its weight. Display only; it decides nothing.
      */
     double dueShare(int table, int row, int col) {
+        return dueShare(table, row, col, proposal(table, row, col));
+    }
+
+    /** Reuse the displayed proposal so rendering never asks for a second judgement. */
+    double dueShare(int table, int row, int col, CellProposal cell) {
         Autotune tune = tunes.get(table);
-        CellProposal cell = proposal(table, row, col);
         double share = share(table, cell);
         if (leanAddition(table, row, col)) {
             CellProposal clean = cleanProposal(table, row, col);

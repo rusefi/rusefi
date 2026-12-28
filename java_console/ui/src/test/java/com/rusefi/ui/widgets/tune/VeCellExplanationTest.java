@@ -10,6 +10,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VeCellExplanationTest {
     @Test
+    void progressNeverRoundsUpToTheHoldThreshold() {
+        assertEquals(99, VeCellExplanation.percent(.9999999));
+        assertEquals(100, VeCellExplanation.percent(1));
+        assertEquals(100, VeCellExplanation.percent(1.2));
+    }
+
+    @Test
     void zeroHighLoadLeanerLimitIsVisibleOnTheTargetAndInTheGrid() throws IniParsingException {
         AutotuneSession session = new AutotuneSession(ini(), image(true));
         Limits limits = Limits.DEFAULTS.preview(5, 0, 5, 2, false, Limits.DEFAULTS.lugRpm, Limits.DEFAULTS.lugKpa);

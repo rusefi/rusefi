@@ -161,6 +161,7 @@ final class VeCellGrid extends AbstractTableModel {
 
     private final class CellRenderer extends javax.swing.table.DefaultTableCellRenderer {
         private int count;
+        private double progress;
         private boolean hatch;
 
         @Override
@@ -171,6 +172,7 @@ final class VeCellGrid extends AbstractTableModel {
             int x = table.convertColumnIndexToModel(column) - 1;
             setIcon(null);
             hatch = false;
+            progress = Double.NaN;
             if (x < 0) {
                 count = 0;
                 setToolTipText(null);
@@ -185,6 +187,9 @@ final class VeCellGrid extends AbstractTableModel {
             setIcon(badge == null ? null : BADGES[badge.ordinal()]);
             hatch = view.mode == VeTableCells.View.TODO && view.look(cell) == VeCellNeed.Look.CANNOT;
             count = view.mode == VeTableCells.View.VE ? cell.hits : 0;
+            if (view.mode == VeTableCells.View.VE && VeCellExplanation.progresses(cell)) {
+                progress = (VeCellExplanation.percent(cell.dueShare) / 25) * .25;
+            }
             CellProposal proposal = cell.proposal;
             double original = proposal.oldVe;
             double proposed = proposal.newVe;
@@ -233,6 +238,17 @@ final class VeCellGrid extends AbstractTableModel {
                 } finally {
                     lines.dispose();
                 }
+            }
+            if (Double.isFinite(progress)) {
+                Graphics2D mark = (Graphics2D) g.create();
+                try {
+                    int side = Math.min(getHeight() - 2, VeCellMarks.ICON);
+                    VeCellMarks.paintFill(mark, progress, getWidth() - getInsets().right - side,
+                        (getHeight() - side) / 2, side, getForeground(), 1f);
+                } finally {
+                    mark.dispose();
+                }
+                return;
             }
             if (count == 0) {
                 return;

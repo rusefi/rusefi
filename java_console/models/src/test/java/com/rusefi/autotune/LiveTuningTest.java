@@ -9,6 +9,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LiveTuningTest {
     @Test
+    void liveProgressOnlyAppearsForAChosenBankAndReadingItDoesNotWrite() throws IniParsingException {
+        ConfigurationImage image = image(true);
+        AutotuneSession session = new AutotuneSession(ini(), image);
+        LiveTuning live = session.beginLive(new boolean[]{true, false});
+        ApplySequenceTest.FakeEcu ecu = new ApplySequenceTest.FakeEcu(image, null);
+        live.start(ecu, 0);
+        for (int i = 0; i < 180; i++) {
+            session.add(i * .04, frame(true, 2000, 50, 1.12, 1.1), true);
+        }
+        AutotuneSession.Result result = session.snapshot();
+        double progress = result.tables.get(0).cell(1, 1).dueShare;
+        assertTrue(progress >= 1);
+        assertTrue(Double.isNaN(result.tables.get(1).cell(1, 1).dueShare));
+        assertEquals(progress, session.snapshot().tables.get(0).cell(1, 1).dueShare);
+        assertEquals(0, ecu.edits);
+        live.stop("Stopped");
+        assertTrue(Double.isNaN(session.snapshot().tables.get(0).cell(1, 1).dueShare));
+    }
+
+    @Test
     void replayChangesOnlyTheSelectedBankAndLeavesTheInputIntact() throws IniParsingException {
         ConfigurationImage base = image(true);
         byte[] original = base.getContent().clone();
