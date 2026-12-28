@@ -9,6 +9,11 @@ against the loaded INI's scalar/bit and expression output channels. Firmware bit
 output's name (`RPMValue` → `RPMValueValid`). Derived displays declare corresponding INI
 expressions (`selectedAfrLambda1Valid = { lambdaValueValid }`), so the Tuner needs no
 sensor-specific alias table. Renaming a bit must preserve its position in `output_channels.txt`.
+CLT and IAT reuse their existing error bits: `coolantValid = { isCltError ? 0 : 1 }` and
+`intakeValid = { isIatError ? 0 : 1 }`. Use numeric ternary results: live output evaluation
+does not support bare boolean negation as a numeric expression. Their unit-converted gauge channels also need
+`coolantTemperatureValid` and `intakeTemperatureValid` aliases. An error indicator
+alone does not provide the `<output channel>Valid` name required by the gauge.
 Do not infer validity from gauge titles, `Active` expressions, tune settings, or cached channels
 that the current INI does not declare. Zero means invalid; unread (NaN) means unknown.
 `GaugeScale` resolves thresholds from tune settings, not live output frames. Keep validity out

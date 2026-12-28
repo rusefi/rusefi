@@ -106,7 +106,7 @@ class GaugeValidityTest {
                 checked++;
             }
         }
-        assertEquals(52, checked, "include every standard and transient sensor gauge, including transmission slip");
+        assertEquals(55, checked, "include every standard and transient sensor gauge, including transmission slip and CLT/IAT");
     }
 
     @Test
@@ -163,6 +163,68 @@ class GaugeValidityTest {
             result.append(expressions.group()).append('\n');
         }
         return result.toString();
+    }
+
+    @Test
+    void temperatureErrorIndicatorsAndGaugeOverlaysAgree() throws Throwable {
+        String template = Files.readString(Path.of("../../firmware/tunerstudio/tunerstudio.template.ini"));
+        StringBuilder definitions = new StringBuilder("[OutputChannels]\n"
+            + "coolant = scalar, F32, 0, \"deg C\", 1, 0\n"
+            + "intake = scalar, F32, 0, \"deg C\", 1, 0\n"
+            + "isCltError = bits, U08, 4, [0:0]\n"
+            + "isIatError = bits, U08, 4, [1:1]\n"
+            + "useMetricOnInterface = scalar, U08, 5, \"\", 1, 0\n");
+        template.lines().filter(line -> line.matches("\\s*(coolantTemperature|intakeTemperature)\\s*=.*"))
+            .forEach(line -> definitions.append(line).append('\n'));
+        definitions.append(validityExpressions()).append("[GaugeConfigurations]\n");
+        String gauges = Files.readString(Path.of("../../firmware/tunerstudio/gauge_declarations.ini"));
+        for (String name : List.of("CLTGauge", "IATGauge")) {
+            Matcher channel = Pattern.compile(name + "\\s*=\\s*(\\w+),").matcher(gauges);
+            assertTrue(channel.find());
+            definitions.append(name).append(" = ").append(channel.group(1))
+                .append(", \"Temperature\", \"deg\", -40, 284, -15, 1, 203, 230, 1, 0\n");
+        }
+        IniFileModel ini = ini(definitions.toString());
+        for (String channel : List.of("coolant", "coolantTemperature", "intake", "intakeTemperature")) {
+            assertNotNull(GaugeValidity.findChannel(ini, channel), channel);
+        }
+        UIContext context = new UIContext();
+        context.iniFileState.setIniFileModelForTest(ini);
+        SensorCentral sensors = SensorCentral.getInstance();
+        sensors.reset();
+        SwingUtilities.invokeAndWait(() -> {
+            JPanelWithListener coolant = new JPanelWithListener(new BorderLayout());
+            JPanelWithListener intake = new JPanelWithListener(new BorderLayout());
+            // These subscriptions model the working CLT and IAT error indicators.
+            com.rusefi.core.ISensorCentral.ListenerToken cltIndicator = sensors.addListener("isCltError", ignored -> { });
+            com.rusefi.core.ISensorCentral.ListenerToken iatIndicator = sensors.addListener("isIatError", ignored -> { });
+            try {
+                SensorGauge.createGaugeBody(context, "CLTGauge", coolant, name -> { }, null);
+                SensorGauge.createGaugeBody(context, "IATGauge", intake, name -> { }, null);
+                for (int metric : new int[]{1, 0}) {
+                    for (int errors : new int[]{0, 1, 2, 3, 0}) {
+                        byte[] frame = ByteBuffer.allocate(7).order(ByteOrder.LITTLE_ENDIAN)
+                            .put((byte) 0).putFloat(0).put((byte) errors).put((byte) metric).array();
+                        sensors.grabSensorValues(frame, ini, null);
+                        assertEquals(errors & 1, sensors.getValue("isCltError"));
+                        assertEquals((errors >> 1) & 1, sensors.getValue("isIatError"));
+                        assertEquals(metric == 1 ? 0 : 32, sensors.getValue("coolantTemperature"));
+                        assertEquals(metric == 1 ? 0 : 32, sensors.getValue("intakeTemperature"));
+                        assertEquals((errors & 1) == 0 ? 1 : 0, sensors.getValue("coolantTemperatureValid"));
+                        assertEquals((errors & 2) == 0 ? 1 : 0, sensors.getValue("intakeTemperatureValid"));
+                        assertEquals((errors & 1) != 0, GaugeValidity.isInvalid((JComponent) coolant.getComponent(0)),
+                            "CLT overlay follows its error indicator, including recovery");
+                        assertEquals((errors & 2) != 0, GaugeValidity.isInvalid((JComponent) intake.getComponent(0)),
+                            "IAT overlay follows its error indicator, including recovery");
+                    }
+                }
+            } finally {
+                coolant.removeAllChildrenAndListeners();
+                intake.removeAllChildrenAndListeners();
+                cltIndicator.remove();
+                iatIndicator.remove();
+            }
+        });
     }
 
     @Test
