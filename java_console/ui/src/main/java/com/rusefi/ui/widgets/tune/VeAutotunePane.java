@@ -539,6 +539,7 @@ public final class VeAutotunePane extends JPanel {
                 check.limit.setEnabled(false);
             }
         }
+        displaySnapshot();
         runLive.setText("Stop live tuning");
         updateReadiness();
         runLive.setToolTipText("End automatic edits. Changes already sent stay in RAM.");
@@ -1293,6 +1294,7 @@ public final class VeAutotunePane extends JPanel {
         int changed = 0;
         for (int i = 0; i < previews.size(); i++) {
             AutotuneSession.Table table = result.tables.get(i);
+            previews.get(i).view.monitor = live != null && !live.selected(i);
             previews.get(i).update(table, fresh);
             if (live != null) {
                 previews.get(i).showChanges(table);

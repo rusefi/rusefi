@@ -483,6 +483,9 @@ public final class AutotuneSession {
         public final double y;
         public final int hits;
         public final boolean locked;
+        public final boolean lugOnly;
+        public final double errorPercent;
+        public final double bandPercent;
         /** Confirmed fuel difference from Start. Pending writes are excluded. */
         public final double changePercent;
         /** Fraction of the full evidence weight used for this correction. */
@@ -496,6 +499,11 @@ public final class AutotuneSession {
             y = source.ve.y[row];
             hits = source.hits(row, column);
             locked = source.isLocked(row, column);
+            lugOnly = proposal.status == CellProposal.Status.NO_DATA && source.lugOnly(row, column);
+            double since = source.measuredSinceWritePercent(row, column, proposal.trim);
+            errorPercent = source.measuredAgain(row, column) ? Double.NaN
+                : Double.isFinite(since) ? since : proposal.weight >= Autotune.MIN_WEIGHT ? proposal.needPercent : Double.NaN;
+            bandPercent = 100 * source.doneWithin(row, Double.isFinite(errorPercent) ? errorPercent / 100 : 0, source.limits());
             this.changePercent = changePercent;
             this.proposal = proposal;
             confidence = Double.isFinite(proposal.needPercent)

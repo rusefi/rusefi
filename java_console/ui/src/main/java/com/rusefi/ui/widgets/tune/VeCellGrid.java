@@ -23,8 +23,8 @@ final class VeCellGrid extends AbstractTableModel {
     private boolean fresh;
     private final boolean[][] marked;
     private final double[][] changes;
-    private static final Icon LOCK = VeCellMarks.icon(VeTableCells.Mark.LOCKED);
-    private static final Icon TOUCHED = VeCellMarks.icon(VeTableCells.Mark.TOUCHED);
+    private static final Icon[] BADGES = java.util.Arrays.stream(VeTableCells.Mark.values())
+        .map(VeCellMarks::icon).toArray(Icon[]::new);
 
     void enableLocks(java.util.function.Consumer<AutotuneSession.Cell> toggle) {
         grid.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -179,6 +179,7 @@ final class VeCellGrid extends AbstractTableModel {
 
     private final class CellRenderer extends javax.swing.table.DefaultTableCellRenderer {
         private int count;
+        private boolean hatch;
 
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
@@ -187,6 +188,7 @@ final class VeCellGrid extends AbstractTableModel {
             int y = getRowCount() - 1 - row;
             int x = table.convertColumnIndexToModel(column) - 1;
             setIcon(null);
+            hatch = false;
             if (x < 0) {
                 count = 0;
                 setToolTipText(null);
@@ -197,7 +199,9 @@ final class VeCellGrid extends AbstractTableModel {
             AutotuneSession.Cell cell = tune.cell(y, x);
             double change = changes[y][x];
             VeCellMemory.Mark touched = memory == null ? null : memory.at(tune.name, y, x, cell.proposal.oldVe);
-            setIcon(cell.locked ? LOCK : touched != null ? TOUCHED : null);
+            VeTableCells.Mark badge = view.badge(cell, touched != null);
+            setIcon(badge == null ? null : BADGES[badge.ordinal()]);
+            hatch = view.mode == VeTableCells.View.TODO && view.look(cell) == VeCellNeed.Look.CANNOT;
             count = view.mode == VeTableCells.View.VE ? cell.hits : 0;
             CellProposal proposal = cell.proposal;
             double original = proposal.oldVe;
@@ -222,7 +226,7 @@ final class VeCellGrid extends AbstractTableModel {
             setHorizontalAlignment(SwingConstants.LEFT);
             Color background;
             if (view.mode != VeTableCells.View.VE) {
-                background = view.fill(proposal);
+                background = view.fill(cell);
                 setForeground(CalibrationColorPalette.foreground(background));
                 setFont(table.getFont());
             } else if (proposed != original) {
@@ -248,6 +252,14 @@ final class VeCellGrid extends AbstractTableModel {
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
+            if (hatch) {
+                Graphics2D lines = (Graphics2D) g.create();
+                try {
+                    VeCellMarks.hatch(lines, getWidth(), getHeight(), getForeground(), 1f);
+                } finally {
+                    lines.dispose();
+                }
+            }
             if (count == 0) {
                 return;
             }
@@ -286,7 +298,7 @@ final class VeCellGrid extends AbstractTableModel {
             return String.format(Locale.ROOT, "%.1f", tune.cell(y, 0).y);
         }
         int x = column - 1;
-        return view.text(tune.cell(y, x).proposal);
+        return view.text(tune.cell(y, x));
     }
 
     /** Space between tiles, as in Tuning tables. */

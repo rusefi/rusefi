@@ -126,6 +126,13 @@ class VeAutotuneTest {
                 pane.toggleLock(0, reviewed.snapshot().tables.get(0).cell(1, 0));
                 pane.startLive(reviewed, new boolean[]{true, false});
                 assertTrue(pane.session.snapshot().tables.get(0).cell(1, 0).locked);
+                VeCellGrid selectedGrid = (VeCellGrid) grid(pane, 0).getModel();
+                VeCellGrid monitor = (VeCellGrid) grid(pane, 1).getModel();
+                selectedGrid.view.mode = monitor.view.mode = VeTableCells.View.TODO;
+                assertEquals("Locked", selectedGrid.getValueAt(selectedGrid.getRowCount() - 2, 1));
+                assertEquals("Monitor", monitor.getValueAt(0, 1));
+                assertEquals(VeTableCells.Mark.LOCKED, selectedGrid.view.badge(selectedGrid.tune.cell(1, 0), true));
+                assertTrue(monitor.view.cockpit.countsForUnitTest().endsWith(" 0"));
                 assertNotSame(reviewed, pane.session);
                 assertTrue(edits.isEmpty());
                 assertFalse(pane.review.isEnabled());
