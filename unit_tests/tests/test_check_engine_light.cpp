@@ -109,6 +109,34 @@ protected:
 	FunctionalSensor tps;
 };
 
+#ifdef MODULE_MIL
+TEST_F(CheckEngineLightTest, keyOnLightIsOnByDefault) {
+	EXPECT_FALSE(engineConfiguration->malfunctionIndicatorKeyOnDisabled);
+	auto& mil = engine->module<MILController>();
+
+	mil->onSlowCallback();
+	EXPECT_TRUE(mil->isLampOn());
+
+	engine->rpmCalculator.setRpmValue(1000);
+	mil->onSlowCallback();
+	EXPECT_FALSE(mil->isLampOn());
+}
+
+TEST_F(CheckEngineLightTest, keyOnLightDisabledStillShowsErrors) {
+	engineConfiguration->malfunctionIndicatorKeyOnDisabled = true;
+	auto& mil = engine->module<MILController>();
+
+	mil->onSlowCallback();
+	EXPECT_FALSE(mil->isLampOn());
+
+	// a real error code still lights the lamp with the engine stopped
+	addError(ObdCode::OBD_TPS1_Correlation);
+	mil->onSlowCallback();
+	EXPECT_TRUE(mil->isLampOn());
+	EXPECT_TRUE(mil->isBlinking());
+}
+#endif
+
 TEST_F(CheckEngineLightTest, freshTuneDefaults) {
 	EXPECT_FLOAT_EQ(6.0f, config->cel_battery_min_v);
 	EXPECT_FLOAT_EQ(18.0f, config->cel_battery_max_v);

@@ -53,6 +53,7 @@ Release template (copy/paste this for new release):
  - Speedometer output bench test (100 Hz for three seconds).
  - h-bridge as one GPIO #9673
  - updater: keyboard table operation
+ - Option to keep the check engine light off with the key on and the engine stopped
  - 36-2-2 Suzuki trigger
  - better MLVLG v2 support: logs have embedded tune
  - Nissan VK56DE (36-1-1) crank and PHASE cam triggers

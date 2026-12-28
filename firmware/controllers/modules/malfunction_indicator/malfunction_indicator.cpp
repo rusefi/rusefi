@@ -188,7 +188,7 @@ void MILController::onSlowCallback() {
 			getErrorCodes(&codes, custom_board_milCodeFilter.value_or(nullptr));
 			if (codes.count == 0) {
 				m_activeObdCode = ObdCode::None;
-				setLamp(engine->rpmCalculator.isStopped());
+				setLamp(engine->rpmCalculator.isStopped() && !engineConfiguration->malfunctionIndicatorKeyOnDisabled);
 				return;
 			}
 			// codes are present: start with the steady lamp
