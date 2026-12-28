@@ -168,6 +168,12 @@ public final class ApplySequence {
     private int request;
     /** Writes and clears of a move; 1 while the flash holds a plain Apply's VE. */
     private int steps;
+    private boolean requireReviewedTrims;
+
+    ApplySequence requireReviewedTrims() {
+        requireReviewedTrims = true;
+        return this;
+    }
     /** The end of a move; for a plain Apply, when its upload counts as slow. */
     private double deadline = Double.POSITIVE_INFINITY;
     private double lastTick;
@@ -383,6 +389,14 @@ public final class ApplySequence {
     private void onRead(int id, @Nullable double[][][] trims, boolean afterClear) {
         if (id != request || phase != Phase.READING) {
             return;
+        }
+        if (requireReviewedTrims) {
+            requireReviewedTrims = false;
+            if (!Arrays.deepEquals(move.trims, trims) || !Arrays.deepEquals(move.old, move.ve(ecu.ram()))
+                    || !Arrays.deepEquals(move.old, move.ve(ecu.working()))) {
+                fail("VE or LTFT changed after review. No edits made. Review again.");
+                return;
+            }
         }
         LtftTrims.Load load = trims == null ? null : ecu.trimLoad(trims);
         known = TrimMove.trims(move.trims, trims, load == LtftTrims.Load.LOADED);

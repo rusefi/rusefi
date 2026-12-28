@@ -1028,4 +1028,13 @@ class ApplySequenceTest {
         assertNull(store(file).load());
         assertEquals(0, ecu.edits);
     }
+
+    @Test
+    void changedTrimsSinceReviewAbortBeforeFirstEdit(@TempDir Path directory) throws IOException {
+        FakeEcu ecu = new FakeEcu(image, new double[][][]{trims(0), trims(0)});
+        TrimDebtStore.Move move = store(directory.resolve("debt")).start(movePlan(TRIMS), 1, ecu, 0);
+        assertEquals(FAILED, move.sequence.phase());
+        assertEquals(0, ecu.edits);
+        assertEquals(0, ecu.resets);
+    }
 }

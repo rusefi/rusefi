@@ -20,7 +20,7 @@ final class TrimDebtStore {
     private final int[][] layout;
 
     TrimDebtStore(Path file, String ecuId, String signature, int[][] layout) {
-        if (ecuId.trim().isEmpty() || signature.trim().isEmpty()) {
+        if (ecuId == null || ecuId.trim().isEmpty() || signature == null || signature.trim().isEmpty()) {
             throw new IllegalArgumentException("Recovery requires an ECU identity and firmware signature");
         }
         this.file = file.toAbsolutePath();
@@ -80,7 +80,7 @@ final class TrimDebtStore {
         TrimDebt record = TrimDebt.next(earlier, plan.old, plan.trims, plan.target, plan.between);
         record.moving = true;
         save(record);
-        Move move = new Move(record, earlier, new ApplySequence(plan, cells, false, false, ecu));
+        Move move = new Move(record, earlier, new ApplySequence(plan, cells, false, false, ecu).requireReviewedTrims());
         move.sequence.start(now);
         move.checkpoint();
         return move;

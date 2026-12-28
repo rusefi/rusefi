@@ -55,8 +55,10 @@ class VeAutotuneTest {
             + "veAnalyzeMap = ve2Tbl, lambdaTbl, afr2, ego2, { 1 }\n"
             + "veAnalyzeMap = missing, lambdaTbl, afr3, ego3, { 0 }\n"
             + "filter = minRPMFilter, \"Minimum RPM\", rpm, <, 15, , true\n"
-            + "filter = std_Custom\n";
+            + "filter = std_Custom\n"
+            + "[ControllerCommands]\ncmd_ltft_reset = \"Z\\x00\\x16\\x00\\x1e\"\n";
         IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+        when(meta.getSignature()).thenReturn("test");
         when(meta.getPageIdentifier(1)).thenReturn(512);
         return IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
             new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))), "", meta);
@@ -339,12 +341,7 @@ class VeAutotuneTest {
 
     @Test
     void liveReviewReadsTheSecondaryPageOnTheLinkQueue() throws Exception, IniParsingException {
-        IniFileModel ini = model("ltft_correctionEnabled = bits, U08, 17, [0:0], \"no\", \"yes\"\n"
-            + "cylinderBankSelect1 = scalar, U08, 18, \"\", 1, 1, 1, 2, 0\n"
-            + "cylinderBankSelect2 = scalar, U08, 19, \"\", 1, 1, 1, 2, 0\n"
-            + "page = 2\n"
-            + "ltft_table_bank1 = array, F32, 4, [2x2], \"%\", 100, 0, -35, 35, 1\n"
-            + "ltft_table_bank2 = array, F32, 20, [2x2], \"%\", 100, 0, -35, 35, 1\n");
+        IniFileModel ini = trimModel();
         byte[] main = java.util.Arrays.copyOf(image().getContent(), 20);
         main[17] = 1;
         main[19] = 1;
@@ -428,6 +425,98 @@ class VeAutotuneTest {
             } finally {
                 pane.pauseFeed();
             }
+        });
+    }
+
+    private static IniFileModel trimModel() throws IniParsingException {
+        return model("ltft_correctionEnabled = bits, U08, 17, [0:0], \"no\", \"yes\"\n"
+            + "cylinderBankSelect1 = scalar, U08, 18, \"\", 1, 1, 1, 2, 0\n"
+            + "cylinderBankSelect2 = scalar, U08, 19, \"\", 1, 1, 1, 2, 0\n"
+            + "page = 2\n"
+            + "ltft_table_bank1 = array, F32, 4, [2x2], \"%\", 100, 0, -35, 35, 1\n"
+            + "ltft_table_bank2 = array, F32, 20, [2x2], \"%\", 100, 0, -35, 35, 1\n");
+    }
+
+    @Test
+    void trimApplyConfirmsRamBeforeClearingAndReadsBack(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder)
+            throws Exception, IniParsingException {
+        IniFileModel ini = trimModel();
+        byte[] main = java.util.Arrays.copyOf(image().getContent(), 20);
+        main[17] = 1;
+        main[19] = 1;
+        BinaryProtocol ecu = mock(BinaryProtocol.class);
+        com.rusefi.io.serial.SerialIoStream stream = mock(com.rusefi.io.serial.SerialIoStream.class);
+        when(stream.getUsbSerialNumber()).thenReturn("unit-test");
+        when(ecu.getStream()).thenReturn(stream);
+        java.util.concurrent.atomic.AtomicReference<ConfigurationImage> ram =
+            new java.util.concurrent.atomic.AtomicReference<>(new ConfigurationImage(main, ByteOrder.LITTLE_ENDIAN));
+        when(ecu.getControllerConfiguration()).thenAnswer(call -> ram.get());
+        java.nio.ByteBuffer page = java.nio.ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+        page.putFloat(0, 0.10f);
+        page.putFloat(16, -0.10f);
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(ecu.readFromPage(512, 4, 32)).thenAnswer(call -> {
+            events.add("read");
+            return page.array().clone();
+        });
+        when(ecu.executeCommand('Z', new byte[]{0, 22, 0, 30}, "cmd_ltft_reset")).thenAnswer(call -> {
+            events.add("clear");
+            java.util.Arrays.fill(page.array(), (byte) 0);
+            return new byte[]{(byte) com.rusefi.config.generated.Integration.TS_RESPONSE_OK};
+        });
+        UIContext context = new UIContext();
+        VeAutotunePane[] holder = new VeAutotunePane[1];
+        List<Object> groups = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            context.iniFileState.setIniFileModelForTest(ini);
+            context.getLinkManager().setBinaryProtocolForTests(ecu);
+            context.setGroupedTuneEditor((edit, group) -> {
+                ConfigurationImage target = ram.get().clone();
+                edit.accept(target);
+                groups.add(group);
+                ram.set(target);
+                context.fireConfigImageChanged(target);
+                events.add("edit");
+                return true;
+            });
+            VeAutotunePane pane = new VeAutotunePane(context);
+            pane.recoveryDirectory = folder;
+            holder[0] = pane;
+            pane.refresh();
+            Map<String, Double> values = poll();
+            values.put("ltftLoadPending", 0.0);
+            values.put("ltftLoadError", 0.0);
+            pane.pending.offer(1000, 0, values);
+            pane.refresh();
+            pane.collect.doClick(0);
+            for (int i = 1; i <= 400; i++) {
+                pane.pending.offer(1000 + i * 40, 0, values);
+            }
+            pane.collect.doClick(0);
+            values.put("RPMValue", 0.0);
+            for (int i = 401; i <= 500; i++) {
+                pane.pending.offer(1000 + i * 40, 0, values);
+            }
+            pane.refresh();
+        });
+        context.getLinkManager().submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        SwingUtilities.invokeAndWait(() -> {
+            VeAutotunePane pane = holder[0];
+            boolean[] selected = {true, true};
+            ApplyReview plan = pane.session.selectedReview(selected);
+            assertNull(pane.applyProblem(pane.session, plan));
+            events.clear();
+            pane.apply(pane.session, plan, selected);
+        });
+        for (int i = 0; i < 6; i++) {
+            context.getLinkManager().submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            SwingUtilities.invokeAndWait(() -> holder[0].pollApply());
+        }
+        SwingUtilities.invokeAndWait(() -> {
+            holder[0].pauseFeed();
+            assertEquals(java.util.Arrays.asList("read", "edit", "read", "clear", "read", "edit", "read"),
+                events, holder[0].applyState.getText());
+            assertSame(groups.get(0), groups.get(1));
         });
     }
 }

@@ -3271,6 +3271,41 @@ public class TuningToolbarWidget {
         autosaveSoon();
     }
 
+    /** [tag:grouped_tune_edit] Edits of this group join {@link #groupedStep} while it is the newest undo step. */
+    private Object groupedStepOwner;
+    private TuneSnapshot groupedStep;
+
+    /**
+     * An edit of a group whose step is still the newest undo step joins that step: no new undo step, sent to the
+     * ECU like any edit.
+     * @return false when the edit needs a step of its own
+     */
+    public boolean joinGroupedStep(Object group) {
+        if (group == null || group != groupedStepOwner || groupedStep == null || undoStack.peek() != groupedStep
+                || undoBaseline.get() != null) {
+            return false;
+        }
+        // A new edit, as any other: what was undone before it cannot be redone on top of it, and [tag:undo_timeline]
+        // the step takes the place of the newest change.
+        redoStack.clear();
+        undoStack.pop();
+        groupedStep = new TuneSnapshot(groupedStep.main, groupedStep.secondary, uiContext.undoTimeline.edited());
+        undoStack.push(groupedStep);
+        updateUndoButtons();
+        editGeneration++;
+        if (!loadInProgress && !manualWrite) {
+            uploadTimer.restart();
+        }
+        refreshState();
+        return true;
+    }
+
+    /** The undo step just made is the one later edits of this group join; null ends grouping. */
+    public void startGroupedStep(Object group) {
+        groupedStepOwner = group;
+        groupedStep = group == null ? null : undoStack.peek();
+    }
+
     /**
      * Returns true when a debounce window is open (i.e., the user is mid-edit).
      * Call {@link #flushBeforeNavigate()} before loading a new section.

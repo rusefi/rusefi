@@ -6,6 +6,7 @@ import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.ApplyReview;
 import com.rusefi.autotune.ApplySequence;
 import com.rusefi.autotune.LiveTrims;
+import com.rusefi.autotune.TrimRecovery;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.OutputChannelSnapshot;
@@ -44,6 +45,10 @@ public final class VeAutotunePane extends JPanel {
     private SensorCentral.ResponseListenerToken listener;
     private LiveTrims trims;
     private ApplySequence sequence;
+    private VeLiveEcu applying;
+    private TrimRecovery recovery;
+    private double latestRpm = Double.NaN;
+    java.nio.file.Path recoveryDirectory = java.nio.file.Paths.get(System.getProperty("user.home"), ".rusefi", "ve-trims");
     final JTextArea applyState = new JTextArea(2, 40);
     private final javax.swing.Timer applyTimer = new javax.swing.Timer(100, e -> pollApply());
     private final JLabel footer = new JLabel();
@@ -235,6 +240,7 @@ public final class VeAutotunePane extends JPanel {
         if (frame == null) {
             return false;
         }
+        latestRpm = frame.getOrDefault(VeEngineWatch.RPM, Double.NaN);
         fresh = true;
         lastFrame = System.currentTimeMillis();
         collect.setEnabled(true);
@@ -379,9 +385,20 @@ public final class VeAutotunePane extends JPanel {
             return "Wait for the previous Apply to finish.";
         }
         if (plan.usesTrimPage) {
-            return "Apply is unavailable with LTFT correction enabled.";
+            String problem = adapter().moveProblem();
+            if (problem != null) {
+                return problem;
+            }
         }
         return owner.applyProblem(plan);
+    }
+
+    private VeLiveEcu adapter() {
+        VeEngineWatch watch = new VeEngineWatch(System::currentTimeMillis);
+        if (fresh && System.currentTimeMillis() - lastFrame <= LiveChannelFeed.STALE_MILLIS) {
+            watch.poll(latestRpm);
+        }
+        return new VeLiveEcu(context, protocol, trims, watch);
     }
 
     void apply(AutotuneSession owner, ApplyReview shown, boolean[] selected) {
@@ -392,20 +409,39 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         try {
-            sequence = owner.apply(shown, selected, new VeLiveEcu(context, protocol), monotonicMillis() / 1000.0);
+            applying = adapter();
+            recovery = shown.usesTrimPage ? owner.recovery(recoveryDirectory, VeLiveEcu.identity(protocol)) : null;
+            if (recovery != null) {
+                applying.watchEngine();
+            }
+            sequence = owner.apply(shown, selected, applying, monotonicMillis() / 1000.0, recovery);
             pollApply();
-        } catch (IllegalStateException refused) {
+        } catch (java.io.IOException | IllegalStateException | IllegalArgumentException refused) {
+            applying.close();
             applyState.setText(refused.getMessage());
         }
     }
 
     void pollApply() {
-        sequence.tick(monotonicMillis() / 1000.0);
+        double now = monotonicMillis() / 1000.0;
+        try {
+            if (recovery != null) {
+                recovery.tick(now);
+            } else {
+                sequence.tick(now);
+            }
+        } catch (java.io.IOException failure) {
+            applyTimer.stop();
+            applying.close();
+            applyState.setText("Could not save trim recovery state. Check VE and LTFT before continuing. " + failure.getMessage());
+            return;
+        }
         applyState.setText(sequence.message());
         if (sequence.busy()) {
             applyTimer.start();
         } else {
             applyTimer.stop();
+            applying.close();
         }
     }
 

@@ -179,13 +179,24 @@ public final class AutotuneSession {
         return null;
     }
 
-    public ApplySequence apply(ApplyReview shown, boolean[] selected, ApplySequence.Ecu link, double now) {
+    public TrimRecovery recovery(java.nio.file.Path directory, String id) {
+        return new TrimRecovery(directory, id, ini.getSignature(), tables);
+    }
+
+    public ApplySequence apply(ApplyReview shown, boolean[] selected, ApplySequence.Ecu link, double now,
+                               TrimRecovery recovery) throws java.io.IOException {
         requireOpen();
         ApplyReview current = selectedReview(selected);
         String problem = applyProblem(current);
-        if (problem != null || current.usesTrimPage || !shown.sameProposal(current)
+        if (problem != null || !shown.sameProposal(current)
                 || link.connection() == null || !matches(link.working()) || !matches(link.ram())) {
             throw new IllegalStateException(problem == null ? "Review the current tune again." : problem);
+        }
+        if (current.usesTrimPage) {
+            if (recovery == null || liveTrims == null) {
+                throw new IllegalStateException("No recovery file for this connection.");
+            }
+            return recovery.start(current, link, now);
         }
         ApplySequence sequence = new ApplySequence(current.plan, link);
         sequence.start(now);

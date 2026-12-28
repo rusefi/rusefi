@@ -32,6 +32,15 @@ public final class LiveTrims {
             : !LtftTrims.veUsesFuelingLoad(ini, baseline) ? "VE and LTFT use different load axes" : null;
     }
 
+    /** Separate reads for a move never reuse the grid cache. */
+    public Request page() {
+        return new Request(layout, 0);
+    }
+
+    public double[][][] parse(byte[] bytes) {
+        return layout.parse(bytes, baseline.getByteOrder());
+    }
+
     public void channels(Set<String> names) {
         Collections.addAll(names, LtftTrims.LOAD_CHANNELS);
         names.add(SampleGates.RPM);

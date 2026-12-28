@@ -76,13 +76,13 @@ final class VeApplyWindow {
             return plan.refusal;
         }
         StringBuilder text = new StringBuilder(plan.usesTrimPage
-            ? "Simulation using verified live LTFT values. Assumes trims would be cleared."
+            ? "Uses verified live LTFT values. Apply transfers trims to VE and clears BOTH banks."
             : "Simulation with LTFT correction disabled.");
         if (plan.learnedCells() > 0 && plan.learnedCells() < 5) {
             text.append("\nFew cells change. Check for steps against neighboring cells.");
         }
         if (plan.usesTrimPage) {
-            text.append("\nTrim transfer affects both banks even when ride data is deselected.");
+            text.append("\nDeselection excludes ride data only. Undo will not restore cleared trims. Burn before switching off.");
         }
         for (ApplyReview.Bank bank : plan.banks) {
             text.append("\n\n").append(bank.title).append("\n")

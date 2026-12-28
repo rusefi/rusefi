@@ -297,6 +297,20 @@ public class UIContext {
         return tuneEditor.apply(edit);
     }
 
+    private java.util.function.BiFunction<Consumer<ConfigurationImage>, Object, Boolean> groupedTuneEditor;
+
+    public void setGroupedTuneEditor(java.util.function.BiFunction<Consumer<ConfigurationImage>, Object, Boolean> editor) {
+        groupedTuneEditor = editor;
+    }
+
+    /**
+     * On the EDT: like {@link #applyTuneEdit(Consumer)}, but edits of the same group that follow each other share
+     * one undo step ([tag:grouped_tune_edit]).
+     */
+    public boolean applyTuneEdit(Consumer<ConfigurationImage> edit, Object group) {
+        return groupedTuneEditor != null ? groupedTuneEditor.apply(edit, group) : tuneEditor.apply(edit);
+    }
+
     public void addConfigImageListener(Consumer<ConfigurationImage> listener) {
         configImageListeners.add(listener);
     }
