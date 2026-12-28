@@ -91,8 +91,9 @@ expected<float> BoostController::observePlant() {
 expected<float> BoostController::getSetpoint() {
 	// If we're in open loop only mode, disregard any target computation.
 	// Open loop needs to work even in case of invalid closed loop config
+	// The exception is an open loop table which uses the target as its Y axis.
 	isNotClosedLoop = engineConfiguration->boostType != CLOSED_LOOP;
-	if (isNotClosedLoop) {
+	if (isNotClosedLoop && engineConfiguration->boostOpenLoopYAxis != GPPWM_BoostTarget) {
 		boostControllerClosedLoopPart = 0;
 		return (float)boostControllerClosedLoopPart;
 	}
@@ -137,11 +138,11 @@ expected<float> BoostController::getSetpoint() {
 }
 
 expected<percent_t> BoostController::getOpenLoop(float target) {
-	// Boost control open loop doesn't care about target - only TPS/RPM
-	UNUSED(target);
-
 	float rpm = Sensor::getOrZero(SensorType::Rpm);
-	auto driverIntent = readGppwmChannel(engineConfiguration->boostOpenLoopYAxis);
+	// Open loop only cares about the target if it was selected as the Y axis
+	expected<float> driverIntent = engineConfiguration->boostOpenLoopYAxis == GPPWM_BoostTarget
+		? expected<float>(target)
+		: readGppwmChannel(engineConfiguration->boostOpenLoopYAxis);
 
 	isTpsInvalid = !driverIntent.Valid;
 

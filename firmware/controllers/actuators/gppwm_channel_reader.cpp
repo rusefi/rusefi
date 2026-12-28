@@ -96,6 +96,9 @@ expected<float> readGppwmChannel(gppwm_channel_e channel) {
 #else
 		return 0;
 #endif // EFI_ENGINE_CONTROL
+	case GPPWM_BoostTarget:
+		// Only available to the boost open loop table, see BoostController::getOpenLoop()
+		return unexpected;
 	}
 	return unexpected;
 }

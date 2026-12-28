@@ -711,6 +711,7 @@ typedef enum __attribute__ ((__packed__)) {
 	GPPWM_OilTemp = 33,
 	GPPWM_FuelPressure = 34,
 	GPPWM_ThrottleRatio = 35,
+	GPPWM_BoostTarget = 36,
 	// remember to manually sync 'pwmAxisLabels' in tunerstudio.template.ini
 	// todo: rename 'pwmAxisLabels' and maybe even gppwm_channel_e since we now use wider than just 'gppwm'?
 } gppwm_channel_e;
