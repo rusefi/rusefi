@@ -367,6 +367,19 @@ final class TrimMove {
             this.cellSizes = cellSizes;
         }
 
+        boolean fits(int[][] layout) {
+            if (offsets.length != layout.length) {
+                return false;
+            }
+            for (int i = 0; i < offsets.length; i++) {
+                if (offsets[i] != layout[i][0] || old[i].length != layout[i][1]
+                        || cellSizes[i] <= 0 || old[i].length % cellSizes[i] != 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         /** The VE goes in two steps: some cell's target is below its old value. */
         boolean bridges() {
             return !Arrays.deepEquals(between, target);

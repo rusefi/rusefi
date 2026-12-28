@@ -325,4 +325,50 @@ final class LtftTrims {
         return trims;
     }
 
+    /**
+     * [tag:ve_lean_rescue] Where one trim cell sits on {@link #page} and the bytes that set it to exactly 0, the only
+     * value the console ever writes to a trim.
+     */
+    static final class ZeroCell {
+        /** The cell it is meant for: the bank counted from 1. */
+        final int bank;
+        final int row;
+        final int col;
+        /** The TS page identifier, the byte offset on it and the bytes to write there. */
+        final int page;
+        final int offset;
+        final byte[] bytes;
+
+        ZeroCell(int bank, int row, int col, int page, int offset, byte[] bytes) {
+            this.bank = bank;
+            this.row = row;
+            this.col = col;
+            this.page = page;
+            this.offset = offset;
+            this.bytes = bytes;
+        }
+    }
+
+    /**
+     * @param bank counted from 1, as {@link Autotune#trimBank}
+     * @param order [tag:image_byte_order] the byte order of the main page
+     * @return null for a bank or cell the tables do not have, and for a table whose INI shifts its values (a
+     *         translation), which {@link #parse} does not read either
+     */
+    @Nullable
+    ZeroCell zeroCell(int bank, int row, int col, ByteOrder order) {
+        if (bank < 1 || bank > fields.length) {
+            return null;
+        }
+        ArrayIniField field = fields[bank - 1];
+        if (row < 0 || col < 0 || row >= field.getRows() || col >= field.getCols() || field.getTranslate() != 0
+                || field.getTranslateExpression() != null) {
+            return null;
+        }
+        int size = field.getType().getStorageSize();
+        byte[] bytes = new byte[size];
+        ConfigurationImage.setScalarValue(java.nio.ByteBuffer.wrap(bytes).order(order), field.getType(), "0",
+            com.rusefi.config.Field.NO_BIT_OFFSET, field.getMultiplier(), 0);
+        return new ZeroCell(bank, row, col, page, field.getOffset(row, col), bytes);
+    }
 }

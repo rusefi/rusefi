@@ -719,6 +719,13 @@ feeds, a new ECU boot and pending loads invalidate the request and its data.
 The grid labels missing trim data and Review plan waits for verification.
 Offline reviews use supplied working pages, which cannot establish ECU state.
 
+ApplySequence, TrimClear and TrimDebtCheck have only a fake ECU adapter in
+tests. TrimDebtStore takes an explicit per-ECU file, identity, firmware signature
+and VE layout. It saves the move before any edit and keeps that record on a
+partial upload. Recovery checks the link again inside each callback because
+a reconnect can precede the next timer tick. Resume requires a matching check
+and record. The console does not start moves or choose a recovery file.
+
 The INI supplies the initial filter thresholds. Drain buffered polls before changing
 them so the new threshold only affects future readings. Reset clears evidence and
 keeps the thresholds for the same INI. In Preview limits, Use limits validates the

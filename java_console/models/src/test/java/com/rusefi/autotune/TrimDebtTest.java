@@ -1,11 +1,13 @@
 package com.rusefi.autotune;
 
+import com.opensr5.ConfigurationImage;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static com.rusefi.autotune.AutotuneTestModel.trims;
 import static org.junit.jupiter.api.Assertions.*;
@@ -96,7 +98,7 @@ class TrimDebtTest {
     @Test
     void theTrimsAreClearedOnlyOnAVeThatContainsThem() {
         TrimDebt debt = debt();
-        assertEquals(TrimDebt.Check.CLEAR, debt.check(BURNED, copy(OLD)));
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(BURNED, ApplySequenceTest.FakeEcu.copy(OLD)));
         assertEquals(TrimDebt.Check.BELONG, debt.check(TRIM_FREE, OLD));
         assertEquals(TrimDebt.Check.UNKNOWN, debt.check(new byte[][]{{7, 7, 7}, {7, 7, 7}}, OLD));
         assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{trims(0), trims(0)}));
@@ -104,7 +106,7 @@ class TrimDebtTest {
         // The VE they belong to with the trims cleared: the ECU saved the cleared trims before a VE with them was burned.
         assertEquals(TrimDebt.Check.LOST, debt.check(TRIM_FREE, new double[][][]{trims(0), trims(0)}));
         // Read back through the console's x 100 percent they are the old ones; trims near them are not.
-        double[][][] readBack = copy(OLD);
+        double[][][] readBack = ApplySequenceTest.FakeEcu.copy(OLD);
         for (double[][] bank : readBack) {
             for (double[] row : bank) {
                 for (int col = 0; col < row.length; col++) {
@@ -157,6 +159,243 @@ class TrimDebtTest {
         assertTrue(debt.knows(TRIM_FREE));
     }
 
+    @Test
+    void aNewApplyTakesTheRecordOverOnlyWhileTheResetIsStillInTheEcusRam() {
+        // The same ECU, still running a burned VE with the cleared trims: its flash may still hold the old ones.
+        Rig same = new Rig(new double[][][]{trims(0), trims(0)});
+        same.check.start(0);
+        assertEquals(TrimDebt.Check.NOT_BACK, same.check.result());
+        assertTrue(same.check.mayStillOwe());
+        // Trims learned since: the firmware has saved those, so the flash holds them and not the old ones.
+        Rig relearned = new Rig(new double[][][]{trims(0.03), trims(0.01)});
+        relearned.check.start(0);
+        assertEquals(TrimDebt.Check.NOT_BACK, relearned.check.result());
+        assertFalse(relearned.check.mayStillOwe());
+        assertEquals(TrimDebtCheck.NOT_BACK, relearned.check.message());
+        // Another ECU with the same firmware: a VE the record does not know.
+        Rig other = new Rig(new double[][][]{trims(0), trims(0)});
+        other.ramVe = new byte[][]{{7, 7, 7}, {7, 7, 7}};
+        other.check.start(0);
+        assertEquals(TrimDebt.Check.NOT_BACK, other.check.result());
+        assertFalse(other.check.mayStillOwe());
+        // Old trims cleared just now.
+        Rig cleared = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        cleared.check.start(0);
+        assertTrue(cleared.check.mayStillOwe());
+    }
+
+    /** Checks run against a fake ECU whose RAM VE the test picks. */
+    private static final class Rig {
+        final ApplySequenceTest.FakeEcu ecu;
+        final TrimDebt debt;
+        byte[][] ramVe = BURNED;
+        final List<Consumer<Boolean>> held = new ArrayList<>();
+        boolean holdResets;
+        TrimDebtCheck check;
+
+        Rig(double[][][] trims) {
+            this(trims, debt());
+        }
+
+        Rig(double[][][] trims, TrimDebt debt) {
+            this.debt = debt;
+            ecu = new ApplySequenceTest.FakeEcu(new ConfigurationImage(new byte[4], ByteOrder.LITTLE_ENDIAN), trims) {
+                @Override
+                public void resetTrims(Consumer<Boolean> result) {
+                    if (holdResets) {
+                        resets++;
+                        Rig.this.held.add(result);
+                    } else {
+                        super.resetTrims(result);
+                    }
+                }
+            };
+            check = new TrimDebtCheck(debt, ecu, image -> image == null ? null : ramVe);
+        }
+    }
+
+    @Test
+    void oldTrimsOnABurnedVeThatContainsThemAreClearedAndSaved() {
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        rig.check.start(0);
+        assertEquals(TrimDebtCheck.Phase.DONE, rig.check.phase());
+        assertEquals(TrimDebt.Check.CLEAR, rig.check.result());
+        assertEquals(1, rig.ecu.resets);
+        assertEquals(1, rig.ecu.saves);
+        assertTrue(rig.debt.saved);
+        assertTrue(rig.check.mayStillOwe());
+        assertEquals("The ECU had loaded its old learned trims again on a burned VE that already contains them. "
+            + TrimDebtCheck.CLEARED_ALL + " The ECU was asked to save the cleared trims.", rig.check.message());
+    }
+
+    /** The save command is refused: this tab's Burn asks again, Tuning's sends nothing where nothing was written. */
+    @Test
+    void aRefusedSaveOfTheClearedTrimsNamesThisTabsBurn() {
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        rig.ecu.saveWorks = false;
+        rig.check.start(0);
+        assertFalse(rig.debt.saved);
+        assertTrue(rig.check.mayStillOwe());
+        assertEquals("The ECU had loaded its old learned trims again on a burned VE that already contains them. "
+            + TrimDebtCheck.CLEARED_ALL + " The ECU did not take the command to save them: press Burn to ECU on "
+            + "this tab to try again.", rig.check.message());
+    }
+
+    @Test
+    void zeroTrimsWhileTheEcuMayStillLoadItsStoredOnesSettleNothing() {
+        Rig pending = new Rig(new double[][][]{trims(0), trims(0)});
+        pending.ecu.load = LtftTrims.Load.PENDING;
+        pending.check.start(0);
+        // Checked again once the ECU has loaded them.
+        assertEquals(TrimDebtCheck.Phase.FAILED, pending.check.phase());
+        assertNull(pending.check.result());
+        assertEquals(0, pending.ecu.resets);
+        assertEquals("The ECU is still loading its stored learned trims. They are checked once it has them.",
+            pending.check.message());
+        Rig unproven = new Rig(new double[][][]{trims(0), trims(0)});
+        unproven.ecu.load = LtftTrims.Load.UNPROVEN;
+        unproven.check.start(0, true);
+        // Checked again once the engine has run; what is owed stays.
+        assertEquals(TrimDebtCheck.Phase.DONE, unproven.check.phase());
+        assertNull(unproven.check.result());
+        assertFalse(unproven.check.mayStillOwe());
+        assertEquals(0, unproven.ecu.resets);
+        assertEquals("An earlier Apply moved learned trims into the VE. The ECU's learned trims are checked once the "
+            + "engine has run for a few seconds with this tab open.", unproven.check.message());
+        assertTrue(unproven.check.waitsForRun());
+        assertFalse(pending.check.waitsForRun());
+    }
+
+    /** [tag:ve_trim_load] Zeros asked for before the engine ran may miss the stored trims, whenever they arrive. */
+    @Test
+    void anAnswerAskedForBeforeTheRunIsNotJudged() throws Exception, com.rusefi.ini.reader.IniParsingException {
+        double[][][] zeros = {trims(0), trims(0)};
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(zeros));
+        rig.ecu.load = LtftTrims.Load.UNPROVEN;
+        rig.ecu.holdStartRead = true;
+        rig.check.start(0, true);
+        rig.ecu.load = LtftTrims.Load.LOADED;
+        rig.ecu.heldStartRead.accept(ApplySequenceTest.FakeEcu.copy(zeros));
+        assertEquals(TrimDebtCheck.Phase.DONE, rig.check.phase());
+        assertNull(rig.check.result());
+        assertFalse(rig.check.mayStillOwe());
+        assertTrue(rig.check.waitsForRun());
+
+        Rig back = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        back.ecu.holdStartRead = true;
+        back.check.start(0, true);
+        back.ecu.holdStartRead = false;
+        back.ecu.heldStartRead.accept(ApplySequenceTest.FakeEcu.copy(OLD));
+        assertEquals(TrimDebt.Check.CLEAR, back.check.result());
+        assertFalse(back.check.waitsForRun());
+
+    }
+
+    @Test
+    void trimsThatBelongToTheVeInTheEcuOrToAnUnknownVeAreLeftAlone() {
+        Rig belong = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        belong.ramVe = TRIM_FREE;
+        belong.check.start(0);
+        assertEquals(TrimDebt.Check.BELONG, belong.check.result());
+        assertEquals(0, belong.ecu.resets);
+        assertEquals(0, belong.ecu.saves);
+        assertTrue(belong.check.message().contains("Nothing was changed."), belong.check.message());
+
+        Rig unknown = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        unknown.ramVe = new byte[][]{{7, 7, 7}, {7, 7, 7}};
+        unknown.check.start(0);
+        assertEquals(TrimDebt.Check.UNKNOWN, unknown.check.result());
+        assertFalse(unknown.check.mayStillOwe());
+        assertEquals(0, unknown.ecu.resets);
+        assertTrue(unknown.check.message().contains("cannot tell whether they add fuel twice"),
+            unknown.check.message());
+
+        Rig cleared = new Rig(new double[][][]{trims(0), trims(0)});
+        cleared.check.start(0);
+        assertEquals(TrimDebt.Check.NOT_BACK, cleared.check.result());
+        assertEquals(0, cleared.ecu.resets);
+        assertTrue(cleared.check.message().endsWith("The cleared trims are saved after the next Burn to ECU on this tab."),
+            cleared.check.message());
+    }
+
+    /** A Burn of the VE the trims belong to saves nothing, so the text does not promise it. */
+    @Test
+    void notBackOnTheTrimFreeVeDoesNotPromiseASaveAfterBurn() {
+        double[][][] fresh = {trims(0), trims(0)};
+        fresh[0][3][4] = 0.012;
+        Rig rig = new Rig(fresh);
+        rig.ramVe = TRIM_FREE;
+        rig.check.start(0);
+        assertEquals(TrimDebt.Check.NOT_BACK, rig.check.result());
+        assertEquals(TrimDebtCheck.NOT_BACK, rig.check.message());
+    }
+
+    /** Moved trims that are all zero or clamped cannot be recognised: the text says to check them. */
+    @Test
+    void notBackWithFewTellingCellsSaysToCheckTheTrims() {
+        double[][][] clamped = {trims(0), trims(-0.15)};
+        clamped[0][1][1] = -0.15;
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(clamped), new TrimDebt(TRIM_FREE, clamped, MOVED, null));
+        rig.debt.burned(BURNED);
+        rig.check.start(0);
+        assertEquals(TrimDebt.Check.NOT_BACK, rig.check.result());
+        assertEquals(TrimDebtCheck.NOT_BACK + TrimDebtCheck.CHECK_TRIMS, rig.check.message());
+        assertEquals(0, rig.ecu.resets);
+        // Cleared trims say nothing about the old ones being back.
+        Rig cleared = new Rig(new double[][][]{trims(0), trims(0)}, new TrimDebt(TRIM_FREE, clamped, MOVED, null));
+        cleared.debt.burned(BURNED);
+        cleared.check.start(0);
+        assertFalse(cleared.check.message().contains(TrimDebtCheck.CHECK_TRIMS), cleared.check.message());
+    }
+
+    @Test
+    void clearedTrimsOnTheVeTheyBelongToAreReportedAsLost() {
+        Rig lost = new Rig(new double[][][]{trims(0), trims(0)});
+        lost.ramVe = TRIM_FREE;
+        lost.check.start(0);
+        assertEquals(TrimDebt.Check.LOST, lost.check.result());
+        assertFalse(lost.check.mayStillOwe());
+        assertEquals(0, lost.ecu.resets);
+        assertEquals(0, lost.ecu.saves);
+        assertEquals(TrimDebtCheck.LOST, lost.check.message());
+    }
+
+    @Test
+    void failuresSayWhatToCheckAndClearNothingElse() {
+        Rig unreadable = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        unreadable.ecu.readWorks = false;
+        unreadable.check.start(0);
+        assertEquals(TrimDebtCheck.Phase.FAILED, unreadable.check.phase());
+        assertEquals(0, unreadable.ecu.resets);
+
+        Rig notCleared = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        notCleared.ecu.resetClears = false;
+        notCleared.check.start(0);
+        assertEquals(TrimDebtCheck.Phase.FAILED, notCleared.check.phase());
+        assertEquals(0, notCleared.ecu.saves, "nothing is saved while the old trims are still there");
+        assertTrue(notCleared.check.message().contains("could not be confirmed cleared"), notCleared.check.message());
+
+        Rig lost = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        lost.holdResets = true;
+        lost.check.start(0);
+        assertEquals(TrimDebtCheck.Phase.RESETTING, lost.check.phase());
+        lost.ecu.connection = null;
+        lost.check.tick(1);
+        assertEquals(TrimDebtCheck.Phase.FAILED, lost.check.phase());
+        lost.held.get(0).accept(true);
+        assertEquals(TrimDebtCheck.Phase.FAILED, lost.check.phase(), "a late answer is ignored");
+        assertEquals(0, lost.ecu.saves);
+
+        Rig silent = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        silent.holdResets = true;
+        silent.check.start(0);
+        silent.check.tick(ApplySequence.ANSWER_SECONDS + 1);
+        assertEquals(TrimDebtCheck.Phase.FAILED, silent.check.phase());
+        assertEquals("The ECU did not answer while its learned trims were checked. Check the connection; they are checked "
+            + "again.", silent.check.message());
+    }
+
+    /** The in-between VE of a split move: the moved value where it is higher, the trim-free one where it is lower. */
     private static final byte[][] BRIDGE = {{2, 2, 3}, {4, 5, 6}};
 
     @Test
@@ -237,6 +476,47 @@ class TrimDebtTest {
         assertTrue(debt.savesAfterBurn(MOVED));
         assertTrue(debt.savesAfterBurn(BRIDGE));
         assertFalse(debt.savesAfterBurn(TRIM_FREE));
+    }
+
+    @Test
+    void theCheckLeavesAnUnfinishedMoveAloneAndSaysHowToFinishIt() {
+        TrimDebt moving = new TrimDebt(TRIM_FREE, OLD, MOVED, BRIDGE);
+        moving.moving = true;
+        Rig stopped = new Rig(ApplySequenceTest.FakeEcu.copy(OLD), moving);
+        stopped.ramVe = BRIDGE;
+        stopped.check.start(0);
+        assertEquals(TrimDebt.Check.UNFINISHED, stopped.check.result());
+        assertEquals(0, stopped.ecu.resets);
+        assertEquals(0, stopped.ecu.saves);
+        assertEquals(TrimDebtCheck.UNFINISHED, stopped.check.message());
+
+        Rig cleared = new Rig(new double[][][]{trims(0), trims(0)}, new TrimDebt(TRIM_FREE, OLD, MOVED, BRIDGE));
+        cleared.ramVe = BRIDGE;
+        cleared.check.start(0);
+        assertEquals(TrimDebt.Check.NOT_BACK, cleared.check.result());
+        assertTrue(cleared.check.mayStillOwe(), "the cleared trims are still to be saved after a Burn");
+    }
+
+    /**
+     * S7: the stored trims back after a key cycle on a burned VE that contains them count twice, also while the move
+     * did not finish (the operator burned the target that had landed after a stop): they are cleared at any RPM.
+     */
+    @Test
+    void anUnfinishedMoveWhoseVeWasBurnedHasItsReturnedTrimsCleared() {
+        TrimDebt debt = new TrimDebt(TRIM_FREE, OLD, MOVED, BRIDGE);
+        debt.moving = true;
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(MOVED, OLD), "not burned: Start finishes it");
+        debt.burned(MOVED);
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(MOVED, OLD));
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(OLD), debt);
+        rig.ramVe = MOVED;
+        rig.ecu.running = true;
+        rig.check.start(0);
+        assertEquals(TrimDebt.Check.CLEAR, rig.check.result());
+        assertEquals(1, rig.ecu.resets);
+        assertEquals(1, rig.ecu.saves);
+        // With the trims cleared on the target, Start ends the record's move at once.
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(MOVED, new double[][][]{trims(0), trims(0)}));
     }
 
     /**
@@ -373,7 +653,7 @@ class TrimDebtTest {
     @Test
     void storedTrimsAreRecognisedByCellsThatHoldExactlyTheirMovedTrim() {
         TrimDebt debt = debt();
-        double[][][] lagging = copy(OLD);
+        double[][][] lagging = ApplySequenceTest.FakeEcu.copy(OLD);
         lagging[1][2][3] = -0.01;
         lagging[0][3][1] = 0.03;
         assertFalse(TrimMove.same(OLD, lagging));
@@ -396,8 +676,8 @@ class TrimDebtTest {
         few[1][3][4] = (float) -0.15;
         TrimDebt sparse = new TrimDebt(TRIM_FREE, few, MOVED, null);
         sparse.burned(BURNED);
-        assertEquals(TrimDebt.Check.CLEAR, sparse.check(BURNED, copy(few)));
-        double[][][] oneLearned = copy(few);
+        assertEquals(TrimDebt.Check.CLEAR, sparse.check(BURNED, ApplySequenceTest.FakeEcu.copy(few)));
+        double[][][] oneLearned = ApplySequenceTest.FakeEcu.copy(few);
         oneLearned[0][1][2] = (float) -0.0262;
         assertEquals(TrimDebt.Check.NOT_BACK, sparse.check(BURNED, oneLearned), "with fewer, all that tell");
         // Only clamped, zero and shared trims: nothing tells, so they are never recognised.
@@ -405,7 +685,7 @@ class TrimDebtTest {
         silent[1][3][4] = (float) -0.15;
         TrimDebt mute = new TrimDebt(TRIM_FREE, silent, MOVED, null);
         mute.burned(BURNED);
-        assertEquals(TrimDebt.Check.NOT_BACK, mute.check(BURNED, copy(silent)));
+        assertEquals(TrimDebt.Check.NOT_BACK, mute.check(BURNED, ApplySequenceTest.FakeEcu.copy(silent)));
         assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{trims(0.04), trims(-0.02)}),
             "trims clamped where the moved ones were about the same");
         assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, new double[][][]{trims(0), trims(0)}));
@@ -429,6 +709,74 @@ class TrimDebtTest {
     }
 
     /**
+     * The firmware's LTFT integrates toward the short-term trim while the fuel is STFT x LTFT, so a trim settles at
+     * about half of the correction needed. After a move the VE holds the moved trim; what is left is as large as that
+     * trim, and the trims learned on the burned VE settle at about half of the moved ones, or larger where the moved
+     * ones had not settled. Those honest trims are never taken for the old ones back, at any RPM.
+     */
+    @Test
+    void trimsLearnedOnTheBurnedVeAfterTheMoveAreLeftAlone() {
+        double[][][] moved = scattered(5);
+        TrimDebt debt = new TrimDebt(TRIM_FREE, moved, MOVED, null);
+        debt.burned(BURNED);
+        java.util.Random random = new java.util.Random(6);
+        for (int run = 0; run < 50; run++) {
+            double[][][] honest = ApplySequenceTest.FakeEcu.copy(moved);
+            for (double[][] bank : honest) {
+                for (double[] row : bank) {
+                    for (int col = 0; col < row.length; col++) {
+                        row[col] = (float) (row[col] * (0.5 + 0.5 * random.nextDouble()));
+                    }
+                }
+            }
+            assertEquals(TrimDebt.Check.NOT_BACK, debt.check(BURNED, honest), "run " + run);
+        }
+        double[][][] half = ApplySequenceTest.FakeEcu.copy(moved);
+        for (double[][] bank : half) {
+            for (double[] row : bank) {
+                for (int col = 0; col < row.length; col++) {
+                    row[col] = (float) (row[col] / 2);
+                }
+            }
+        }
+        Rig rig = new Rig(half, debt);
+        rig.ecu.running = true;
+        rig.check.start(0);
+        assertEquals(0, rig.ecu.resets);
+        assertEquals(TrimDebtCheck.NOT_BACK, rig.check.message());
+    }
+
+    /**
+     * A burned VE on which the in-between upload landed only in part (a link drop, then Tuning adopted the ECU's RAM)
+     * still holds raised cells at their old value: the trims back on it belong there. The move is finished by Start,
+     * never cleared at any RPM, also with a richer hand edit on top. The whole in-between VE does count.
+     */
+    @Test
+    void aBurnedVeWithThePartlyLandedInBetweenVeKeepsItsTrimsForTheMoveToFinish() {
+        byte[][] trimFree = {{10, 10, 10}, {10, 10, 10}};
+        byte[][] moved = {{12, 12, 12}, {12, 8, 8}};
+        byte[][] bridge = {{12, 12, 12}, {12, 10, 10}};
+        byte[][] partial = {{12, 12, 12}, {10, 10, 10}};
+        TrimDebt debt = new TrimDebt(trimFree, OLD, moved, bridge);
+        debt.moving = true;
+        assertTrue(debt.holdsTrims(partial), "most of it comes from the in-between VE");
+        debt.burned(partial);
+        assertFalse(debt.containsTrims(partial));
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(partial, OLD));
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(OLD), debt);
+        rig.ramVe = partial;
+        rig.ecu.running = true;
+        rig.check.start(0);
+        assertEquals(TrimDebt.Check.UNFINISHED, rig.check.result());
+        assertEquals(0, rig.ecu.resets, "a cell at its old value would lose its positive trim");
+        byte[][] richer = {{12, 12, 13}, {10, 10, 10}};
+        debt.burned(richer);
+        assertEquals(TrimDebt.Check.UNFINISHED, debt.check(richer, OLD));
+        debt.burned(bridge);
+        assertEquals(TrimDebt.Check.CLEAR, debt.check(bridge, OLD));
+    }
+
+    /**
      * A move whose trims and corrections only take fuel out has the trim-free VE as its in-between VE. That VE does not
      * hold the trims: burning it (after an Undo) sends no save and is not remembered, and the trims on it belong.
      */
@@ -447,6 +795,41 @@ class TrimDebtTest {
         // A new move from there carries nothing.
         TrimDebt next = TrimDebt.next(debt, VE0, T2, VE2, null);
         assertEquals(TrimDebt.Check.NOT_BACK, next.check(VE2, negative));
+    }
+
+    /** A burn of a VE that does not hold the trims replaces the remembered ones in flash. */
+    @Test
+    void aVeBurnedOverTheOneThatContainsTheTrimsIsForgotten() {
+        TrimDebt debt = new TrimDebt(VE0, T1, VE1, null);
+        debt.burned(VE1);
+        assertTrue(debt.containsTrims(VE1));
+        debt.burned(VE0);
+        assertFalse(debt.containsTrims(VE1));
+        // VE1 written to RAM again over the flash VE0: the trims are not cleared, nor saved.
+        assertEquals(TrimDebt.Check.UNKNOWN, debt.check(VE1, T1));
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(T1), debt);
+        rig.ramVe = VE1;
+        rig.check.start(0);
+        assertEquals(0, rig.ecu.resets);
+        assertEquals(0, rig.ecu.saves);
+    }
+
+    /**
+     * Earlier trims back count twice only where the VE holds them in every cell they raise and is in flash: on a VE of
+     * the chained move that is known but not burned, they are neither cleared nor saved.
+     */
+    @Test
+    void earlierTrimsOnAKnownVeThatIsNotBurnedAreLeftAlone() {
+        TrimDebt second = TrimDebt.next(new TrimDebt(VE0, T1, VE1, null), VE1, T2, VE2, null);
+        assertTrue(second.knows(VE2));
+        assertEquals(TrimDebt.Check.UNKNOWN, second.check(VE2, T1));
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(T1), second);
+        rig.ramVe = VE2;
+        rig.check.start(0);
+        assertEquals(0, rig.ecu.resets);
+        assertEquals(0, rig.ecu.saves);
+        second.burned(VE2);
+        assertEquals(TrimDebt.Check.CLEAR, second.check(VE2, T1));
     }
 
     /**
@@ -667,8 +1050,15 @@ class TrimDebtTest {
         assertFalse(next.holdsTrims(u16(start)));
     }
 
-    private static double[][][] copy(double[][][] source) {
-        return java.util.Arrays.stream(source).map(bank -> java.util.Arrays.stream(bank)
-            .map(double[]::clone).toArray(double[][]::new)).toArray(double[][][]::new);
+    @Test
+    void aQueuedReplyCannotClearAnotherConnectionBeforeTheNextTick() {
+        Rig rig = new Rig(ApplySequenceTest.FakeEcu.copy(OLD));
+        rig.ecu.holdStartRead = true;
+        rig.check.start(0);
+        rig.ecu.connection = new Object();
+        rig.ecu.heldStartRead.accept(OLD);
+        assertEquals(TrimDebtCheck.Phase.FAILED, rig.check.phase());
+        assertEquals(0, rig.ecu.resets);
+        assertEquals(0, rig.ecu.saves);
     }
 }

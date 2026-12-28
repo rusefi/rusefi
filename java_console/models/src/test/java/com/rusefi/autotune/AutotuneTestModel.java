@@ -422,4 +422,35 @@ final class AutotuneTestModel {
         }
         return trims;
     }
+
+    static IniFileModel rescueIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", RESCUE_CHANNELS, mapsWithFilters());
+    }
+
+    static final String RESCUE_CHANNELS = "stftCorrectionState = bits, U08, 1380, [0:3], \"Enabled\", \"Settings\", "
+        + "\"Tuning\", \"RPM\", \"Cranking Delay\", \"Clt\", \"AFR out of range\", \"DFCO\", \"TPS Accel\", "
+        + "\"Fuel Cut\", \"Launch\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\"\n"
+        + "isLaunchCondition = bits, U08, 1381, [0:0]\n";
+
+    /** {@link #frame} with closed loop correcting and no launch, for {@link #rescueIni}. */
+    static Map<String, Double> rescueFrame(double rpm, double loadKpa, double rearLambda, double frontLambda) {
+        Map<String, Double> frame = frame(true, rpm, loadKpa, rearLambda, frontLambda);
+        frame.put("stftCorrectionState", 0.0);
+        frame.put("isLaunchCondition", 0.0);
+        return frame;
+    }
+
+    private static String mapsWithFilters() {
+        return "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
+            + filters()
+            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda2, egoCorrectionForVeAnalyze2, { 1 }\n"
+            + filters();
+    }
+
+    /** {@link #ini()} with the trim tables shifted by 1 % (an INI translation). */
+    static IniFileModel translatedTrimsIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "", "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, "
+            + "veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n", "", "1");
+    }
 }

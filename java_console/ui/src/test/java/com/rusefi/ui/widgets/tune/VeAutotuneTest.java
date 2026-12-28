@@ -36,6 +36,10 @@ class VeAutotuneTest {
     }
 
     private static IniFileModel model() throws IniParsingException {
+        return model("");
+    }
+
+    private static IniFileModel model(String extraConstants) throws IniParsingException {
         String text = "signature = \"test\"\n[Constants]\npage = 1\n"
             + "useAfr = bits, U08, 16, [0:0], \"Lambda\", \"AFR\"\n"
             + "rpmBins = array, U08, 0, [2], \"\", 1, 0, 0, 255, 0\n"
@@ -43,6 +47,7 @@ class VeAutotuneTest {
             + "ve = array, U08, 4, [2x2], \"\", 1, 0, 0, 200, 0\n"
             + "ve2 = array, U08, 8, [2x2], \"\", 1, 0, 0, 200, 0\n"
             + "lambda = array, U08, 12, [2x2], \"\", { useAfr ? 0.1 : 0.01 }, 0, 0, 2, 2\n"
+            + extraConstants
             + "[OutputChannels]\nochBlockSize = 2\nRPMValue = scalar, U16, 0, \"rpm\", 1, 0\n"
             + "[TableEditor]\n" + table("ve", "load") + table("ve2", "load") + table("lambda", "targetLoad")
             + "[VeAnalyze]\nveAnalyzeMap = veTbl, lambdaTbl, afr1, ego1, { 1 }\n"
@@ -50,8 +55,10 @@ class VeAutotuneTest {
             + "veAnalyzeMap = missing, lambdaTbl, afr3, ego3, { 0 }\n"
             + "filter = minRPMFilter, \"Minimum RPM\", rpm, <, 15, , true\n"
             + "filter = std_Custom\n";
+        IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+        when(meta.getPageIdentifier(1)).thenReturn(512);
         return IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
-            new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))), "", mock(IniFileMetaInfo.class));
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))), "", meta);
     }
 
     private static ConfigurationImage image() {
@@ -322,4 +329,49 @@ class VeAutotuneTest {
             + "\nzBins = " + name + "\n";
     }
 
+
+    @Test
+    void liveReviewReadsTheSecondaryPageOnTheLinkQueue() throws Exception, IniParsingException {
+        IniFileModel ini = model("ltft_correctionEnabled = bits, U08, 17, [0:0], \"no\", \"yes\"\n"
+            + "cylinderBankSelect1 = scalar, U08, 18, \"\", 1, 1, 1, 2, 0\n"
+            + "cylinderBankSelect2 = scalar, U08, 19, \"\", 1, 1, 1, 2, 0\n"
+            + "page = 2\n"
+            + "ltft_table_bank1 = array, F32, 4, [2x2], \"%\", 100, 0, -35, 35, 1\n"
+            + "ltft_table_bank2 = array, F32, 20, [2x2], \"%\", 100, 0, -35, 35, 1\n");
+        byte[] main = java.util.Arrays.copyOf(image().getContent(), 20);
+        main[17] = 1;
+        main[19] = 1;
+        BinaryProtocol ecu = mock(BinaryProtocol.class);
+        when(ecu.getControllerConfiguration()).thenReturn(new ConfigurationImage(main, ByteOrder.LITTLE_ENDIAN));
+        java.nio.ByteBuffer page = java.nio.ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+        page.putFloat(4, 0.10f);
+        when(ecu.readFromPage(512, 4, 32)).thenReturn(page.array());
+        UIContext context = new UIContext();
+        VeAutotunePane[] holder = new VeAutotunePane[1];
+        SwingUtilities.invokeAndWait(() -> {
+            context.iniFileState.setIniFileModelForTest(ini);
+            context.getLinkManager().setBinaryProtocolForTests(ecu);
+            VeAutotunePane pane = new VeAutotunePane(context);
+            holder[0] = pane;
+            pane.refresh();
+            Map<String, Double> values = poll();
+            values.put("ltftLoadPending", 0.0);
+            values.put("ltftLoadError", 0.0);
+            pane.pending.offer(1000, 0, values);
+            pane.refresh();
+            assertTrue(pane.reviewText().contains("excludes trims"), pane.reviewText());
+        });
+        // The read enqueues its result on Swing before this barrier runs on the same link queue.
+        context.getLinkManager().submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        SwingUtilities.invokeAndWait(() -> {
+            VeAutotunePane pane = holder[0];
+            try {
+                assertTrue(pane.reviewText().contains("verified live LTFT"), pane.reviewText());
+                assertEquals("88.0", grid(pane, 0).getValueAt(1, 2));
+                assertEquals(80, main[5]);
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
 }

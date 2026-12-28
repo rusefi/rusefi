@@ -417,7 +417,8 @@ final class TrimDebt {
     @Nullable
     private static double[][][] decode(String text, int banks, int rows, int cols) {
         byte[] raw = Base64.getDecoder().decode(text.getBytes(StandardCharsets.US_ASCII));
-        if (banks <= 0 || rows <= 0 || cols <= 0 || raw.length != banks * rows * cols * 4) {
+        if (banks <= 0 || rows <= 0 || cols <= 0
+                || raw.length != Math.multiplyExact(Math.multiplyExact(banks, rows), Math.multiplyExact(cols, 4))) {
             return null;
         }
         ByteBuffer buffer = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
