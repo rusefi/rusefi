@@ -43,6 +43,7 @@ class VeAutotuneTest {
             VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, com.rusefi.autotune.Limits.DEFAULTS);
             assertFalse(dialog.start.isEnabled());
             assertNull(dialog.selection());
+            assertFalse(dialog.rescue.isSelected());
             dialog.choices[0].setSelected(true);
             assertTrue(dialog.start.isEnabled());
             assertTrue(dialog.selection()[0]);
@@ -693,7 +694,7 @@ class VeAutotuneTest {
         });
     }
 
-    private static IniFileModel trimModel() throws IniParsingException {
+    static IniFileModel trimModel() throws IniParsingException {
         return model("ltft_correctionEnabled = bits, U08, 17, [0:0], \"no\", \"yes\"\n"
             + "cylinderBankSelect1 = scalar, U08, 18, \"\", 1, 1, 1, 2, 0\n"
             + "cylinderBankSelect2 = scalar, U08, 19, \"\", 1, 1, 1, 2, 0\n"

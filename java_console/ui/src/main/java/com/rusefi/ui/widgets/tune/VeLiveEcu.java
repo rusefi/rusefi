@@ -7,6 +7,8 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ui.UIContext;
 
 import com.rusefi.autotune.LiveTrims;
+import com.rusefi.autotune.LtftTrims;
+import java.util.function.BooleanSupplier;
 import com.rusefi.autotune.KeepArmed;
 import com.rusefi.binaryprotocol.IoHelper;
 import com.rusefi.io.serial.SerialIoStream;
@@ -34,6 +36,86 @@ final class VeLiveEcu implements ApplySequence.Ecu {
     }
 
     private boolean automatic;
+    private volatile boolean allowClear;
+
+    static int readSize(IniFileModel ini, int size) {
+        try {
+            int piece = ini.getBlockingFactor();
+            return piece > 0 ? piece : size;
+        } catch (IllegalStateException missing) {
+            // Older INIs omit blockingFactor. BinaryProtocol still chunks the request.
+            return size;
+        }
+    }
+
+    void enableClear() {
+        allowClear = automatic && trims != null && trims.supportsClear();
+    }
+
+    private boolean clearAllowed() {
+        return allowClear && active && connection() != null && !manualWrite() && !context.isRemoteOperator()
+            && !context.getLinkManager().isRemoteSupportOperator() && context.getLinkManager().canEditRemoteTune()
+            && context.isTuneTakenIn() && !context.isTuneReviewInProgress() && !context.isTuneBurnRunning();
+    }
+
+    @Override
+    public LtftTrims.Load trimLoad(double[][][] read) {
+        return automatic ? clearAllowed() ? trims.load(read) : LtftTrims.Load.PENDING : ApplySequence.Ecu.super.trimLoad(read);
+    }
+
+    @Override
+    public LtftTrims.ZeroCell zeroCell(int bank, int row, int col) {
+        return clearAllowed() ? trims.zeroCell(bank, row, col) : null;
+    }
+
+    @Override
+    public void zeroTrimCell(LtftTrims.ZeroCell cell, BooleanSupplier wanted, Consumer<Boolean> result) {
+        if (!clearAllowed() || cell == null) {
+            result.accept(false);
+            return;
+        }
+        context.getLinkManager().submit(() -> {
+            Boolean answer;
+            try {
+                if (!clearAllowed() || !wanted.getAsBoolean()) {
+                    answer = null;
+                } else {
+                    byte[] bytes = cell.bytes();
+                    byte[] packet = com.rusefi.io.commands.WriteCommand.getWritePacket(link, bytes, 0,
+                        cell.offset(), bytes.length, cell.page());
+                    byte[] response = link.executeCommand(com.rusefi.config.generated.Integration.TS_CHUNK_WRITE_COMMAND,
+                        packet, "clear trim");
+                    answer = response != null && response.length == 1 && IoHelper.checkResponseCode(response);
+                }
+            } catch (RuntimeException failure) {
+                answer = false;
+            }
+            Boolean sent = answer;
+            SwingUtilities.invokeLater(() -> result.accept(sent));
+        });
+    }
+
+    @Override
+    public void readTrims(Consumer<double[][][]> result, BooleanSupplier giveWay) {
+        if (!clearAllowed()) {
+            result.accept(null);
+            return;
+        }
+        LiveTrims.Request request = trims.page();
+        int piece = readSize(ini, request.size);
+        context.getLinkManager().submit(() -> {
+            double[][][] data;
+            try {
+                byte[] bytes = LtftTrims.readGivingWay((offset, size) -> link.readFromPage(request.page, offset, size),
+                    request.offset, request.size, piece, () -> !clearAllowed() || giveWay.getAsBoolean());
+                data = bytes == LtftTrims.GAVE_WAY_BYTES ? GAVE_WAY : trims.parse(bytes);
+            } catch (RuntimeException failure) {
+                data = null;
+            }
+            double[][][] answer = data;
+            SwingUtilities.invokeLater(() -> result.accept(clearAllowed() ? answer : null));
+        });
+    }
 
     void enableAutomaticVe() {
         automatic = true;
@@ -204,7 +286,7 @@ final class VeLiveEcu implements ApplySequence.Ecu {
     }
 
     private boolean permitted() {
-        return active && connection() != null && context.isTuneTakenIn() && !context.isTuneBurnRunning() && engineStopped() && !manualWrite()
+        return !automatic && active && connection() != null && context.isTuneTakenIn() && !context.isTuneBurnRunning() && engineStopped() && !manualWrite()
             && !context.isTuneReviewInProgress() && !context.isRemoteOperator()
             && context.getLinkManager().canEditRemoteTune();
     }
@@ -270,7 +352,7 @@ final class VeLiveEcu implements ApplySequence.Ecu {
 
     @Override
     public void saveTrims(Consumer<Boolean> result) {
-        if (!permitted()) {
+        if (automatic ? !clearAllowed() : !permitted()) {
             result.accept(false);
             return;
         }

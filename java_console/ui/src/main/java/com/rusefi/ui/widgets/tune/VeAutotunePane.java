@@ -6,6 +6,7 @@ import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.ApplyReview;
 import com.rusefi.autotune.ApplySequence;
 import com.rusefi.autotune.LiveTrims;
+import com.rusefi.autotune.LtftTrims;
 import com.rusefi.autotune.LiveTuning;
 import com.rusefi.autotune.TrimRecovery;
 import com.rusefi.autotune.AutotuneSession;
@@ -150,9 +151,10 @@ public final class VeAutotunePane extends JPanel {
                 AutotuneSession reviewed = session;
                 ConfigurationImage shown = baseline;
                 VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, limits.current());
+                dialog.rescue.setEnabled(trims != null && trims.supportsClear() && !context.isRemoteOperator());
                 boolean[] selected = dialog.open(this);
                 if (selected != null) {
-                    startLive(reviewed, shown, selected);
+                    startLive(reviewed, shown, selected, dialog.rescue.isEnabled() && dialog.rescue.isSelected());
                 }
             }
         });
@@ -330,10 +332,10 @@ public final class VeAutotunePane extends JPanel {
     }
 
     void startLive(AutotuneSession reviewed, boolean[] selected) {
-        startLive(reviewed, baseline, selected);
+        startLive(reviewed, baseline, selected, false);
     }
 
-    private void startLive(AutotuneSession reviewed, ConfigurationImage shown, boolean[] selected) {
+    private void startLive(AutotuneSession reviewed, ConfigurationImage shown, boolean[] selected, boolean rescue) {
         refresh();
         if (baseline != shown || reviewed != session || !canStart()) {
             applyState.setText("Tune or connection changed. Review live tuning again.");
@@ -358,6 +360,10 @@ public final class VeAutotunePane extends JPanel {
         lastFrame = received;
         sequence = null;
         subscribe();
+        if (rescue && !context.isRemoteOperator() && live.enableRescue(liveEcu, trims,
+                () -> monotonicMillis() / 1000.0, pending::runningOnLink)) {
+            liveEcu.enableClear();
+        }
         collect.setSelected(true);
         reset.setEnabled(false);
         review.setEnabled(false);
@@ -445,6 +451,9 @@ public final class VeAutotunePane extends JPanel {
         } else {
             liveEcu.close();
         }
+        if (!live.clearResult().isEmpty()) {
+            reason += " " + live.clearResult();
+        }
         applyState.setText(reason + (burn.liveDue() ? " Changes in RAM. Burn to keep them after power off." : ""));
         live = null;
         liveEcu = null;
@@ -473,6 +482,7 @@ public final class VeAutotunePane extends JPanel {
 
     private void pollLive() {
         if (canWrite() && !live.inFlight() && !matches(liveEcu.working()) && liveEcu.working() != null) {
+            live.interruptClear();
             if (editDeadline == 0) {
                 editDeadline = monotonicMillis() + LiveTuning.CONFIRM_MILLIS;
             }
@@ -692,7 +702,7 @@ public final class VeAutotunePane extends JPanel {
         for (Filter check : checks) {
             check.update(frame);
         }
-        if (trims != null && !applyTimer.isRunning()) {
+        if (trims != null && !applyTimer.isRunning() && (live == null || !live.clearing() && !live.giveWay())) {
             readTrims();
         }
         if (live == null) {
@@ -712,11 +722,15 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         BinaryProtocol link = protocol;
+        LiveTuning run = live;
+        int piece = run == null ? request.size : VeLiveEcu.readSize(ini, request.size);
         context.getLinkManager().submit(() -> {
             byte[] data = null;
             try {
                 if (!link.isClosed()) {
-                    data = link.readFromPage(request.page, request.offset, request.size);
+                    data = run == null ? link.readFromPage(request.page, request.offset, request.size)
+                        : LtftTrims.readGivingWay((offset, size) -> link.readFromPage(request.page, offset, size),
+                            request.offset, request.size, piece, run::giveWay);
                 }
             } catch (RuntimeException ignored) {
                 // A link closed during the read has no usable page.

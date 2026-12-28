@@ -119,6 +119,10 @@ public final class LiveTrims {
             return;
         }
         pending = null;
+        if (bytes == LtftTrims.GAVE_WAY_BYTES) {
+            nextRead = now;
+            return;
+        }
         double[][][] read = layout.parse(bytes, baseline.getByteOrder());
         String error = null;
         if (now - request.started >= MAX_AGE_MS || !hasStatus()) {
@@ -135,10 +139,45 @@ public final class LiveTrims {
             nextRead = now + REFRESH_MS;
             return;
         }
+        install(read, request.started);
+    }
+
+    private void install(double[][][] read, long started) {
         verified = read;
-        expires = request.started + MAX_AGE_MS;
+        expires = started + MAX_AGE_MS;
+        nextRead = started + REFRESH_MS;
         for (Autotune table : tables) {
             table.setTrims(read[table.trimBank - 1], ApplyPlan.FIRMWARE_REMOVE_LIMIT);
+        }
+    }
+
+    public boolean supportsClear() {
+        return unsupported == null;
+    }
+
+    public LtftTrims.ZeroCell zeroCell(int bank, int row, int col) {
+        return supportsClear() ? layout.zeroCell(bank, row, col, baseline.getByteOrder()) : null;
+    }
+
+    public LtftTrims.Load load(double[][][] read) {
+        if (!hasStatus()) {
+            return LtftTrims.Load.PENDING;
+        }
+        return proof.proven(latest, read, this) ? LtftTrims.Load.LOADED : LtftTrims.Load.UNPROVEN;
+    }
+
+    boolean readyToClear(long now) {
+        return supportsClear() && pending == null && verified != null && now < expires
+            && load(verified) == LtftTrims.Load.LOADED;
+    }
+
+    void clearing() {
+        invalidate("Checking LTFT after rescue");
+    }
+
+    void readBack(double[][][] read, double asked) {
+        if (load(read) == LtftTrims.Load.LOADED && ApplyReview.plan(baseline, tables, read).refusal == null) {
+            install(read, (long) (asked * 1000));
         }
     }
 

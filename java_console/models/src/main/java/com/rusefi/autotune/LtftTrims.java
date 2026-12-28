@@ -12,7 +12,7 @@ import java.nio.ByteOrder;
 /**
  * Reads bank trims as fractions. With correction enabled, fuel is multiplied by 1 + trim.
  */
-final class LtftTrims {
+public final class LtftTrims {
     static final String[] TABLES = {"ltft_table_bank1", "ltft_table_bank2"};
     static final String CORRECTION_ENABLED = "ltft_correctionEnabled";
     static final String VE_OVERRIDE = "veOverrideMode";
@@ -93,7 +93,7 @@ final class LtftTrims {
     static final String[] LOAD_CHANNELS = {LOAD_PENDING, LOAD_ERROR, HITS, SD_PRESENT, UPTIME};
 
     /** Whether the trims in the ECU's RAM are the stored ones, as far as the console can tell. */
-    enum Load {
+    public enum Load {
         /** Loaded, or this firmware does not say. */
         LOADED,
         /** The ECU is still reading its stored trims. */
@@ -329,7 +329,7 @@ final class LtftTrims {
      * [tag:ve_lean_rescue] Where one trim cell sits on {@link #page} and the bytes that set it to exactly 0, the only
      * value the console ever writes to a trim.
      */
-    static final class ZeroCell {
+    public static final class ZeroCell {
         /** The cell it is meant for: the bank counted from 1. */
         final int bank;
         final int row;
@@ -338,6 +338,18 @@ final class LtftTrims {
         final int page;
         final int offset;
         final byte[] bytes;
+
+        public int page() {
+            return page;
+        }
+
+        public int offset() {
+            return offset;
+        }
+
+        public byte[] bytes() {
+            return bytes.clone();
+        }
 
         ZeroCell(int bank, int row, int col, int page, int offset, byte[] bytes) {
             this.bank = bank;
@@ -370,5 +382,39 @@ final class LtftTrims {
         ConfigurationImage.setScalarValue(java.nio.ByteBuffer.wrap(bytes).order(order), field.getType(), "0",
             com.rusefi.config.Field.NO_BIT_OFFSET, field.getMultiplier(), 0);
         return new ZeroCell(bank, row, col, page, field.getOffset(row, col), bytes);
+    }
+
+    /** Reads part of the trims' page: {@code size} bytes from {@code offset}; null when the read failed. */
+    public interface PieceReader {
+        @Nullable
+        byte[] read(int offset, int size);
+    }
+
+    /** The answer of {@link #readGivingWay} that stopped for an upload. */
+    public static final byte[] GAVE_WAY_BYTES = new byte[0];
+
+    /**
+     * [tag:ve_trim_floor] Reads {@code size} bytes from {@code offset} in pieces of at most {@code piece} bytes, and
+     * before each piece asks {@code giveWay}: once it says an upload waits, no further piece is read, so the upload
+     * waits for at most the piece on the link.
+     * @return the bytes; null when a piece failed; {@link #GAVE_WAY_BYTES} when it gave way
+     */
+    @Nullable
+    public static byte[] readGivingWay(PieceReader reader, int offset, int size, int piece,
+                                java.util.function.BooleanSupplier giveWay) {
+        byte[] data = new byte[size];
+        int step = Math.max(1, piece);
+        for (int done = 0; done < size; done += step) {
+            if (giveWay.getAsBoolean()) {
+                return GAVE_WAY_BYTES;
+            }
+            int count = Math.min(step, size - done);
+            byte[] part = reader.read(offset + done, count);
+            if (part == null || part.length != count) {
+                return null;
+            }
+            System.arraycopy(part, 0, data, done, count);
+        }
+        return data;
     }
 }

@@ -200,8 +200,10 @@ class VeKeepArmedLinkTest {
     private static final int SIZE = 2;
 
     private void connect() throws Exception, IniParsingException {
-        IniFileModel ini = VeAutotuneTest.model();
-        ConfigurationImage image = VeAutotuneTest.image();
+        connect(VeAutotuneTest.model(), VeAutotuneTest.image());
+    }
+
+    private void connect(IniFileModel ini, ConfigurationImage image) throws Exception {
         ram = image.clone();
         context = new UIContext();
         stream = new EcuStream();
@@ -228,6 +230,36 @@ class VeKeepArmedLinkTest {
             live = new VeLiveEcu(context, context.getBinaryProtocol(), null, new VeEngineWatch(System::currentTimeMillis));
             live.enableAutomaticVe();
         });
+    }
+
+    @Test
+    void trimWriteNeedsConsentAndIsCancelledBeforeDispatch() throws Exception, IniParsingException {
+        IniFileModel ini = VeAutotuneTest.trimModel();
+        byte[] bytes = java.util.Arrays.copyOf(VeAutotuneTest.image().getContent(), 20);
+        bytes[17] = 1;
+        bytes[19] = 1;
+        ConfigurationImage image = new ConfigurationImage(bytes, java.nio.ByteOrder.LITTLE_ENDIAN);
+        connect(ini, image);
+        com.rusefi.autotune.LiveTrims trims = new com.rusefi.autotune.AutotuneSession(ini, image).enableLiveTrims();
+        live = new VeLiveEcu(context, context.getBinaryProtocol(), trims, new VeEngineWatch(System::currentTimeMillis));
+        live.enableAutomaticVe();
+        assertNull(live.zeroCell(1, 0, 0));
+        live.enableClear();
+        com.rusefi.autotune.LtftTrims.ZeroCell cell = live.zeroCell(1, 0, 0);
+        assertNotNull(cell);
+        assertEquals(512, cell.page());
+        assertEquals(4, cell.offset());
+        CompletableFuture<Boolean> held = new CompletableFuture<>();
+        live.zeroTrimCell(cell, () -> false, held::complete);
+        assertNull(held.get(5, TimeUnit.SECONDS));
+        assertTrue(stream.requests.isEmpty());
+        CompletableFuture<Boolean> answer = new CompletableFuture<>();
+        live.zeroTrimCell(cell, () -> true, answer::complete);
+        assertTrue(answer.get(5, TimeUnit.SECONDS));
+        assertEquals(1, stream.requests.size());
+        byte[] packet = stream.requests.get(0);
+        assertEquals(Integration.TS_CHUNK_WRITE_COMMAND, (char) packet[2]);
+        assertArrayEquals(new byte[4], java.util.Arrays.copyOfRange(packet, packet.length - 8, packet.length - 4));
     }
 
     @AfterEach

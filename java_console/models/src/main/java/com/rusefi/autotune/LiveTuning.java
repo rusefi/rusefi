@@ -14,6 +14,9 @@ public final class LiveTuning {
     private final LiveGuard guard;
     private final LeanRescue rescue;
     private LiveWriter writer;
+    private TrimClear clear;
+    private volatile boolean uploadWaits;
+    private String clearResult = "";
     private final boolean detector;
     private final boolean learns;
     private final boolean sameLoad;
@@ -74,6 +77,63 @@ public final class LiveTuning {
         writer.start(now);
     }
 
+    /** Optional for this run only. Both clocks must use the same monotonic seconds as tick. */
+    public boolean enableRescue(ApplySequence.Ecu ecu, LiveTrims trims, java.util.function.DoubleSupplier clock,
+                                java.util.function.BooleanSupplier runningOnLink) {
+        if (clear != null || !writer.active() || writer.keepArmed() != null || !sameLoad || !session.trimsCounted()
+                || trims == null || !trims.supportsClear() || rescue.unavailable != null) {
+            return false;
+        }
+        clear = new TrimClear(ecu, session.tunes.size(), new TrimClear.Facts() {
+            @Override
+            public boolean on() {
+                return writer.active() && !ecu.manualWrite() && ecu.connection() != null;
+            }
+
+            @Override
+            public boolean running() {
+                return running && runningOnLink.getAsBoolean();
+            }
+
+            @Override
+            public boolean runningOnLink() {
+                return !uploadWaits && runningOnLink.getAsBoolean();
+            }
+
+            @Override
+            public boolean learns() {
+                return learns;
+            }
+
+            @Override
+            public boolean uploadWaits() {
+                return uploadWaits;
+            }
+        }, clock, System::currentTimeMillis, trims::readBack, record -> {
+            clearResult = record.refused ? clear.off() : record.cleared > 0 ? TrimClear.line(record)
+                : "Trim clear unconfirmed. Check LTFT. " + (record.ended == null ? "" : record.ended);
+        });
+        return true;
+    }
+
+    public boolean clearing() {
+        return clear != null && clear.busy();
+    }
+
+    public boolean giveWay() {
+        return uploadWaits;
+    }
+
+    public String clearResult() {
+        return clearResult;
+    }
+
+    public void interruptClear() {
+        if (clear != null) {
+            clear.stop();
+        }
+    }
+
     public void tick(double now, boolean engineRunning, LiveTrims trims) {
         running = engineRunning;
         session.at(now);
@@ -83,6 +143,14 @@ public final class LiveTuning {
             feedTrims(read, trims == null ? Double.NaN : trims.requestedAtSeconds());
         }
         writer.tick(now, () -> latest, engine.judgedTimes(), engineRunning ? null : "Waiting for running engine");
+        uploadWaits = writer.inFlight() || writer.active() && writer.richerDue(now, engine.judgedTimes());
+        if (clear != null && writer.active() && trims != null) {
+            clear.tick();
+            if (!uploadWaits && !clear.busy() && trims.readyToClear((long) (now * 1000))
+                    && clear.maybeBegin(rescue, session.tunes, session::writable) && clear.busy()) {
+                trims.clearing();
+            }
+        }
         if (trims != null && sameLoad && writer.active() && !writer.inFlight()) {
             for (int bank = 0; bank < session.tunes.size(); bank++) {
                 if (session.writable(bank) && session.wantsTrims(bank)) {
@@ -146,6 +214,7 @@ public final class LiveTuning {
     }
 
     public void stop(String reason) {
+        interruptClear();
         writer.stop(reason);
     }
 
@@ -190,6 +259,12 @@ public final class LiveTuning {
     }
 
     public String rescueStatus() {
+        if (clearing()) {
+            return "Trim rescue · " + clear.step();
+        }
+        if (!clearResult.isEmpty()) {
+            return clearResult;
+        }
         if (!session.trimsCounted()) {
             return "";
         }
@@ -201,7 +276,7 @@ public final class LiveTuning {
                 return "Negative LTFT offset by short-term correction · " + session.tunes.get(bank).ve.title;
             }
         }
-        return "Monitoring negative trims";
+        return clear == null ? "Monitoring negative trims" : "Trim rescue enabled";
     }
 
     public boolean lean(int bank) {

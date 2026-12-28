@@ -35,6 +35,14 @@ final class VeSampleQueue {
 
     private ArrayDeque<Poll> pending = new ArrayDeque<>();
     private boolean collecting;
+    private volatile long runningAt;
+    private double lastUptime = Double.NaN;
+    private volatile boolean restarted;
+
+    boolean runningOnLink() {
+        long at = runningAt;
+        return !restarted && at != 0 && System.nanoTime() - at <= LiveChannelFeed.STALE_MILLIS * 1_000_000L;
+    }
     // A new subscription or dropped data must break delay interpolation even after a short pause.
     private boolean discontinuity = true;
 
@@ -51,6 +59,13 @@ final class VeSampleQueue {
         for (String channel : channels) {
             values.put(channel, readings.getOrDefault(channel, Double.NaN));
         }
+        double seconds = values.getOrDefault("seconds", Double.NaN);
+        restarted |= seconds < lastUptime || values.getOrDefault("ltftLoadPending", 0.0) >= 0.5;
+        if (Double.isFinite(seconds)) {
+            lastUptime = seconds;
+        }
+        double rpm = values.getOrDefault(VeEngineWatch.RPM, Double.NaN);
+        runningAt = Double.isFinite(rpm) && rpm >= 600 ? nanos : 0;
         if (pending.size() == CAPACITY) {
             pending.removeFirst();
             discontinuity = true;

@@ -75,6 +75,45 @@ class LiveTuningTest {
     }
 
     @Test
+    void onlyOptedInRunClearsVerifiedNegativeTrimsAndSavesAfterReadBack() throws IniParsingException {
+        for (boolean optIn : new boolean[]{false, true}) {
+            ConfigurationImage image = ltftCorrecting(image(true));
+            AutotuneSession session = new AutotuneSession(rescueIni(), image);
+            LiveTrims cache = session.enableLiveTrims();
+            LiveTuning live = session.beginLive(new boolean[]{true, false});
+            double[][][] page = {trims(-0.18), trims(0.03)};
+            ApplySequenceTest.FakeEcu ecu = new ApplySequenceTest.FakeEcu(image, page);
+            live.start(ecu, 0);
+            if (optIn) {
+                assertTrue(live.enableRescue(ecu, cache, () -> 6.0, () -> true));
+            }
+            java.util.Map<String, Double> values = rescueFrame(4000, 70, 1.04, 1);
+            values.put("Gego", 110.0);
+            values.put("egoCorrectionForVeAnalyze", 110.0);
+            values.put("ltftCorrecting", 1.0);
+            values.put("ltftCorrection1", -18.0);
+            values.put(LtftTrims.LOAD_PENDING, 0.0);
+            values.put(LtftTrims.LOAD_ERROR, 0.0);
+            for (int i = 0; i < 150; i++) {
+                session.add(i * 0.04, values, false);
+            }
+            assertTrue(live.rescueDetected(0));
+            cache.complete(cache.request(5900), ltftPage(page[0], page[1]), 5950);
+            assertTrue(cache.readyToClear(6000), cache.status());
+            live.tick(6, true, cache);
+            assertEquals(optIn, !ecu.trimWrites.isEmpty(), live.rescueStatus());
+            assertEquals(optIn ? 1 : 0, ecu.saves);
+            assertEquals(optIn ? 2 : 0, ecu.reads);
+            assertEquals(0, ecu.resets);
+            assertEquals(0, ecu.edits);
+            if (optIn) {
+                assertEquals("read", ecu.log.get(ecu.log.size() - 2));
+                assertFalse(live.clearResult().isEmpty());
+            }
+        }
+    }
+
+    @Test
     void sustainedHighLoadWarningIsPerBankAndExpires() throws IniParsingException {
         AutotuneSession analysis = new AutotuneSession(ini(), image(true));
         LiveTuning live = analysis.beginLive(new boolean[]{true, true});
