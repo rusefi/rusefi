@@ -1,8 +1,5 @@
 package com.rusefi.ui.widgets.tune;
 
-import com.opensr5.ConfigurationImage;
-import com.opensr5.ini.field.ArrayIniField;
-import com.rusefi.config.Field;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
@@ -101,12 +98,6 @@ final class UnburnedCellMark {
     /** [tag:ram_write_mode] Prefix of the value ECU RAM has: "ECU RAM: 440". */
     static final String UNWRITTEN_REFERENCE = "ECU RAM";
     static final String UNWRITTEN_NOTE = "Not written to the ECU yet (Ctrl+W)";
-
-    /** One stored cell of {@code field} as a number in the burned tune. */
-    static double burnedValue(ArrayIniField field, int row, int col, ConfigurationImage burned) {
-        return new Field(field.getName(), field.getOffset(row, col), field.getType())
-            .getValue(burned, field.getMultiplier());
-    }
 
     /** The label beside a table or curve: "3 cells not burned", hidden when nothing is changed. */
     static JLabel createCountLabel() {

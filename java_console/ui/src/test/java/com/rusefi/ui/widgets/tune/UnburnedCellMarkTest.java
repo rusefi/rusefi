@@ -127,7 +127,7 @@ public class UnburnedCellMarkTest {
         working.getContent()[9] = 9; // Y changed from 7 on the main page; the X page is unchanged.
         SwingUtilities.invokeAndWait(() -> {
             TuningTableView view = new TuningTableView("Table", true, new Node());
-            view.displayTable(ini, "table", working, xPage, working);
+            view.displayTable(ini, "table", working, xPage, working, working);
             view.setBurnedImage(() -> burned);
 
             assertEquals("7", view.burnedCellText(1, 0));

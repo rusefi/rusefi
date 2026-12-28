@@ -439,7 +439,7 @@ as offline preparation, including nonzero translation for Fahrenheit arrays.
 Test the file loader and preview directly: a passing `openOffline` test alone
 does not exercise either image path.
 
-### Curve editor units
+### Curve and table editor units
 
 For a conditional array scale, `ArrayIniField.getMultiplier()` can represent
 the first branch even when the tune selects the second. Resolve scale and
@@ -449,6 +449,12 @@ is `(raw + translate) * scale`. The offset passed to
 `ConfigurationImage.setScalarValue` is therefore `translate * scale`.
 PC variable defaults already use display units. Check the stored bytes
 after an edit, since matching labels and limits alone can hide a unit error.
+
+Tables do this through `ArrayUnits` for values, axes, limits, re-binning and
+the burned and ECU RAM tooltips. A table on a secondary page needs the main
+page passed to `TuningTableView.displayTable` as `settings`. Axis text can be
+rounded (245 kPa shows as 36 psi), so entering the shown text again must leave
+the stored breakpoint alone.
 
 ### Gear-bin units on tune import
 

@@ -404,7 +404,7 @@ public class CalibrationDialogWidget {
                                        ConfigurationImage tablePage, ConfigurationImage mainPage) {
         view.displayTable(ini, table.getTableId(), tablePage,
             tableAxisPage(ini, table.getXBinsConstant(), values.getPageIndex(), tablePage, mainPage),
-            tableAxisPage(ini, table.getYBinsConstant(), values.getPageIndex(), tablePage, mainPage));
+            tableAxisPage(ini, table.getYBinsConstant(), values.getPageIndex(), tablePage, mainPage), mainPage);
     }
 
     private ConfigurationImage tableAxisPage(IniFileModel ini, String name, int tablePageId,

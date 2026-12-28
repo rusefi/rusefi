@@ -143,7 +143,7 @@ public class TuningTableViewTest {
             ConfigurationImageGetterSetter.setArrayValues(rpm, xPage, new Double[][]{{1000.0, 2500.0, 6000.0}});
             ConfigurationImageGetterSetter.setArrayValues(load, yPage, new Double[][]{{40.0}, {120.0}});
             TuningTableView mixedPages = new TuningTableView("Ignition timing", true, new Node());
-            mixedPages.displayTable(ini, "ignition", timingImage, xPage, yPage);
+            mixedPages.displayTable(ini, "ignition", timingImage, xPage, yPage, null);
             JTable mixedTable = findTable(mixedPages.getContent());
             assertEquals("1000", mixedTable.getColumnName(1));
             ((JCheckBoxMenuItem) mixedPages.orientationMenuFor(0).getComponent(0)).doClick(0);

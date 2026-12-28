@@ -68,11 +68,12 @@ class TuningTableUnitsTest {
     void targetCellsInAfr() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTable table = open("byLoad", 0);
-            // wrong: the tune shows AFR, so this is 14.70
-            assertEquals("1.00", table.getValueAt(0, 1));
+            assertEquals("14.70", table.getValueAt(0, 1));
             table.setValueAt("13.5", 0, 1);
-            // wrong: AFR 13.5 is stored as 135; 255 is AFR 25.5
-            assertEquals(255, image.getContent()[TARGET + 2] & 0xFF);
+            assertEquals(135, image.getContent()[TARGET + 2] & 0xFF);
+            assertEquals("13.50", table.getValueAt(0, 1));
+            assertEquals("14.70", view.burnedCellText(0, 1));
+            assertEquals(147, image.getContent()[TARGET + 3] & 0xFF, "the other cells keep their value");
         });
     }
 
@@ -90,14 +91,14 @@ class TuningTableUnitsTest {
     void loadAxisInPsi() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTable table = open("byLoad", 0);
-            // wrong: 245 kPa is 36 psi
-            assertEquals("245", table.getValueAt(0, 0));
-            table.setValueAt("245", 0, 0);
-            // wrong: entering the shown value again must keep it
-            assertEquals(94, getShort(LOAD + 2));
+            assertEquals("36", table.getValueAt(0, 0));
+            table.setValueAt("36", 0, 0);
+            assertEquals(245, getShort(LOAD + 2), "entering the shown value again keeps it");
             table.setValueAt("30", 0, 0);
-            // wrong: 30 psi is 207 kPa
-            assertEquals(30, getShort(LOAD + 2));
+            assertEquals(207, getShort(LOAD + 2));
+            assertEquals("36", view.burnedCellText(0, 0));
+            table.setValueAt("500", 0, 0);
+            assertEquals(650, getShort(LOAD + 2), "the INI limit is in psi too");
         });
     }
 
@@ -115,18 +116,54 @@ class TuningTableUnitsTest {
     void temperatureAxisInFahrenheit() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTable table = open("byTemperature", 0);
-            // wrong: 100 °C is 212 °F
-            assertEquals("100", table.getValueAt(0, 0));
+            assertEquals("212", table.getValueAt(0, 0));
             table.setValueAt("194", 0, 0);
-            // wrong: 194 °F is 90 °C
-            assertEquals(194, getShort(TEMPERATURE + 2));
+            assertEquals(90, getShort(TEMPERATURE + 2));
+        });
+    }
+
+    @Test
+    void rebinInPsiAndAfr() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            image.getContent()[TARGET + 2] = (byte) 127;
+            image.getContent()[TARGET + 3] = (byte) 127;
+            open("byLoad", 0);
+            // 100..245 kPa to 100..172 kPa: the new top row sits halfway between AFR 14.7 and 12.7
+            double psi = 0.145038;
+            assertNull(view.applyRebin(null, new Double[]{100 * psi, 172.5 * psi}));
+            assertEquals(100, getShort(LOAD));
+            assertEquals(173, getShort(LOAD + 2), 1);
+            assertEquals(147, image.getContent()[TARGET] & 0xFF);
+            assertEquals(137, image.getContent()[TARGET + 2] & 0xFF, 1);
+        });
+    }
+
+    /** A table on a secondary page: the settings that choose its units are still on the main page. */
+    @Test
+    void unitsComeFromTheMainPage() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConfigurationImage tablePage = image.clone();
+            tablePage.getContent()[0] = 0;
+            ConfigurationImage mainPage = ConfigurationImageTestHelper.newLittleEndian(20);
+            mainPage.getContent()[0] = METRIC | LAMBDA;
+            TuningTableView secondary = new TuningTableView("Target", true, new Node());
+            secondary.displayTable(ini, "byLoad", tablePage, tablePage, tablePage, mainPage);
+            assertEquals("245", secondary.getTableForTests().getValueAt(0, 0));
+            assertEquals("1.00", secondary.getTableForTests().getValueAt(0, 1));
+            // turning the axes shows the table again from its images
+            mainPage.getContent()[0] = 0;
+            secondary.reloadFromImage();
+            assertEquals("36", secondary.getTableForTests().getValueAt(0, 0));
+            assertEquals("14.70", secondary.getTableForTests().getValueAt(0, 1));
         });
     }
 
     private JTable open(String tableName, int settings) {
         image.getContent()[0] = (byte) settings;
         view = new TuningTableView("Target", false, new Node());
+        ConfigurationImage burned = image.clone();
         view.displayTable(ini, tableName, image);
+        view.setBurnedImage(() -> burned);
         return view.getTableForTests();
     }
 
