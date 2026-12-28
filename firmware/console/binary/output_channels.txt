@@ -35,7 +35,7 @@ bit dfcoActive;
 bit sd_active_wr;SD card writing
 bit sd_active_rd;SD card reading
 
-bit isMapValid;MAP from sensor seems valid
+bit instantMAPValueValid;MAP from sensor seems valid
 bit triggerPageRefreshFlag
 bit hasFaultReportFile
 bit isAnalogFailure;Analog sensors supply failure
@@ -444,7 +444,7 @@ float mapFast
 	bit dashHighBeams;Dash: High beams
 	bit dashParkingBrake;Dash: Parking brake
 	! not a dash light: set by firmware, shares the dash bit word to avoid a separate 4-byte word
-	bit transmissionSlipValid;Transmission slip valid
+	bit transmissionSlipPercentValid;Transmission slip valid
 
 	float outputShaftSpeed;Output Shaft Speed;"RPM", 1, 0, 0, 30000, 0
 	float transmissionSlipPercent;@@GAUGE_NAME_TRANS_SLIP@@;"%", 1, 0, -100, 1000, 1

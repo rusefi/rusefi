@@ -24,7 +24,7 @@ TEST(MapAveragingAdc, BeforeConverterInitialization) {
 	sensor.onAdcSample(0.74f, true);
 	EXPECT_EQ(0, eth.getWarningCounter());
 	EXPECT_FALSE(engine->engineState.warnings.isWarningNow(ObdCode::CUSTOM_INSTANT_MAP_DECODING));
-	EXPECT_FALSE(engine->outputChannels.isMapValid);
+	EXPECT_FALSE(engine->outputChannels.instantMAPValueValid);
 	EXPECT_FLOAT_EQ(0, engine->outputChannels.instantMAPValue);
 
 	LinearFunc converter;
@@ -32,7 +32,7 @@ TEST(MapAveragingAdc, BeforeConverterInitialization) {
 	sensor.setFunction(converter);
 	sensor.onAdcSample(0.74f, true);
 	EXPECT_EQ(0, eth.getWarningCounter());
-	EXPECT_TRUE(engine->outputChannels.isMapValid);
+	EXPECT_TRUE(engine->outputChannels.instantMAPValueValid);
 	EXPECT_NEAR(98.947f, engine->outputChannels.instantMAPValue, 0.04f);
 }
 
@@ -46,7 +46,7 @@ TEST(MapAveragingAdc, BeforeChannelInitialization) {
 	// Neither a plausible voltage from an unselected channel nor an invalid
 	// voltage should be treated as a MAP reading until its token is ready.
 	sensor.onAdcSample(0.74f, false);
-	EXPECT_FALSE(engine->outputChannels.isMapValid);
+	EXPECT_FALSE(engine->outputChannels.instantMAPValueValid);
 	EXPECT_FLOAT_EQ(0, engine->outputChannels.instantMAPValue);
 	sensor.onAdcSample(4.5f, false);
 	EXPECT_EQ(0, eth.getWarningCounter());
@@ -54,7 +54,7 @@ TEST(MapAveragingAdc, BeforeChannelInitialization) {
 
 	sensor.onAdcSample(0.74f, true);
 	EXPECT_EQ(0, eth.getWarningCounter());
-	EXPECT_TRUE(engine->outputChannels.isMapValid);
+	EXPECT_TRUE(engine->outputChannels.instantMAPValueValid);
 	EXPECT_NEAR(98.947f, engine->outputChannels.instantMAPValue, 0.04f);
 }
 
@@ -71,7 +71,7 @@ TEST(MapAveragingAdc, InvalidVoltageAfterInitialization) {
 	sensor.onAdcSample(4.5f, true);
 	EXPECT_EQ(1, eth.getWarningCounter());
 	EXPECT_TRUE(engine->engineState.warnings.isWarningNow(ObdCode::CUSTOM_INSTANT_MAP_DECODING));
-	EXPECT_FALSE(engine->outputChannels.isMapValid);
+	EXPECT_FALSE(engine->outputChannels.instantMAPValueValid);
 	EXPECT_FLOAT_EQ(0, engine->outputChannels.instantMAPValue);
 }
 
