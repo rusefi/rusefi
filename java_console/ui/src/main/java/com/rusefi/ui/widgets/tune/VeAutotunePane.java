@@ -523,7 +523,7 @@ public final class VeAutotunePane extends JPanel {
                 baseline = liveEcu.working().clone();
             }
             displaySnapshot();
-            applyState.setText(live.message(now));
+            applyState.setText(live.message(now) + " " + live.rescueStatus());
         }
     }
 

@@ -71,12 +71,12 @@ public final class AutotuneSession {
             filters.add(filter);
         }
 
-        channels = Collections.unmodifiableSet(names);
+        channels = names;
     }
 
     /** Keys for resolved output values, including expression channels and filter inputs. */
     public Set<String> channels() {
-        return channels;
+        return Collections.unmodifiableSet(channels);
     }
 
     /** Filter changes apply to subsequent samples. Already queued engine points keep their verdict. */
@@ -184,6 +184,7 @@ public final class AutotuneSession {
             throw new IllegalStateException("Live tuning already started");
         }
         live = new LiveTuning(engine, tables, selected, ini, baseline);
+        live.channels(channels);
         return live;
     }
 

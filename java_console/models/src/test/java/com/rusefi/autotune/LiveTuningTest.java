@@ -54,6 +54,27 @@ class LiveTuningTest {
     }
 
     @Test
+    void detectsCompensationOnlyOnSelectedBankAndClearsOnCut() throws IniParsingException {
+        ConfigurationImage image = ltftCorrecting(image(true));
+        AutotuneSession session = new AutotuneSession(rescueIni(), image);
+        LiveTuning live = session.beginLive(new boolean[]{true, false});
+        assertTrue(session.channels().contains(LeanRescue.CORRECTION_STATE));
+        java.util.Map<String, Double> values = rescueFrame(4000, 70, 1.04, 1);
+        values.put("Gego", 110.0);
+        values.put("egoCorrectionForVeAnalyze", 110.0);
+        values.put("ltftCorrecting", 1.0);
+        values.put("ltftCorrection1", -18.0);
+        for (int i = 0; i < 150; i++) {
+            session.add(i * 0.04, values, true);
+        }
+        assertTrue(live.rescueDetected(0), live.rescueStatus());
+        assertFalse(live.rescueDetected(1));
+        values.put("fuelCutReason", 1.0);
+        session.add(6, values, true);
+        assertFalse(live.rescueDetected(0));
+    }
+
+    @Test
     void sustainedHighLoadWarningIsPerBankAndExpires() throws IniParsingException {
         AutotuneSession analysis = new AutotuneSession(ini(), image(true));
         LiveTuning live = analysis.beginLive(new boolean[]{true, true});

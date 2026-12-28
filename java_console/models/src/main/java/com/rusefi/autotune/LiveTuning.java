@@ -12,6 +12,7 @@ public final class LiveTuning {
     private final AutotuneEngine engine;
     private final LiveSession session;
     private final LiveGuard guard;
+    private final LeanRescue rescue;
     private LiveWriter writer;
     private final boolean detector;
     private final boolean learns;
@@ -37,6 +38,7 @@ public final class LiveTuning {
             || coasting != null && coasting >= 0.5 || mode != null && Math.abs(mode - 2) > 0.5);
         Limits limits = tables.get(0).limits();
         guard = new LiveGuard(tables, limits);
+        rescue = new LeanRescue(ini, tables);
         session = new LiveSession(tables, selected, baseline, limits, LtftTrims.correctionEnabled(ini, baseline));
         boolean any = false;
         for (int i = 0; i < selected.length; i++) {
@@ -174,7 +176,32 @@ public final class LiveTuning {
 
     void sample(AutotuneFrame frame) {
         latest = frame.time;
+        rescue.add(frame, engine.liveWideband);
         guard.add(frame, engine.liveHeld, engine.liveAfterStart, engine.liveWideband);
+    }
+
+    void channels(java.util.Set<String> names) {
+        rescue.channels(names);
+    }
+
+    public boolean rescueDetected(int bank) {
+        return session.trimsCounted() && session.writable(bank) && rescue.unavailable == null
+            && LeanRescue.triggers(rescue.samples(bank), Double.NEGATIVE_INFINITY);
+    }
+
+    public String rescueStatus() {
+        if (!session.trimsCounted()) {
+            return "";
+        }
+        if (rescue.unavailable != null) {
+            return "LTFT monitoring unavailable · " + rescue.unavailable;
+        }
+        for (int bank = 0; bank < session.tunes.size(); bank++) {
+            if (rescueDetected(bank)) {
+                return "Negative LTFT offset by short-term correction · " + session.tunes.get(bank).ve.title;
+            }
+        }
+        return "Monitoring negative trims";
     }
 
     public boolean lean(int bank) {
