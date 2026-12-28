@@ -26,6 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -285,6 +286,8 @@ public class UIContext {
     private volatile boolean tuneReviewInProgress;
     private java.util.function.BiConsumer<Integer, ConfigurationImage> secondaryEditListener = (page, before) -> {};
     private Consumer<Integer> secondaryBurnListener = page -> {};
+    private final List<Consumer<ConfigurationImage>> tuneBurnListeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<ConfigurationImage>> tuneBurnTakenListeners = new CopyOnWriteArrayList<>();
     private Function<Consumer<ConfigurationImage>, Boolean> tuneEditor = edit -> false;
 
     /** Edits from auxiliary tabs share Tuning's working image, undo history and upload queue. */
@@ -309,6 +312,40 @@ public class UIContext {
      */
     public boolean applyTuneEdit(Consumer<ConfigurationImage> edit, Object group) {
         return groupedTuneEditor != null ? groupedTuneEditor.apply(edit, group) : tuneEditor.apply(edit);
+    }
+
+    private Consumer<Consumer<String>> tuneBurner = failed -> failed.accept("Tuning is not open.");
+    private BooleanSupplier tuneBurnRunning = () -> false;
+    private BooleanSupplier tuneTakenIn = () -> true;
+
+    /**
+     * [tag:ve_burn] Tuning's Burn, for auxiliary tabs.
+     * @param running whether a Burn, Tuning's own included, is not through yet
+     * @param takenIn false while the working tune is not the connected ECU's
+     */
+    public void setTuneBurner(Consumer<Consumer<String>> burner, BooleanSupplier running, BooleanSupplier takenIn) {
+        tuneBurner = burner;
+        tuneBurnRunning = running;
+        tuneTakenIn = takenIn;
+    }
+
+    /** [tag:ve_burn] A Burn, Tuning's own included, is not through yet: {@link #burnTune} would be refused. */
+    public boolean isTuneBurnRunning() {
+        return tuneBurnRunning.getAsBoolean();
+    }
+
+    /** [tag:ve_burn] On the EDT: false while Tuning still holds another tune than the connected ECU's; see there. */
+    public boolean isTuneTakenIn() {
+        return tuneTakenIn.getAsBoolean();
+    }
+
+    /**
+     * [tag:ve_burn] On the EDT: burns the working tune as Tuning's Burn button does, but the burn packet goes out in
+     * any case; the burn listeners hear it once the ECU acknowledged it.
+     * @param failed gets the reason, on the EDT, when it cannot be sent or fails; nothing else shows it
+     */
+    public void burnTune(Consumer<String> failed) {
+        tuneBurner.accept(failed);
     }
 
     public void addConfigImageListener(Consumer<ConfigurationImage> listener) {
@@ -369,5 +406,37 @@ public class UIContext {
 
     public void publishSecondaryTuneBurn(int page) {
         secondaryBurnListener.accept(page);
+    }
+
+    /**
+     * On the EDT: called with the main-page image after a burn of it that did not fail. Tuning's own burn sends no
+     * packet on a connection that took no write: {@link #addTuneBurnTakenListener} leaves that one out.
+     */
+    public void addTuneBurnListener(Consumer<ConfigurationImage> listener) {
+        tuneBurnListeners.add(listener);
+    }
+
+    /**
+     * [tag:ve_burn] On the EDT, after {@link #addTuneBurnListener}: called with the main-page image only when Tuning
+     * knows that the ECU took a burn packet after the last write of that image.
+     */
+    public void addTuneBurnTakenListener(Consumer<ConfigurationImage> listener) {
+        tuneBurnTakenListeners.add(listener);
+    }
+
+    public void publishTuneBurn(ConfigurationImage burned) {
+        publishTuneBurn(burned, true);
+    }
+
+    /** @param taken Tuning knows that the ECU took a burn packet after the last write of this image */
+    public void publishTuneBurn(ConfigurationImage burned, boolean taken) {
+        for (Consumer<ConfigurationImage> listener : tuneBurnListeners) {
+            listener.accept(burned);
+        }
+        if (taken) {
+            for (Consumer<ConfigurationImage> listener : tuneBurnTakenListeners) {
+                listener.accept(burned);
+            }
+        }
     }
 }

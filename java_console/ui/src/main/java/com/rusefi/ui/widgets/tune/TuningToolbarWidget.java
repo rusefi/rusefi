@@ -7,6 +7,7 @@ import com.opensr5.ConfigurationImageMetaVersion0_0;
 import com.opensr5.ConfigurationImageWithMeta;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.field.IniField;
+import com.rusefi.Timeouts;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.io.ConnectionStatusLogic;
 import com.rusefi.io.ConnectionStatusValue;
@@ -26,6 +27,7 @@ import com.rusefi.ui.UndoTimeline;
 import com.rusefi.ui.basic.LoadTuneHelper;
 import com.rusefi.ui.widgets.JoinedButtons;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -55,6 +57,7 @@ import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 /**
  * Toolbar for the Tune tab: Burn, Discard, Undo, and Redo buttons.
@@ -269,6 +272,16 @@ public class TuningToolbarWidget {
     private final List<Runnable> afterBurn = new ArrayList<>();
     /** [tag:exit_confirm] When a burn last worked, this session; null before one. */
     private java.time.LocalDateTime lastBurnAt;
+
+    /**
+     * [tag:ve_burn] What Tuning knows of the ECU's flash, kept on the link's thread, where writes and burns have one
+     * order. The connection that took a main-page write from here with no burn of it since: {@link BinaryProtocol#burn}
+     * sends its packet there. On any other it may send none, and does not say so.
+     */
+    private volatile BinaryProtocol unburnedWriteOn;
+    /** [tag:ve_burn] The main page the ECU took a burn packet for last, and on which connection. */
+    private volatile BinaryProtocol burnTakenOn;
+    private volatile ConfigurationImage burnTakenOf;
     private boolean saveInProgress;
     private Runnable onBaselineChanged = () -> { };
     /** [tag:ram_write_mode] Re-marks unwritten values: after Write, a RAM restore or a mode switch. */
@@ -1120,6 +1133,67 @@ public class TuningToolbarWidget {
     }
 
     public void burnToEcuAndThen(CalibrationDialogWidget right, Runnable onSuccess) {
+        burnToEcu(right, onSuccess, BinaryProtocol::burn, null, null);
+    }
+
+    /**
+     * [tag:ve_burn] {@link #burnToEcuAndThen} for another tab, which says "Burned" on its word: the main page's burn
+     * packet goes out in any case. {@link BinaryProtocol#burn} sends none, and says nothing, on a connection that took
+     * no write yet, although the ECU's RAM may hold cells written before it.
+     * @param tuneLink the link the working tune belongs to: nothing is sent, and {@link #NOT_TAKEN_IN} is said, while
+     *                 another one is connected
+     * @param notTaken gets the reason, on the EDT, when the connection changed or the console read the tune again
+     *                 meanwhile, where this toolbar says nothing of its own Burn; every other failure goes to the
+     *                 error handler, and a burn the ECU took to the burn listeners
+     */
+    public void burnForTab(CalibrationDialogWidget right, @Nullable BinaryProtocol tuneLink, Consumer<String> notTaken) {
+        boolean retry = !uiContext.getLinkManager().isRemoteSupportOperator();
+        burnToEcu(right, null, bp -> sendBurn(bp, retry, System::currentTimeMillis), tuneLink, notTaken);
+    }
+
+    /**
+     * [tag:ve_burn] Burns the main page and fails unless the ECU took it. One more try, where
+     * {@link BinaryProtocol#burn} would try again as well: not in a remote session, nor after its time is up. The link
+     * stays open.
+     */
+    static void sendBurn(BinaryProtocol bp, boolean retry, LongSupplier millis) {
+        if (bp.isClosed()) {
+            throw new IllegalStateException("ECU connection is closed; cannot burn configuration");
+        }
+        long start = millis.getAsLong();
+        boolean taken = bp.burnPage(0);
+        if (!taken && retry && !bp.isClosed() && millis.getAsLong() - start < Timeouts.BINARY_IO_TIMEOUT) {
+            taken = bp.burnPage(0);
+        }
+        if (!taken) {
+            throw new IllegalStateException("the ECU did not take the burn.");
+        }
+    }
+
+    /** On the link's thread: {@link BinaryProtocol#uploadChangesWithoutBurn}, noting that the ECU took a write. */
+    private void uploadMain(BinaryProtocol bp, ConfigurationImage image) {
+        boolean writes = !sameImage(bp.getControllerConfiguration(), image);
+        bp.uploadChangesWithoutBurn(image);
+        if (writes) {
+            unburnedWriteOn = bp;
+        }
+    }
+
+    /** On the link's thread: the ECU took a burn packet after the last write of this main page. */
+    private void burnTaken(BinaryProtocol bp, ConfigurationImage image) {
+        unburnedWriteOn = null;
+        burnTakenOf = image.clone();
+        burnTakenOn = bp;
+    }
+
+    /**
+     * @param burnMainPage sends the burn of the main page on the link's thread; throws when it failed
+     * @param tabTuneLink  with {@code tabNotTaken}: the only link that may get the working tune
+     * @param tabNotTaken  for another tab's Burn ({@link #burnForTab}), which never returns without the ECU having
+     *                     taken a packet; null for the toolbar's own
+     */
+    private void burnToEcu(CalibrationDialogWidget right, Runnable onSuccess, Consumer<BinaryProtocol> burnMainPage,
+                           @Nullable BinaryProtocol tabTuneLink, @Nullable Consumer<String> tabNotTaken) {
         acceptTypedSetting();
         if (!uiContext.getLinkManager().canEditRemoteTune()) {
             showNote(tuneEditingPausedMessage());
@@ -1149,6 +1223,10 @@ public class TuningToolbarWidget {
         if (bp == null || toBurn == null) {
             return;
         }
+        if (tabNotTaken != null && bp != tabTuneLink) {
+            tabNotTaken.accept(NOT_TAKEN_IN);
+            return;
+        }
         uploadTimer.stop();
         final ConfigurationImage image = toBurn.clone();
         final Map<Integer, ConfigurationImage> secondary = copyPages(workingSecondary());
@@ -1171,6 +1249,7 @@ public class TuningToolbarWidget {
         try {
             submit.accept(() -> {
                 Set<Integer> acknowledged = new TreeSet<>();
+                boolean taken = false;
                 boolean previousKept;
                 RuntimeException failure = null;
                 try {
@@ -1183,8 +1262,13 @@ public class TuningToolbarWidget {
                     requireSecondaryRam(bp, secondary, changedSecondary);
                     previousKept = saveRestorePoint(store, snapshotPages(bp.getControllerConfiguration(), previous), ini,
                         RestorePointStore.Reason.BEFORE_BURN, RestorePointsWindow.vehicleNameOf(image, ini));
-                    bp.uploadChangesWithoutBurn(image);
-                    bp.burn();
+                    uploadMain(bp, image);
+                    boolean sends = tabNotTaken != null || unburnedWriteOn == bp;
+                    burnMainPage.accept(bp);
+                    if (sends) {
+                        burnTaken(bp, image);
+                    }
+                    taken = burnTakenOn == bp && sameImage(burnTakenOf, image);
                     bp.setConfigurationImage(image);
                     acknowledged.add(0);
                     burnSecondaryPages(bp, changedSecondary, acknowledged, () -> {
@@ -1204,11 +1288,12 @@ public class TuningToolbarWidget {
                     bp.setSaveProgressListener(null);
                 }
                 boolean restorePointKept = previousKept;
+                boolean burnTaken = taken;
                 RuntimeException operationFailure = failure;
                 SwingUtilities.invokeLater(() -> {
                     try {
                         burnDone(bp, image, savedConnectionGeneration, savedEditGeneration, acknowledged, target,
-                            operationFailure, writtenFirst, restorePointKept, onSuccess);
+                            operationFailure, writtenFirst, restorePointKept, onSuccess, burnTaken, tabNotTaken);
                     } finally {
                         runAfterBurn();
                     }
@@ -1228,7 +1313,7 @@ public class TuningToolbarWidget {
     private void burnDone(BinaryProtocol bp, ConfigurationImage image, long savedConnectionGeneration,
                           long savedEditGeneration, Set<Integer> acknowledged, Map<Integer, ConfigurationImage> target,
                           RuntimeException operationFailure, int writtenFirst, boolean restorePointKept,
-                          Runnable onSuccess) {
+                          Runnable onSuccess, boolean burnTaken, @Nullable Consumer<String> tabNotTaken) {
         boolean sameConnection = savedConnectionGeneration == connectionGeneration
             && uiContext.getBinaryProtocol() == bp;
         ConfigurationImage currentImage = sessionImage.get();
@@ -1238,10 +1323,13 @@ public class TuningToolbarWidget {
         burnInProgress = false;
         updateLoadControls();
         if (!sameConnection) {
+            if (tabNotTaken != null) {
+                tellTab(bp, image, burnTaken, operationFailure, tabNotTaken);
+            }
             return;
         }
         if (!acknowledged.isEmpty()) {
-            adoptAcknowledgedBurns(acknowledged, target);
+            adoptAcknowledgedBurns(acknowledged, target, burnTaken);
         }
         if (operationFailure != null) {
             if (operationFailure instanceof BinaryProtocol.SavedTuneChangedException && noNewEdits) {
@@ -1288,6 +1376,28 @@ public class TuningToolbarWidget {
         afterBurn.clear();
         waiting.forEach(Runnable::run);
     }
+
+    /**
+     * [tag:ve_burn] How another tab's Burn ended where this toolbar drops the outcome of its own: the connection
+     * changed, or the console read the tune again on the same one, which changes nothing about what the ECU burned.
+     */
+    private void tellTab(BinaryProtocol bp, ConfigurationImage image, boolean taken,
+                         @Nullable RuntimeException failure, Consumer<String> notTaken) {
+        if (taken && uiContext.getBinaryProtocol() == bp) {
+            uiContext.publishTuneBurn(image, true);
+            if (failure == null) {
+                return;
+            }
+        }
+        notTaken.accept(failure == null ? CONNECTION_CHANGED
+            : "Failed to burn tune (some pages may already be persisted): " + failure.getMessage());
+    }
+
+    /** [tag:ve_burn] Why a tab's Burn from before this connection counts as not burned. */
+    public static final String CONNECTION_CHANGED = "The ECU connection changed during the burn.";
+
+    /** [tag:ve_burn] Why a tab's Burn is not sent while the working tune is still the one of the ECU before. */
+    static final String NOT_TAKEN_IN = "The connected ECU's tune is not taken in yet.";
 
     /** Call when ECU connects to enable the burn button. */
     public void onEcuConnected() {
@@ -1375,7 +1485,7 @@ public class TuningToolbarWidget {
                         return;
                     }
                     try {
-                        bp.uploadChangesWithoutBurn(snapshot);
+                        uploadMain(bp, snapshot);
                         restoreSecondaryToRam(bp, secondary, changedSecondary);
                         SwingUtilities.invokeLater(() -> {
                             if (sameLiveConnection(bp, savedConnectionGeneration)) {
@@ -1535,7 +1645,7 @@ public class TuningToolbarWidget {
                     if (!sameLiveConnection(bp, connection) || loadInProgress) {
                         return;
                     }
-                    bp.uploadChangesWithoutBurn(snapshot);
+                    uploadMain(bp, snapshot);
                     SwingUtilities.invokeLater(onWritten);
                 } catch (RuntimeException ex) {
                     SwingUtilities.invokeLater(() -> {
@@ -1681,7 +1791,7 @@ public class TuningToolbarWidget {
                 }
                 try {
                     if (writeMain) {
-                        bp.uploadChangesWithoutBurn(snapshot.main);
+                        uploadMain(bp, snapshot.main);
                     }
                     restoreSecondaryToRam(bp, snapshot.secondary, changed);
                     SwingUtilities.invokeLater(() -> {
@@ -1918,12 +2028,18 @@ public class TuningToolbarWidget {
                                                      requireCurrentReview(bp, originalIni, connection, edit);
                                                      applyAttempted[0] = true;
                                                  });
+                                            if (!sameImage(devicePages.get(0), target.get(0))) {
+                                                unburnedWriteOn = bp;
+                                            }
                                             if (decision.burn) {
                                                 requireCurrentReview(bp, originalIni, connection, edit);
                                                 burnTarget.set(target);
                                                 try {
                                                     burnReviewedPages(bp, devicePages, target, burnedPages, reviewedMain,
                                                         () -> requireCurrentReview(bp, originalIni, connection, edit));
+                                                    if (reviewedMain) {
+                                                        burnTaken(bp, target.get(0));
+                                                    }
                                                 } catch (RuntimeException ex) {
                                                     if (ex instanceof BinaryProtocol.SavedTuneChangedException) {
                                                         BinaryProtocol.SavedTuneChangedException corrected =
@@ -1975,7 +2091,7 @@ public class TuningToolbarWidget {
                                     SwingUtilities.invokeLater(() -> {
                                          if (!burnedPages.isEmpty() && sameLiveConnection(bp, connection)
                                                  && uiContext.iniFileState.getIniFileModel() == originalIni) {
-                                             adoptAcknowledgedBurns(burnedPages, burnTarget.get());
+                                             adoptAcknowledgedBurns(burnedPages, burnTarget.get(), true);
                                         }
                                         loadInProgress = false;
                                         uiContext.setTuneReviewInProgress(false);
@@ -2071,9 +2187,11 @@ public class TuningToolbarWidget {
         }
     }
 
-    private void adoptAcknowledgedBurns(Set<Integer> pages, Map<Integer, ConfigurationImage> target) {
+    /** @param taken the ECU took a burn packet after the last write of the main page ([tag:ve_burn]) */
+    private void adoptAcknowledgedBurns(Set<Integer> pages, Map<Integer, ConfigurationImage> target, boolean taken) {
         if (pages.contains(0)) {
             setBaselineImage(target.get(0));
+            uiContext.publishTuneBurn(target.get(0), taken);
         }
         if (pages.stream().anyMatch(page -> page != 0)) {
             secondaryBaseline = copyPages(secondaryBaseline);
@@ -3213,6 +3331,9 @@ public class TuningToolbarWidget {
                     requireCurrentReview(bp, ini, connection, edit);
                     Map<Integer, ConfigurationImage> applied = applyReviewedTuneToRam(bp, plan, decision.selected,
                         Map.of(0, ram), () -> requireCurrentReview(bp, ini, connection, edit));
+                    if (!sameImage(ram, applied.get(0))) {
+                        unburnedWriteOn = bp;
+                    }
                     SwingUtilities.invokeLater(() -> {
                         remoteResendInProgress = false;
                         uiContext.setTuneReviewInProgress(false);

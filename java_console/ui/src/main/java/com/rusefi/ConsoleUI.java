@@ -936,6 +936,17 @@ console live data tab is broken #8402
                 buildTuning.run();
                 return tuningHolder[0].applyEdit(edit, group);
             });
+            // [tag:ve_burn] The Burn of an auxiliary tab is Tuning's own.
+            uiContext.setTuneBurner(failed -> {
+                if (deviceSessionManager.getState() == SessionState.FLASHING) {
+                    failed.accept("A firmware update is running.");
+                    return;
+                }
+                buildTuning.run();
+                tuningHolder[0].burnToEcu(failed);
+            }, () -> tuningHolder[0] != null && tuningHolder[0].isBurnInProgress(),
+                // Not built yet, it takes the connected ECU's tune as it is built.
+                () -> tuningHolder[0] == null || tuningHolder[0].holdsConnectedTune());
             pinoutPane.setTuneEditor(uiContext::applyTuneEdit);
 
             // Build eagerly if Tuning was the user's last-opened tab (shown immediately on startup).

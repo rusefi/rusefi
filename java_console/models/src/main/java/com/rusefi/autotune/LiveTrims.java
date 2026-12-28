@@ -139,6 +139,10 @@ public final class LiveTrims {
         return verified != null ? "Live LTFT verified" : (unsupported == null ? problem : unsupported) + " · grid excludes trims";
     }
 
+    double[][][] verified() {
+        return verified;
+    }
+
     ApplyReview review() {
         return verified == null ? new ApplyReview(status()) : ApplyReview.plan(baseline, tables, verified);
     }

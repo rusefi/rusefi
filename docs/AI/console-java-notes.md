@@ -706,11 +706,16 @@ fresh JVM so earlier tests cannot hide lazy-loading failures.
 
 Keep reusable analysis in `com.rusefi.autotune` in `:models`. Its tests run with
 `bash gradlew :models:test --tests 'com.rusefi.autotune.*'` without the Swing console
-or a connected ECU. Replay and the Swing tab use the same read-only `AutotuneSession`.
+or a connected ECU. Replay and the Swing tab share `AutotuneSession`. Replay remains read-only.
 The grid reads proposals and hit counts from immutable snapshots, with rows reversed
 only for display. The position marker follows the newest poll. Readings and rejection
 reasons follow the latest judged point, which can lag behind while the engine waits
-for wideband data. The tab has no write path.
+for wideband data. Collecting never writes a tune. Pause and let the delayed
+samples settle before confirming Apply. Review uses the selected banks for ride
+data. The changed cells tab shows the complete proposal, including trim-only cells.
+Tuning owns the working image, undo grouping and RAM uploads. A proposed edit
+is confirmed only once the ECU RAM image matches. Manual upload mode requires
+Write to ECU in Tuning. Burn is separate and covers the working tune.
 
 When LTFT correction is enabled the live grid and Review plan share a verified
 secondary-page read. The link queue reads at most once every two seconds in
@@ -719,12 +724,20 @@ feeds, a new ECU boot and pending loads invalidate the request and its data.
 The grid labels missing trim data and Review plan waits for verification.
 Offline reviews use supplied working pages, which cannot establish ECU state.
 
-ApplySequence, TrimClear and TrimDebtCheck have only a fake ECU adapter in
-tests. TrimDebtStore takes an explicit per-ECU file, identity, firmware signature
-and VE layout. It saves the move before any edit and keeps that record on a
-partial upload. Recovery checks the link again inside each callback because
-a reconnect can precede the next timer tick. Resume requires a matching check
-and record. The console does not start moves or choose a recovery file.
+With LTFT enabled both banks participate in the trim transfer even when ride
+data for one is excluded. Moving trims requires a stopped engine, automatic RAM
+uploads, a local USB serial number and a firmware signature. Store records under
+`~/.rusefi/ve-trims`, keyed by USB serial and checked against firmware and VE
+layout. Save before the first edit. Re-read trims and verify the intermediate VE
+in RAM before clearing, then verify the clear before the final upload. Undo
+restores VE only. The intermediate and final edits share an undo step.
+
+On reconnect, inspect verified data first. Resuming a partial move or clearing
+returned trims needs explicit confirmation and a fresh check on the same link.
+Only an acknowledged main-page Burn records burned VE. The trim save command
+is separate and its acknowledgement does not prove flash contents. A changed
+connection invalidates callbacks even before the timer ticks. Automatic live
+VE tuning and individual trim-cell clearing are disconnected.
 
 The INI supplies the initial filter thresholds. Drain buffered polls before changing
 them so the new threshold only affects future readings. Reset clears evidence and

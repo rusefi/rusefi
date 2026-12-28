@@ -286,8 +286,12 @@ class VeAutotuneTest {
                 assertTrue(pane.reviewText().contains("Burn separately"));
                 VeApplyWindow window = new VeApplyWindow(pane, pane.session);
                 int both = window.shown.learnedCells();
+                JTable changes = find(window.content, JTable.class);
+                assertEquals(both, changes.getRowCount());
+                assertFalse(changes.isCellEditable(0, 4));
                 ((JCheckBox) window.choices.getComponent(0)).doClick(0);
                 assertTrue(window.shown.learnedCells() < both);
+                assertEquals(window.shown.learnedCells(), changes.getRowCount());
                 assertEquals(0, window.shown.banks.get(0).learned);
                 assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
                 VeCellGrid model = (VeCellGrid) grid(pane, 0).getModel();
@@ -420,6 +424,21 @@ class VeAutotuneTest {
                 when(ecu.getControllerConfiguration()).thenReturn(edits.get(0));
                 pane.pollApply();
                 assertTrue(pane.applyState.getText().startsWith("Applied"), pane.applyState.getText());
+                List<ConfigurationImage> burns = new ArrayList<>();
+                context.setTuneBurner(failed -> burns.add(context.getCurrentConfigurationImage()),
+                    () -> false, () -> true);
+                pane.refresh();
+                pane.pending.offer(24000, 0, poll());
+                pane.refresh();
+                assertTrue(pane.burn.button.isEnabled());
+                pane.burn.confirm(ecu, image());
+                assertTrue(burns.isEmpty(), "stale confirmation");
+                pane.burn.confirm(ecu, edits.get(0));
+                assertEquals(1, burns.size());
+                context.publishTuneBurn(burns.get(0), false);
+                assertFalse(pane.applyState.getText().contains("acknowledged"));
+                context.publishTuneBurn(burns.get(0), true);
+                assertTrue(pane.applyState.getText().contains("acknowledged"));
                 pane.apply(owner, plan, selected);
                 assertEquals(1, edits.size());
             } finally {

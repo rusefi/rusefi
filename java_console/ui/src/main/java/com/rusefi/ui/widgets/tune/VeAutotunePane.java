@@ -47,6 +47,11 @@ public final class VeAutotunePane extends JPanel {
     private ApplySequence sequence;
     private VeLiveEcu applying;
     private TrimRecovery recovery;
+    private BinaryProtocol recoveryLink;
+    private boolean reconciling;
+    private TrimRecovery.Action action = TrimRecovery.Action.NONE;
+    final JButton recover = new JButton("Recover trims");
+    final VeBurn burn;
     private double latestRpm = Double.NaN;
     java.nio.file.Path recoveryDirectory = java.nio.file.Paths.get(System.getProperty("user.home"), ".rusefi", "ve-trims");
     final JTextArea applyState = new JTextArea(2, 40);
@@ -63,6 +68,9 @@ public final class VeAutotunePane extends JPanel {
     public VeAutotunePane(UIContext context) {
         super(new BorderLayout());
         this.context = context;
+        burn = new VeBurn(context, applyState::setText);
+        recover.setVisible(false);
+        recover.addActionListener(e -> confirmRecovery());
         JButton reset = new JButton("Reset", CommandIcon.RESET);
         reset.setToolTipText("Discard the collected samples");
         add(createToolbar(reset), BorderLayout.NORTH);
@@ -132,6 +140,8 @@ public final class VeAutotunePane extends JPanel {
             }
         });
         left.add(new JoinedButtons(review));
+        left.add(new JoinedButtons(burn.button));
+        left.add(recover);
 
         // a row that centres the chips vertically on the taller buttons, where FlowLayout would top-align them
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, JoinedButtons.ROW_GAP, 0) {
@@ -190,6 +200,14 @@ public final class VeAutotunePane extends JPanel {
 
     void refresh() {
         BinaryProtocol bp = context.getBinaryProtocol();
+        if ((bp != protocol || bp == null || bp.isClosed() || ini != context.iniFileState.getIniFileModel()
+                || recoveryLink != null && recoveryLink != bp) && !applyTimer.isRunning()) {
+            sequence = null;
+            recovery = null;
+            recoveryLink = null;
+            burn.bind(null, null, null);
+            burn.update(false);
+        }
         if (sequence != null && !sequence.busy() && sequence.tuneChanged(context.getCurrentConfigurationImage())) {
             applyState.setText(sequence.message());
         }
@@ -211,6 +229,8 @@ public final class VeAutotunePane extends JPanel {
             configure();
         }
         if (session == null) {
+            burn.update(false);
+            recover.setVisible(false);
             return;
         }
         if (listener == null) {
@@ -230,6 +250,7 @@ public final class VeAutotunePane extends JPanel {
             displaySnapshot();
             status.show("Waiting for live data", StatusChip.Tone.NEUTRAL);
         }
+        updateRecovery();
     }
 
     private boolean drainAnalysis() {
@@ -247,7 +268,7 @@ public final class VeAutotunePane extends JPanel {
         for (Filter check : checks) {
             check.update(frame);
         }
-        if (trims != null) {
+        if (trims != null && !applyTimer.isRunning()) {
             readTrims();
         }
         displaySnapshot();
@@ -381,7 +402,16 @@ public final class VeAutotunePane extends JPanel {
                 || !context.getLinkManager().canEditRemoteTune()) {
             return "Tuning is unavailable or this connection cannot edit the tune.";
         }
-        if (sequence != null && sequence.busy()) {
+        if (limits.pendingEdits()) {
+            return "Use or reset the pending preview limits before applying.";
+        }
+        if (burn.busy() || !context.isTuneTakenIn()) {
+            return "Wait for Tuning to finish and load this ECU.";
+        }
+        if (action != TrimRecovery.Action.NONE && plan.usesTrimPage) {
+            return "Verify or recover the previous trim move before applying.";
+        }
+        if (applyTimer.isRunning() || sequence != null && sequence.busy()) {
             return "Wait for the previous Apply to finish.";
         }
         if (plan.usesTrimPage) {
@@ -411,10 +441,13 @@ public final class VeAutotunePane extends JPanel {
         try {
             applying = adapter();
             recovery = shown.usesTrimPage ? owner.recovery(recoveryDirectory, VeLiveEcu.identity(protocol)) : null;
+            recoveryLink = protocol;
             if (recovery != null) {
                 applying.watchEngine();
             }
             sequence = owner.apply(shown, selected, applying, monotonicMillis() / 1000.0, recovery);
+            burn.bind(protocol, sequence, recovery);
+            burn.update(false);
             pollApply();
         } catch (java.io.IOException | IllegalStateException | IllegalArgumentException refused) {
             applying.close();
@@ -425,12 +458,31 @@ public final class VeAutotunePane extends JPanel {
     void pollApply() {
         double now = monotonicMillis() / 1000.0;
         try {
+            if (reconciling) {
+                ApplySequence resumed = recovery.pollCheck(applying, now);
+                applyState.setText(recovery.message());
+                if (recovery.checking()) {
+                    return;
+                }
+                reconciling = false;
+                if (resumed == null) {
+                    applyTimer.stop();
+                    applying.close();
+                    if (trims != null) {
+                        trims.disconnect();
+                    }
+                    return;
+                }
+                sequence = resumed;
+                burn.bind(recoveryLink, sequence, recovery);
+            }
             if (recovery != null) {
-                recovery.tick(now);
+                recovery.tick(now, applying.connection());
             } else {
                 sequence.tick(now);
             }
-        } catch (java.io.IOException failure) {
+        } catch (java.io.IOException | IllegalStateException failure) {
+            reconciling = false;
             applyTimer.stop();
             applying.close();
             applyState.setText("Could not save trim recovery state. Check VE and LTFT before continuing. " + failure.getMessage());
@@ -442,6 +494,79 @@ public final class VeAutotunePane extends JPanel {
         } else {
             applyTimer.stop();
             applying.close();
+        }
+    }
+
+    private void updateRecovery() {
+        if (applyTimer.isRunning() || burn.busy()) {
+            burn.update(false);
+            recover.setEnabled(false);
+            return;
+        }
+        action = TrimRecovery.Action.NONE;
+        if (trims != null && fresh && protocol != null) {
+            try {
+                if (recovery == null || recoveryLink != protocol) {
+                    String id = VeLiveEcu.identity(protocol);
+                    if (id != null && !id.trim().isEmpty()) {
+                        recovery = session.recovery(recoveryDirectory, id);
+                        recoveryLink = protocol;
+                    }
+                }
+                if (recovery != null) {
+                    action = recovery.inspect(trims, protocol.getControllerConfiguration());
+                }
+            } catch (java.io.IOException | IllegalArgumentException invalid) {
+                action = TrimRecovery.Action.UNKNOWN;
+            }
+        }
+        burn.bind(protocol, sequence, recovery);
+        burn.update(fresh && !collect.isSelected() && action == TrimRecovery.Action.NONE);
+        boolean resume = action == TrimRecovery.Action.RESUME;
+        recover.setVisible(resume || action == TrimRecovery.Action.CLEAR);
+        recover.setText(resume ? "Resume trim move" : "Clear returned trims");
+        recover.setEnabled(!collect.isSelected() && context.isTuneTakenIn() && !context.isTuneReviewInProgress());
+        if (action == TrimRecovery.Action.UNKNOWN) {
+            applyState.setText("Cannot match the previous trim move. Verify VE and LTFT in Tuning.");
+        } else if (recover.isVisible()) {
+            applyState.setText(resume ? "A previous trim move did not finish. Stop the engine to resume."
+                : "Stored trims are adding fuel corrections already included in the burned VE. Stop the engine to recover.");
+        }
+    }
+
+    private void confirmRecovery() {
+        TrimRecovery.Action shown = action;
+        BinaryProtocol before = protocol;
+        ConfigurationImage image = baseline;
+        ApplyReview reviewed = session == null ? null : session.review(Collections.emptyMap());
+        String prompt = shown == TrimRecovery.Action.CLEAR
+            ? "Clear and save all learned trims on both banks, including any learned since the previous move?"
+            : "Resume the recorded VE transfer and clear any remaining learned trims on both banks?";
+        if (JOptionPane.showConfirmDialog(this, prompt, "Recover VE", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        refresh();
+        if (before != protocol || !matches(image) || shown != action || !recover.isEnabled() || !fresh
+                || session == null || recovery == null || burn.busy() || applyTimer.isRunning()
+                || reviewed == null || !reviewed.sameProposal(session.review(Collections.emptyMap()))) {
+            applyState.setText("Recovery state changed. Check the current tune again.");
+            return;
+        }
+        applying = adapter();
+        String problem = applying.moveProblem();
+        if (problem != null) {
+            applyState.setText(problem);
+            return;
+        }
+        try {
+            applying.watchEngine();
+            recovery.reconcile(shown, trims, applying, monotonicMillis() / 1000.0);
+            reconciling = true;
+            applyTimer.start();
+        } catch (java.io.IOException | IllegalStateException failure) {
+            applying.close();
+            applyState.setText(failure.getMessage());
         }
     }
 

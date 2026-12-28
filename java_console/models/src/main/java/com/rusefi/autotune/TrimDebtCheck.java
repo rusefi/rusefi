@@ -32,6 +32,16 @@ final class TrimDebtCheck {
     private TrimDebt.Check result;
     /** The ECU's RAM trims are about zero and it runs a VE the record knows: the reset is still in its RAM. */
     private boolean resetStillInRam;
+    private TrimDebt.Check confirmed;
+
+    private byte[][] confirmedVe;
+    private double[][][] confirmedTrims;
+
+    void requireConfirmation(byte[][] ve, double[][][] trims) {
+        confirmed = debt.check(ve, trims);
+        confirmedVe = ve;
+        confirmedTrims = trims;
+    }
     @Nullable
     private double[][][] expected;
     @Nullable
@@ -187,6 +197,11 @@ final class TrimDebtCheck {
             return;
         }
         result = debt.check(ve, trims);
+        if (confirmed != null && (confirmed != result || !java.util.Arrays.deepEquals(confirmedVe, ve)
+                || !java.util.Arrays.deepEquals(confirmedTrims, trims))) {
+            fail("The VE or learned trims changed. Review recovery again.");
+            return;
+        }
         resetStillInRam = debt.knows(ve) && TrimMove.nearZero(trims);
         switch (result) {
             case NOT_BACK:

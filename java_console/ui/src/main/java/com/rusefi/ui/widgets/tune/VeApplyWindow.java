@@ -16,6 +16,13 @@ final class VeApplyWindow {
     final JPanel content = new JPanel(new BorderLayout(8, 8));
     final JPanel choices = new JPanel(new GridLayout(0, 1));
     private final JTextArea details = new JTextArea(16, 56);
+    private final javax.swing.table.DefaultTableModel changes = new javax.swing.table.DefaultTableModel(
+            new String[]{"Table", "RPM", "Load", "Old VE", "New VE"}, 0) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
     private final JButton confirm = new JButton("Apply to ECU RAM");
     ApplyReview shown;
 
@@ -37,12 +44,28 @@ final class VeApplyWindow {
         details.setLineWrap(true);
         details.setWrapStyleWord(true);
         content.add(choices, BorderLayout.NORTH);
-        content.add(new JScrollPane(details));
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Summary", new JScrollPane(details));
+        tabs.addTab("Changed cells", new JScrollPane(new JTable(changes)));
+        content.add(tabs);
         update();
     }
 
     private void update() {
         shown = owner.selectedReview(selected);
+        changes.setRowCount(0);
+        for (ApplyReview.Bank bank : shown.banks) {
+            for (int row = 0; row < bank.rows(); row++) {
+                for (int col = 0; col < bank.columns(); col++) {
+                    double before = bank.originalVe(row, col);
+                    double after = bank.proposedVe(row, col);
+                    if (before != after) {
+                        changes.addRow(new Object[]{bank.title, bank.rpm(col), bank.load(row) + " " + bank.loadUnit,
+                            before, after});
+                    }
+                }
+            }
+        }
         String problem = pane.applyProblem(owner, shown);
         confirm.setEnabled(problem == null);
         details.setText(describe(shown) + (problem == null ? "" : "\n" + problem));
@@ -77,7 +100,7 @@ final class VeApplyWindow {
         }
         StringBuilder text = new StringBuilder(plan.usesTrimPage
             ? "Uses verified live LTFT values. Apply transfers trims to VE and clears BOTH banks."
-            : "Simulation with LTFT correction disabled.");
+            : "LTFT correction is disabled.");
         if (plan.learnedCells() > 0 && plan.learnedCells() < 5) {
             text.append("\nFew cells change. Check for steps against neighboring cells.");
         }

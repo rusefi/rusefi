@@ -23,6 +23,10 @@ public final class ApplyReview {
         public final int learned, trimOnly, limited, highLoad, leftOut, bounded;
         public final double minPercent, maxPercent, leftOutGain;
         private final double[][] values;
+        private final Double[][] original;
+        private final Double[] rpm;
+        private final Double[] load;
+        public final String loadUnit;
 
         private Bank(ApplyPlan.Table table) {
             title = table.tune.ve.title;
@@ -36,6 +40,30 @@ public final class ApplyReview {
             maxPercent = table.maxPercent;
             leftOutGain = table.leftOutGain;
             values = table.newValues;
+            original = Arrays.stream(table.tune.ve.values).map(Double[]::clone).toArray(Double[][]::new);
+            rpm = table.tune.ve.x.clone();
+            load = table.tune.ve.y.clone();
+            loadUnit = table.tune.loadUnit;
+        }
+
+        public int rows() {
+            return values.length;
+        }
+
+        public int columns() {
+            return values[0].length;
+        }
+
+        public double rpm(int column) {
+            return rpm[column];
+        }
+
+        public double load(int row) {
+            return load[row];
+        }
+
+        public double originalVe(int row, int column) {
+            return original[row][column];
         }
 
         public double proposedVe(int row, int column) {

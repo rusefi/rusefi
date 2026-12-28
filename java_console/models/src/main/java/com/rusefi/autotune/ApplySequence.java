@@ -296,7 +296,7 @@ public final class ApplySequence {
     }
 
     /** Tuning burned this image: the VE of an Apply without trims is kept. Moves leave the Burn to the record. */
-    void burned(@Nullable ConfigurationImage image) {
+    public void burned(@Nullable ConfigurationImage image) {
         if (move == null && phase == Phase.APPLIED) {
             steps = wrote(image) ? 1 : 0;
             message = steps > 0 ? BURNED : message;

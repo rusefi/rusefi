@@ -1,6 +1,7 @@
 package com.rusefi.ui.widgets.tune;
 
 import com.opensr5.ConfigurationImage;
+import com.opensr5.ini.IniFileModel;
 import com.rusefi.autotune.ApplySequence;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ui.UIContext;
@@ -17,6 +18,7 @@ import java.util.function.Consumer;
 final class VeLiveEcu implements ApplySequence.Ecu {
     private final UIContext context;
     private final BinaryProtocol link;
+    private final IniFileModel ini;
 
     private final LiveTrims trims;
     private final VeEngineWatch watch;
@@ -27,11 +29,13 @@ final class VeLiveEcu implements ApplySequence.Ecu {
         this.watch = watch;
         this.context = context;
         this.link = link;
+        ini = context.iniFileState.getIniFileModel();
     }
 
     @Override
     public BinaryProtocol connection() {
-        return !context.isOfflineMode() && context.getBinaryProtocol() == link && !link.isClosed() ? link : null;
+        return !context.isOfflineMode() && context.getBinaryProtocol() == link && !link.isClosed()
+            && context.iniFileState.getIniFileModel() == ini ? link : null;
     }
 
     @Override
@@ -64,7 +68,7 @@ final class VeLiveEcu implements ApplySequence.Ecu {
     }
 
     private byte[] resetCommand() {
-        String text = context.iniFileState.getIniFileModel().getControllerCommands().get("cmd_ltft_reset");
+        String text = ini.getControllerCommands().get("cmd_ltft_reset");
         return text == null ? new byte[0] : CalibrationDialogWidget.decodeIniCommandBytes(text);
     }
 
@@ -87,7 +91,7 @@ final class VeLiveEcu implements ApplySequence.Ecu {
     }
 
     private boolean permitted() {
-        return active && connection() != null && engineStopped() && !manualWrite()
+        return active && connection() != null && context.isTuneTakenIn() && !context.isTuneBurnRunning() && engineStopped() && !manualWrite()
             && !context.isTuneReviewInProgress() && !context.isRemoteOperator()
             && context.getLinkManager().canEditRemoteTune();
     }
@@ -153,6 +157,19 @@ final class VeLiveEcu implements ApplySequence.Ecu {
 
     @Override
     public void saveTrims(Consumer<Boolean> result) {
-        result.accept(false);
+        if (!permitted()) {
+            result.accept(false);
+            return;
+        }
+        save(context, link, result);
+    }
+
+    static void save(UIContext context, BinaryProtocol link, Consumer<Boolean> result) {
+        if (context.getBinaryProtocol() != link || link.isClosed() || context.isOfflineMode()
+                || context.isRemoteOperator() || !context.getLinkManager().canEditRemoteTune()
+                || !context.getCommandQueue().write("ltftwrite", 3000, () -> SwingUtilities.invokeLater(
+                    () -> result.accept(context.getBinaryProtocol() == link && !link.isClosed())))) {
+            result.accept(false);
+        }
     }
 }

@@ -109,6 +109,16 @@ final class VeLimitsPanel extends JPanel {
         updateEnabled();
     }
 
+    boolean pendingEdits() {
+        return session != null && (!step.getText().equals(Limits.number(limits.percent(Limits.Setting.STEP)))
+            || !leaner.getText().equals(Limits.number(limits.percent(Limits.Setting.STEP_LEANER_HIGH_LOAD)))
+            || !richer.getText().equals(Limits.number(limits.percent(Limits.Setting.STEP_RICHER_HIGH_LOAD)))
+            || !band.getText().equals(Limits.number(limits.doneWithinPercent))
+            || !load.getText().equals(Limits.number(session.highLoadStart(limits)))
+            || lug.isSelected() != limits.lugOn || warm.isSelected() != waitForWarm
+            || !rpm.getText().equals(Limits.number(limits.lugRpm)) || !kpa.getText().equals(Limits.number(limits.lugKpa)));
+    }
+
     private void change() {
         try {
             Limits next = limits.preview(Limits.parse(step.getText()), Limits.parse(leaner.getText()),
