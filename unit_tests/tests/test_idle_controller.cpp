@@ -218,6 +218,91 @@ TEST(idle_v2, clutchDisengagedPhaseGuards) {
 	EXPECT_EQ(ICP::Idling, dut.determinePhase(1409, target, 0, 0, 1));
 }
 
+static void setupNeutralVssTest() {
+	engineConfiguration->clutchDownPin = Gpio::Unassigned;
+	engineConfiguration->idlePidDeactivationTpsThreshold = 2;
+	engineConfiguration->maxIdleVss = 10;
+	engineConfiguration->totalGearsCount = 6;
+	engine->rpmCalculator.setRpmValue(1000);
+}
+
+TEST(idle_v2, neutralVssLimitOffByDefault) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	IdleController dut;
+	setupNeutralVssTest();
+	TgtInfo target{1000, 1100, 1200};
+	EXPECT_FALSE(engineConfiguration->idleNeutralIgnoresVssLimit);
+
+	// neutral makes no difference
+	Sensor::setMockValue(SensorType::DetectedGear, 0);
+	dut.setParkNeutral(true);
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 25, 1));
+	EXPECT_EQ(ICP::Idling, dut.determinePhase(1000, target, 0, 5, 1));
+}
+
+TEST(idle_v2, neutralSignalIgnoresVssLimit) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	IdleController dut;
+	setupNeutralVssTest();
+	TgtInfo target{1000, 1100, 1200};
+	engineConfiguration->idleNeutralIgnoresVssLimit = true;
+
+	// in gear, or gear not known
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 25, 1));
+	Sensor::setMockValue(SensorType::DetectedGear, 3);
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 25, 1));
+
+	// follows the signal in both directions
+	dut.setParkNeutral(true);
+	EXPECT_EQ(ICP::Idling, dut.determinePhase(1000, target, 0, 25, 1));
+	dut.setParkNeutral(false);
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 25, 1));
+	dut.setCanParkNeutral(true);
+	EXPECT_EQ(ICP::Idling, dut.determinePhase(1000, target, 0, 25, 1));
+
+	// pedal, high RPM and the cranking taper still win
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 10, 25, 1));
+	EXPECT_EQ(ICP::Coasting, dut.determinePhase(1300, target, 0, 25, 1));
+	EXPECT_EQ(ICP::CrankToIdleTaper, dut.determinePhase(1000, target, 0, 25, 0.5f));
+}
+
+TEST(idle_v2, detectedNeutralIgnoresVssLimit) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	IdleController dut;
+	setupNeutralVssTest();
+	TgtInfo target{1000, 1100, 1200};
+	engineConfiguration->idleNeutralIgnoresVssLimit = true;
+
+	Sensor::setMockValue(SensorType::DetectedGear, 0);
+	EXPECT_EQ(ICP::Idling, dut.determinePhase(1000, target, 0, 25, 1));
+
+	// idle RPM happens to match a gear while slowing down: keep idling
+	Sensor::setMockValue(SensorType::DetectedGear, 4);
+	EXPECT_EQ(ICP::Idling, dut.determinePhase(1000, target, 0, 25, 1));
+
+	// pedal ends it, the gear counts again
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 10, 25, 1));
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 25, 1));
+
+	// so does RPM pulled up by the wheels
+	Sensor::setMockValue(SensorType::DetectedGear, 0);
+	EXPECT_EQ(ICP::Idling, dut.determinePhase(1000, target, 0, 25, 1));
+	Sensor::setMockValue(SensorType::DetectedGear, 4);
+	EXPECT_EQ(ICP::Coasting, dut.determinePhase(1300, target, 0, 25, 1));
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 25, 1));
+
+	// neutral at a stop does not carry over to creeping away in gear
+	Sensor::setMockValue(SensorType::DetectedGear, 0);
+	EXPECT_EQ(ICP::Idling, dut.determinePhase(1000, target, 0, 0, 1));
+	Sensor::setMockValue(SensorType::DetectedGear, 1);
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 11, 1));
+
+	// without gear ratios the detector always reports 0, which is not a real neutral
+	Sensor::setMockValue(SensorType::DetectedGear, 0);
+	engineConfiguration->totalGearsCount = 0;
+	EXPECT_EQ(ICP::Running, dut.determinePhase(1000, target, 0, 25, 1));
+}
+
 TEST(idle_v2, crankingOpenLoop) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	IdleController dut;
