@@ -100,4 +100,28 @@ namespace {
         EXPECT_FALSE(engine->launchController.isLaunchLatched);
         EXPECT_TRUE(engine->shiftTorqueReductionController.isFlatShiftConditionSatisfied);
     }
+
+    // Launch on the clutch-up switch, flat shift on either switch of the same pedal
+    TEST(launchRpmThreshold, latchedClutchUpLaunchSuppressesFlatShift) {
+        for (const auto shiftMode : { TORQUE_REDUCTION_CLUTCH_DOWN_SWITCH, TORQUE_REDUCTION_CLUTCH_UP_SWITCH }) {
+            EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+            setUpSharedClutchTest();
+            engineConfiguration->launchActivationMode = CLUTCH_UP_INPUT_LAUNCH;
+            engineConfiguration->torqueReductionActivationMode = shiftMode;
+            engineConfiguration->clutchUpPin = Gpio::G3;
+            engineConfiguration->clutchUpPinMode = PI_PULLUP;
+
+            setMockState(engineConfiguration->clutchUpPin, true);
+            updateShared(1500, false);
+            EXPECT_FALSE(engine->launchController.isLaunchLatched);
+
+            setMockState(engineConfiguration->clutchUpPin, false);
+            updateShared(1500, true);
+            EXPECT_TRUE(engine->launchController.isLaunchLatched);
+
+            updateShared(TEST_LAUNCH_RPM, true);
+            EXPECT_TRUE(engine->launchController.isLaunchCondition);
+            EXPECT_FALSE(engine->shiftTorqueReductionController.isFlatShiftConditionSatisfied);
+        }
+    }
 }

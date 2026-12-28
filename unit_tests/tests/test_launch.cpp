@@ -154,6 +154,38 @@ TEST(LaunchControl, SwitchInputCondition) {
 
 }
 
+TEST(LaunchControl, ClutchUpSwitchCondition) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_NE(engineConfiguration->launchActivationMode, CLUTCH_UP_INPUT_LAUNCH);
+
+	LaunchControlBase dut;
+	engineConfiguration->launchActivationMode = CLUTCH_UP_INPUT_LAUNCH;
+
+	// no pin: launch must not be always armed
+	engineConfiguration->clutchUpPin = Gpio::Unassigned;
+	EXPECT_FALSE(dut.isInsideSwitchCondition());
+
+	// pedal released: switch is active
+	engineConfiguration->clutchUpPin = Gpio::G3;
+	engineConfiguration->clutchUpPinMode = PI_PULLUP;
+	setMockState(engineConfiguration->clutchUpPin, true);
+	EXPECT_FALSE(dut.isInsideSwitchCondition());
+
+	// pedal pressed
+	setMockState(engineConfiguration->clutchUpPin, false);
+	EXPECT_TRUE(dut.isInsideSwitchCondition());
+
+	engineConfiguration->clutchUpPinMode = PI_INVERTED_PULLDOWN;
+	EXPECT_FALSE(dut.isInsideSwitchCondition());
+	setMockState(engineConfiguration->clutchUpPin, true);
+	EXPECT_TRUE(dut.isInsideSwitchCondition());
+
+	// the clutch-down mode does not look at the clutch-up switch
+	engineConfiguration->launchActivationMode = CLUTCH_INPUT_LAUNCH;
+	engineConfiguration->clutchDownPin = Gpio::Unassigned;
+	EXPECT_FALSE(dut.isInsideSwitchCondition());
+}
+
 TEST(LaunchControl, CombinedCondition) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 

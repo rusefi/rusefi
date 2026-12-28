@@ -48,6 +48,7 @@ Release template (copy/paste this for new release):
  - Rolling launch control with captured-RPM spark skip, fuel enrichment and timing-retard ramp-out. kudos AlphaX!
  - Output-shaft speed input with configurable tooth count and filtering.
  - Clutch-aware gear detection with selectable engine/input-shaft RPM and vehicle/output-shaft speed sources.. kudos AlphaX!
+ - Launch control can be activated by the clutch-up switch #7188
  - Transmission slip reporting with selectable RPM source and speed/validity gates.
  - Cooling-fan A/C pressure mode with configurable PWM off/full duty and demand soft-start.. kudos AlphaX!
  - Speedometer output bench test (100 Hz for three seconds).
