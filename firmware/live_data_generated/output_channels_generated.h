@@ -128,7 +128,7 @@ struct output_channels_s {
 	/**
 	 * MAP from sensor seems valid
 	offset 0 bit 24 */
-	bool isMapValid : 1 {};
+	bool instantMAPValueValid : 1 {};
 	/**
 	offset 0 bit 25 */
 	bool triggerPageRefreshFlag : 1 {};
@@ -1410,7 +1410,7 @@ struct output_channels_s {
 	/**
 	 * Transmission slip valid
 	offset 816 bit 5 */
-	bool transmissionSlipValid : 1 {};
+	bool transmissionSlipPercentValid : 1 {};
 	/**
 	offset 816 bit 6 */
 	bool unusedBit_291_6 : 1 {};
@@ -1714,8 +1714,245 @@ struct output_channels_s {
 	 * offset 918
 	 */
 	uint8_t alignmentFill_at_918[2] = {};
+	/**
+	 * AcPressure
+	offset 920 bit 0 */
+	bool acPressureValid : 1 {};
+	/**
+	 * AcceleratorPedal
+	offset 920 bit 1 */
+	bool throttlePedalPositionValid : 1 {};
+	/**
+	 * AmbientTemperature
+	offset 920 bit 2 */
+	bool ambientTempValid : 1 {};
+	/**
+	 * BarometricPressure
+	offset 920 bit 3 */
+	bool baroPressureValid : 1 {};
+	/**
+	 * BatteryVoltage
+	offset 920 bit 4 */
+	bool VBattValid : 1 {};
+	/**
+	 * CompressorDischargePressure
+	offset 920 bit 5 */
+	bool compressorDischargePressureValid : 1 {};
+	/**
+	 * Compressor discharge temp
+	offset 920 bit 6 */
+	bool compressorDischargeTempValid : 1 {};
+	/**
+	 * EGT1
+	offset 920 bit 7 */
+	bool egt1Valid : 1 {};
+	/**
+	 * EGT2
+	offset 920 bit 8 */
+	bool egt2Valid : 1 {};
+	/**
+	 * EGT3
+	offset 920 bit 9 */
+	bool egt3Valid : 1 {};
+	/**
+	 * EGT4
+	offset 920 bit 10 */
+	bool egt4Valid : 1 {};
+	/**
+	 * EGT5
+	offset 920 bit 11 */
+	bool egt5Valid : 1 {};
+	/**
+	 * EGT6
+	offset 920 bit 12 */
+	bool egt6Valid : 1 {};
+	/**
+	 * EGT7
+	offset 920 bit 13 */
+	bool egt7Valid : 1 {};
+	/**
+	 * EGT8
+	offset 920 bit 14 */
+	bool egt8Valid : 1 {};
+	/**
+	 * FuelEthanolPercent
+	offset 920 bit 15 */
+	bool flexPercentValid : 1 {};
+	/**
+	 * FuelLevel
+	offset 920 bit 16 */
+	bool fuelTankLevelValid : 1 {};
+	/**
+	 * FuelPressureHigh
+	offset 920 bit 17 */
+	bool highFuelPressureValid : 1 {};
+	/**
+	 * FuelPressureLow
+	offset 920 bit 18 */
+	bool lowFuelPressureValid : 1 {};
+	/**
+	 * FuelTemperature
+	offset 920 bit 19 */
+	bool fuelTempValid : 1 {};
+	/**
+	 * IdlePosition
+	offset 920 bit 20 */
+	bool idlePositionSensorValid : 1 {};
+	/**
+	 * IgnKeyVoltage
+	offset 920 bit 21 */
+	bool VIgnValid : 1 {};
+	/**
+	 * InputShaftSpeed
+	offset 920 bit 22 */
+	bool ISSValueValid : 1 {};
+	/**
+	 * Lambda1
+	offset 920 bit 23 */
+	bool lambdaValueValid : 1 {};
+	/**
+	 * Lambda2
+	offset 920 bit 24 */
+	bool lambdaValue2Valid : 1 {};
+	/**
+	 * Maf
+	offset 920 bit 25 */
+	bool mafMeasuredValid : 1 {};
+	/**
+	 * Maf2
+	offset 920 bit 26 */
+	bool mafMeasured2Valid : 1 {};
+	/**
+	 * Map
+	offset 920 bit 27 */
+	bool MAPValueValid : 1 {};
+	/**
+	 * OilPressure
+	offset 920 bit 28 */
+	bool oilPressureValid : 1 {};
+	/**
+	 * OilTemperature
+	offset 920 bit 29 */
+	bool oilTempValid : 1 {};
+	/**
+	 * OutputShaftSpeed
+	offset 920 bit 30 */
+	bool outputShaftSpeedValid : 1 {};
+	/**
+	 * Rpm
+	offset 920 bit 31 */
+	bool RPMValueValid : 1 {};
+	/**
+	 * SmoothedLambda1
+	offset 924 bit 0 */
+	bool SmoothedAFRValueValid : 1 {};
+	/**
+	 * SmoothedLambda2
+	offset 924 bit 1 */
+	bool SmoothedAFRValue2Valid : 1 {};
+	/**
+	 * ThrottleInletPressure
+	offset 924 bit 2 */
+	bool throttleInletPressureValid : 1 {};
+	/**
+	 * Tps1
+	offset 924 bit 3 */
+	bool TPSValueValid : 1 {};
+	/**
+	 * Tps2
+	offset 924 bit 4 */
+	bool TPS2ValueValid : 1 {};
+	/**
+	 * TurbochargerSpeed
+	offset 924 bit 5 */
+	bool turboSpeedValid : 1 {};
+	/**
+	 * VehicleSpeed
+	offset 924 bit 6 */
+	bool vehicleSpeedKphValid : 1 {};
+	/**
+	 * WastegatePosition
+	offset 924 bit 7 */
+	bool wastegatePositionSensorValid : 1 {};
+	/**
+	 * WheelSlipRatio
+	offset 924 bit 8 */
+	bool wheelSlipRatioValid : 1 {};
+	/**
+	 * VvtB1I
+	offset 924 bit 9 */
+	bool vvtPositionB1IValid : 1 {};
+	/**
+	 * VvtB1E
+	offset 924 bit 10 */
+	bool vvtPositionB1EValid : 1 {};
+	/**
+	 * VvtB2I
+	offset 924 bit 11 */
+	bool vvtPositionB2IValid : 1 {};
+	/**
+	 * VvtB2E
+	offset 924 bit 12 */
+	bool vvtPositionB2EValid : 1 {};
+	/**
+	offset 924 bit 13 */
+	bool unusedBit_400_13 : 1 {};
+	/**
+	offset 924 bit 14 */
+	bool unusedBit_400_14 : 1 {};
+	/**
+	offset 924 bit 15 */
+	bool unusedBit_400_15 : 1 {};
+	/**
+	offset 924 bit 16 */
+	bool unusedBit_400_16 : 1 {};
+	/**
+	offset 924 bit 17 */
+	bool unusedBit_400_17 : 1 {};
+	/**
+	offset 924 bit 18 */
+	bool unusedBit_400_18 : 1 {};
+	/**
+	offset 924 bit 19 */
+	bool unusedBit_400_19 : 1 {};
+	/**
+	offset 924 bit 20 */
+	bool unusedBit_400_20 : 1 {};
+	/**
+	offset 924 bit 21 */
+	bool unusedBit_400_21 : 1 {};
+	/**
+	offset 924 bit 22 */
+	bool unusedBit_400_22 : 1 {};
+	/**
+	offset 924 bit 23 */
+	bool unusedBit_400_23 : 1 {};
+	/**
+	offset 924 bit 24 */
+	bool unusedBit_400_24 : 1 {};
+	/**
+	offset 924 bit 25 */
+	bool unusedBit_400_25 : 1 {};
+	/**
+	offset 924 bit 26 */
+	bool unusedBit_400_26 : 1 {};
+	/**
+	offset 924 bit 27 */
+	bool unusedBit_400_27 : 1 {};
+	/**
+	offset 924 bit 28 */
+	bool unusedBit_400_28 : 1 {};
+	/**
+	offset 924 bit 29 */
+	bool unusedBit_400_29 : 1 {};
+	/**
+	offset 924 bit 30 */
+	bool unusedBit_400_30 : 1 {};
+	/**
+	offset 924 bit 31 */
+	bool unusedBit_400_31 : 1 {};
 };
-static_assert(sizeof(output_channels_s) == 920);
+static_assert(sizeof(output_channels_s) == 928);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition_base-all.jar based on (unknown script) console/binary/output_channels.txt

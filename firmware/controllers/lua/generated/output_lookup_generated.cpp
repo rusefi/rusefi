@@ -79,9 +79,9 @@ float getOutputValueByHash(const int hash) {
 // sd_active_rd
 		case 1301677708:
 			return engine->outputChannels.sd_active_rd;
-// isMapValid
-		case 43183663:
-			return engine->outputChannels.isMapValid;
+// instantMAPValueValid
+		case -18928239:
+			return engine->outputChannels.instantMAPValueValid;
 // triggerPageRefreshFlag
 		case -1708884225:
 			return engine->outputChannels.triggerPageRefreshFlag;
@@ -856,9 +856,9 @@ float getOutputValueByHash(const int hash) {
 // dashParkingBrake
 		case -1638049706:
 			return engine->outputChannels.dashParkingBrake;
-// transmissionSlipValid
-		case -15013385:
-			return engine->outputChannels.transmissionSlipValid;
+// transmissionSlipPercentValid
+		case 2048488:
+			return engine->outputChannels.transmissionSlipPercentValid;
 // outputShaftSpeed
 		case 1934602685:
 			return engine->outputChannels.outputShaftSpeed;
@@ -964,6 +964,141 @@ float getOutputValueByHash(const int hash) {
 // irqLoad
 		case -1467445455:
 			return engine->outputChannels.irqLoad;
+// acPressureValid
+		case -555352782:
+			return engine->outputChannels.acPressureValid;
+// throttlePedalPositionValid
+		case 2020325542:
+			return engine->outputChannels.throttlePedalPositionValid;
+// ambientTempValid
+		case 1699033483:
+			return engine->outputChannels.ambientTempValid;
+// baroPressureValid
+		case 860423794:
+			return engine->outputChannels.baroPressureValid;
+// VBattValid
+		case 665450006:
+			return engine->outputChannels.VBattValid;
+// compressorDischargePressureValid
+		case -1403211931:
+			return engine->outputChannels.compressorDischargePressureValid;
+// compressorDischargeTempValid
+		case -35630750:
+			return engine->outputChannels.compressorDischargeTempValid;
+// egt1Valid
+		case 1374710374:
+			return engine->outputChannels.egt1Valid;
+// egt2Valid
+		case 1413845767:
+			return engine->outputChannels.egt2Valid;
+// egt3Valid
+		case 1452981160:
+			return engine->outputChannels.egt3Valid;
+// egt4Valid
+		case 1492116553:
+			return engine->outputChannels.egt4Valid;
+// egt5Valid
+		case 1531251946:
+			return engine->outputChannels.egt5Valid;
+// egt6Valid
+		case 1570387339:
+			return engine->outputChannels.egt6Valid;
+// egt7Valid
+		case 1609522732:
+			return engine->outputChannels.egt7Valid;
+// egt8Valid
+		case 1648658125:
+			return engine->outputChannels.egt8Valid;
+// flexPercentValid
+		case 1401068661:
+			return engine->outputChannels.flexPercentValid;
+// fuelTankLevelValid
+		case -1313771417:
+			return engine->outputChannels.fuelTankLevelValid;
+// highFuelPressureValid
+		case -387163494:
+			return engine->outputChannels.highFuelPressureValid;
+// lowFuelPressureValid
+		case 546054828:
+			return engine->outputChannels.lowFuelPressureValid;
+// fuelTempValid
+		case -1865174057:
+			return engine->outputChannels.fuelTempValid;
+// idlePositionSensorValid
+		case 1269816930:
+			return engine->outputChannels.idlePositionSensorValid;
+// VIgnValid
+		case -1941099063:
+			return engine->outputChannels.VIgnValid;
+// ISSValueValid
+		case -1354809183:
+			return engine->outputChannels.ISSValueValid;
+// lambdaValueValid
+		case -729543853:
+			return engine->outputChannels.lambdaValueValid;
+// lambdaValue2Valid
+		case -941837531:
+			return engine->outputChannels.lambdaValue2Valid;
+// mafMeasuredValid
+		case -1590981377:
+			return engine->outputChannels.mafMeasuredValid;
+// mafMeasured2Valid
+		case 695495249:
+			return engine->outputChannels.mafMeasured2Valid;
+// MAPValueValid
+		case -343362032:
+			return engine->outputChannels.MAPValueValid;
+// oilPressureValid
+		case 2115316498:
+			return engine->outputChannels.oilPressureValid;
+// oilTempValid
+		case -866386289:
+			return engine->outputChannels.oilTempValid;
+// outputShaftSpeedValid
+		case 2134091117:
+			return engine->outputChannels.outputShaftSpeedValid;
+// RPMValueValid
+		case -963625343:
+			return engine->outputChannels.RPMValueValid;
+// SmoothedAFRValueValid
+		case 1970592782:
+			return engine->outputChannels.SmoothedAFRValueValid;
+// SmoothedAFRValue2Valid
+		case -2031641792:
+			return engine->outputChannels.SmoothedAFRValue2Valid;
+// throttleInletPressureValid
+		case -922871072:
+			return engine->outputChannels.throttleInletPressureValid;
+// TPSValueValid
+		case -2055565047:
+			return engine->outputChannels.TPSValueValid;
+// TPS2ValueValid
+		case 1993555771:
+			return engine->outputChannels.TPS2ValueValid;
+// turboSpeedValid
+		case -532569646:
+			return engine->outputChannels.turboSpeedValid;
+// vehicleSpeedKphValid
+		case -1508647031:
+			return engine->outputChannels.vehicleSpeedKphValid;
+// wastegatePositionSensorValid
+		case 340950249:
+			return engine->outputChannels.wastegatePositionSensorValid;
+// wheelSlipRatioValid
+		case -414846559:
+			return engine->outputChannels.wheelSlipRatioValid;
+// vvtPositionB1IValid
+		case 707286758:
+			return engine->outputChannels.vvtPositionB1IValid;
+// vvtPositionB1EValid
+		case 550745186:
+			return engine->outputChannels.vvtPositionB1EValid;
+// vvtPositionB2IValid
+		case 1998754727:
+			return engine->outputChannels.vvtPositionB2IValid;
+// vvtPositionB2EValid
+		case 1842213155:
+			return engine->outputChannels.vvtPositionB2EValid;
 // baseDwell
 		case -1777838088:
 			return engine->ignitionState.baseDwell;

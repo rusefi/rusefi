@@ -477,6 +477,51 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->outputChannels.rawFlexFreq), "RAW: rawFlexFreq", "", 0},
 	{MLG_SOURCE(engine->outputChannels.cpuLoad), "CPU load", "%", 1},
 	{MLG_SOURCE(engine->outputChannels.irqLoad), "IRQ load", "%", 1},
+	{MLG_SOURCE(engine->outputChannels), 920, 0, "Valid: AcPressure", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 1, "Valid: AcceleratorPedal", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 2, "Valid: AmbientTemperature", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 3, "Valid: BarometricPressure", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 4, "Valid: BatteryVoltage", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 5, "Valid: CompressorDischargePressure", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 6, "Valid: Compressor discharge temp", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 7, "Valid: EGT1", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 8, "Valid: EGT2", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 9, "Valid: EGT3", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 10, "Valid: EGT4", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 11, "Valid: EGT5", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 12, "Valid: EGT6", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 13, "Valid: EGT7", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 14, "Valid: EGT8", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 15, "Valid: FuelEthanolPercent", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 16, "Valid: FuelLevel", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 17, "Valid: FuelPressureHigh", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 18, "Valid: FuelPressureLow", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 19, "Valid: FuelTemperature", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 20, "Valid: IdlePosition", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 21, "Valid: IgnKeyVoltage", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 22, "Valid: InputShaftSpeed", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 23, "Valid: Lambda1", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 24, "Valid: Lambda2", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 25, "Valid: Maf", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 26, "Valid: Maf2", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 27, "Valid: Map", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 28, "Valid: OilPressure", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 29, "Valid: OilTemperature", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 30, "Valid: OutputShaftSpeed", ""},
+	{MLG_SOURCE(engine->outputChannels), 920, 31, "Valid: Rpm", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 0, "Valid: SmoothedLambda1", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 1, "Valid: SmoothedLambda2", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 2, "Valid: ThrottleInletPressure", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 3, "Valid: Tps1", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 4, "Valid: Tps2", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 5, "Valid: TurbochargerSpeed", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 6, "Valid: VehicleSpeed", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 7, "Valid: WastegatePosition", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 8, "Valid: WheelSlipRatio", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 9, "Valid: VvtB1I", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 10, "Valid: VvtB1E", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 11, "Valid: VvtB2I", ""},
+	{MLG_SOURCE(engine->outputChannels), 924, 12, "Valid: VvtB2E", ""},
 	{MLG_SOURCE(engine->ignitionState.baseDwell), "Ignition: base dwell", "ms", 1, "Timing"},
 	{MLG_SOURCE(engine->ignitionState.sparkDwell), "Ignition: coil charge time", "ms", 1, "Timing"},
 	{MLG_SOURCE(engine->ignitionState.dwellDurationAngle), "Ignition: dwell duration", "deg", 1, "Timing"},
@@ -1080,84 +1125,84 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<live_data_rotational_idle_s&>(engine->rotationalIdleController)), 0, 5, "Rot Idle: tps too high", ""},
 #endif
 };
-static_assert(1031 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
-static constexpr uint32_t sdLoggingSchemaId = 2130001282;
+static_assert(1076 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
+static constexpr uint32_t sdLoggingSchemaId = 1022855630;
 static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
 {0, 32},
 {UINT16_MAX, 1},
-{33, 438},
-{487, 58},
-{643, 128},
-{934, 3},
-{1001, 30},
+{33, 483},
+{532, 58},
+{688, 128},
+{979, 3},
+{1046, 30},
 #if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
-{591, 14},
+{636, 14},
 #endif
 #if EFI_ENGINE_CONTROL
-{471, 16},
-{545, 3},
-{850, 2},
-{971, 7},
-{990, 1},
+{516, 16},
+{590, 3},
+{895, 2},
+{1016, 7},
+{1035, 1},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_BOOST_CONTROL
-{605, 19},
+{650, 19},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_LAUNCH_CONTROL
-{635, 8},
+{680, 8},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_MISFIRE_DETECTION
-{854, 8},
+{899, 8},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
-{943, 3},
+{988, 3},
 #endif
 #if EFI_HPFP && EFI_ENGINE_CONTROL
-{548, 14},
+{593, 14},
 #endif
 #if EFI_IDLE_CONTROL
-{852, 2},
-{862, 30},
+{897, 2},
+{907, 30},
 #endif
 #if EFI_LAUNCH_CONTROL
-{566, 25},
-{991, 10},
+{611, 25},
+{1036, 10},
 #endif
 #if EFI_LTFT_CONTROL
-{958, 13},
+{1003, 13},
 #endif
 #if EFI_PROD_CODE && (BOARD_ADS7128_COUNT > 0)
-{950, 8},
+{995, 8},
 #endif
 #if EFI_PROD_CODE && (BOARD_MC33810_COUNT > 0)
-{946, 4},
+{991, 4},
 #endif
 #if EFI_PROD_CODE && EFI_ELECTRONIC_THROTTLE_BODY && FULL_SD_LOGS
-{892, 42},
+{937, 42},
 #endif
 #if EFI_PROD_CODE && EFI_IDLE_CONTROL
-{562, 4},
+{607, 4},
 #endif
 #if EFI_SENT_SUPPORT
-{937, 3},
+{982, 3},
 #endif
 #if EFI_SHAFT_POSITION_INPUT
-{771, 25},
-{846, 4},
+{816, 25},
+{891, 4},
 #endif
 #if EFI_SHAFT_POSITION_INPUT && FULL_SD_LOGS
-{796, 50},
+{841, 50},
 #endif
 #if EFI_VVT_PID
-{940, 3},
+{985, 3},
 #endif
 #if FULL_SD_LOGS
-{624, 11},
+{669, 11},
 #endif
 #if MODULE_VVL_CONTROLLER
-{978, 6},
+{1023, 6},
 #endif
 #if ROTATIONAL_IDLE_CONTROLLER
-{984, 6},
+{1029, 6},
 #endif
 };
