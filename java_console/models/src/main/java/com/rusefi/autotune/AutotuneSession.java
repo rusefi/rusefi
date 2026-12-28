@@ -461,7 +461,7 @@ public final class AutotuneSession {
             return bin.index + (bin.fraction >= 0.5 ? 1 : 0);
         }
 
-        private Table(Autotune source, Map<String, Double> latest, double time, LiveTuning live, int bank) {
+        Table(Autotune source, Map<String, Double> latest, double time, LiveTuning live, int bank) {
             title = source.ve.title;
             rpm = source.ve.xValue(latest);
             load = source.ve.yValue(latest);
@@ -490,7 +490,7 @@ public final class AutotuneSession {
             String removalStop = live == null ? null : live.removalStop(bank);
             for (int row = 0; row < source.ve.y.length; row++) {
                 for (int col = 0; col < source.ve.x.length; col++) {
-                    CellProposal proposal = live == null ? source.proposal(row, col) : live.proposal(bank, row, col);
+                    CellProposal proposal = live == null ? source.shownProposal(row, col) : live.proposal(bank, row, col);
                     copies.add(new Cell(source, row, col, removalStop, proposal,
                         live == null ? 0 : live.changePercent(bank, row, col),
                         live == null ? Double.NaN : live.dueShare(bank, row, col, proposal),
