@@ -1,11 +1,11 @@
 package com.rusefi.ui.widgets.tune;
 
 import com.opensr5.ConfigurationImage;
-import com.opensr5.ini.ExpressionEvaluator;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
-import com.opensr5.ini.VeAnalyzeMap;
 import com.rusefi.autotune.AutotuneSession;
+import com.rusefi.autotune.CellProposal;
+import com.rusefi.autotune.RejectReason;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
@@ -23,31 +23,24 @@ import java.awt.event.HierarchyEvent;
 import java.util.*;
 import java.util.List;
 
-/**
- * Displays live filter results and a correction preview for each active VE table.
- * While the tab is visible, it reads fresh ECU samples and updates all tables together.
- * Hiding the tab pauses collection. Changing the tune discards the previous samples.
- * Confirmed corrections go through Tuning as one undoable edit.
- * <p>
- * The toolbar [tag:console_theme] holds Start/Pause, Reset and Apply all tables; on the right a status chip and
- * how many cells have samples and how many have enough to change.
- */
+/** Read-only VE preview. Every sensor poll goes to the session, and Swing renders one snapshot per batch. */
 public final class VeAutotunePane extends JPanel {
     private final UIContext context;
     final StatusChip status = new StatusChip();
     final JLabel summary = new JLabel();
     final JToggleButton collect = new JToggleButton("Start", CommandIcon.PLAY);
-    final JButton apply = new JButton("Apply all tables");
-    final VeLimitsPanel limits = new VeLimitsPanel(this::drainAnalysis, this::updateSummary);
+    final VeLimitsPanel limits = new VeLimitsPanel(this::drainAnalysis, this::displaySnapshot);
     private final JPanel filters = new JPanel(new GridBagLayout());
     private int filterRow;
     final JTabbedPane tables = new JTabbedPane();
     private final List<Filter> checks = new ArrayList<>();
+    private final Map<String, Double> filterLimits = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final List<Preview> previews = new ArrayList<>();
-    private final Set<String> channels = new LinkedHashSet<>();
+    private boolean configured;
+    private boolean synced;
+    private boolean fresh;
     private final javax.swing.Timer timer = new javax.swing.Timer(100, e -> refresh());
     private SensorCentral.ResponseListenerToken listener;
-    // The delayed engine collects in parallel. Only the original preview supplies Apply.
     AutotuneSession session;
     VeSampleQueue pending;
     private VeSampleQueue.FrameClock clock;
@@ -68,6 +61,7 @@ public final class VeAutotunePane extends JPanel {
         tableCard.setBackground(themed("Console.Card.background", Color.WHITE));
         tableCard.setBorder(BorderFactory.createLineBorder(themed("Console.Card.borderColor", Color.LIGHT_GRAY)));
         tables.setBackground(tableCard.getBackground());
+        tables.addChangeListener(e -> updateStatus());
         tableCard.add(tables);
         JTabbedPane settings = new JTabbedPane();
         settings.addTab("Sample filters", createFiltersCard());
@@ -77,8 +71,7 @@ public final class VeAutotunePane extends JPanel {
         split.setResizeWeight(0.7);
         split.setDividerLocation(360);
         page.add(split);
-        JLabel footer = new JLabel("At least " + VeAutotune.MIN_SAMPLES + " samples per cell, at most ±5% change per pass. "
-            + "Apply all tables writes through Tuning using its RAM write setting, as one edit that Undo in Tuning takes back.");
+        JLabel footer = new JLabel("Read-only preview. Hover over a cell for its original VE, proposed VE and evidence.");
         footer.setForeground(themed("Console.Tuning.mutedForeground", Color.GRAY));
         page.add(footer, BorderLayout.SOUTH);
         add(page);
@@ -86,12 +79,11 @@ public final class VeAutotunePane extends JPanel {
             if (pending != null) {
                 pending.setCollecting(collect.isSelected());
             }
+            updateStatus();
             collect.setText(collect.isSelected() ? "Pause" : "Start");
             collect.setIcon(collect.isSelected() ? CommandIcon.PAUSE : CommandIcon.PLAY);
-            updateApply();
         });
         reset.addActionListener(e -> resetSession());
-        apply.addActionListener(e -> applyChanges());
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
                 if (isShowing()) {
@@ -105,7 +97,7 @@ public final class VeAutotunePane extends JPanel {
         });
     }
 
-    /** Start/Pause, Reset and Apply on the left, status chip and sample counts on the right, like Knock Analyzer's toolbar. */
+    /** Start/Pause and Reset on the left, status chip and sample counts on the right, like Knock Analyzer's toolbar. */
     private JComponent createToolbar(JButton reset) {
         // light accent tint while collecting, instead of the toolbar's grey selected fill
         collect.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE,
@@ -114,8 +106,6 @@ public final class VeAutotunePane extends JPanel {
         left.setOpaque(false);
         left.add(new JoinedButtons(collect));
         left.add(new JoinedButtons(reset));
-        left.add(Box.createHorizontalStrut(JoinedButtons.ROW_GAP));
-        left.add(new JoinedButtons(apply));
 
         // a row that centres the chips vertically on the taller buttons, where FlowLayout would top-align them
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, JoinedButtons.ROW_GAP, 0) {
@@ -160,79 +150,73 @@ public final class VeAutotunePane extends JPanel {
             listener = null;
         }
         pending = null;
+        fresh = false;
         lastFrame = 0;
     }
 
     private boolean matches(ConfigurationImage image) {
-        return baseline != null && image != null && Arrays.equals(baseline.getContent(), image.getContent());
+        return baseline == image || (baseline != null && image != null
+            && Arrays.equals(baseline.getContent(), image.getContent()));
     }
 
     void refresh() {
         BinaryProtocol bp = context.getBinaryProtocol();
         IniFileModel model = context.iniFileState.getIniFileModel();
         ConfigurationImage image = context.getCurrentConfigurationImage();
-        if (bp != protocol || ini != model || !matches(image)) {
+        ConfigurationImage ram = context.isOfflineMode() || bp == null || bp.isClosed()
+            ? null : bp.getControllerConfiguration();
+        boolean ready = image != null && ram != null && Arrays.equals(image.getContent(), ram.getContent());
+        if (!configured || bp != protocol || ini != model || !matches(image) || synced != ready) {
+            configured = true;
             unsubscribe();
-            session = null;
-            limits.bind(null);
             protocol = bp;
+            if (ini != model) {
+                filterLimits.clear();
+            }
             ini = model;
+            synced = ready;
             baseline = image == null ? null : image.clone();
             configure();
         }
-        if (previews.isEmpty()) {
-            return;
-        }
-        if (context.isOfflineMode() || bp == null || bp.isClosed() || !matches(bp.getControllerConfiguration())) {
-            unsubscribe();
-            session = null;
-            limits.bind(null);
-            showFrame(Collections.emptyMap());
-            status.show("Connect and sync the working tune with ECU RAM", StatusChip.Tone.WARNING);
+        if (session == null) {
             return;
         }
         if (listener == null) {
             subscribe();
         }
-        Map<String, Double> frame = pending.drainTo(clock, (time, values, collecting) -> {
-            if (session != null) {
-                session.add(time, values, collecting);
+        if (!drainAnalysis() && (fresh || collect.isEnabled())
+                && System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS) {
+            fresh = false;
+            collect.setSelected(false);
+            collect.setEnabled(false);
+            for (Filter check : checks) {
+                check.update(Collections.emptyMap());
             }
-        });
-        if (frame != null) {
-            lastFrame = System.currentTimeMillis();
-            showFrame(frame);
-        } else if (System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS) {
-            showFrame(Collections.emptyMap());
+            displaySnapshot();
+            status.show("Waiting for live data", StatusChip.Tone.NEUTRAL);
         }
     }
 
-    private void drainAnalysis() {
-        if (session != null && pending != null) {
-            pending.drainTo(clock, session::add);
+    private boolean drainAnalysis() {
+        if (session == null || pending == null) {
+            return false;
         }
+        Map<String, Double> frame = pending.drainTo(clock, session::add);
+        if (frame == null) {
+            return false;
+        }
+        fresh = true;
+        lastFrame = System.currentTimeMillis();
+        collect.setEnabled(true);
+        for (Filter check : checks) {
+            check.update(frame);
+        }
+        displaySnapshot();
+        return true;
     }
 
     private void subscribe() {
-        if (session == null) {
-            clock = new VeSampleQueue.FrameClock();
-            try {
-                session = new AutotuneSession(ini, baseline);
-                limits.bind(session);
-                for (Filter check : checks) {
-                    check.sync();
-                }
-            } catch (IllegalArgumentException unsupported) {
-                // Older firmware may still support the existing preview.
-                com.devexperts.logging.Logging.getLogging(VeAutotunePane.class)
-                    .warn("Delayed VE analysis unavailable", unsupported);
-            }
-        }
-        Set<String> requested = new LinkedHashSet<>(channels);
-        if (session != null) {
-            requested.addAll(session.channels());
-        }
-        String[] names = requested.toArray(new String[0]);
+        String[] names = session.channels().toArray(new String[0]);
         // Capture the queue, so an in-flight callback cannot reach a replacement tune or link.
         VeSampleQueue queue = new VeSampleQueue(names);
         pending = queue;
@@ -250,30 +234,26 @@ public final class VeAutotunePane extends JPanel {
         tables.removeAll();
         checks.clear();
         previews.clear();
-        channels.clear();
+        session = null;
+        limits.bind(null);
         collect.setEnabled(false);
-        apply.setEnabled(false);
         status.show("Waiting for a tune", StatusChip.Tone.NEUTRAL);
         summary.setText("");
         if (ini == null || baseline == null) {
             return;
         }
         try {
-            Set<String> seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-            for (VeAnalyzeMap map : ini.getVeAnalyzeMaps()) {
-                if (Boolean.TRUE.equals(ExpressionEvaluator.evaluateBooleanExpression(map.getActiveCondition(), ini, baseline))
-                        && seen.add(map.getTableName())) {
-                    VeAutotune tune = new VeAutotune(ini, baseline, map);
-                    tune.channels(channels);
-                    previews.add(new Preview(tune));
-                }
+            AutotuneSession analysis = new AutotuneSession(ini, baseline);
+            if (synced) {
+                session = analysis;
+                clock = new VeSampleQueue.FrameClock();
+                limits.bind(session);
             }
-            if (previews.isEmpty()) {
-                status.show("No active VE analysis maps in this tune", StatusChip.Tone.WARNING);
-                return;
+            for (AutotuneSession.Table table : analysis.snapshot().tables) {
+                previews.add(new Preview(table));
             }
             addFilterHeader();
-            seen.clear();
+            Set<String> seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
             for (VeAnalyzeFilter filter : ini.getVeAnalyzeFilters()) {
                 if (seen.add(filter.getName())) {
                     checks.add(new Filter(filter));
@@ -283,7 +263,11 @@ public final class VeAutotunePane extends JPanel {
                 addFilterRow(bold("INI options"), new JLabel(String.join(", ", ini.getVeAnalyzeOptions())),
                     new JLabel(), new JLabel(), new JLabel());
             }
+            status.show(synced ? "Waiting for live data" : "Connect and sync the working tune with ECU RAM",
+                synced ? StatusChip.Tone.NEUTRAL : StatusChip.Tone.WARNING);
         } catch (RuntimeException ex) {
+            session = null;
+            limits.bind(null);
             previews.clear();
             tables.removeAll();
             status.show("VE analysis unavailable: " + ex.getMessage(), StatusChip.Tone.BAD);
@@ -292,72 +276,49 @@ public final class VeAutotunePane extends JPanel {
         repaint();
     }
 
-    void showFrame(Map<String, Double> frame) {
-        boolean pass = !frame.isEmpty();
-        for (Filter check : checks) {
-            pass &= check.update(frame);
+    private void displaySnapshot() {
+        if (session == null) {
+            return;
         }
-        boolean valid = false;
-        for (Preview preview : previews) {
-            valid |= preview.update(frame, pass && collect.isSelected());
+        AutotuneSession.Result result = session.snapshot();
+        int sampled = 0;
+        int changed = 0;
+        for (int i = 0; i < previews.size(); i++) {
+            AutotuneSession.Table table = result.tables.get(i);
+            previews.get(i).update(table);
+            for (AutotuneSession.Cell cell : table.cells) {
+                if (cell.proposal.seconds > 0) {
+                    sampled++;
+                }
+                if (cell.proposal.newVe != cell.proposal.oldVe) {
+                    changed++;
+                }
+            }
         }
-        if (frame.isEmpty()) {
-            collect.setSelected(false);
+        summary.setText(sampled + (sampled == 1 ? " cell" : " cells") + " with data · "
+            + changed + (changed == 1 ? " proposed change" : " proposed changes"));
+        updateStatus();
+    }
+
+    private void updateStatus() {
+        int index = tables.getSelectedIndex();
+        if (!fresh || index < 0 || index >= previews.size()) {
+            return;
         }
-        collect.setEnabled(!frame.isEmpty());
-        if (frame.isEmpty()) {
-            status.show("Waiting for live data", StatusChip.Tone.NEUTRAL);
-        } else if (!pass) {
-            status.show("Filtered", StatusChip.Tone.WARNING);
-        } else if (!valid) {
-            status.show("Invalid readings", StatusChip.Tone.BAD);
+        AutotuneSession.Table table = previews.get(index).tune;
+        if (table.stopMessage != null) {
+            status.show(table.stopMessage, StatusChip.Tone.BAD);
+        } else if (!Double.isFinite(table.judgedTime)) {
+            status.show("Waiting for delayed readings", StatusChip.Tone.NEUTRAL);
+        } else if (table.rejection != null) {
+            status.show(table.rejection.text, StatusChip.Tone.WARNING);
         } else if (collect.isSelected()) {
             status.show("Collecting", StatusChip.Tone.GOOD);
         } else {
             status.show("Ready", StatusChip.Tone.NEUTRAL);
         }
-        updateSummary();
-        updateApply();
     }
 
-    /** "13 cells with samples · 8 ready" across all listed tables; "ready" cells have enough samples to change. */
-    private void updateSummary() {
-        int sampled = 0;
-        int ready = 0;
-        for (Preview preview : previews) {
-            for (int[] row : preview.tune.hits) {
-                for (int count : row) {
-                    sampled += count > 0 ? 1 : 0;
-                    ready += count >= VeAutotune.MIN_SAMPLES ? 1 : 0;
-                }
-            }
-        }
-        summary.setText(String.format(Locale.ROOT, "%d %s with samples · %d ready", sampled, sampled == 1 ? "cell" : "cells", ready));
-    }
-
-    private void updateApply() {
-        apply.setEnabled(collect.isEnabled() && !collect.isSelected() && previews.stream().anyMatch(p -> p.tune.ready));
-    }
-
-    private void applyChanges() {
-        ConfigurationImage reviewed = baseline;
-        if (JOptionPane.showConfirmDialog(this, "Apply proposed VE changes to all listed tables?\n"
-                + "Automatic RAM writes may update the running ECU.", "VE Autotune", JOptionPane.OK_CANCEL_OPTION)
-                != JOptionPane.OK_OPTION) {
-            return;
-        }
-        if (baseline != reviewed || !apply.isEnabled() || protocol != context.getBinaryProtocol() || !matches(protocol.getControllerConfiguration())
-                || !matches(context.getCurrentConfigurationImage())) {
-            return;
-        }
-        if (context.applyTuneEdit(image -> previews.forEach(p -> p.tune.apply(image)))) {
-            resetSession();
-        } else {
-            JOptionPane.showMessageDialog(this, "Tuning is unavailable for edits.");
-        }
-    }
-
-    /** "Sample filters" header over the filter rows, on a card like the VE tables. */
     private JComponent createFiltersCard() {
         Color card = themed("Console.Card.background", Color.WHITE);
         filters.setBackground(card);
@@ -445,12 +406,13 @@ public final class VeAutotunePane extends JPanel {
                 limit = null;
                 return;
             }
-            channels.add(rule.getOutputChannel());
             JLabel condition = new JLabel(rule.getOutputChannel() + " " + rule.getOperator());
             condition.setFont(new Font(Font.MONOSPACED, Font.PLAIN, condition.getFont().getSize()));
             condition.setForeground(themed("Console.Calibration.axisForeground", Color.DARK_GRAY));
-            limit = new JSpinner(new SpinnerNumberModel(rule.getDefaultValue(), null, null, 1.0));
-            limit.setEnabled(rule.isUserAdjustable());
+            double threshold = filterLimits.getOrDefault(rule.getName(), rule.getDefaultValue());
+            limit = new JSpinner(new SpinnerNumberModel(threshold, -Double.MAX_VALUE, Double.MAX_VALUE, 1.0));
+            limit.setEnabled(session != null && rule.isUserAdjustable());
+            sync();
             limit.getAccessibleContext().setAccessibleName(rule.getDisplayName());
             limit.addChangeListener(e -> {
                 drainAnalysis();
@@ -463,13 +425,19 @@ public final class VeAutotunePane extends JPanel {
 
         void sync() {
             if (session != null && limit != null && rule.isUserAdjustable()) {
-                session.setFilterLimit(rule.getName(), ((Number) limit.getValue()).doubleValue());
+                double threshold = ((Number) limit.getValue()).doubleValue();
+                if (!Double.isFinite(threshold)) {
+                    limit.setValue(filterLimits.getOrDefault(rule.getName(), rule.getDefaultValue()));
+                    return;
+                }
+                session.setFilterLimit(rule.getName(), threshold);
+                filterLimits.put(rule.getName(), threshold);
             }
         }
 
-        boolean update(Map<String, Double> frame) {
+        void update(Map<String, Double> frame) {
             if (limit == null) {
-                return rule.getName().equalsIgnoreCase("std_Custom");
+                return;
             }
             double reading = frame.getOrDefault(rule.getOutputChannel(), Double.NaN);
             boolean pass = AutotuneSession.passes(rule, reading, ((Number) limit.getValue()).doubleValue());
@@ -480,7 +448,6 @@ public final class VeAutotunePane extends JPanel {
                 value.setText("—");
                 state.show("No data", StatusChip.Tone.NEUTRAL);
             }
-            return pass;
         }
     }
 
@@ -490,11 +457,11 @@ public final class VeAutotunePane extends JPanel {
      * each with its sample count, and the cell the engine is in outlined in the selection colour.
      */
     private final class Preview extends AbstractTableModel {
-        final VeAutotune tune;
+        AutotuneSession.Table tune;
         final JLabel readings = new JLabel();
         final JTable grid;
 
-        Preview(VeAutotune tune) {
+        Preview(AutotuneSession.Table tune) {
             this.tune = tune;
             // created after tune is set: JTable asks the model for its columns straight away
             grid = new JTable(this);
@@ -529,38 +496,31 @@ public final class VeAutotunePane extends JPanel {
             scroll.setBorder(BorderFactory.createEmptyBorder(0, 12, 12, 12));
             scroll.getViewport().setBackground(card);
             panel.add(scroll);
-            tables.addTab(tune.ve.title, panel);
+            tables.addTab(tune.title, panel);
+            update(tune);
         }
 
-        boolean update(Map<String, Double> frame, boolean collect) {
-            int liveRow = tune.liveRow;
-            int liveCol = tune.liveCol;
-            boolean valid = tune.sample(frame, collect);
-            readings.setText(frame.isEmpty()
-                ? "Waiting for " + tune.map.getLambdaChannel() + " and " + tune.map.getEgoCorrectionChannel()
-                : readingsHtml(valid));
-            if (valid && collect) {
-                fireTableDataChanged();
-            } else if (liveRow != tune.liveRow || liveCol != tune.liveCol) {
-                grid.repaint();
+        void update(AutotuneSession.Table next) {
+            tune = next;
+            if (!fresh || !Double.isFinite(tune.judgedTime)) {
+                readings.setText("Waiting for delayed readings");
+            } else {
+                readings.setText("Aligned " + reading(tune.measured) + "    Target " + reading(tune.target)
+                    + "    EGO " + reading(tune.ego) + "%");
             }
-            return valid;
-        }
-
-        /** "afr1 0.962   Target (lambdaTbl) 0.950   EGO 100.0%": muted names, bold values. */
-        private String readingsHtml(boolean valid) {
-            String muted = hex(themed("Console.Tuning.mutedForeground", Color.GRAY));
-            String name = "<font color='" + muted + "'>%s</font>&nbsp;<b>%s</b>";
-            String text = String.format(Locale.ROOT, name, tune.map.getLambdaChannel(), String.format(Locale.ROOT, "%.3f", tune.measured))
-                + "&nbsp;&nbsp;&nbsp;&nbsp;" + String.format(Locale.ROOT, name, "Target (" + tune.map.getLambdaTargetTableName() + ")", String.format(Locale.ROOT, "%.3f", tune.desired))
-                + "&nbsp;&nbsp;&nbsp;&nbsp;" + String.format(Locale.ROOT, name, "EGO", String.format(Locale.ROOT, "%.1f%%", tune.ego));
-            if (!valid) {
-                text += "&nbsp;&nbsp;&nbsp;&nbsp;<font color='" + hex(themed("Console.Status.pending.foreground", Color.ORANGE)) + "'>No valid sample</font>";
+            StringBuilder reasons = new StringBuilder("<html>Rejected time");
+            for (Map.Entry<RejectReason, Double> entry : tune.rejectedSeconds.entrySet()) {
+                reasons.append("<br>").append(entry.getKey().text)
+                    .append(String.format(Locale.ROOT, " %.2f s", entry.getValue()));
             }
-            return "<html>" + text + "</html>";
+            readings.setToolTipText(tune.rejectedSeconds.isEmpty() ? null : reasons.append("</html>").toString());
+            fireTableDataChanged();
         }
 
-        /** Header row: the RPM axis on the axis colours, like Tuning tables. */
+        private String reading(double value) {
+            return Double.isFinite(value) ? String.format(Locale.ROOT, "%.3f", value) : "—";
+        }
+
         private final class AxisRenderer extends javax.swing.table.DefaultTableCellRenderer {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
@@ -591,24 +551,28 @@ public final class VeAutotunePane extends JPanel {
                     setBorder(BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING));
                     return this;
                 }
-                count = tune.hits[y][x];
-                double original = tune.ve.values[y][x];
-                double proposed = tune.proposal(y, x);
-                setToolTipText(String.format(Locale.ROOT, "Original %.2f → Proposed %.2f, %d %s", original, proposed,
-                    count, count == 1 ? "sample" : "samples"));
+                AutotuneSession.Cell cell = tune.cell(y, x);
+                count = cell.hits;
+                CellProposal proposal = cell.proposal;
+                double original = proposal.oldVe;
+                double proposed = proposal.newVe;
+                setToolTipText(String.format(Locale.ROOT,
+                    "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Spread %s</html>",
+                    original, proposed, proposal.offeredPercent, proposal.status.name().replace('_', ' '),
+                    count, proposal.seconds, proposal.weight, reading(proposal.spread)));
                 setHorizontalAlignment(SwingConstants.LEFT);
                 Color background;
-                if (count >= VeAutotune.MIN_SAMPLES) {
+                if (proposed != original) {
                     background = CalibrationColorPalette.change(proposed - original, 0);
                     setForeground(CalibrationColorPalette.foreground(background));
                     setFont(table.getFont().deriveFont(Font.BOLD));
                 } else {
-                    background = count > 0 ? themed("Console.Card.sectionBackground", new Color(0xf7f8fa)) : table.getBackground();
+                    background = proposal.seconds > 0 ? themed("Console.Card.sectionBackground", new Color(0xf7f8fa)) : table.getBackground();
                     setForeground(table.getForeground());
                     setFont(table.getFont());
                 }
                 setBackground(background);
-                boolean live = y == tune.liveRow && x == tune.liveCol;
+                boolean live = fresh && y == tune.liveRow && x == tune.liveColumn;
                 setBorder(live
                     ? BorderFactory.createCompoundBorder(
                         BorderFactory.createLineBorder(CalibrationColorPalette.selection(), CalibrationColorPalette.SELECTION_EDGE),
@@ -642,24 +606,24 @@ public final class VeAutotunePane extends JPanel {
         }
 
         public int getRowCount() {
-            return tune.ve.y.length;
+            return tune.rows;
         }
 
         public int getColumnCount() {
-            return tune.ve.x.length + 1;
+            return tune.columns + 1;
         }
 
         public String getColumnName(int column) {
-            return column == 0 ? "Load / RPM" : String.format(Locale.ROOT, "%.0f", tune.ve.x[column - 1]);
+            return column == 0 ? "Load / RPM" : String.format(Locale.ROOT, "%.0f", tune.cell(0, column - 1).x);
         }
 
         public Object getValueAt(int row, int column) {
             int y = getRowCount() - 1 - row;
             if (column == 0) {
-                return String.format(Locale.ROOT, "%.1f", tune.ve.y[y]);
+                return String.format(Locale.ROOT, "%.1f", tune.cell(y, 0).y);
             }
             int x = column - 1;
-            return String.format(Locale.ROOT, "%.1f", tune.proposal(y, x));
+            return String.format(Locale.ROOT, "%.1f", tune.cell(y, x).proposal.newVe);
         }
     }
 
@@ -675,14 +639,14 @@ public final class VeAutotunePane extends JPanel {
         label.setOpaque(true);
     }
 
-    /** Richer / Leaner / Under 10 samples / Engine is here. */
+    /** Richer / Leaner / Data, unchanged / Engine is here. */
     private static JComponent legend() {
         JPanel legend = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
         legend.setOpaque(false);
         Color card = themed("Console.Card.background", Color.WHITE);
         legend.add(swatch("Richer VE", CalibrationColorPalette.change(1, 0), null));
         legend.add(swatch("Leaner VE", CalibrationColorPalette.change(-1, 0), null));
-        legend.add(swatch("Under " + VeAutotune.MIN_SAMPLES + " samples", themed("Console.Card.sectionBackground", card),
+        legend.add(swatch("Data, unchanged", themed("Console.Card.sectionBackground", card),
             themed("Console.Card.borderColor", Color.LIGHT_GRAY)));
         legend.add(swatch("Engine is here", card, CalibrationColorPalette.selection()));
         return legend;
@@ -725,9 +689,5 @@ public final class VeAutotunePane extends JPanel {
     private static Color themed(String key, Color fallback) {
         Color color = UIManager.getColor(key);
         return color != null ? color : fallback;
-    }
-
-    private static String hex(Color color) {
-        return String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
     }
 }

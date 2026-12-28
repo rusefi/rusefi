@@ -35,13 +35,13 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * The engine has its own "true" VE surface while the tune's VE table starts up to 12% off. The
  * operating point walks the table one cell at a time, and measured lambda follows the remaining VE
- * error with a closed-loop correction taking up half of it, so Start collects real corrections and
- * each Apply (±5% per pass) moves the table toward the true surface.
+ * error with a closed-loop correction taking up half of it. Start previews corrections against the
+ * same fixed tune throughout the run.
  */
 public class VeAutotunePaneSandbox {
     private static final int BINS = 16;
     private static final int TICK_MILLIS = 50;
-    /** The pane takes one sample per 100 ms, so each cell gets about 15 before the walk moves on. */
+    /** Allow the delay and transient gates to settle before moving to the next cell. */
     private static final int DWELL_MILLIS = 1500;
 
     private static final int VE_RPM_BINS_OFFSET = 4;
@@ -143,12 +143,6 @@ public class VeAutotunePaneSandbox {
         SwingUtilities.invokeLater(() -> {
             // the console theme; -Dconsole.theme=dark selects the dark one [tag:console_dark_mode]
             UiHelper.configureLaf();
-            // Stands in for the Tuning tab: Apply edits the tune the simulated engine runs on.
-            context.setTuneEditor(edit -> {
-                edit.accept(image);
-                context.fireConfigImageChanged(image);
-                return true;
-            });
             context.fireConfigImageChanged(image);
             JFrame frame = new JFrame("VE Autotune Sandbox");
             frame.add(new VeAutotunePane(context));

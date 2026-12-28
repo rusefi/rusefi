@@ -706,9 +706,19 @@ fresh JVM so earlier tests cannot hide lazy-loading failures.
 
 Keep reusable analysis in `com.rusefi.autotune` in `:models`. Its tests run with
 `bash gradlew :models:test --tests 'com.rusefi.autotune.*'` without the Swing console
-or a connected ECU. The Swing tab feeds every queued poll into a read-only
-`AutotuneSession` using the INI filter defaults. The visible preview and Apply still
-use the legacy calculation with the editable filters and the newest poll per refresh.
+or a connected ECU. Replay and the Swing tab use the same read-only `AutotuneSession`.
+The grid reads proposals and hit counts from immutable snapshots, with rows reversed
+only for display. The position marker follows the newest poll. Readings and rejection
+reasons follow the latest judged point, which can lag behind while the engine waits
+for wideband data. The tab has no write path.
+
+The INI supplies the initial filter thresholds. Drain buffered polls before changing
+them so the new threshold only affects future readings. Reset clears evidence and
+keeps the thresholds for the same INI. In Preview limits, Use limits validates the
+whole set before recalculating offers from existing evidence. High-load thresholds
+follow the displayed axis units. Lugging settings use kPa for MAP-based tables.
+Replay continues to use defaults. Run the UI tests with
+`bash gradlew :ui:test --tests 'com.rusefi.ui.widgets.tune.Ve*'`.
 
 Each subscription owns its queue. Stamp collection state and acquisition time at the
 poll boundary so Start/Pause cannot reclassify buffered readings. The EDT drains the

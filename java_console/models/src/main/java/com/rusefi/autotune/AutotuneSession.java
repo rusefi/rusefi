@@ -31,6 +31,7 @@ public final class AutotuneSession {
     private final Set<String> channels;
     private final AutotuneEngine engine;
     private Result finished;
+    private Map<String, Double> latest = Collections.emptyMap();
 
     public AutotuneSession(IniFileModel ini, ConfigurationImage image) {
         String unsupported = Autotune.unsupportedFirmware(ini);
@@ -174,19 +175,23 @@ public final class AutotuneSession {
                 break;
             }
         }
+        int ignored = engine.ignoredFrames;
         engine.add(new AutotuneFrame(time, frame, collecting, pass));
+        if (engine.ignoredFrames == ignored) {
+            latest = frame;
+        }
     }
 
     /** Read current evidence without prematurely judging points awaiting wideband readings. */
     public Result snapshot() {
-        return finished == null ? new Result(engine, tables) : finished;
+        return finished == null ? new Result(engine, tables, latest) : finished;
     }
 
     /** Flush the delay buffer once and close the session to further input. */
     public Result finish() {
         if (finished == null) {
             engine.finish();
-            finished = new Result(engine, tables);
+            finished = new Result(engine, tables, latest);
         }
         return finished;
     }
@@ -217,10 +222,10 @@ public final class AutotuneSession {
         public final int ignoredFrames;
         public final int pendingFrames;
 
-        private Result(AutotuneEngine engine, List<Autotune> sources) {
+        private Result(AutotuneEngine engine, List<Autotune> sources, Map<String, Double> latest) {
             List<Table> copies = new ArrayList<>();
-            for (Autotune source : sources) {
-                copies.add(new Table(source));
+            for (int i = 0; i < sources.size(); i++) {
+                copies.add(new Table(sources.get(i), latest, engine.judgedTime(i)));
             }
             tables = Collections.unmodifiableList(copies);
             ignoredFrames = engine.ignoredFrames;
@@ -230,12 +235,49 @@ public final class AutotuneSession {
 
     public static final class Table {
         public final String name;
+        public final String title;
+        public final int rows;
+        public final int columns;
+        /** Live position follows the newest poll independently of delayed analysis. */
+        public final int liveRow;
+        public final int liveColumn;
+        /** Readings and verdict of the most recently judged point in the INI display units. */
+        public final double judgedTime;
+        public final double measured;
+        public final double target;
+        public final double ego;
+        @Nullable public final RejectReason rejection;
         @Nullable public final String stopMessage;
         public final Map<RejectReason, Double> rejectedSeconds;
         /** Row-major order in the tune's storage coordinates. */
         public final List<Cell> cells;
 
-        private Table(Autotune source) {
+        public Cell cell(int row, int column) {
+            if (row < 0 || row >= rows || column < 0 || column >= columns) {
+                throw new IndexOutOfBoundsException();
+            }
+            return cells.get(row * columns + column);
+        }
+
+        private static int nearest(Double[] bins, double value) {
+            if (!Double.isFinite(value) || Autotune.offTable(bins, value)) {
+                return -1;
+            }
+            TableRebin.Bin bin = TableRebin.bin(value, bins);
+            return bin.index + (bin.fraction >= 0.5 ? 1 : 0);
+        }
+
+        private Table(Autotune source, Map<String, Double> latest, double time) {
+            title = source.ve.title;
+            rows = source.ve.y.length;
+            columns = source.ve.x.length;
+            liveRow = nearest(source.ve.y, source.ve.yValue(latest));
+            liveColumn = nearest(source.ve.x, source.ve.xValue(latest));
+            judgedTime = time;
+            measured = Double.isFinite(time) ? source.measured : Double.NaN;
+            target = Double.isFinite(time) ? source.desired : Double.NaN;
+            ego = Double.isFinite(time) ? source.ego : Double.NaN;
+            rejection = source.reason;
             name = source.ve.field.getName();
             stopMessage = source.stopMessage();
             Map<RejectReason, Double> rejected = new EnumMap<>(RejectReason.class);

@@ -12,7 +12,7 @@ import com.rusefi.ini.reader.IniParsingException;
 import com.rusefi.ui.UIContext;
 import org.junit.jupiter.api.Test;
 
-import javax.swing.SwingUtilities;
+import javax.swing.*;
 import java.io.ByteArrayInputStream;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -29,10 +29,10 @@ class VeAutotuneTest {
     @Test
     void filtersRejectOnlyOnTheSpecifiedSide() {
         VeAnalyzeFilter filter = new VeAnalyzeFilter("rpm", "RPM", "rpm", "<", 500, true);
-        assertFalse(VeAutotune.passes(filter, 499, 500));
-        assertTrue(VeAutotune.passes(filter, 500, 500));
-        assertFalse(VeAutotune.passes(filter, Double.NaN, 500));
-        assertFalse(VeAutotune.passes(filter, 500, 600));
+        assertFalse(AutotuneSession.passes(filter, 499, 500));
+        assertTrue(AutotuneSession.passes(filter, 500, 500));
+        assertFalse(AutotuneSession.passes(filter, Double.NaN, 500));
+        assertFalse(AutotuneSession.passes(filter, 500, 600));
     }
 
     private static IniFileModel model() throws IniParsingException {
@@ -60,7 +60,7 @@ class VeAutotuneTest {
     }
 
     @Test
-    void tabShowsActiveMapsAndBlocksFilteredFrames() throws Exception, IniParsingException {
+    void offlineShowsOnlyActiveTablesAndDisablesCollection() throws Exception, IniParsingException {
         IniFileModel ini = model();
         SwingUtilities.invokeAndWait(() -> {
             UIContext context = new UIContext();
@@ -71,40 +71,28 @@ class VeAutotuneTest {
             pane.refresh();
             assertEquals(2, pane.tables.getTabCount());
             assertFalse(pane.collect.isEnabled());
-            Map<String, Double> frame = new HashMap<>();
-            frame.put("load", 30.0);
-            frame.put("targetLoad", 40.0);
-            frame.put("afr1", 1.1);
-            frame.put("ego1", 100.0);
-            frame.put("rpm", 10.0);
-            pane.showFrame(frame);
-            pane.collect.setSelected(true);
-            for (int i = 0; i < VeAutotune.MIN_SAMPLES; i++) {
-                pane.showFrame(frame);
-            }
-            assertEquals("Filtered", pane.status.getText());
-            assertEquals(com.rusefi.ui.widgets.StatusChip.Tone.WARNING, pane.status.getTone());
-            assertEquals("0 cells with samples · 0 ready", pane.summary.getText(), "Filtered frames add no samples");
-            assertTrue(chipTexts(pane).contains("Blocked"), "The rejecting filter shows a Blocked chip");
-            assertEquals("Pause", pane.collect.getText());
-            assertSame(com.rusefi.ui.widgets.CommandIcon.PAUSE, pane.collect.getIcon());
-            pane.collect.setSelected(false);
-            assertFalse(pane.apply.isEnabled());
-            frame.put("rpm", 20.0);
-            pane.collect.setSelected(true);
-            for (int i = 0; i < VeAutotune.MIN_SAMPLES; i++) {
-                pane.showFrame(frame);
-            }
-            assertEquals("Collecting", pane.status.getText());
-            assertEquals(com.rusefi.ui.widgets.StatusChip.Tone.GOOD, pane.status.getTone());
-            assertFalse(chipTexts(pane).contains("Blocked"), chipTexts(pane).toString());
-            assertTrue(chipTexts(pane).contains("Pass"));
-            assertTrue(pane.summary.getText().matches("[1-9]\\d* cells? with samples · [1-9]\\d* ready"), pane.summary.getText());
-            pane.collect.setSelected(false);
-            assertTrue(pane.apply.isEnabled());
-            pane.refresh();
-            assertFalse(pane.apply.isEnabled());
+            assertFalse(pane.limits.use.isEnabled());
+            assertEquals("80.0", grid(pane, 0).getValueAt(1, 2));
         });
+    }
+
+    private static JTable grid(VeAutotunePane pane, int tab) {
+        return find((java.awt.Container) pane.tables.getComponentAt(tab), JTable.class);
+    }
+
+    private static <T> T find(java.awt.Container parent, Class<T> type) {
+        for (java.awt.Component child : parent.getComponents()) {
+            if (type.isInstance(child)) {
+                return type.cast(child);
+            }
+            if (child instanceof java.awt.Container) {
+                T found = find((java.awt.Container) child, type);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static Map<String, Double> poll() {
@@ -131,14 +119,14 @@ class VeAutotuneTest {
     }
 
     @Test
-    void delayedSessionGetsEveryPollButApplyStillUsesTheDisplayedPreview() throws Exception, IniParsingException {
+    void previewUsesEveryCollectedPollAcrossPauseAndResubscription() throws Exception, IniParsingException {
         IniFileModel ini = model();
         SwingUtilities.invokeAndWait(() -> {
             UIContext context = new UIContext();
             VeAutotunePane pane = connected(context, ini, mock(BinaryProtocol.class));
             try {
                 assertTrue(SensorCentral.getInstance().getOutputChannelDemand().getChannels().contains("rpmvalue"),
-                    "The delayed engine needs RPMValue in addition to the legacy rpm axis");
+                    "The delayed engine needs RPMValue in addition to the rpm axis");
                 AutotuneSession session = pane.session;
                 List<AutotuneSession.Decision> decisions = new ArrayList<>();
                 session.setListener(decisions::add);
@@ -157,8 +145,18 @@ class VeAutotuneTest {
                 assertEquals(400, decisions.stream().filter(point -> point.collecting).count());
                 assertTrue(decisions.stream().anyMatch(point -> point.time > 8 && !point.collecting));
                 assertTrue(session.snapshot().tables.get(0).cells.stream().anyMatch(cell -> cell.hits > 0));
-                assertFalse(pane.apply.isEnabled());
-                assertEquals("0 cells with samples · 0 ready", pane.summary.getText());
+                AutotuneSession.Result snapshot = session.snapshot();
+                for (int bank = 0; bank < 2; bank++) {
+                    AutotuneSession.Table table = snapshot.tables.get(bank);
+                    assertEquals(1.0, table.target, 1e-6);
+                    assertEquals(0, table.liveRow);
+                    assertEquals(1, table.liveColumn);
+                    assertEquals(String.format(java.util.Locale.ROOT, "%.1f", table.cell(0, 1).proposal.newVe),
+                        grid(pane, bank).getValueAt(1, 2));
+                }
+                assertTrue(snapshot.tables.get(0).cell(0, 1).proposal.newVe > 80);
+                assertTrue(snapshot.tables.get(1).cell(0, 1).proposal.newVe < 100);
+                assertEquals("2 cells with data · 2 proposed changes", pane.summary.getText());
 
                 VeSampleQueue previous = pane.pending;
                 pane.collect.doClick(0);
@@ -245,46 +243,55 @@ class VeAutotuneTest {
     }
 
     @Test
-    void independentBanksShareInterpolatedTarget() throws IniParsingException {
+    void editsAffectFilterVerdictsAndVisibleProposalsWithoutWritingTheTune() throws Exception, IniParsingException {
         IniFileModel ini = model();
-        ConfigurationImage image = image();
-        VeAutotune first = new VeAutotune(ini, image, ini.getVeAnalyzeMaps().get(0));
-        VeAutotune second = new VeAutotune(ini, image, ini.getVeAnalyzeMaps().get(1));
-        Map<String, Double> frame = new HashMap<>();
-        frame.put("rpm", 20.0);
-        frame.put("load", 30.0);
-        frame.put("targetLoad", 40.0);
-        frame.put("afr1", 1.2);
-        frame.put("ego1", 100.0);
-        frame.put("afr2", 1.0);
-        assertFalse(second.sample(frame, true));
-        assertEquals(-1, second.liveRow, "An invalid frame marks no live cell");
-        assertEquals(-1, second.liveCol);
-        frame.put("ego2", 97.0);
-        assertTrue(first.sample(frame, false));
-        assertEquals(0, first.liveRow, "A valid frame marks its cell even while paused");
-        assertEquals(1, first.liveCol);
-        assertEquals(0, first.hits[0][1], "Paused sampling adds no sample");
-        for (int i = 0; i < VeAutotune.MIN_SAMPLES; i++) {
-            assertEquals(80, first.proposal(0, 1));
-            assertTrue(first.sample(frame, true));
-            assertTrue(second.sample(frame, true));
-        }
-        assertEquals(1, first.desired, 1e-6);
-        assertEquals(84, first.proposal(0, 1), 1e-6);
-        assertEquals(97, second.proposal(0, 1), 1e-6);
-        assertEquals(80, image.getContent()[5]);
-        first.apply(image);
-        second.apply(image);
-        assertArrayEquals(new byte[]{80, 84, 80, 80, 100, 97, 100, 100}, image.getRange(4, 8));
-        image.getContent()[16] = 1;
-        VeAutotune afr = new VeAutotune(ini, image, ini.getVeAnalyzeMaps().get(0));
-        frame.put("afr1", 10.0);
-        assertTrue(afr.sample(frame, false));
-        assertEquals(10, afr.desired, 1e-6);
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            VeAutotunePane pane = connected(context, ini, ecu);
+            try {
+                Map<String, Double> values = poll();
+                pane.pending.offer(1000, 0, values);
+                pane.refresh();
+                pane.collect.doClick(0);
+                JSpinner rpm = find(pane, JSpinner.class);
+                rpm.setValue(25.0);
+                for (int i = 1; i <= 100; i++) {
+                    pane.pending.offer(1000 + i * 40, 0, values);
+                }
+                pane.refresh();
+                assertTrue(chipTexts(pane).contains("Blocked"));
+                assertEquals("80.0", grid(pane, 0).getValueAt(1, 2));
+                assertTrue(pane.session.snapshot().tables.get(0).rejectedSeconds
+                    .get(com.rusefi.autotune.RejectReason.FILTERED) > 2);
+                rpm.setValue(15.0);
+                for (int i = 101; i <= 400; i++) {
+                    pane.pending.offer(1000 + i * 40, 0, values);
+                }
+                pane.refresh();
+                assertTrue(chipTexts(pane).contains("Pass"));
+                assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
+                pane.limits.step.setText("5");
+                pane.limits.use.doClick(0);
+                assertTrue(pane.limits.message.getText().contains("unchanged"));
+                assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
+                pane.limits.leaner.setText("2");
+                pane.limits.use.doClick(0);
+                assertEquals("84.0", grid(pane, 0).getValueAt(1, 2));
+                pane.limits.defaults.doClick(0);
+                assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
+                assertArrayEquals(image().getContent(), ecu.getControllerConfiguration().getContent());
+                rpm.setValue(25.0);
+                pane.resetSession();
+                assertEquals(25.0, find(pane, JSpinner.class).getValue());
+                assertEquals("80.0", grid(pane, 0).getValueAt(1, 2));
+            } finally {
+                pane.pauseFeed();
+                context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
+            }
+        });
     }
 
-    /** Texts of every status chip in the pane; the toolbar's chip never reads Pass or Blocked. */
     private static java.util.List<String> chipTexts(java.awt.Container parent) {
         java.util.List<String> texts = new java.util.ArrayList<>();
         for (java.awt.Component child : parent.getComponents()) {
