@@ -7,6 +7,7 @@ import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.ApplyReview;
 import com.rusefi.autotune.ApplySequence;
+import com.rusefi.autotune.Limits;
 import com.rusefi.autotune.LiveTrims;
 import com.rusefi.autotune.LtftTrims;
 import com.rusefi.autotune.LiveTuning;
@@ -602,6 +603,14 @@ public final class VeAutotunePane extends JPanel {
             }
             for (Map.Entry<com.rusefi.autotune.RejectReason, Double> item : table.rejectedSeconds.entrySet()) {
                 text.append(String.format(Locale.ROOT, "\n%.2f s · %s", item.getValue(), item.getKey().text));
+            }
+            for (AutotuneSession.Cell raw : table.cells) {
+                AutotuneSession.Cell cell = grid.view.displayed(raw);
+                String note = VeCellExplanation.reversionNote(cell.flaggedShare, cell.flaggedFuelPercent);
+                if (!note.isEmpty()) {
+                    text.append("\n").append(Limits.number(cell.y, table.loadRatio)).append(" ").append(table.loadUnit)
+                        .append(" at ").append(Limits.number(cell.x)).append(" RPM · ").append(note);
+                }
             }
             if (fresh && table.liveRow >= 0 && table.liveColumn >= 0) {
                 AutotuneSession.Cell cell = grid.view.displayed(table.cell(table.liveRow, table.liveColumn));

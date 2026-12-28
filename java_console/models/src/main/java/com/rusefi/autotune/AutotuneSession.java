@@ -511,6 +511,9 @@ public final class AutotuneSession {
         public final boolean lugOnly;
         public final double errorPercent;
         public final boolean errorAtEdge;
+        /** Share of accepted reversion-like readings worth calling out in the display. */
+        public final double flaggedShare;
+        public final double flaggedFuelPercent;
         public final double steadySeconds;
         public final boolean dataCleared;
         public final boolean measuringAgain;
@@ -559,6 +562,11 @@ public final class AutotuneSession {
             locked = source.isLocked(row, column);
             lugOnly = proposal.status == CellProposal.Status.NO_DATA && source.lugOnly(row, column);
             double since = source.measuredSinceWritePercent(row, column, proposal.trim);
+            double flagged = source.flaggedShare(row, column);
+            flaggedShare = flagged >= Autotune.FLAGGED_NOTE_SHARE ? flagged : 0;
+            double ratio = source.flaggedFuel(row, column);
+            flaggedFuelPercent = ratio > 1 && proposal.oldVe * (1 - 1 / ratio) > source.grid() + 1e-9
+                ? 100 * (ratio - 1) : 0;
             steadySeconds = source.secondsSinceChange(row, column);
             dataCleared = source.dataCleared(row, column);
             measuringAgain = source.measuredAgain(row, column);

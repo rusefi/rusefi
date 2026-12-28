@@ -256,7 +256,7 @@ public final class CellProposal {
     }
 
     /** Held because fuel added on flagged readings explains its rich reading ([tag:ve_flagged_fuel_excess]). */
-    boolean heldForFlaggedFuel() {
+    public boolean heldForFlaggedFuel() {
         return status == Status.REVERSION_HELD && flaggedExcess > 0;
     }
 

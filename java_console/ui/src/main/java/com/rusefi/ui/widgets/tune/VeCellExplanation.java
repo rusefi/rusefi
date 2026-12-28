@@ -10,9 +10,21 @@ final class VeCellExplanation {
     private VeCellExplanation() {
     }
 
+    static String reversionNote(double share, double fuelPercent) {
+        if (fuelPercent > 0) {
+            return String.format(Locale.ROOT, "+%.1f%% fuel from possible reversion limits nearby removals", fuelPercent);
+        }
+        return share > 0 ? String.format(Locale.ROOT,
+            "%.0f%% of readings suggest exhaust reversion. Added fuel may be excessive.", share * 100) : "";
+    }
+
     static String measurement(Cell cell) {
         String time = String.format(Locale.ROOT, "%.2f s steady", cell.steadySeconds)
             + (cell.dataCleared ? " since last change" : "");
+        String note = reversionNote(cell.flaggedShare, cell.flaggedFuelPercent);
+        if (!note.isEmpty()) {
+            time += " · " + note;
+        }
         if (cell.measuringAgain) {
             return time + " · measuring again";
         }
@@ -105,7 +117,9 @@ final class VeCellExplanation {
         }
         switch (p.status) {
             case SESSION_LIMIT: return "Final step to the session limit proposed";
-            case REVERSION_HELD: return "Possible exhaust reversion prevents a reliable correction";
+            case REVERSION_HELD: return p.heldForFlaggedFuel()
+                ? "Fuel added nearby for possible reversion may explain this rich reading"
+                : "Possible exhaust reversion prevents a reliable correction";
             case NO_DATA: return "No accepted samples";
             case LOW_DATA: return "More steady readings needed";
             case WITHIN_DEADBAND: return "Within the target band";

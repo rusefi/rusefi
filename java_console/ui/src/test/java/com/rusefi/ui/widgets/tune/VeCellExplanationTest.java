@@ -10,6 +10,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VeCellExplanationTest {
     @Test
+    void reversionNotesDistinguishLearnedReadingsFromFuelAlreadyAdded() {
+        assertEquals("", VeCellExplanation.reversionNote(0, 0));
+        assertTrue(VeCellExplanation.reversionNote(.25, 0).contains("25% of readings"));
+        assertTrue(VeCellExplanation.reversionNote(0, 15).contains("+15.0% fuel"));
+    }
+
+    @Test
     void clippedErrorsShowBoundsInsteadOfExactMeasurements() throws IniParsingException {
         AutotuneSession session = new AutotuneSession(ini(), image(true));
         for (int i = 0; i < 250; i++) {
