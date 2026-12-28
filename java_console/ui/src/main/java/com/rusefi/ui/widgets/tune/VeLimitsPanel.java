@@ -88,6 +88,13 @@ final class VeLimitsPanel extends JPanel {
         display();
     }
 
+    void freeze() {
+        for (Component component : getComponents()) {
+            component.setEnabled(false);
+        }
+        message.setText("Stop live tuning to change limits.");
+    }
+
     private void updateEnabled() {
         boolean connected = session != null;
         for (Component component : getComponents()) {

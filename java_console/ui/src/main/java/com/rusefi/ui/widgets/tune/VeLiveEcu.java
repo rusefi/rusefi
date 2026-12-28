@@ -56,7 +56,10 @@ final class VeLiveEcu implements ApplySequence.Ecu {
             // On the link's thread, which alone changes the console's copy of the RAM: the bytes sent are the ones
             // it holds now.
             ConfigurationImage ram = bp.getControllerConfiguration();
-            if (!active || connection() != bp || manualWrite() || !stillWanted.getAsBoolean() || bp.isClosed() || ram == null || ram.getSize() < offset + sent.length
+            if (!active || connection() != bp || manualWrite() || !stillWanted.getAsBoolean()
+                    || context.getLinkManager().isRemoteSupportOperator() || !context.getLinkManager().canEditRemoteTune()
+                    || !context.isRemoteTuningAllowed() || context.isTuneBurnRunning() || context.isTuneReviewInProgress()
+                    || ram == null || ram.getSize() < offset + sent.length
                     || !Arrays.equals(ram.getRange(offset, sent.length), sent)) {
                 SwingUtilities.invokeLater(() -> result.accept(null));
                 return;

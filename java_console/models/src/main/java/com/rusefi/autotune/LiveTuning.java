@@ -24,9 +24,14 @@ public final class LiveTuning {
         }
         this.engine = engine;
         Double enabled = Autotune.setting(ini, baseline, "isTuningDetectorEnabled");
-        detector = enabled != null && enabled >= 0.5;
+        Double mode = Autotune.setting(ini, baseline, "accelEnrichmentMode");
+        Double closed = Autotune.setting(ini, baseline, "fuelClosedLoopCorrectionEnabled");
+        Double coasting = Autotune.setting(ini, baseline, "coastingFuelCutEnabled");
         Double learning = Autotune.setting(ini, baseline, "ltft_enabled");
         learns = learning != null && learning >= 0.5;
+        // MAP prediction (mode 2) stays active while the detector is armed.
+        detector = enabled != null && enabled >= 0.5 && (learns || closed != null && closed >= 0.5
+            || coasting != null && coasting >= 0.5 || mode != null && Math.abs(mode - 2) > 0.5);
         Limits limits = tables.get(0).limits();
         guard = new LiveGuard(tables, limits);
         session = new LiveSession(tables, selected, baseline, limits, LtftTrims.correctionEnabled(ini, baseline));
@@ -95,8 +100,25 @@ public final class LiveTuning {
         writer.stop(reason);
     }
 
-    public String message() {
-        return writer.message();
+    public boolean selected(int bank) {
+        return session.writable(bank);
+    }
+
+    public int changed(int bank) {
+        return session.changedCells(bank);
+    }
+
+    public String message(double now) {
+        String status = writer.message();
+        if (writer.inFlight()) {
+            status += " Waiting for ECU RAM confirmation.";
+        }
+        KeepArmed keep = writer.keepArmed();
+        if (keep != null) {
+            status += now - keep.tookAt() < KeepArmed.SUSPEND_SECONDS
+                ? " Detector write confirmed." : " Detector suspension unconfirmed.";
+        }
+        return status;
     }
 
     void sample(AutotuneFrame frame) {

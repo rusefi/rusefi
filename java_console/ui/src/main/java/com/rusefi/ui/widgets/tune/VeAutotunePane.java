@@ -25,7 +25,7 @@ import java.awt.event.HierarchyEvent;
 import java.util.*;
 import java.util.List;
 
-/** VE analysis and confirmed manual Apply. Every sensor poll goes to the session, and Swing renders one snapshot per batch. */
+/** VE analysis, confirmed manual Apply and automatic live tuning. Every sensor poll goes to the session, and Swing renders one snapshot per batch. */
 public final class VeAutotunePane extends JPanel {
     private final UIContext context;
     final StatusChip status = new StatusChip();
@@ -73,6 +73,7 @@ public final class VeAutotunePane extends JPanel {
         recover.setVisible(false);
         recover.addActionListener(e -> confirmRecovery());
         runLive.setEnabled(false);
+        runLive.setToolTipText(START_HINT);
         runLive.addActionListener(e -> {
             if (live != null) {
                 stopLive("Live tuning stopped.");
@@ -101,7 +102,7 @@ public final class VeAutotunePane extends JPanel {
         tableCard.add(tables);
         JTabbedPane settings = new JTabbedPane();
         settings.addTab("Sample filters", createFiltersCard());
-        settings.addTab("Preview limits", new JScrollPane(limits));
+        settings.addTab("VE limits", new JScrollPane(limits));
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, settings);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setResizeWeight(0.7);
@@ -183,6 +184,7 @@ public final class VeAutotunePane extends JPanel {
         return toolbar;
     }
 
+    private static final String START_HINT = "Pause collection, apply pending limits and sync ECU RAM in Auto write mode.";
     final JButton runLive = new JButton("Live tuning…");
     private final JButton reset = new JButton("Reset", CommandIcon.RESET);
     private LiveTuning live;
@@ -212,6 +214,10 @@ public final class VeAutotunePane extends JPanel {
         long received = lastFrame;
         unsubscribe();
         configure();
+        if (session == null) {
+            applyState.setText("Cannot start live tuning. Check the tune and INI.");
+            return;
+        }
         live = session.beginLive(selected);
         liveEcu = adapter();
         liveEcu.enableAutomaticVe();
@@ -224,13 +230,14 @@ public final class VeAutotunePane extends JPanel {
         review.setEnabled(false);
         burn.update(false);
         recover.setEnabled(false);
-        limits.bind(null);
+        limits.freeze();
         for (Filter check : checks) {
             if (check.limit != null) {
                 check.limit.setEnabled(false);
             }
         }
         runLive.setText("Stop live tuning");
+        runLive.setToolTipText("End automatic edits. Changes already sent stay in RAM.");
         applyState.setText("Live tuning started. Waiting for fresh samples.");
     }
 
@@ -247,6 +254,7 @@ public final class VeAutotunePane extends JPanel {
         unsubscribe();
         configured = false;
         runLive.setText("Live tuning…");
+        runLive.setToolTipText(START_HINT);
         runLive.setEnabled(false);
         reset.setEnabled(true);
     }
@@ -263,13 +271,17 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         if (fresh) {
-            live.tick(monotonicMillis() / 1000.0, Double.isFinite(latestRpm) && latestRpm > 0, trims);
+            double now = monotonicMillis() / 1000.0;
+            live.tick(now, Double.isFinite(latestRpm) && latestRpm > 0, trims);
             if (!live.active()) {
-                stopLive(live.message());
+                stopLive(live.message(now));
                 return;
             }
-            baseline = liveEcu.working().clone();
-            applyState.setText(live.message());
+            if (!matches(liveEcu.working())) {
+                baseline = liveEcu.working().clone();
+            }
+            displaySnapshot();
+            applyState.setText(live.message(now));
         }
     }
 
@@ -388,7 +400,9 @@ public final class VeAutotunePane extends JPanel {
         if (trims != null && !applyTimer.isRunning()) {
             readTrims();
         }
-        displaySnapshot();
+        if (live == null) {
+            displaySnapshot();
+        }
         return true;
     }
 
@@ -688,7 +702,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void updateFooter() {
-        footer.setText("VE preview · " + (trims == null ? "Hover over a cell for evidence" : trims.status()));
+        footer.setText((live == null ? "VE preview · " : "Live tuning · ") + (trims == null ? "Hover over a cell for evidence" : trims.status()));
     }
 
     private void displaySnapshot() {
@@ -702,6 +716,9 @@ public final class VeAutotunePane extends JPanel {
         for (int i = 0; i < previews.size(); i++) {
             AutotuneSession.Table table = result.tables.get(i);
             previews.get(i).update(table, fresh);
+            if (live != null) {
+                tables.setTitleAt(i, table.title + (live.selected(i) ? " · " + live.changed(i) + " changed" : " · Monitor"));
+            }
             for (AutotuneSession.Cell cell : table.cells) {
                 if (cell.proposal.seconds > 0) {
                     sampled++;
@@ -721,6 +738,14 @@ public final class VeAutotunePane extends JPanel {
         if (!fresh || index < 0 || index >= previews.size()) {
             return;
         }
+        if (live != null) {
+            for (int bank = 0; bank < previews.size(); bank++) {
+                if (live.lean(bank)) {
+                    status.show("Lean at high load · " + previews.get(bank).tune.title + " · Reduce load", StatusChip.Tone.BAD);
+                    return;
+                }
+            }
+        }
         AutotuneSession.Table table = previews.get(index).tune;
         if (table.stopMessage != null) {
             status.show(table.stopMessage, StatusChip.Tone.BAD);
@@ -729,7 +754,7 @@ public final class VeAutotunePane extends JPanel {
         } else if (table.rejection != null) {
             status.show(table.rejection.text, StatusChip.Tone.WARNING);
         } else if (collect.isSelected()) {
-            status.show("Collecting", StatusChip.Tone.GOOD);
+            status.show(live == null ? "Collecting" : "Live tuning", StatusChip.Tone.GOOD);
         } else {
             status.show("Ready", StatusChip.Tone.NEUTRAL);
         }

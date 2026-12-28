@@ -746,10 +746,14 @@ request time for LTFT freshness. KeepArmed rechecks the same RAM bytes on the li
 thread and drains late answers before releasing the link. Hiding the tab, losing
 fresh data or changing the connection ends the run. Stop does not undo changes
 or cancel an upload already sent. Review and Burn separately in Tuning.
+The dashboard reports sustained lean operation across all banks. This warning
+does not inhibit writes. LiveReferenceTraceTest compares simulated runs with
+the original decision traces at both the 2% and 5% deadbands. VeKeepArmedLinkTest
+uses a simulated serial stream to exercise ordering and timeout recovery.
 
 The INI supplies the initial filter thresholds. Drain buffered polls before changing
 them so the new threshold only affects future readings. Reset clears evidence and
-keeps the thresholds for the same INI. In Preview limits, Use limits validates the
+keeps the thresholds for the same INI. In VE limits, Use limits validates the
 whole set before recalculating offers from existing evidence. High-load thresholds
 follow the displayed axis units. Lugging settings use kPa for MAP-based tables.
 Replay continues to use defaults. Run the UI tests with

@@ -37,7 +37,7 @@ class VeAutotuneTest {
     }
 
     @Test
-    void liveRequiresExplicitTableSelection() throws Throwable {
+    void liveRequiresExplicitTableSelection() throws Exception, IniParsingException {
         AutotuneSession session = new AutotuneSession(model(), image());
         SwingUtilities.invokeAndWait(() -> {
             VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, com.rusefi.autotune.Limits.DEFAULTS);
@@ -82,6 +82,8 @@ class VeAutotuneTest {
                 pane.refresh();
                 assertEquals(1, edits.size(), pane.applyState.getText());
                 ConfigurationImage target = edits.get(0);
+                assertTrue(pane.applyState.getText().contains("Waiting for ECU RAM"));
+                assertTrue(pane.tables.getTitleAt(1).contains("Monitor"));
                 assertTrue(target.getContent()[5] > 80);
                 assertEquals(image().getContent()[9], target.getContent()[9]);
                 pane.refresh();
@@ -89,6 +91,7 @@ class VeAutotuneTest {
                 when(ecu.getControllerConfiguration()).thenReturn(target.clone());
                 pane.refresh();
                 assertSame(active, pane.session);
+                assertTrue(pane.tables.getTitleAt(0).contains("1 changed"));
                 assertEquals(1, edits.size());
                 pane.pauseFeed();
                 assertNull(pane.pending);
@@ -102,7 +105,47 @@ class VeAutotuneTest {
         });
     }
 
-    private static IniFileModel model() throws IniParsingException {
+    @Test
+    void liveRejectsStaleConsentAndStopsBeforeUsingAnExpiredBatch() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            VeAutotunePane pane = connected(context, ini, ecu);
+            context.setGroupedTuneEditor((edit, group) -> fail("No write allowed"));
+            try {
+                AutotuneSession previous = pane.session;
+                pane.resetSession();
+                pane.pending.offer(1000, System.nanoTime(), poll());
+                pane.refresh();
+                boolean[] selected = {true, false};
+                pane.startLive(previous, selected);
+                assertFalse(pane.collect.isSelected());
+                pane.startLive(pane.session, selected);
+                assertTrue(pane.collect.isSelected());
+                long expired = System.nanoTime() - 3_000_000_000L;
+                for (int i = 0; i < 400; i++) {
+                    pane.pending.offer(2000 + i * 40, expired, poll());
+                }
+                pane.refresh();
+                assertFalse(pane.collect.isSelected());
+                assertTrue(pane.applyState.getText().contains("expired"));
+
+                pane.pending.offer(20000, System.nanoTime(), poll());
+                pane.refresh();
+                pane.startLive(pane.session, selected);
+                assertTrue(pane.collect.isSelected());
+                when(ecu.isClosed()).thenReturn(true);
+                pane.refresh();
+                assertFalse(pane.collect.isSelected());
+                assertNull(pane.session);
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
+    static IniFileModel model() throws IniParsingException {
         return model("");
     }
 
@@ -130,7 +173,7 @@ class VeAutotuneTest {
             new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))), "", meta);
     }
 
-    private static ConfigurationImage image() {
+    static ConfigurationImage image() {
         return new ConfigurationImage(new byte[]{
             10, 20, 30, 50, 80, 80, 80, 80, 100, 100, 100, 100, 90, 90, 110, 110, 0}, ByteOrder.LITTLE_ENDIAN);
     }

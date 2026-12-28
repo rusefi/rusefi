@@ -274,14 +274,14 @@ public final class AutotuneSession {
 
     /** Read current evidence without prematurely judging points awaiting wideband readings. */
     public Result snapshot() {
-        return finished == null ? new Result(engine, tables, latest) : finished;
+        return finished == null ? new Result(engine, tables, latest, live) : finished;
     }
 
     /** Flush the delay buffer once and close the session to further input. */
     public Result finish() {
         if (finished == null) {
             engine.finish();
-            finished = new Result(engine, tables, latest);
+            finished = new Result(engine, tables, latest, live);
         }
         return finished;
     }
@@ -312,10 +312,10 @@ public final class AutotuneSession {
         public final int ignoredFrames;
         public final int pendingFrames;
 
-        private Result(AutotuneEngine engine, List<Autotune> sources, Map<String, Double> latest) {
+        private Result(AutotuneEngine engine, List<Autotune> sources, Map<String, Double> latest, LiveTuning live) {
             List<Table> copies = new ArrayList<>();
             for (int i = 0; i < sources.size(); i++) {
-                copies.add(new Table(sources.get(i), latest, engine.judgedTime(i)));
+                copies.add(new Table(sources.get(i), latest, engine.judgedTime(i), live, i));
             }
             tables = Collections.unmodifiableList(copies);
             ignoredFrames = engine.ignoredFrames;
@@ -359,7 +359,7 @@ public final class AutotuneSession {
             return bin.index + (bin.fraction >= 0.5 ? 1 : 0);
         }
 
-        private Table(Autotune source, Map<String, Double> latest, double time) {
+        private Table(Autotune source, Map<String, Double> latest, double time, LiveTuning live, int bank) {
             title = source.ve.title;
             rpm = source.ve.xValue(latest);
             load = source.ve.yValue(latest);
@@ -387,7 +387,8 @@ public final class AutotuneSession {
             List<Cell> copies = new ArrayList<>();
             for (int row = 0; row < source.ve.y.length; row++) {
                 for (int col = 0; col < source.ve.x.length; col++) {
-                    copies.add(new Cell(source, row, col));
+                    copies.add(new Cell(source, row, col, live == null ? source.proposal(row, col)
+                        : live.proposal(bank, row, col)));
                 }
             }
             cells = Collections.unmodifiableList(copies);
@@ -404,13 +405,13 @@ public final class AutotuneSession {
         public final double confidence;
         public final CellProposal proposal;
 
-        private Cell(Autotune source, int row, int column) {
+        private Cell(Autotune source, int row, int column, CellProposal proposal) {
             this.row = row;
             this.column = column;
             x = source.ve.x[column];
             y = source.ve.y[row];
             hits = source.hits(row, column);
-            proposal = source.proposal(row, column);
+            this.proposal = proposal;
             confidence = Double.isFinite(proposal.needPercent)
                 ? Math.min(1, proposal.weight / source.fullWeight(proposal.needPercent / 100)) : 0;
         }
