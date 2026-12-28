@@ -26,12 +26,19 @@ a disconnect clears the overlay, and the same zero flag in the next frame must r
 Paint after children and outside the circular gauge's artwork cache so a validity-only change
 repaints the overlay without changing the title, units, numeric value, or cached dial.
 
-`LogChart` applies the same case-insensitive `<channel>Valid` convention to recorded
-column names. Explicit zero flags mask display samples as NaN before smoothing and
+`LogChart` applies the same case-insensitive `<channel>Valid` convention through
+`LogValidity`. The INI supplied when opening the log maps `[Datalog]` labels back to
+channel identifiers: `CLT` is `coolant`, and `Valid: Rpm` is `RPMValueValid`.
+Computed validity outputs are not recorded by `SensorLogger`; evaluate their INI
+expressions using recorded dependencies (e.g. `coolantValid` uses `Error: CLT`).
+Never substitute live ECU readings or tune/PC defaults for missing log inputs.
+Recorded validity columns take precedence; cycles and missing inputs remain unknown.
+Without an INI, literal column-name matching still works. Derived results are cached
+per visited sample for the immutable log. Explicit zero flags mask display samples as NaN before smoothing and
 pixel-column aggregation, so neither operation bridges invalid intervals. Missing or
 unknown validity flags leave samples visible. This is display-only: statistics, scales,
-and exports still use the recorded values. Matching uses the columns in the log, not
-the live ECU's INI or the dashboard overlay preference.
+and exports still use the recorded values. The dashboard overlay preference does not
+control log traces.
 
 ### Console Swing invariant: one glass pane per frame
 

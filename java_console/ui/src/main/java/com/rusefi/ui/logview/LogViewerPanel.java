@@ -254,7 +254,7 @@ public final class LogViewerPanel extends JPanel {
         layout = plots != null ? plots : PlotLayout.single(log.fieldCount(), defaultPlotted(log));
         categories = SignalCategories.of(log, ini);
         this.ini = ini;
-        chart = new LogChart(log, layout, settings);
+        chart = new LogChart(log, layout, settings, ini);
         chart.setSignalColors(colors);
         layout.addListener(() -> {
             // the plot sections follow the plots
