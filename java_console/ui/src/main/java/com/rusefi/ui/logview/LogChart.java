@@ -1,5 +1,6 @@
 package com.rusefi.ui.logview;
 
+import com.opensr5.ini.IniFileModel;
 import com.rusefi.logview.CsvLogReader;
 import com.rusefi.ui.widgets.ConsoleFonts;
 
@@ -208,8 +209,8 @@ final class LogChart extends JComponent {
     private List<String> cardLines = new ArrayList<>();
     /** One cached display array per smoothed field; recorded values always stay in {@link #log}. */
     private final Map<Integer, SmoothedTrace> smoothedTraces = new HashMap<>();
-    /** Matching recorded {@code <channel>Valid} columns, or -1. Independent of which signals are plotted. */
-    private final int[] validityFields;
+    /** Recorded validity, independent of which signals are plotted. */
+    private final LogValidity validity;
     /** Log timestamps copied lazily when the first smoothed trace is requested. */
     private double[] smoothingTimes;
 
@@ -264,10 +265,14 @@ final class LogChart extends JComponent {
     }
 
     LogChart(CsvLogReader log, PlotLayout layout, ChartSettings grid) {
+        this(log, layout, grid, null);
+    }
+
+    LogChart(CsvLogReader log, PlotLayout layout, ChartSettings grid, IniFileModel ini) {
         this.log = log;
         this.layout = layout;
         this.grid = grid;
-        validityFields = findValidityFields(log);
+        validity = new LogValidity(log, ini);
         smoothingWindow = TimelineSmoothingWindow.of(log);
         smoothingWindowPrompt = (signal, initialMs, preview) -> TimelineSmoothingDialog.show(this,
                 "Display smoothing of " + signal, smoothingWindow, initialMs, false, preview);
@@ -3010,23 +3015,10 @@ final class LogChart extends JComponent {
         return smoothed == null ? rawTraceValue(sample, field) : smoothed[sample];
     }
 
-    private static int[] findValidityFields(CsvLogReader log) {
-        Map<String, Integer> fields = new HashMap<>();
-        for (int field = 0; field < log.fieldCount(); field++) {
-            fields.putIfAbsent(log.name(field).toLowerCase(Locale.ROOT), field);
-        }
-        int[] validity = new int[log.fieldCount()];
-        for (int field = 0; field < validity.length; field++) {
-            validity[field] = fields.getOrDefault((log.name(field) + "Valid").toLowerCase(Locale.ROOT), -1);
-        }
-        return validity;
-    }
-
     private double rawTraceValue(int sample, int field) {
         // [tag:sensor_gauge_validity] Only an explicit zero hides a sample; absent/unknown flags do not.
         // Mask before smoothing so invalid samples split runs and cannot influence their neighbours.
-        int validity = validityFields[field];
-        return validity >= 0 && log.value(sample, validity) == 0 ? Double.NaN : log.value(sample, field);
+        return validity.isInvalid(sample, field) ? Double.NaN : log.value(sample, field);
     }
 
     /** The cached display values, or null when the trace is raw. */
