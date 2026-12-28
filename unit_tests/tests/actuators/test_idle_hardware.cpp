@@ -328,3 +328,15 @@ TEST(Actuators, IdleSolenoidSettingsApplyWithoutRestart) {
 	applyIACposition(100);
 	EXPECT_TRUE(efiReadPin(Gpio::A6));
 }
+
+TEST(Actuators, StepperTargetPositionAbove255Steps) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	getIacMotorForUnitTest().setTargetPosition(410);
+	engine->module<IdleController>()->getIdlePosition(0);
+
+	// FIXME: the output channel is 8 bits wide while idleStepperTotalSteps allows up to 3000 steps
+	EXPECT_EQ(410 - 256, engine->outputChannels.idleStepperTargetPosition);
+
+	resetIdleHardwareForUnitTest();
+}
