@@ -4,6 +4,7 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.ApplyReview;
+import com.rusefi.autotune.LiveTrims;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.OutputChannelSnapshot;
@@ -40,6 +41,8 @@ public final class VeAutotunePane extends JPanel {
     private boolean fresh;
     private final javax.swing.Timer timer = new javax.swing.Timer(100, e -> refresh());
     private SensorCentral.ResponseListenerToken listener;
+    private LiveTrims trims;
+    private final JLabel footer = new JLabel();
     AutotuneSession session;
     VeSampleQueue pending;
     private VeSampleQueue.FrameClock clock;
@@ -70,7 +73,7 @@ public final class VeAutotunePane extends JPanel {
         split.setResizeWeight(0.7);
         split.setDividerLocation(460);
         page.add(split);
-        JLabel footer = new JLabel("Read-only preview. Hover over a cell for its original VE, proposed VE and evidence.");
+        footer.setText("Read-only preview");
         footer.setForeground(themed("Console.Tuning.mutedForeground", Color.GRAY));
         page.add(footer, BorderLayout.SOUTH);
         add(page);
@@ -157,6 +160,9 @@ public final class VeAutotunePane extends JPanel {
             listener = null;
         }
         pending = null;
+        if (trims != null) {
+            trims.disconnect();
+        }
         fresh = false;
         lastFrame = 0;
     }
@@ -194,6 +200,9 @@ public final class VeAutotunePane extends JPanel {
         if (!drainAnalysis() && (fresh || collect.isEnabled())
                 && System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS) {
             fresh = false;
+            if (trims != null) {
+                trims.disconnect();
+            }
             collect.setSelected(false);
             collect.setEnabled(false);
             for (Filter check : checks) {
@@ -218,12 +227,54 @@ public final class VeAutotunePane extends JPanel {
         for (Filter check : checks) {
             check.update(frame);
         }
+        if (trims != null) {
+            readTrims();
+        }
         displaySnapshot();
         return true;
     }
 
+    private static long monotonicMillis() {
+        return System.nanoTime() / 1_000_000;
+    }
+
+    private void readTrims() {
+        LiveTrims owner = trims;
+        LiveTrims.Request request = owner.request(monotonicMillis());
+        if (request == null) {
+            return;
+        }
+        BinaryProtocol link = protocol;
+        context.getLinkManager().submit(() -> {
+            byte[] data = null;
+            try {
+                if (!link.isClosed()) {
+                    data = link.readFromPage(request.page, request.offset, request.size);
+                }
+            } catch (RuntimeException ignored) {
+                // A link closed during the read has no usable page.
+            }
+            byte[] answer = data;
+            SwingUtilities.invokeLater(() -> {
+                if (trims != owner || context.getBinaryProtocol() != link || link.isClosed() || pending == null) {
+                    return;
+                }
+                // Observe any intervening ECU restart before accepting this reply.
+                refresh();
+                if (trims == owner && fresh) {
+                    owner.complete(request, answer, monotonicMillis());
+                    displaySnapshot();
+                }
+            });
+        });
+    }
+
     private void subscribe() {
-        String[] names = session.channels().toArray(new String[0]);
+        Set<String> channels = new LinkedHashSet<>(session.channels());
+        if (trims != null) {
+            trims.channels(channels);
+        }
+        String[] names = channels.toArray(new String[0]);
         // Capture the queue, so an in-flight callback cannot reach a replacement tune or link.
         VeSampleQueue queue = new VeSampleQueue(names);
         pending = queue;
@@ -242,6 +293,8 @@ public final class VeAutotunePane extends JPanel {
         checks.clear();
         previews.clear();
         session = null;
+        trims = null;
+        footer.setText("Read-only preview");
         review.setEnabled(false);
         limits.bind(null);
         collect.setEnabled(false);
@@ -254,6 +307,8 @@ public final class VeAutotunePane extends JPanel {
             AutotuneSession analysis = new AutotuneSession(ini, baseline);
             if (synced) {
                 session = analysis;
+                trims = analysis.enableLiveTrims();
+                updateFooter();
                 clock = new VeSampleQueue.FrameClock();
                 limits.bind(session);
             }
@@ -278,6 +333,7 @@ public final class VeAutotunePane extends JPanel {
                 synced ? StatusChip.Tone.NEUTRAL : StatusChip.Tone.WARNING);
         } catch (RuntimeException ex) {
             session = null;
+            trims = null;
             limits.bind(null);
             previews.clear();
             tables.removeAll();
@@ -293,8 +349,7 @@ public final class VeAutotunePane extends JPanel {
             return plan.refusal;
         }
         StringBuilder text = new StringBuilder(plan.usesTrimPage
-            ? "Simulation using working LTFT values. Assumes trims would be cleared.\n"
-                + "The live grid excludes this transfer. ECU trim values are unverified."
+            ? "Simulation using verified live LTFT values. Assumes trims would be cleared."
             : "Simulation with LTFT correction disabled.");
         for (ApplyReview.Bank bank : plan.banks) {
             text.append("\n\n").append(bank.title).append("\n")
@@ -318,7 +373,12 @@ public final class VeAutotunePane extends JPanel {
         return text.append("\n\nNo ECU or tune changes.").toString();
     }
 
+    private void updateFooter() {
+        footer.setText("Read-only preview · " + (trims == null ? "Hover over a cell for evidence" : trims.status()));
+    }
+
     private void displaySnapshot() {
+        updateFooter();
         if (session == null) {
             return;
         }

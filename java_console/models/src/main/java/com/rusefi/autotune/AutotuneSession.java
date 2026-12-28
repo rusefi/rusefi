@@ -32,6 +32,7 @@ public final class AutotuneSession {
     private final AutotuneEngine engine;
     private final IniFileModel ini;
     private final ConfigurationImage baseline;
+    private LiveTrims liveTrims;
     private Result finished;
     private Map<String, Double> latest = Collections.emptyMap();
 
@@ -138,8 +139,19 @@ public final class AutotuneSession {
         return table.highLoadRowsText(table.limits());
     }
 
-    /** Evaluate all banks using the current limits without changing the session or any page. */
+    /** Call once per live connection before subscribing. Returns null with correction disabled. */
+    public LiveTrims enableLiveTrims() {
+        requireOpen();
+        if (liveTrims == null && LtftTrims.correctionEnabled(ini, baseline)) {
+            liveTrims = new LiveTrims(ini, baseline, tables);
+        }
+        return liveTrims;
+    }
+
     public ApplyReview review(Map<Integer, ConfigurationImage> workingPages) {
+        if (liveTrims != null) {
+            return liveTrims.review();
+        }
         return ApplyReview.create(ini, baseline, tables, workingPages);
     }
 
@@ -185,9 +197,13 @@ public final class AutotuneSession {
             }
         }
         int ignored = engine.ignoredFrames;
-        engine.add(new AutotuneFrame(time, frame, collecting, pass));
+        AutotuneFrame sample = new AutotuneFrame(time, frame, collecting, pass);
+        engine.add(sample);
         if (engine.ignoredFrames == ignored) {
             latest = frame;
+            if (liveTrims != null) {
+                liveTrims.frame(new AutotuneFrame(time, new HashMap<>(values), collecting, pass));
+            }
         }
     }
 

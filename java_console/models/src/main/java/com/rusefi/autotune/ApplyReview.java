@@ -41,7 +41,7 @@ public final class ApplyReview {
         }
     }
 
-    private ApplyReview(String refusal) {
+    ApplyReview(String refusal) {
         this.refusal = refusal;
         banks = Collections.emptyList();
         ratioWarnings = 0;
@@ -77,6 +77,10 @@ public final class ApplyReview {
                 return new ApplyReview("The working trim page contains invalid values.");
             }
         }
+        return plan(baseline, tables, trims);
+    }
+
+    static ApplyReview plan(ConfigurationImage baseline, List<Autotune> tables, double[][][] trims) {
         boolean[] selected = new boolean[tables.size()];
         Arrays.fill(selected, true);
         ApplyPlan plan = new ApplyPlan(baseline, tables, trims, selected, tables.get(0).limits());

@@ -712,11 +712,12 @@ only for display. The position marker follows the newest poll. Readings and reje
 reasons follow the latest judged point, which can lag behind while the engine waits
 for wideband data. The tab has no write path.
 
-Review plan simulates all banks from the session baseline and working secondary
-pages. With LTFT correction enabled it requires a complete trim page and matching
-load axes. The grid excludes trim transfer. The review models clearing trims, so
-its values can differ from the grid. Working pages do not establish live ECU
-trim state. Trim debt records use in-memory Properties and have no disk binding.
+When LTFT correction is enabled the live grid and Review plan share a verified
+secondary-page read. The link queue reads at most once every two seconds in
+steady state. Reads expire five seconds after the request. Disconnects, stale
+feeds, a new ECU boot and pending loads invalidate the request and its data.
+The grid labels missing trim data and Review plan waits for verification.
+Offline reviews use supplied working pages, which cannot establish ECU state.
 
 The INI supplies the initial filter thresholds. Drain buffered polls before changing
 them so the new threshold only affects future readings. Reset clears evidence and

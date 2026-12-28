@@ -56,6 +56,9 @@ final class LtftTrims {
                 return null;
             }
             fields[bank] = (ArrayIniField) field;
+            if (fields[bank].getTranslate() != 0 || fields[bank].getTranslateExpression() != null) {
+                return null;
+            }
         }
         return new LtftTrims(fields);
     }
