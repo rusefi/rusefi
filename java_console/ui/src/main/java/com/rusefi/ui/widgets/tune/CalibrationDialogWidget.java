@@ -24,6 +24,7 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ui.UIContext;
 import com.rusefi.ui.widgets.CircularGauge;
 import com.rusefi.ui.widgets.GaugeScale;
+import com.rusefi.ui.widgets.GaugeValidity;
 import com.rusefi.ui.laf.GradientTitleBorder;
 import com.rusefi.ui.util.ConstrainedBorderLayout;
 import com.rusefi.ui.util.TransparentPanels;
@@ -102,6 +103,7 @@ public class CalibrationDialogWidget {
     private final List<IndicatorPanel> indicatorPanels = new ArrayList<>();
     private final List<ReadoutLabelEntry> readoutEntries = new ArrayList<>();
     private final List<GaugeReadoutEntry> gaugeReadoutEntries = new ArrayList<>();
+    private final List<GaugeValidity> gaugeValidities = new ArrayList<>();
     private final SensorCentral.ResponseListenerToken readoutListenerToken;
     private boolean active;
     private boolean hasReadoutDemand;
@@ -1553,6 +1555,8 @@ public class CalibrationDialogWidget {
         indicatorPanels.clear();
         readoutEntries.clear();
         gaugeReadoutEntries.clear();
+        gaugeValidities.forEach(GaugeValidity::remove);
+        gaugeValidities.clear();
         hasReadoutDemand = false;
         readoutListenerToken.setActive(false);
     }
@@ -1610,6 +1614,7 @@ public class CalibrationDialogWidget {
         for (IndicatorPanel indicatorPanel : indicatorPanels) {
             indicatorPanel.setActive(active);
         }
+        gaugeValidities.forEach(validity -> validity.setActive(active));
     }
 
     public void destroy() {
@@ -2021,6 +2026,9 @@ public class CalibrationDialogWidget {
     private JComponent buildGaugeCell(GaugeModel gaugeModel) {
         // SquareGridLayout sizes the cell; the gauge draws a square of whatever it is given.
         CircularGauge radial = new CircularGauge(gaugeModel, currentIniFileModel, workingImage);
+        GaugeValidity validity = new GaugeValidity(uiContext.viewSettings, currentIniFileModel, gaugeModel.getChannel(), radial);
+        validity.setActive(active);
+        gaugeValidities.add(validity);
         boolean exprTitle = gaugeModel.getTitleValue().isExpression() && TsStringFunction.containsStringFunction(gaugeModel.getTitle());
         boolean exprUnits = gaugeModel.getUnitsValue().isExpression() && TsStringFunction.containsStringFunction(gaugeModel.getUnits());
         if (exprTitle) {

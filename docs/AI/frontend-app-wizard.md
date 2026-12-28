@@ -176,7 +176,7 @@ do not retain live-output demand.
 
 | Panel | Output-channel subscriptions |
 |---|---|
-| MAP | `rawMap`, `MapPressure`, `isMapValid` |
+| MAP | `rawMap`, `MapPressure`, `instantMAPValueValid` (`isMapValid` on older INIs) |
 | TPS | `rawTps1Primary`, `TPSValue` |
 | CLT | `rawClt`, `coolantTemperature` |
 

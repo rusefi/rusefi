@@ -328,6 +328,12 @@ public final class CircularGauge extends JComponent implements GaugeDisplay {
     }
 
     @Override
+    protected void paintChildren(Graphics graphics) {
+        super.paintChildren(graphics);
+        GaugeValidity.paint(this, graphics);
+    }
+
+    @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
         Insets insets = getInsets();

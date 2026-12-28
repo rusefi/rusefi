@@ -2,6 +2,22 @@
 
 Swing invariants, headless tests, keyboard shortcuts, themes and Java version constants.
 
+### Sensor gauge validity
+
+`GaugeValidity` [tag:sensor_gauge_validity] matches `<output channel>Valid` case-insensitively
+against the loaded INI's scalar/bit and expression output channels.
+Do not infer validity from gauge titles, `Active` expressions, tune settings, or cached channels
+that the current INI does not declare. Zero means invalid; unread (NaN) means unknown.
+`GaugeScale` resolves thresholds from tune settings, not live output frames. Keep validity out
+of INI scale expressions: unresolved live flags would discard the normal danger thresholds.
+
+The View menu's **Show invalid gauge overlays** preference applies to dashboard, detached,
+Tuning-strip and calibration-dialog gauges. Its subscriptions follow each owner's active state
+and are removed on replacement or destruction. Use frame callbacks, not change-only callbacks:
+a disconnect clears the overlay, and the same zero flag in the next frame must restore it.
+Paint after children and outside the circular gauge's artwork cache so a validity-only change
+repaints the overlay without changing the title, units, numeric value, or cached dial.
+
 ### Console Swing invariant: one glass pane per frame
 
 A `JFrame` has exactly one glass pane (`JFrame.setGlassPane` delegates to `getRootPane().setGlassPane`). In the console TWO subsystems both grab the main frame's glass pane: `MainFrame`'s `FrameOverlay`s (config error, unsaved-tune, firmware-update prompts) and `TabbedPanel.installGlassPane()` (the loading/updating/critical-error `statusGlassPane`). They only coexist because `installGlassPane` runs once early (on the tabbedPane's `SHOWING_CHANGED` `invokeLater`) and `showOverlay` save/restores `previousGlassPane`. Any `FrameOverlay` shown *during* start-up races that install and gets silently replaced by the invisible status pane while `activeOverlay` still points at the orphan - the overlay is logically "up" but never on screen (issue #10219, config-error overlay shown at connect time). If you add or move a start-up overlay, make it displacement-aware: re-assert when `frame.getGlassPane() != yourOverlay` (see `ConfigErrorOverlayController`'s `displaced` predicate). A single glass-pane arbiter would remove the whole class of bug.

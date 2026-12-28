@@ -169,6 +169,9 @@ public class SensorGauge {
             wrapper.addCleanupAction(responseToken::remove);
             wrapper.addActiveStateAction(responseToken::setActive);
         }
+        GaugeValidity validity = new GaugeValidity(uiContext.viewSettings, uiContext.iniFileState.getIniFileModel(), channelName, component);
+        wrapper.addCleanupAction(validity::remove);
+        wrapper.addActiveStateAction(validity::setActive);
         wrapper.addMouseListener(mouseListener);
         wrapper.add(component, BorderLayout.CENTER);
         AutoupdateUtil.trueLayoutAndRepaint(wrapper.getParent());
