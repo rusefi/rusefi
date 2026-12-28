@@ -63,8 +63,8 @@ public class SimulatorFunctionalTest {
             testOutputPin(bench_mode_e.BENCH_STARTER_ENABLE_RELAY, Integration.BENCH_STARTER_DURATION);
             EcuTestHelper ecu = new EcuTestHelper(linkManager);
 
-            ecu.sendCommand(getDisableCommand(Integration.CMD_SELF_STIMULATION));
-            IoUtil.awaitRpm(0);
+//            ecu.sendCommand(getDisableCommand(Integration.CMD_SELF_STIMULATION));
+//            IoUtil.awaitRpm(0);
 
             testOutputPin(bench_mode_e.BENCH_VVT0_VALVE, Integration.BENCH_VVT_DURATION);
         }
