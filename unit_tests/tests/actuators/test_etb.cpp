@@ -1167,3 +1167,37 @@ TEST(etb, autoCalibrateNoMovement) {
 	// do not leave the mock motor in the static controller
 	resetElectronicThrottleForUnitTest();
 }
+
+// TunerStudio shows these tables with speed as X (columns) and slip as Y (rows), i.e. [slip][speed]
+TEST(etb, tractionControlEtbDropAxes) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	setLinearCurve(engineConfiguration->tractionControlSlipBins, /*from*/0.9f, /*to*/1.2f, 0.05f);
+	setLinearCurve(engineConfiguration->tractionControlSpeedBins, /*from*/10, /*to*/120, 5);
+	setTable(engineConfiguration->tractionControlEtbDrop, 0);
+	// high slip at low speed
+	engineConfiguration->tractionControlEtbDrop[TRACTION_CONTROL_ETB_DROP_SLIP_SIZE - 1][0] = -20;
+
+	StrictMock<MockVp3d> pedalMap;
+	EXPECT_CALL(pedalMap, getValue(_, _))
+		.WillRepeatedly([](float /*xRpm*/, float y) {
+			return y;
+		});
+
+	Sensor::setMockValue(SensorType::Tps1Primary, 0);
+	Sensor::setMockValue(SensorType::Tps1, 0.0f, true);
+	Sensor::setMockValue(SensorType::AcceleratorPedal, 47, true);
+
+	EtbController1 etb;
+	etb.init(DC_Throttle1, nullptr, nullptr, &pedalMap);
+
+	// FIXME: axes are swapped, the drop is not applied at high slip and low speed...
+	Sensor::setMockValue(SensorType::VehicleSpeed, 10);
+	Sensor::setMockValue(SensorType::WheelSlipRatio, 1.2f);
+	EXPECT_EQ(47, etb.getSetpoint().value_or(-1));
+
+	// ...but is applied without slip at high speed
+	Sensor::setMockValue(SensorType::VehicleSpeed, 120);
+	Sensor::setMockValue(SensorType::WheelSlipRatio, 0.9f);
+	EXPECT_EQ(27, etb.getSetpoint().value_or(-1));
+}
