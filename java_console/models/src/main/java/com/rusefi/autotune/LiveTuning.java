@@ -30,15 +30,9 @@ public final class LiveTuning {
         }
         this.engine = engine;
         sameLoad = LtftTrims.veUsesFuelingLoad(ini, baseline);
-        Double enabled = Autotune.setting(ini, baseline, "isTuningDetectorEnabled");
-        Double mode = Autotune.setting(ini, baseline, "accelEnrichmentMode");
-        Double closed = Autotune.setting(ini, baseline, "fuelClosedLoopCorrectionEnabled");
-        Double coasting = Autotune.setting(ini, baseline, "coastingFuelCutEnabled");
         Double learning = Autotune.setting(ini, baseline, "ltft_enabled");
         learns = learning != null && learning >= 0.5;
-        // MAP prediction (mode 2) stays active while the detector is armed.
-        detector = enabled != null && enabled >= 0.5 && (learns || closed != null && closed >= 0.5
-            || coasting != null && coasting >= 0.5 || mode != null && Math.abs(mode - 2) > 0.5);
+        detector = keepsDetector(ini, baseline, tables);
         Limits limits = tables.get(0).limits();
         guard = new LiveGuard(tables, limits);
         rescue = new LeanRescue(ini, tables);
@@ -53,6 +47,18 @@ public final class LiveTuning {
         if (!any) {
             throw new IllegalArgumentException("Select at least one VE table");
         }
+    }
+
+    static boolean keepsDetector(IniFileModel ini, ConfigurationImage baseline, List<Autotune> tables) {
+        Double enabled = Autotune.setting(ini, baseline, "isTuningDetectorEnabled");
+        Double mode = Autotune.setting(ini, baseline, "accelEnrichmentMode");
+        Double closed = Autotune.setting(ini, baseline, "fuelClosedLoopCorrectionEnabled");
+        Double coasting = Autotune.setting(ini, baseline, "coastingFuelCutEnabled");
+        Double learning = Autotune.setting(ini, baseline, "ltft_enabled");
+        boolean learns = learning != null && learning >= 0.5;
+        // MAP prediction (mode 2) stays active while the detector is armed.
+        return KeepArmed.of(tables, null) != null && enabled != null && enabled >= 0.5 && (learns || closed != null && closed >= 0.5
+            || coasting != null && coasting >= 0.5 || mode != null && Math.abs(mode - 2) > 0.5);
     }
 
     public void start(ApplySequence.Ecu ecu, double now) {
@@ -256,6 +262,26 @@ public final class LiveTuning {
     public boolean rescueDetected(int bank) {
         return session.trimsCounted() && session.writable(bank) && rescue.unavailable == null
             && LeanRescue.triggers(rescue.samples(bank), Double.NEGATIVE_INFINITY);
+    }
+
+    public String diagnostics(LiveTrims trims) {
+        StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < session.tunes.size(); i++) {
+            lines.append(session.tunes.get(i).ve.title).append(selected(i) ? " · Live · " : " · Monitor · ")
+                .append(trimStatus(i)).append(" · ").append(session.heldByTrim(i)).append(" held by LTFT\n");
+        }
+        if (clear == null) {
+            lines.append("Automatic trim clearing off. ");
+        }
+        lines.append(rescueStatus());
+        if (clear != null) {
+            double[][][] read = trims == null ? null : trims.verified();
+            for (TrimClear.Record record : clear.records()) {
+                double[][] grid = read == null || record.bank > read.length ? null : read[record.bank - 1];
+                lines.append("\n").append(TrimClear.detail(record, grid));
+            }
+        }
+        return lines.toString();
     }
 
     public String rescueStatus() {

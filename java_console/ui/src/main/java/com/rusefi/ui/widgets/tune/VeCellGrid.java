@@ -17,6 +17,8 @@ final class VeCellGrid extends AbstractTableModel {
 
     final JPanel panel = new JPanel(new BorderLayout());
     final VeTableView view;
+    double lastReading = Double.NaN;
+    final VeReadoutSmoother readout = new VeReadoutSmoother(VeReadoutSmoother.Mode.NORMAL);
     private boolean fresh;
     private final boolean[][] marked;
     private final double[][] changes;
@@ -139,7 +141,7 @@ final class VeCellGrid extends AbstractTableModel {
 
     void update(AutotuneSession.Table next, boolean fresh) {
         this.fresh = fresh;
-        view.update(next, fresh);
+        view.update(next, fresh, readout.shown(lastReading));
         tune = next;
         if (!fresh || !Double.isFinite(tune.judgedTime)) {
             readings.setText("Waiting for delayed readings");
@@ -198,10 +200,22 @@ final class VeCellGrid extends AbstractTableModel {
             CellProposal proposal = cell.proposal;
             double original = proposal.oldVe;
             double proposed = proposal.newVe;
+            String trim;
+            switch (proposal.trimHold) {
+                case MISMATCH: trim = "Cannot match LTFT to this cell"; break;
+                case UNREAD: trim = "Waiting for a verified LTFT reading"; break;
+                case HELD:
+                case CUT:
+                    trim = !proposal.heldByTrim() ? "Temperature correction limits fuel removal"
+                        : String.format(Locale.ROOT, "LTFT %+.1f%% %s fuel removal", proposal.holdingTrim * 100,
+                        proposal.trimHold == CellProposal.TrimHold.HELD ? "blocks" : "limits");
+                    break;
+                default: trim = "";
+            }
             setToolTipText(String.format(Locale.ROOT,
-                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Confidence %.0f%% · spread %s<br>Confirmed since Start %+.2f%%<br>Right-click to %s</html>",
+                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Confidence %.0f%% · spread %s%s<br>Confirmed since Start %+.2f%%<br>Right-click to %s</html>",
                 original, proposed, proposal.offeredPercent, proposal.status.name().replace('_', ' '),
-                cell.hits, proposal.seconds, proposal.weight, cell.confidence * 100, reading(proposal.spread),
+                cell.hits, proposal.seconds, proposal.weight, cell.confidence * 100, reading(proposal.spread), trim.isEmpty() ? "" : "<br>" + trim,
                 change, cell.locked ? "unlock" : "lock"));
             setHorizontalAlignment(SwingConstants.LEFT);
             Color background;

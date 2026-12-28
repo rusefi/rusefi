@@ -377,6 +377,33 @@ class VeAutotuneTest {
     }
 
     @Test
+    void smoothingOnlyChangesTheCardAndOffImmediatelyRestoresRawReadings() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            VeAutotunePane pane = connected(new UIContext(), ini, mock(BinaryProtocol.class));
+            try {
+                assertEquals(VeReadoutSmoother.Mode.NORMAL, pane.smoothing.getSelectedItem());
+                VeCellGrid rear = (VeCellGrid) grid(pane, 0).getModel();
+                Map<String, Double> values = poll();
+                for (int i = 0; i < 80; i++) {
+                    values.put("afr1", i < 40 ? 1.0 : i % 2 == 0 ? 0.96 : 1.04);
+                    pane.pending.offer(1000 + i * 100, System.nanoTime(), values);
+                }
+                pane.refresh();
+                double raw = pane.session.snapshot().tables.get(0).measured;
+                assertEquals(1.04, pane.session.readout(0), 1e-9);
+                assertEquals("1.000", rear.view.cockpit.cylinders.rows.get(0).reading.now);
+                assertTrue(rear.readings.getText().contains(String.format(java.util.Locale.ROOT, "%.3f", raw)));
+                pane.smoothing.setSelectedItem(VeReadoutSmoother.Mode.OFF);
+                assertEquals("1.040", rear.view.cockpit.cylinders.rows.get(0).reading.now);
+                assertEquals(raw, pane.session.snapshot().tables.get(0).measured);
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
+    @Test
     void previewUsesEveryCollectedPollAcrossPauseAndResubscription() throws Exception, IniParsingException {
         IniFileModel ini = model();
         SwingUtilities.invokeAndWait(() -> {

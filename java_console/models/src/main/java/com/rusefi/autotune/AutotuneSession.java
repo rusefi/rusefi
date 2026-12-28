@@ -173,6 +173,21 @@ public final class AutotuneSession {
         return true;
     }
 
+    /** Current sensor reading for the dashboard only, independent of delayed sample alignment. */
+    public double readout(int bank) {
+        return engine.liveWideband[bank] == null ? tables.get(bank).shownReading(latest) : Double.NaN;
+    }
+
+    public String rescueBlocker() {
+        if (liveTrims == null || !liveTrims.supportsClear()) {
+            return "Rescue requires LTFT correction and a matching trim page and load axis.";
+        }
+        if (LiveTuning.keepsDetector(ini, baseline, tables)) {
+            return "Rescue is disabled while the tuning detector suspends corrections.";
+        }
+        return new LeanRescue(ini, tables).unavailable;
+    }
+
     public void setLocked(int bank, int row, int column, boolean locked) {
         requireOpen();
         tables.get(bank).setLocked(row, column, locked);

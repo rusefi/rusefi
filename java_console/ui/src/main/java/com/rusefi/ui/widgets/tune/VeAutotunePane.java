@@ -38,6 +38,38 @@ public final class VeAutotunePane extends JPanel {
     private int filterRow;
     final JTabbedPane tables = new JTabbedPane();
     final JTabbedPane settings = new JTabbedPane();
+    final JComboBox<VeReadoutSmoother.Mode> smoothing = new JComboBox<>(VeReadoutSmoother.Mode.values());
+    final JTextArea diagnostics = new JTextArea(5, 40);
+
+    private JPanel readouts() {
+        JPanel panel = new JPanel(new BorderLayout());
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        controls.add(new JLabel("AFR / lambda display smoothing"));
+        smoothing.setSelectedItem(VeReadoutSmoother.Mode.NORMAL);
+        smoothing.addActionListener(e -> {
+            for (VeCellGrid grid : previews) {
+                grid.readout.setMode((VeReadoutSmoother.Mode) smoothing.getSelectedItem());
+            }
+            displaySnapshot();
+        });
+        controls.add(smoothing);
+        controls.add(new JLabel("Only the dashboard number is smoothed."));
+        panel.add(controls, BorderLayout.NORTH);
+        diagnostics.setEditable(false);
+        diagnostics.setLineWrap(true);
+        diagnostics.setWrapStyleWord(true);
+        panel.add(new JScrollPane(diagnostics));
+        return panel;
+    }
+
+    private void updateDiagnostics() {
+        if (live != null) {
+            String text = live.diagnostics(trims);
+            if (!text.equals(diagnostics.getText())) {
+                diagnostics.setText(text);
+            }
+        }
+    }
     final VeResultCard report = new VeResultCard(this::closeReport, this::showReportCells);
     private VeSessionResult result;
     private AutotuneSession.Result stopped;
@@ -151,7 +183,9 @@ public final class VeAutotunePane extends JPanel {
                 AutotuneSession reviewed = session;
                 ConfigurationImage shown = baseline;
                 VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, limits.current());
-                dialog.rescue.setEnabled(trims != null && trims.supportsClear() && !context.isRemoteOperator());
+                String blocked = context.isRemoteOperator() ? "Rescue requires a local connection." : session.rescueBlocker();
+                dialog.rescue.setEnabled(blocked == null);
+                dialog.rescue.setToolTipText(blocked);
                 boolean[] selected = dialog.open(this);
                 if (selected != null) {
                     startLive(reviewed, shown, selected, dialog.rescue.isEnabled() && dialog.rescue.isSelected());
@@ -171,6 +205,12 @@ public final class VeAutotunePane extends JPanel {
 
         settings.addTab("Sample filters", createFiltersCard());
         settings.addTab("VE limits", new JScrollPane(limits));
+        settings.addTab("Readouts and LTFT", readouts());
+        settings.addChangeListener(e -> {
+            if (settings.getSelectedIndex() == 2) {
+                updateDiagnostics();
+            }
+        });
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, settings);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setResizeWeight(0.7);
@@ -356,6 +396,7 @@ public final class VeAutotunePane extends JPanel {
         live = session.beginLive(selected);
         liveEcu = adapter();
         liveEcu.enableAutomaticVe();
+        diagnostics.setText("");
         live.start(liveEcu, monotonicMillis() / 1000.0);
         lastFrame = received;
         sequence = null;
@@ -451,6 +492,8 @@ public final class VeAutotunePane extends JPanel {
         } else {
             liveEcu.close();
         }
+        updateDiagnostics();
+        diagnostics.setText("Last run · " + reason + "\n" + diagnostics.getText());
         if (!live.clearResult().isEmpty()) {
             reason += " " + live.clearResult();
         }
@@ -533,6 +576,9 @@ public final class VeAutotunePane extends JPanel {
                 baseline = liveEcu.working().clone();
             }
             displaySnapshot();
+            if (settings.getSelectedIndex() == 2) {
+                updateDiagnostics();
+            }
             applyState.setText(live.message(now) + " " + live.rescueStatus());
         }
     }
@@ -560,6 +606,9 @@ public final class VeAutotunePane extends JPanel {
             listener = null;
         }
         pending = null;
+        for (VeCellGrid grid : previews) {
+            grid.readout.reset();
+        }
         if (trims != null) {
             trims.disconnect();
         }
@@ -680,6 +729,11 @@ public final class VeAutotunePane extends JPanel {
         Map<String, Double> frame = pending.drainTo(clock, (time, values, collecting) -> {
             observeRestart(values);
             session.add(time, values, collecting && !restarted);
+            for (int bank = 0; bank < previews.size(); bank++) {
+                VeCellGrid grid = previews.get(bank);
+                grid.lastReading = session.readout(bank);
+                grid.readout.add(time, grid.lastReading);
+            }
         });
         if (restarted) {
             clearReport();
@@ -799,6 +853,7 @@ public final class VeAutotunePane extends JPanel {
             }
             for (AutotuneSession.Table table : analysis.snapshot().tables) {
                 VeCellGrid grid = new VeCellGrid(table);
+                grid.readout.setMode((VeReadoutSmoother.Mode) smoothing.getSelectedItem());
                 int bank = previews.size();
                 if (session != null) {
                     grid.enableLocks(cell -> {

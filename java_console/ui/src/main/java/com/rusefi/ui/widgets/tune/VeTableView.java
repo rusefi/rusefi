@@ -43,7 +43,7 @@ final class VeTableView {
         results.setBorder(BorderFactory.createEmptyBorder(4, 12, 8, 12));
     }
 
-    void update(AutotuneSession.Table table, boolean fresh) {
+    void update(AutotuneSession.Table table, boolean fresh, double shown) {
         int[] counts = new int[3];
         int empty = 0;
         for (AutotuneSession.Cell cell : table.cells) {
@@ -70,7 +70,7 @@ final class VeTableView {
             : table.rejection != null ? new VeStatus.Line(VeStatus.Level.WAITING, table.rejection.text)
             : new VeStatus.Line(VeStatus.Level.WORKING, "Readings aligned");
         cockpit.cylinders.show(0, line, aligned
-            ? new VeStatusStrip.Reading("", number(table.measured), number(table.target)) : VeStatusStrip.Reading.NONE);
+            ? new VeStatusStrip.Reading("", number(shown), number(table.target)) : VeStatusStrip.Reading.NONE);
         if (!fresh || table.liveRow < 0 || table.liveColumn < 0) {
             cockpit.target.show(VeCellTarget.Target.empty(table.title));
             return;

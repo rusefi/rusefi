@@ -24,7 +24,7 @@ public final class CellProposal {
     }
 
     /** Live tuning: how the ECU's learned trim holds a leaner write back ([tag:ve_trim_floor]). */
-    enum TrimHold {
+    public enum TrimHold {
         NONE,
         /** The write takes out less than measured: the ECU's trim already takes the rest out. */
         CUT,
@@ -64,9 +64,9 @@ public final class CellProposal {
     final boolean trimBounded;
     public final double newVe;
     /** How the ECU's trim holds this leaner write back; {@link TrimHold#NONE} for all other proposals. */
-    final TrimHold trimHold;
+    public final TrimHold trimHold;
     /** The ECU's trim of the cell that holds it back, as a fraction; NaN when not held by a trim. */
-    final double holdingTrim;
+    public final double holdingTrim;
     /**
      * The ECU gives a holding trim back by itself: it learns its trims, and the cell is not where the firmware does not
      * learn ({@code VeLiveSession#ecuRelearns}).
@@ -189,7 +189,7 @@ public final class CellProposal {
     }
 
     /** A held or cut leaner write is held by a negative ECU trim, not by the tune's temperature corrections alone. */
-    boolean heldByTrim() {
+    public boolean heldByTrim() {
         return holdingTrim <= -0.0005;
     }
 
