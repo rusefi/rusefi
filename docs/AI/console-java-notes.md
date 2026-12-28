@@ -840,6 +840,9 @@ fresh data or changing the connection ends the run. Stop does not undo changes
 or cancel an upload already sent. A separate timer watches that last upload even
 when the tab is hidden. Restore starting VE reuses the live undo group only when
 the working image and RAM still match the confirmed result on the original link.
+LiveTuning.restore rejects active and pending writes even after Stop. RAM can
+still hold the starting bytes while the first upload is on its way, so comparing
+those bytes alone can falsely confirm a restore.
 Burn requires a separate confirmation of the whole tune. Only the ECU's main-page
 acknowledgement settles it. A falling ECU uptime or a new LTFT load invalidates
 the result and ends live writing.

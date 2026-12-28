@@ -239,7 +239,7 @@ public final class LiveTuning {
     }
 
     public boolean restore(double now) {
-        return writer.restore(now);
+        return writer != null && !writer.active() && !writer.inFlight() && writer.restore(now);
     }
 
     public boolean active() {

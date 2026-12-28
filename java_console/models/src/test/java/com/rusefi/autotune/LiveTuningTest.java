@@ -9,6 +9,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LiveTuningTest {
     @Test
+    void cannotRestoreWhileStoppedWriterStillAwaitsTheFirstUpload() throws IniParsingException {
+        ConfigurationImage image = image(true);
+        AutotuneSession session = new AutotuneSession(ini(), image);
+        LiveTuning live = session.beginLive(new boolean[]{true, false});
+        ApplySequenceTest.FakeEcu ecu = new ApplySequenceTest.FakeEcu(image, null);
+        live.start(ecu, 0);
+        for (int i = 0; i < 180; i++) {
+            session.add(i * .04, frame(true, 2000, 50, 1.12, 1.1), true);
+        }
+        live.tick(7.2, true, null);
+        live.stop("Stop");
+        assertTrue(live.inFlight());
+        assertFalse(live.canRestore(ecu.working()));
+        assertFalse(live.restore(7.3));
+        assertEquals(1, ecu.edits);
+    }
+
+    @Test
     void liveProgressOnlyAppearsForAChosenBankAndReadingItDoesNotWrite() throws IniParsingException {
         ConfigurationImage image = image(true);
         AutotuneSession session = new AutotuneSession(ini(), image);
