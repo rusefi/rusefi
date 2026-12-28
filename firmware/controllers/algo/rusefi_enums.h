@@ -637,6 +637,7 @@ typedef enum __attribute__ ((__packed__)) {
 	ALWAYS_ACTIVE_LAUNCH = 2,
 	STOP_INPUT_LAUNCH = 3,
 	LUA_LAUNCH = 4,
+	CLUTCH_UP_INPUT_LAUNCH = 5,
 } launchActivationMode_e;
 
 typedef enum __attribute__ ((__packed__)) {

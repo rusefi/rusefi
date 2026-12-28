@@ -21,7 +21,8 @@
  */
 bool LaunchControlBase::isInsideSwitchCondition() {
 	isSwitchActivated = engineConfiguration->launchActivationMode == SWITCH_INPUT_LAUNCH;
-	isClutchActivated = engineConfiguration->launchActivationMode == CLUTCH_INPUT_LAUNCH;
+	const bool isClutchUpActivated = engineConfiguration->launchActivationMode == CLUTCH_UP_INPUT_LAUNCH;
+	isClutchActivated = engineConfiguration->launchActivationMode == CLUTCH_INPUT_LAUNCH || isClutchUpActivated;
 	isBrakePedalActivated = engineConfiguration->launchActivationMode == STOP_INPUT_LAUNCH;
 
 	if (isSwitchActivated) {
@@ -31,6 +32,10 @@ bool LaunchControlBase::isInsideSwitchCondition() {
 		}
 #endif // EFI_PROD_CODE
 		return launchActivatePinState;
+	} else if (isClutchUpActivated) {
+		// The switch is active with the pedal released, so launch needs it inactive. Without a pin
+		// it would always read inactive and keep launch armed.
+		return isBrainPinValid(engineConfiguration->clutchUpPin) && !getClutchUpState();
 	} else if (isClutchActivated) {
 		return getClutchDownState();
 	} else if (isBrakePedalActivated) {
@@ -123,9 +128,13 @@ LaunchCondition LaunchControlBase::calculateLaunchCondition(const float rpm) {
 bool LaunchControlBase::ownsSharedTrigger() const {
 	// SWITCH_INPUT_LAUNCH + LAUNCH_BUTTON already has its own RPM-based guard in
 	// calculateRPMLaunchCondition() that doesn't touch the latch, so it's excluded here.
+	const auto launchMode = engineConfiguration->launchActivationMode;
+	const bool shiftOnClutchDown = engineConfiguration->torqueReductionActivationMode == TORQUE_REDUCTION_CLUTCH_DOWN_SWITCH;
+	const bool shiftOnClutchUp = engineConfiguration->torqueReductionActivationMode == TORQUE_REDUCTION_CLUTCH_UP_SWITCH;
+	// Both switches are on the same pedal: a pressed pedal also releases the clutch-up switch.
 	const bool sameTrigger =
-		engineConfiguration->launchActivationMode == CLUTCH_INPUT_LAUNCH
-		&& engineConfiguration->torqueReductionActivationMode == TORQUE_REDUCTION_CLUTCH_DOWN_SWITCH;
+		(launchMode == CLUTCH_INPUT_LAUNCH && shiftOnClutchDown)
+		|| (launchMode == CLUTCH_UP_INPUT_LAUNCH && (shiftOnClutchDown || shiftOnClutchUp));
 
 	return sameTrigger
 		&& engineConfiguration->launchControlEnabled
