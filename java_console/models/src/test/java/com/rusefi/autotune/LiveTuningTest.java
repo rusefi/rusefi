@@ -25,6 +25,22 @@ class LiveTuningTest {
     }
 
     @Test
+    void lockedBankReceivesNoAutomaticCorrection() throws IniParsingException {
+        ConfigurationImage base = image(true);
+        AutotuneSession analysis = new AutotuneSession(ini(), base);
+        for (AutotuneSession.Cell cell : analysis.snapshot().tables.get(0).cells) {
+            analysis.setLocked(0, cell.row, cell.column, true);
+        }
+        LiveTuning live = analysis.beginLive(new boolean[]{true, true});
+        for (int i = 0; i < 500; i++) {
+            analysis.add(i * 0.04, frame(true, 2000, 50, 1.12, 1.1), true);
+        }
+        ConfigurationImage result = live.simulate(20, base);
+        assertArrayEquals(base.getRange(18, 40), result.getRange(18, 40));
+        assertFalse(java.util.Arrays.equals(base.getRange(58, 40), result.getRange(58, 40)));
+    }
+
+    @Test
     void sustainedHighLoadWarningIsPerBankAndExpires() throws IniParsingException {
         AutotuneSession analysis = new AutotuneSession(ini(), image(true));
         LiveTuning live = analysis.beginLive(new boolean[]{true, true});

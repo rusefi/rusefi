@@ -18,9 +18,70 @@ final class VeCellGrid extends AbstractTableModel {
     final JPanel panel = new JPanel(new BorderLayout());
     final VeTableView view;
     private boolean fresh;
+    private final boolean[][] marked;
+    private final double[][] changes;
+    private static final Icon LOCK = VeCellMarks.icon(VeTableCells.Mark.LOCKED);
+    private static final Icon TOUCHED = VeCellMarks.icon(VeTableCells.Mark.TOUCHED);
+
+    void enableLocks(java.util.function.Consumer<AutotuneSession.Cell> toggle) {
+        grid.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent event) {
+                popup(event);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent event) {
+                popup(event);
+            }
+
+            private void popup(java.awt.event.MouseEvent event) {
+                int row = grid.rowAtPoint(event.getPoint());
+                int column = grid.columnAtPoint(event.getPoint());
+                if (!event.isPopupTrigger() || row < 0 || column <= 0) {
+                    return;
+                }
+                AutotuneSession.Cell cell = tune.cell(tune.rows - 1 - row, grid.convertColumnIndexToModel(column) - 1);
+                JPopupMenu menu = new JPopupMenu();
+                JMenuItem action = menu.add(cell.locked ? "Unlock cell" : "Lock against automatic corrections");
+                action.addActionListener(e -> toggle.accept(cell));
+                menu.show(grid, event.getX(), event.getY());
+            }
+        });
+    }
+
+    void mark(java.util.List<int[]> cells) {
+        for (boolean[] row : marked) {
+            java.util.Arrays.fill(row, false);
+        }
+        for (int[] cell : cells) {
+            marked[cell[0]][cell[1]] = true;
+        }
+        if (!cells.isEmpty()) {
+            int[] first = cells.get(0);
+            grid.scrollRectToVisible(grid.getCellRect(tune.rows - first[0] - 1, first[1] + 1, true));
+        }
+        grid.repaint();
+    }
+
+    void clearChanges() {
+        for (double[] row : changes) {
+            java.util.Arrays.fill(row, 0);
+        }
+        grid.repaint();
+    }
+
+    void showChanges(AutotuneSession.Table table) {
+        for (AutotuneSession.Cell cell : table.cells) {
+            changes[cell.row][cell.column] = cell.changePercent;
+        }
+        grid.repaint();
+    }
 
     VeCellGrid(AutotuneSession.Table tune) {
         this.tune = tune;
+        marked = new boolean[tune.rows][tune.columns];
+        changes = new double[tune.rows][tune.columns];
         // created after tune is set: JTable asks the model for its columns straight away
         grid = new JTable(this);
         Color card = themed("Console.Card.background", Color.WHITE);
@@ -57,7 +118,7 @@ final class VeCellGrid extends AbstractTableModel {
         grid.setRowSelectionAllowed(false);
         grid.setFocusable(false);
         grid.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        grid.setRowHeight(24);
+        grid.setRowHeight(26);
         grid.setShowGrid(false);
         grid.setIntercellSpacing(new Dimension(CELL_GAP, CELL_GAP));
         grid.setBackground(card);
@@ -67,7 +128,7 @@ final class VeCellGrid extends AbstractTableModel {
         grid.getTableHeader().setDefaultRenderer(new AxisRenderer());
         grid.setDefaultRenderer(Object.class, new CellRenderer());
         for (int column = 0; column < grid.getColumnCount(); column++) {
-            grid.getColumnModel().getColumn(column).setPreferredWidth(column == 0 ? 84 : 92);
+            grid.getColumnModel().getColumn(column).setPreferredWidth(column == 0 ? 84 : 116);
         }
         JScrollPane scroll = new JScrollPane(grid);
         scroll.setBorder(BorderFactory.createEmptyBorder(0, 12, 12, 12));
@@ -122,6 +183,7 @@ final class VeCellGrid extends AbstractTableModel {
             super.getTableCellRendererComponent(table, value, false, false, row, column);
             int y = getRowCount() - 1 - row;
             int x = table.convertColumnIndexToModel(column) - 1;
+            setIcon(null);
             if (x < 0) {
                 count = 0;
                 setToolTipText(null);
@@ -130,14 +192,17 @@ final class VeCellGrid extends AbstractTableModel {
                 return this;
             }
             AutotuneSession.Cell cell = tune.cell(y, x);
+            double change = changes[y][x];
+            setIcon(cell.locked ? LOCK : Math.abs(change) > 1e-7 ? TOUCHED : null);
             count = view.mode == VeTableCells.View.VE ? cell.hits : 0;
             CellProposal proposal = cell.proposal;
             double original = proposal.oldVe;
             double proposed = proposal.newVe;
             setToolTipText(String.format(Locale.ROOT,
-                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Confidence %.0f%% · spread %s</html>",
+                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Confidence %.0f%% · spread %s<br>Confirmed since Start %+.2f%%<br>Right-click to %s</html>",
                 original, proposed, proposal.offeredPercent, proposal.status.name().replace('_', ' '),
-                cell.hits, proposal.seconds, proposal.weight, cell.confidence * 100, reading(proposal.spread)));
+                cell.hits, proposal.seconds, proposal.weight, cell.confidence * 100, reading(proposal.spread),
+                change, cell.locked ? "unlock" : "lock"));
             setHorizontalAlignment(SwingConstants.LEFT);
             Color background;
             if (view.mode != VeTableCells.View.VE) {
@@ -155,7 +220,7 @@ final class VeCellGrid extends AbstractTableModel {
             }
             setBackground(background);
             boolean live = fresh && y == tune.liveRow && x == tune.liveColumn;
-            setBorder(live
+            setBorder(live || marked[y][x]
                 ? BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(CalibrationColorPalette.selection(), CalibrationColorPalette.SELECTION_EDGE),
                     BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING - CalibrationColorPalette.SELECTION_EDGE, 0, CELL_TEXT_PADDING - CalibrationColorPalette.SELECTION_EDGE))

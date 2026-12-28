@@ -84,7 +84,7 @@ final class VeTableView {
         return Double.isFinite(value) ? String.format(Locale.ROOT, "%.3f", value) : "—";
     }
 
-    private static VeCellNeed.Look look(CellProposal p) {
+    static VeCellNeed.Look look(CellProposal p) {
         switch (p.status) {
             case WITHIN_DEADBAND: return VeCellNeed.Look.DONE;
             case NO_DATA: return VeCellNeed.Look.NO_DATA;

@@ -117,6 +117,10 @@ public final class LiveTuning {
         return session.writable(bank);
     }
 
+    double changePercent(int bank, int row, int column) {
+        return session.fuelChange(bank, row, column) * 100;
+    }
+
     public int changed(int bank) {
         return session.changedCells(bank);
     }

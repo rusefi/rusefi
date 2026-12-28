@@ -1,5 +1,8 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.rusefi.autotune.AutotuneSession;
+import com.rusefi.autotune.CellProposal;
+import com.rusefi.autotune.LiveTuning;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -20,6 +23,33 @@ final class VeSessionResult {
 
     static final String BLIND = "By these readings only. The tab cannot see an exhaust leak, engine knock, a wrong "
         + "wideband or a wrong target table.";
+
+    static VeSessionResult atStop(AutotuneSession.Result snapshot, LiveTuning live) {
+        int count = snapshot.tables.size();
+        String[] names = new String[count];
+        boolean[] chosen = new boolean[count];
+        boolean[] learnable = new boolean[count];
+        boolean[][][] limited = new boolean[count][][];
+        double[][][] errors = new double[count][][];
+        VeCellNeed.Look[][][] looks = new VeCellNeed.Look[count][][];
+        for (int bank = 0; bank < count; bank++) {
+            AutotuneSession.Table table = snapshot.tables.get(bank);
+            names[bank] = table.title;
+            chosen[bank] = live.selected(bank);
+            learnable[bank] = table.stopMessage == null;
+            limited[bank] = new boolean[table.rows][table.columns];
+            errors[bank] = new double[table.rows][table.columns];
+            looks[bank] = new VeCellNeed.Look[table.rows][table.columns];
+            for (AutotuneSession.Cell cell : table.cells) {
+                limited[bank][cell.row][cell.column] = cell.proposal.status == CellProposal.Status.SESSION_LIMIT;
+                errors[bank][cell.row][cell.column] = cell.proposal.needPercent;
+                looks[bank][cell.row][cell.column] = VeTableView.look(cell.proposal);
+            }
+        }
+        VeSessionResult result = new VeSessionResult(names, chosen, limited, errors);
+        result.update(looks, learnable, true);
+        return result;
+    }
 
     private final String[] names;
     private final boolean[] chosen;

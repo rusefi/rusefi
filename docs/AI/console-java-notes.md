@@ -745,7 +745,19 @@ VE for cumulative limits, the sample clock for delayed readings and the monotoni
 request time for LTFT freshness. KeepArmed rechecks the same RAM bytes on the link
 thread and drains late answers before releasing the link. Hiding the tab, losing
 fresh data or changing the connection ends the run. Stop does not undo changes
-or cancel an upload already sent. Review and Burn separately in Tuning.
+or cancel an upload already sent. A separate timer watches that last upload even
+when the tab is hidden. Restore starting VE reuses the live undo group only when
+the working image and RAM still match the confirmed result on the original link.
+Burn requires a separate confirmation of the whole tune. Only the ECU's main-page
+acknowledgement settles it. A falling ECU uptime or a new LTFT load invalidates
+the result and ends live writing.
+
+TuneChange classifies a synced edit before reusing evidence. VE hand edits clear
+the edited cells and their interpolation neighbors and become those cells' new
+restore values. Incompatible settings end the run. Right-click a grid cell to
+lock automatic corrections. Locks carry into live tuning and the confirmed result.
+Reset discards them. The Session result tab uses the snapshot at Stop and its
+Show actions outline cells in storage coordinates mapped to reversed grid rows.
 The dashboard reports sustained lean operation across all banks. This warning
 does not inhibit writes. LiveReferenceTraceTest compares simulated runs with
 the original decision traces at both the 2% and 5% deadbands. VeKeepArmedLinkTest

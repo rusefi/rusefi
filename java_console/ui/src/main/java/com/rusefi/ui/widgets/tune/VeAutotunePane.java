@@ -36,6 +36,66 @@ public final class VeAutotunePane extends JPanel {
     private final JPanel filters = new JPanel(new GridBagLayout());
     private int filterRow;
     final JTabbedPane tables = new JTabbedPane();
+    final JTabbedPane settings = new JTabbedPane();
+    final VeResultCard report = new VeResultCard(this::closeReport, this::showReportCells);
+    private VeSessionResult result;
+    private AutotuneSession.Result stopped;
+    private ConfigurationImage stoppedImage;
+
+    private void closeReport() {
+        settings.setSelectedIndex(0);
+        for (VeCellGrid grid : previews) {
+            grid.mark(Collections.emptyList());
+        }
+    }
+
+    private void clearReport() {
+        stopped = null;
+        stoppedImage = null;
+        result = null;
+        settings.remove(report);
+        for (VeCellGrid grid : previews) {
+            grid.mark(Collections.emptyList());
+            grid.clearChanges();
+        }
+    }
+
+    private void showReportCells(VeSessionResult.Line line) {
+        if (result == null || result.tables() != previews.size()) {
+            return;
+        }
+        int first = -1;
+        for (int bank = 0; bank < previews.size(); bank++) {
+            List<int[]> cells = result.cells(line, bank);
+            previews.get(bank).mark(cells);
+            if (!cells.isEmpty() && first < 0) {
+                first = bank;
+            }
+        }
+        if (first >= 0) {
+            tables.setSelectedIndex(first);
+        }
+    }
+
+    void toggleLock(int bank, AutotuneSession.Cell cell) {
+        if (session == null || finalUpload.isRunning() || applyTimer.isRunning() || burn.busy()
+                || live != null && live.inFlight()) {
+            applyState.setText("Wait for the ECU operation to finish before changing locks.");
+            return;
+        }
+        session.setLocked(bank, cell.row, cell.column, !cell.locked);
+        displaySnapshot();
+    }
+
+    private void copyLocks(AutotuneSession.Result from) {
+        for (int bank = 0; bank < from.tables.size(); bank++) {
+            for (AutotuneSession.Cell cell : from.tables.get(bank).cells) {
+                if (cell.locked) {
+                    session.setLocked(bank, cell.row, cell.column, true);
+                }
+            }
+        }
+    }
     private final List<Filter> checks = new ArrayList<>();
     private final Map<String, Double> filterLimits = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final List<VeCellGrid> previews = new ArrayList<>();
@@ -57,6 +117,7 @@ public final class VeAutotunePane extends JPanel {
     private double loadError = Double.NaN;
     private boolean restarted;
     private boolean restoring;
+    private boolean burnDueAtStart;
     private double latestRpm = Double.NaN;
     java.nio.file.Path recoveryDirectory = java.nio.file.Paths.get(System.getProperty("user.home"), ".rusefi", "ve-trims");
     final JTextArea applyState = new JTextArea(2, 40);
@@ -105,7 +166,7 @@ public final class VeAutotunePane extends JPanel {
         tables.setBackground(tableCard.getBackground());
         tables.addChangeListener(e -> updateStatus());
         tableCard.add(tables);
-        JTabbedPane settings = new JTabbedPane();
+
         settings.addTab("Sample filters", createFiltersCard());
         settings.addTab("VE limits", new JScrollPane(limits));
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, settings);
@@ -233,6 +294,7 @@ public final class VeAutotunePane extends JPanel {
             applyState.setText("Tuning refused the restore.");
             return;
         }
+        clearReport();
         restoring = true;
         live = previousRun;
         liveEcu = previousEcu;
@@ -277,7 +339,10 @@ public final class VeAutotunePane extends JPanel {
             applyState.setText("Tune or connection changed. Review live tuning again.");
             return;
         }
+        burnDueAtStart = burn.liveDue();
         forgetRun();
+        clearReport();
+        AutotuneSession.Result before = session.snapshot();
         long received = lastFrame;
         unsubscribe();
         configure();
@@ -285,6 +350,7 @@ public final class VeAutotunePane extends JPanel {
             applyState.setText("Cannot start live tuning. Check the tune and INI.");
             return;
         }
+        copyLocks(before);
         live = session.beginLive(selected);
         liveEcu = adapter();
         liveEcu.enableAutomaticVe();
@@ -330,6 +396,10 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void pollFinalUpload() {
+        pollFinalUpload(monotonicMillis());
+    }
+
+    void pollFinalUpload(long nowMillis) {
         if (!finalUpload.isRunning()) {
             return;
         }
@@ -337,11 +407,11 @@ public final class VeAutotunePane extends JPanel {
             finishLive("Connection or tune changed. Last upload unconfirmed.");
             return;
         }
-        double now = monotonicMillis() / 1000.0;
+        double now = nowMillis / 1000.0;
         live.tick(now, false, null);
         if (!live.inFlight()) {
             finishLive(live.message(now) + (matches(liveEcu.ram()) ? " RAM confirmed." : " Last upload unconfirmed."));
-        } else if (monotonicMillis() >= finalDeadline) {
+        } else if (nowMillis >= finalDeadline) {
             finishLive("Timed out waiting for ECU RAM. Last upload unconfirmed.");
         }
     }
@@ -353,7 +423,17 @@ public final class VeAutotunePane extends JPanel {
             && matches(liveEcu.ram()) && matches(liveEcu.working());
         if (confirmed && (restoring || live.canRestore(baseline))) {
             burn.bind(protocol, null, recovery);
-            burn.trackLive(baseline);
+            // Restoring an unburned run returns to the original flash state unless an earlier run was pending.
+            boolean backToFlash = restoring && burn.liveDue() && !burnDueAtStart;
+            burn.trackLive(backToFlash ? null : baseline);
+        }
+        if (confirmed && !restoring) {
+            stopped = session.snapshot();
+            stoppedImage = baseline.clone();
+            result = VeSessionResult.atStop(stopped, live);
+            report.setResult(result);
+            settings.addTab(VeResultCard.TITLE, report);
+            settings.setSelectedComponent(report);
         }
         restoring = false;
         if (confirmed && live.canRestore(baseline)) {
@@ -399,11 +479,14 @@ public final class VeAutotunePane extends JPanel {
             ConfigurationImage ram = liveEcu.ram();
             if (ram != null && Arrays.equals(ram.getContent(), liveEcu.working().getContent())) {
                 if (acceptEdit(liveEcu.working())) {
+                    // An edit made in Tuning survives Restore and may itself need burning.
+                    burnDueAtStart = true;
                     if (restarted) {
                         stopLive("ECU restarted during an edit. Verify VE and LTFT.");
                         return;
                     }
                     editDeadline = 0;
+                    lastFrame = System.currentTimeMillis();
                     applyState.setText("Edit confirmed. Waiting for fresh readings.");
                     fresh = false;
                     return;
@@ -445,6 +528,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     void resetSession() {
+        clearReport();
         baseline = null;
         refresh();
     }
@@ -516,6 +600,10 @@ public final class VeAutotunePane extends JPanel {
         ConfigurationImage ram = context.isOfflineMode() || bp == null || bp.isClosed()
             ? null : bp.getControllerConfiguration();
         boolean ready = image != null && ram != null && Arrays.equals(image.getContent(), ram.getContent());
+        if (stopped != null && (!ready || protocol != bp || ini != model
+                || !Arrays.equals(stoppedImage.getContent(), image.getContent()))) {
+            clearReport();
+        }
         if (configured && synced && ready && bp == protocol && ini == model && session != null
                 && pending != null && baseline != null && !matches(image) && !applyTimer.isRunning()
                 && sequence == null && !context.isTuneReviewInProgress()) {
@@ -584,6 +672,7 @@ public final class VeAutotunePane extends JPanel {
             session.add(time, values, collecting && !restarted);
         });
         if (restarted) {
+            clearReport();
             if (burn.liveDue() || previousRun != null) {
                 applyState.setText("ECU restarted. Verify VE and LTFT before starting again.");
                 forgetRun();
@@ -690,9 +779,23 @@ public final class VeAutotunePane extends JPanel {
                 updateFooter();
                 clock = new VeSampleQueue.FrameClock();
                 limits.bind(session);
+                if (stopped != null) {
+                    copyLocks(stopped);
+                }
             }
             for (AutotuneSession.Table table : analysis.snapshot().tables) {
                 VeCellGrid grid = new VeCellGrid(table);
+                int bank = previews.size();
+                if (session != null) {
+                    grid.enableLocks(cell -> {
+                        if (session == analysis) {
+                            toggleLock(bank, cell);
+                        }
+                    });
+                }
+                if (stopped != null) {
+                    grid.showChanges(stopped.tables.get(bank));
+                }
                 previews.add(grid);
                 tables.addTab(table.title, grid.panel);
             }
@@ -909,7 +1012,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void updateFooter() {
-        footer.setText((live == null ? "VE preview · " : "Live tuning · ") + (trims == null ? "Hover over a cell for evidence" : trims.status()));
+        footer.setText((live == null ? "VE preview · " : "Live tuning · ") + (trims == null ? "Hover for evidence · Right-click a cell to lock it" : trims.status()));
     }
 
     private void displaySnapshot() {
@@ -924,6 +1027,7 @@ public final class VeAutotunePane extends JPanel {
             AutotuneSession.Table table = result.tables.get(i);
             previews.get(i).update(table, fresh);
             if (live != null) {
+                previews.get(i).showChanges(table);
                 tables.setTitleAt(i, table.title + (live.selected(i) ? " · " + live.changed(i) + " changed" : " · Monitor"));
             }
             for (AutotuneSession.Cell cell : table.cells) {

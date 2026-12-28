@@ -53,15 +53,27 @@ class VeAutotuneTest {
 
     @Test
     void stopDuringUploadWaitsEvenWhenHidden() throws Exception, IniParsingException {
-        exerciseLive(true);
+        exerciseLive(EndRun.STOP_EARLY);
     }
 
     @Test
     void liveWritesOnlySelectedBankWaitsForRamAndStopsOnHide() throws Exception, IniParsingException {
-        exerciseLive(false);
+        exerciseLive(EndRun.BURN);
     }
 
-    private void exerciseLive(boolean stopEarly) throws Exception, IniParsingException {
+    @Test
+    void unconfirmedFinalWriteCannotBeBurnedOrRestored() throws Exception, IniParsingException {
+        exerciseLive(EndRun.TIMEOUT);
+    }
+
+    @Test
+    void restoreKeepsHandEditsMadeDuringTheRun() throws Exception, IniParsingException {
+        exerciseLive(EndRun.EDIT);
+    }
+
+    private enum EndRun { STOP_EARLY, TIMEOUT, BURN, EDIT }
+
+    private void exerciseLive(EndRun end) throws Exception, IniParsingException {
         IniFileModel ini = model();
         SwingUtilities.invokeAndWait(() -> {
             UIContext context = new UIContext();
@@ -82,7 +94,9 @@ class VeAutotuneTest {
                 pane.refresh();
                 assertTrue(pane.runLive.isEnabled());
                 AutotuneSession reviewed = pane.session;
+                pane.toggleLock(0, reviewed.snapshot().tables.get(0).cell(1, 0));
                 pane.startLive(reviewed, new boolean[]{true, false});
+                assertTrue(pane.session.snapshot().tables.get(0).cell(1, 0).locked);
                 assertNotSame(reviewed, pane.session);
                 assertTrue(edits.isEmpty());
                 assertFalse(pane.review.isEnabled());
@@ -94,17 +108,26 @@ class VeAutotuneTest {
                 assertEquals(1, edits.size(), pane.applyState.getText());
                 ConfigurationImage target = edits.get(0);
                 assertTrue(pane.applyState.getText().contains("Waiting for ECU RAM"));
+                assertEquals(0, active.snapshot().tables.get(0).cell(0, 1).changePercent);
                 assertTrue(pane.tables.getTitleAt(1).contains("Monitor"));
                 assertTrue(target.getContent()[5] > 80);
                 assertEquals(image().getContent()[9], target.getContent()[9]);
                 pane.refresh();
                 assertSame(active, pane.session);
-                if (stopEarly) {
+                if (end == EndRun.STOP_EARLY || end == EndRun.TIMEOUT) {
                     pane.runLive.doClick(0);
                     pane.pauseFeed();
                     assertNull(pane.pending);
                     assertFalse(pane.runLive.isEnabled());
                     assertTrue(pane.applyState.getText().contains("Waiting for ECU RAM"));
+                    if (end == EndRun.TIMEOUT) {
+                        pane.pollFinalUpload(System.nanoTime() / 1_000_000 + 11000);
+                        assertTrue(pane.applyState.getText().contains("unconfirmed"));
+                        assertFalse(pane.burn.liveDue());
+                        assertNull(pane.previousRun);
+                        assertEquals(1, edits.size());
+                        return;
+                    }
                     when(ecu.getControllerConfiguration()).thenReturn(target.clone());
                     pane.refresh();
                     assertTrue(pane.applyState.getText().contains("RAM confirmed"));
@@ -116,6 +139,18 @@ class VeAutotuneTest {
                 pane.refresh();
                 assertSame(active, pane.session);
                 assertTrue(pane.tables.getTitleAt(0).contains("1 changed"));
+                assertTrue(active.snapshot().tables.get(0).cell(0, 1).changePercent > 0);
+                if (end == EndRun.EDIT) {
+                    target = target.clone();
+                    target.getContent()[9]++;
+                    context.fireConfigImageChanged(target);
+                    pane.refresh();
+                    assertTrue(pane.applyState.getText().contains("Waiting for Tuning"));
+                    when(ecu.getControllerConfiguration()).thenReturn(target.clone());
+                    pane.refresh();
+                    assertSame(active, pane.session);
+                    assertTrue(pane.applyState.getText().contains("Edit confirmed"));
+                }
                 assertEquals(1, edits.size());
                 pane.pauseFeed();
                 assertNull(pane.pending);
@@ -125,6 +160,10 @@ class VeAutotuneTest {
                 assertEquals(1, edits.size());
                 pane.pending.offer(20000, System.nanoTime(), poll());
                 pane.refresh();
+                assertSame(pane.report, pane.settings.getSelectedComponent());
+                assertTrue(pane.session.snapshot().tables.get(0).cell(1, 0).locked);
+                pane.report.ok.doClick(0);
+                assertEquals(0, pane.settings.getSelectedIndex());
                 assertTrue(pane.restore.isEnabled());
                 List<ConfigurationImage> burns = new ArrayList<>();
                 context.setTuneBurner(failed -> burns.add(context.getCurrentConfigurationImage()),
@@ -141,7 +180,11 @@ class VeAutotuneTest {
                 pane.restoreStart(pane.previousRun);
                 assertEquals(2, edits.size());
                 assertSame(undo.get(0), undo.get(1));
-                assertArrayEquals(image().getContent(), edits.get(1).getContent());
+                ConfigurationImage expected = image();
+                if (end == EndRun.EDIT) {
+                    expected.getContent()[9]++;
+                }
+                assertArrayEquals(expected.getContent(), edits.get(1).getContent());
                 assertTrue(pane.applyState.getText().contains("Waiting"));
                 when(ecu.getControllerConfiguration()).thenReturn(edits.get(1));
                 pane.refresh();

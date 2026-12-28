@@ -173,6 +173,11 @@ public final class AutotuneSession {
         return true;
     }
 
+    public void setLocked(int bank, int row, int column, boolean locked) {
+        requireOpen();
+        tables.get(bank).setLocked(row, column, locked);
+    }
+
     public LiveTuning beginLive(boolean[] selected) {
         requireOpen();
         if (live != null) {
@@ -421,7 +426,7 @@ public final class AutotuneSession {
             for (int row = 0; row < source.ve.y.length; row++) {
                 for (int col = 0; col < source.ve.x.length; col++) {
                     copies.add(new Cell(source, row, col, live == null ? source.proposal(row, col)
-                        : live.proposal(bank, row, col)));
+                        : live.proposal(bank, row, col), live == null ? 0 : live.changePercent(bank, row, col)));
                 }
             }
             cells = Collections.unmodifiableList(copies);
@@ -434,16 +439,21 @@ public final class AutotuneSession {
         public final double x;
         public final double y;
         public final int hits;
+        public final boolean locked;
+        /** Confirmed fuel difference from Start. Pending writes are excluded. */
+        public final double changePercent;
         /** Fraction of the full evidence weight used for this correction. */
         public final double confidence;
         public final CellProposal proposal;
 
-        private Cell(Autotune source, int row, int column, CellProposal proposal) {
+        private Cell(Autotune source, int row, int column, CellProposal proposal, double changePercent) {
             this.row = row;
             this.column = column;
             x = source.ve.x[column];
             y = source.ve.y[row];
             hits = source.hits(row, column);
+            locked = source.isLocked(row, column);
+            this.changePercent = changePercent;
             this.proposal = proposal;
             confidence = Double.isFinite(proposal.needPercent)
                 ? Math.min(1, proposal.weight / source.fullWeight(proposal.needPercent / 100)) : 0;
