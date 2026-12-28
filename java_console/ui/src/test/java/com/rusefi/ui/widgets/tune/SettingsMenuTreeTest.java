@@ -121,6 +121,48 @@ class SettingsMenuTreeTest {
         });
     }
 
+    /** Boost control names one setting twice and shows the label that fits the tune's kind of boost control. */
+    @Test
+    void aSettingWithTwoLabels() throws Throwable {
+        String text = "[Constants]\npage = 1\n"
+            + "useEwg = bits, U08, 0, [0:0], \"No\", \"Yes\"\n"
+            + "safeDuty = scalar, U08, 1, \"%\", 1, 0, 0, 100, 0\n"
+            + "[Menu]\nmenu = \"Boost\"\nsubMenu = boostDialog, \"Boost control\"\n"
+            + "[UserDefined]\ndialog = boostDialog, \"\"\n"
+            + "field = \"Fallback solenoid duty\", safeDuty, { 1 }, { !useEwg }\n"
+            + "field = \"EWG fallback opening\", safeDuty, { 1 }, { useEwg }\n"
+            + "panel = boostRepeat\n"
+            + "dialog = boostRepeat, \"\"\n"
+            + "field = \"EWG fallback opening\", safeDuty\n";
+        IniFileMetaInfo meta = mock(IniFileMetaInfo.class);
+        when(meta.getnPages()).thenReturn(1);
+        when(meta.getPageSize(0)).thenReturn(8);
+        when(meta.getSignature()).thenReturn("test");
+        IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))), "two-labels.ini", meta);
+        SwingUtilities.invokeAndWait(() -> {
+            SettingsMenuTree menuTree = new SettingsMenuTree(() -> ini);
+            assertEquals(Collections.singletonList("Fallback solenoid duty"), settingLabels(menuTree, "solenoid"));
+            // wrong: the page shows this label with an electronic wastegate
+            assertEquals(Collections.emptyList(), settingLabels(menuTree, "ewg fallback"));
+        });
+    }
+
+    private static List<String> settingLabels(SettingsMenuTree menuTree, String query) {
+        menuTree.filter(query);
+        List<String> labels = new ArrayList<>();
+        Enumeration<?> nodes =
+            ((DefaultMutableTreeNode) menuTree.getTree().getModel().getRoot()).preorderEnumeration();
+        while (nodes.hasMoreElements()) {
+            Object row = ((DefaultMutableTreeNode) nodes.nextElement()).getUserObject();
+            if (row instanceof SettingsMenuTree.SettingRow) {
+                assertEquals("safeDuty", ((SettingsMenuTree.SettingRow) row).getFieldKey());
+                labels.add(((SettingsMenuTree.SettingRow) row).getLabel());
+            }
+        }
+        return labels;
+    }
+
     /** A page's command buttons are searched like its settings: "reboot" finds the "Reboot ECU" button. */
     @Test
     void commandButtonNamesAreSearched() throws Throwable {
