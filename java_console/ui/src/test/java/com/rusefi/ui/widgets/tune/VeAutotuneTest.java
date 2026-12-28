@@ -271,6 +271,15 @@ class VeAutotuneTest {
                 pane.refresh();
                 assertTrue(chipTexts(pane).contains("Pass"));
                 assertEquals("86.0", grid(pane, 0).getValueAt(1, 2));
+                VeCellGrid model = (VeCellGrid) grid(pane, 0).getModel();
+                assertNotNull(model.view.results.getToolTipText());
+                for (VeTableCells.View mode : VeTableCells.View.values()) {
+                    ((JToggleButton) model.view.buttons.getComponent(mode.ordinal())).doClick(0);
+                    assertEquals(mode, model.view.mode);
+                    assertFalse(model.isCellEditable(1, 2));
+                }
+                assertEquals("Still off", model.getValueAt(1, 2));
+                ((JToggleButton) model.view.buttons.getComponent(0)).doClick(0);
                 pane.limits.step.setText("5");
                 pane.limits.use.doClick(0);
                 assertTrue(pane.limits.message.getText().contains("unchanged"));

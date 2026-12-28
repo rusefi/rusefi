@@ -103,7 +103,7 @@ public final class CellProposal {
      * The cell's full measured need in percent of its fuel now, before the weight blend ({@link Autotune#fullWeight});
      * NaN without clean data.
      */
-    final double needPercent;
+    public final double needPercent;
     /**
      * [tag:ve_done_measured] The cell reads within the tolerance, but only with data from before its last write: it is
      * not done until readings taken since then show it within the tolerance ({@link Status#LOW_DATA}).

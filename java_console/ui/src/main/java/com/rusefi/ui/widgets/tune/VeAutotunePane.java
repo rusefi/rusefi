@@ -4,8 +4,6 @@ import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.AutotuneSession;
-import com.rusefi.autotune.CellProposal;
-import com.rusefi.autotune.RejectReason;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
@@ -17,7 +15,6 @@ import com.rusefi.ui.widgets.StatusChip;
 import com.rusefi.ui.widgets.ToolbarStrip;
 
 import javax.swing.*;
-import javax.swing.table.AbstractTableModel;
 import java.awt.*;
 import java.awt.event.HierarchyEvent;
 import java.util.*;
@@ -35,7 +32,7 @@ public final class VeAutotunePane extends JPanel {
     final JTabbedPane tables = new JTabbedPane();
     private final List<Filter> checks = new ArrayList<>();
     private final Map<String, Double> filterLimits = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-    private final List<Preview> previews = new ArrayList<>();
+    private final List<VeCellGrid> previews = new ArrayList<>();
     private boolean configured;
     private boolean synced;
     private boolean fresh;
@@ -69,7 +66,7 @@ public final class VeAutotunePane extends JPanel {
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, settings);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setResizeWeight(0.7);
-        split.setDividerLocation(360);
+        split.setDividerLocation(460);
         page.add(split);
         JLabel footer = new JLabel("Read-only preview. Hover over a cell for its original VE, proposed VE and evidence.");
         footer.setForeground(themed("Console.Tuning.mutedForeground", Color.GRAY));
@@ -250,7 +247,9 @@ public final class VeAutotunePane extends JPanel {
                 limits.bind(session);
             }
             for (AutotuneSession.Table table : analysis.snapshot().tables) {
-                previews.add(new Preview(table));
+                VeCellGrid grid = new VeCellGrid(table);
+                previews.add(grid);
+                tables.addTab(table.title, grid.panel);
             }
             addFilterHeader();
             Set<String> seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -285,7 +284,7 @@ public final class VeAutotunePane extends JPanel {
         int changed = 0;
         for (int i = 0; i < previews.size(); i++) {
             AutotuneSession.Table table = result.tables.get(i);
-            previews.get(i).update(table);
+            previews.get(i).update(table, fresh);
             for (AutotuneSession.Cell cell : table.cells) {
                 if (cell.proposal.seconds > 0) {
                     sampled++;
@@ -449,241 +448,6 @@ public final class VeAutotunePane extends JPanel {
                 state.show("No data", StatusChip.Tone.NEUTRAL);
             }
         }
-    }
-
-    /**
-     * One VE table as Tuning-style tiles [tag:console_theme]: axis values on the axis colours, cells with enough
-     * samples on the increase or decrease colour of their change, cells still collecting on the section colour,
-     * each with its sample count, and the cell the engine is in outlined in the selection colour.
-     */
-    private final class Preview extends AbstractTableModel {
-        AutotuneSession.Table tune;
-        final JLabel readings = new JLabel();
-        final JTable grid;
-
-        Preview(AutotuneSession.Table tune) {
-            this.tune = tune;
-            // created after tune is set: JTable asks the model for its columns straight away
-            grid = new JTable(this);
-            Color card = themed("Console.Card.background", Color.WHITE);
-            JPanel panel = new JPanel(new BorderLayout());
-            panel.setBackground(card);
-
-            JPanel top = new JPanel(new BorderLayout(16, 0));
-            top.setOpaque(false);
-            top.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-            top.add(readings, BorderLayout.WEST);
-            top.add(legend(), BorderLayout.EAST);
-            panel.add(top, BorderLayout.NORTH);
-
-            grid.setCellSelectionEnabled(false);
-            grid.setRowSelectionAllowed(false);
-            grid.setFocusable(false);
-            grid.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-            grid.setRowHeight(24);
-            grid.setShowGrid(false);
-            grid.setIntercellSpacing(new Dimension(CELL_GAP, CELL_GAP));
-            grid.setBackground(card);
-            grid.getTableHeader().setReorderingAllowed(false);
-            // the header's empty width right of the last column stays the card colour
-            grid.getTableHeader().setBackground(card);
-            grid.getTableHeader().setDefaultRenderer(new AxisRenderer());
-            grid.setDefaultRenderer(Object.class, new CellRenderer());
-            for (int column = 0; column < grid.getColumnCount(); column++) {
-                grid.getColumnModel().getColumn(column).setPreferredWidth(column == 0 ? 84 : 68);
-            }
-            JScrollPane scroll = new JScrollPane(grid);
-            scroll.setBorder(BorderFactory.createEmptyBorder(0, 12, 12, 12));
-            scroll.getViewport().setBackground(card);
-            panel.add(scroll);
-            tables.addTab(tune.title, panel);
-            update(tune);
-        }
-
-        void update(AutotuneSession.Table next) {
-            tune = next;
-            if (!fresh || !Double.isFinite(tune.judgedTime)) {
-                readings.setText("Waiting for delayed readings");
-            } else {
-                readings.setText("Aligned " + reading(tune.measured) + "    Target " + reading(tune.target)
-                    + "    EGO " + reading(tune.ego) + "%");
-            }
-            StringBuilder reasons = new StringBuilder("<html>Rejected time");
-            for (Map.Entry<RejectReason, Double> entry : tune.rejectedSeconds.entrySet()) {
-                reasons.append("<br>").append(entry.getKey().text)
-                    .append(String.format(Locale.ROOT, " %.2f s", entry.getValue()));
-            }
-            readings.setToolTipText(tune.rejectedSeconds.isEmpty() ? null : reasons.append("</html>").toString());
-            fireTableDataChanged();
-        }
-
-        private String reading(double value) {
-            return Double.isFinite(value) ? String.format(Locale.ROOT, "%.3f", value) : "—";
-        }
-
-        private final class AxisRenderer extends javax.swing.table.DefaultTableCellRenderer {
-            @Override
-            public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
-                                                           boolean focus, int row, int column) {
-                super.getTableCellRendererComponent(table, value, false, false, row, column);
-                styleAxis(this, table, column == 0 ? SwingConstants.LEFT : SwingConstants.RIGHT);
-                setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, CELL_GAP, column == table.getColumnCount() - 1 ? 0 : CELL_GAP, table.getBackground()),
-                    BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING)));
-                setPreferredSize(new Dimension(0, table.getRowHeight() + CELL_GAP));
-                return this;
-            }
-        }
-
-        private final class CellRenderer extends javax.swing.table.DefaultTableCellRenderer {
-            private int count;
-
-            @Override
-            public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
-                                                           boolean focus, int row, int column) {
-                super.getTableCellRendererComponent(table, value, false, false, row, column);
-                int y = getRowCount() - 1 - row;
-                int x = table.convertColumnIndexToModel(column) - 1;
-                if (x < 0) {
-                    count = 0;
-                    setToolTipText(null);
-                    styleAxis(this, table, SwingConstants.LEFT);
-                    setBorder(BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING));
-                    return this;
-                }
-                AutotuneSession.Cell cell = tune.cell(y, x);
-                count = cell.hits;
-                CellProposal proposal = cell.proposal;
-                double original = proposal.oldVe;
-                double proposed = proposal.newVe;
-                setToolTipText(String.format(Locale.ROOT,
-                    "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Spread %s</html>",
-                    original, proposed, proposal.offeredPercent, proposal.status.name().replace('_', ' '),
-                    count, proposal.seconds, proposal.weight, reading(proposal.spread)));
-                setHorizontalAlignment(SwingConstants.LEFT);
-                Color background;
-                if (proposed != original) {
-                    background = CalibrationColorPalette.change(proposed - original, 0);
-                    setForeground(CalibrationColorPalette.foreground(background));
-                    setFont(table.getFont().deriveFont(Font.BOLD));
-                } else {
-                    background = proposal.seconds > 0 ? themed("Console.Card.sectionBackground", new Color(0xf7f8fa)) : table.getBackground();
-                    setForeground(table.getForeground());
-                    setFont(table.getFont());
-                }
-                setBackground(background);
-                boolean live = fresh && y == tune.liveRow && x == tune.liveColumn;
-                setBorder(live
-                    ? BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(CalibrationColorPalette.selection(), CalibrationColorPalette.SELECTION_EDGE),
-                        BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING - CalibrationColorPalette.SELECTION_EDGE, 0, CELL_TEXT_PADDING - CalibrationColorPalette.SELECTION_EDGE))
-                    : BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING));
-                return this;
-            }
-
-            /** The value on the left and, in small muted type, its sample count on the right. */
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                if (count == 0) {
-                    return;
-                }
-                Graphics2D g2 = (Graphics2D) g.create();
-                try {
-                    g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                    Font small = getFont().deriveFont(Font.PLAIN, getFont().getSize2D() - 2);
-                    g2.setFont(small);
-                    Color foreground = getForeground();
-                    g2.setColor(new Color(foreground.getRed(), foreground.getGreen(), foreground.getBlue(), 160)); // [tag:fixed_color] faded cell text
-                    FontMetrics metrics = g2.getFontMetrics();
-                    String text = String.valueOf(count);
-                    int baseline = (getHeight() + metrics.getAscent() - metrics.getDescent()) / 2;
-                    g2.drawString(text, getWidth() - getInsets().right - metrics.stringWidth(text), baseline);
-                } finally {
-                    g2.dispose();
-                }
-            }
-        }
-
-        public int getRowCount() {
-            return tune.rows;
-        }
-
-        public int getColumnCount() {
-            return tune.columns + 1;
-        }
-
-        public String getColumnName(int column) {
-            return column == 0 ? "Load / RPM" : String.format(Locale.ROOT, "%.0f", tune.cell(0, column - 1).x);
-        }
-
-        public Object getValueAt(int row, int column) {
-            int y = getRowCount() - 1 - row;
-            if (column == 0) {
-                return String.format(Locale.ROOT, "%.1f", tune.cell(y, 0).y);
-            }
-            int x = column - 1;
-            return String.format(Locale.ROOT, "%.1f", tune.cell(y, x).proposal.newVe);
-        }
-    }
-
-    /** Space between tiles, as in Tuning tables. */
-    private static final int CELL_GAP = 2;
-    private static final int CELL_TEXT_PADDING = 8;
-
-    private static void styleAxis(JLabel label, JTable table, int alignment) {
-        label.setBackground(CalibrationColorPalette.axisBackground());
-        label.setForeground(CalibrationColorPalette.axisForeground());
-        label.setFont(table.getFont().deriveFont(Font.BOLD));
-        label.setHorizontalAlignment(alignment);
-        label.setOpaque(true);
-    }
-
-    /** Richer / Leaner / Data, unchanged / Engine is here. */
-    private static JComponent legend() {
-        JPanel legend = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
-        legend.setOpaque(false);
-        Color card = themed("Console.Card.background", Color.WHITE);
-        legend.add(swatch("Richer VE", CalibrationColorPalette.change(1, 0), null));
-        legend.add(swatch("Leaner VE", CalibrationColorPalette.change(-1, 0), null));
-        legend.add(swatch("Data, unchanged", themed("Console.Card.sectionBackground", card),
-            themed("Console.Card.borderColor", Color.LIGHT_GRAY)));
-        legend.add(swatch("Engine is here", card, CalibrationColorPalette.selection()));
-        return legend;
-    }
-
-    private static JLabel swatch(String text, Color fill, Color edge) {
-        JLabel label = new JLabel(text, new Icon() {
-            @Override
-            public void paintIcon(Component c, Graphics g, int x, int y) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                try {
-                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(fill);
-                    g2.fillRoundRect(x, y, 12, 12, 4, 4);
-                    if (edge != null) {
-                        g2.setColor(edge);
-                        g2.setStroke(new BasicStroke(edge.equals(CalibrationColorPalette.selection()) ? 2f : 1f));
-                        g2.drawRoundRect(x + 1, y + 1, 10, 10, 4, 4);
-                    }
-                } finally {
-                    g2.dispose();
-                }
-            }
-
-            @Override
-            public int getIconWidth() {
-                return 12;
-            }
-
-            @Override
-            public int getIconHeight() {
-                return 12;
-            }
-        }, SwingConstants.LEFT);
-        label.setIconTextGap(6);
-        label.setForeground(themed("Console.Tuning.mutedForeground", Color.GRAY));
-        return label;
     }
 
     private static Color themed(String key, Color fallback) {

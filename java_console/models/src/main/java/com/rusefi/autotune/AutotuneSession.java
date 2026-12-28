@@ -234,6 +234,8 @@ public final class AutotuneSession {
     }
 
     public static final class Table {
+        public final double rpm, load, loadRatio;
+        public final String loadUnit;
         public final String name;
         public final String title;
         public final int rows;
@@ -269,10 +271,14 @@ public final class AutotuneSession {
 
         private Table(Autotune source, Map<String, Double> latest, double time) {
             title = source.ve.title;
+            rpm = source.ve.xValue(latest);
+            load = source.ve.yValue(latest);
+            loadRatio = source.ve.yRatio;
+            loadUnit = source.loadUnit;
             rows = source.ve.y.length;
             columns = source.ve.x.length;
-            liveRow = nearest(source.ve.y, source.ve.yValue(latest));
-            liveColumn = nearest(source.ve.x, source.ve.xValue(latest));
+            liveRow = nearest(source.ve.y, load);
+            liveColumn = nearest(source.ve.x, rpm);
             judgedTime = time;
             measured = Double.isFinite(time) ? source.measured : Double.NaN;
             target = Double.isFinite(time) ? source.desired : Double.NaN;
@@ -304,6 +310,8 @@ public final class AutotuneSession {
         public final double x;
         public final double y;
         public final int hits;
+        /** Fraction of the full evidence weight used for this correction. */
+        public final double confidence;
         public final CellProposal proposal;
 
         private Cell(Autotune source, int row, int column) {
@@ -313,6 +321,8 @@ public final class AutotuneSession {
             y = source.ve.y[row];
             hits = source.hits(row, column);
             proposal = source.proposal(row, column);
+            confidence = Double.isFinite(proposal.needPercent)
+                ? Math.min(1, proposal.weight / source.fullWeight(proposal.needPercent / 100)) : 0;
         }
     }
 }
