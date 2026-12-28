@@ -232,8 +232,7 @@ class VeKeepArmedLinkTest {
         });
     }
 
-    @Test
-    void trimWriteNeedsConsentAndIsCancelledBeforeDispatch() throws Exception, IniParsingException {
+    private com.rusefi.autotune.LtftTrims.ZeroCell consentToClear() throws Exception, IniParsingException {
         IniFileModel ini = VeAutotuneTest.trimModel();
         byte[] bytes = java.util.Arrays.copyOf(VeAutotuneTest.image().getContent(), 20);
         bytes[17] = 1;
@@ -249,6 +248,38 @@ class VeKeepArmedLinkTest {
         assertNotNull(cell);
         assertEquals(512, cell.page());
         assertEquals(4, cell.offset());
+        return cell;
+    }
+
+    @Test
+    void newerPollOrTuneReviewCancelsRescueBeforeSerialDispatch() throws Exception, IniParsingException {
+        com.rusefi.autotune.LtftTrims.ZeroCell cell = consentToClear();
+        for (String reason : new String[]{"stop", "expired", "review", "reload", "error"}) {
+            VeSampleQueue queue = new VeSampleQueue(new String[]{"RPMValue", "ltftLoadPending", "ltftLoadError"});
+            queue.offer(1, System.nanoTime(), java.util.Map.of("RPMValue", 2000.0));
+            assertTrue(queue.runningOnLink());
+            CompletableFuture<Boolean> gate = new CompletableFuture<>();
+            CompletableFuture<Boolean> answer = new CompletableFuture<>();
+            context.getLinkManager().submit(() -> gate.join());
+            try {
+                live.zeroTrimCell(cell, queue::runningOnLink, answer::complete);
+                context.setTuneReviewInProgress(reason.equals("review"));
+                queue.offer(2, reason.equals("expired") ? 0 : System.nanoTime(), java.util.Map.of(
+                    "RPMValue", reason.equals("stop") ? 0.0 : 2000.0,
+                    "ltftLoadPending", reason.equals("reload") ? 1.0 : 0.0,
+                    "ltftLoadError", reason.equals("error") ? 1.0 : 0.0));
+            } finally {
+                gate.complete(true);
+            }
+            assertNull(answer.get(5, TimeUnit.SECONDS), reason);
+            assertTrue(stream.requests.isEmpty(), reason);
+            context.setTuneReviewInProgress(false);
+        }
+    }
+
+    @Test
+    void trimWriteNeedsConsentAndIsCancelledBeforeDispatch() throws Exception, IniParsingException {
+        com.rusefi.autotune.LtftTrims.ZeroCell cell = consentToClear();
         CompletableFuture<Boolean> held = new CompletableFuture<>();
         live.zeroTrimCell(cell, () -> false, held::complete);
         assertNull(held.get(5, TimeUnit.SECONDS));

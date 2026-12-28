@@ -60,7 +60,8 @@ final class VeSampleQueue {
             values.put(channel, readings.getOrDefault(channel, Double.NaN));
         }
         double seconds = values.getOrDefault("seconds", Double.NaN);
-        restarted |= seconds < lastUptime || values.getOrDefault("ltftLoadPending", 0.0) >= 0.5;
+        restarted |= seconds < lastUptime || values.getOrDefault("ltftLoadPending", 0.0) >= 0.5
+            || values.getOrDefault("ltftLoadError", 0.0) >= 0.5;
         if (Double.isFinite(seconds)) {
             lastUptime = seconds;
         }

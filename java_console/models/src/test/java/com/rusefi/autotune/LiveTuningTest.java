@@ -87,13 +87,7 @@ class LiveTuningTest {
             if (optIn) {
                 assertTrue(live.enableRescue(ecu, cache, () -> 6.0, () -> true));
             }
-            java.util.Map<String, Double> values = rescueFrame(4000, 70, 1.04, 1);
-            values.put("Gego", 110.0);
-            values.put("egoCorrectionForVeAnalyze", 110.0);
-            values.put("ltftCorrecting", 1.0);
-            values.put("ltftCorrection1", -18.0);
-            values.put(LtftTrims.LOAD_PENDING, 0.0);
-            values.put(LtftTrims.LOAD_ERROR, 0.0);
+            java.util.Map<String, Double> values = rescueValues();
             for (int i = 0; i < 150; i++) {
                 session.add(i * 0.04, values, false);
             }
@@ -111,6 +105,67 @@ class LiveTuningTest {
                 assertFalse(live.clearResult().isEmpty());
             }
         }
+    }
+
+    @Test
+    void refusalOnReadBackDisablesFurtherClearsForTheRun() throws IniParsingException {
+        exerciseQueuedRescue(false);
+    }
+
+    @Test
+    void aRicherUploadPreemptsAQueuedTrimCell() throws IniParsingException {
+        exerciseQueuedRescue(true);
+    }
+
+    private static java.util.Map<String, Double> rescueValues() {
+        java.util.Map<String, Double> values = rescueFrame(4000, 70, 1.04, 1);
+        values.put("Gego", 110.0);
+        values.put("egoCorrectionForVeAnalyze", 110.0);
+        values.put("ltftCorrecting", 1.0);
+        values.put("ltftCorrection1", -18.0);
+        values.put(LtftTrims.LOAD_PENDING, 0.0);
+        values.put(LtftTrims.LOAD_ERROR, 0.0);
+        return values;
+    }
+
+    private void exerciseQueuedRescue(boolean richer) throws IniParsingException {
+        ConfigurationImage image = ltftCorrecting(image(true));
+        AutotuneSession session = new AutotuneSession(rescueIni(), image);
+        LiveTrims cache = session.enableLiveTrims();
+        LiveTuning live = session.beginLive(new boolean[]{true, false});
+        double[][][] page = {trims(-0.18), trims(0.03)};
+        ApplySequenceTest.FakeEcu ecu = new ApplySequenceTest.FakeEcu(image, page);
+        ecu.holdTrimWrites = richer;
+        ecu.trimWritesHold = richer;
+        live.start(ecu, 0);
+        assertTrue(live.enableRescue(ecu, cache, () -> 6.0, () -> true));
+        java.util.Map<String, Double> values = rescueValues();
+        for (int i = 0; i < 150; i++) {
+            session.add(i * .04, values, false);
+        }
+        cache.complete(cache.request(5900), ltftPage(page[0], page[1]), 5950);
+        live.tick(6, true, cache);
+        if (richer) {
+            assertEquals(1, ecu.heldTrimWrites.size());
+            values.putAll(rescueFrame(4000, 70, 1.30, 1));
+            for (int i = 150; i < 300; i++) {
+                session.add(i * .04, values, true);
+            }
+            live.tick(12, true, cache);
+            assertTrue(ecu.edits > 0);
+            ecu.releaseTrimWrite();
+            assertTrue(ecu.trimWrites.isEmpty());
+        } else {
+            assertTrue(live.clearResult().contains("did not take"), live.clearResult());
+            int sent = ecu.trimWrites.size();
+            assertTrue(sent > 0);
+            for (int i = 150; i < 200; i++) {
+                session.add(i * .04, values, false);
+                live.tick(i * .04, true, cache);
+            }
+            assertEquals(sent, ecu.trimWrites.size());
+        }
+        assertEquals(0, ecu.saves);
     }
 
     @Test
