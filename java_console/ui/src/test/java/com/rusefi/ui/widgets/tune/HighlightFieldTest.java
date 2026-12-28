@@ -38,8 +38,7 @@ class HighlightFieldTest {
 
     @Test
     void theSecondLabelIsShown() throws Exception {
-        // wrong: this row is hidden, the page shows "EWG fallback opening"
-        assertMarked(EWG, "Fallback solenoid duty", false);
+        assertMarked(EWG, "EWG fallback opening", true);
     }
 
     @Test
