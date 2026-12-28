@@ -389,3 +389,11 @@ independent of the overall binary-protocol timeout.
 Exercise a long text command as well as output reads when checking pacing. A typical
 output read needs only one consecutive request frame, so it does not exercise block
 renewal or sustained pacing.
+
+## Tune snapshots reuse confirmed pages
+
+`TuneSnapshot.read` (the tune saved with a data log, and the MCP tune export) calls
+`BinaryProtocol.readCurrentPage`. A page the console already has is confirmed by the ECU's CRC of that
+page instead of being transferred again; without a match or a CRC reply it is read in full. The CRC covers
+ECU RAM, so unwritten edits in the console never reach the snapshot. LTFT trims change while the engine
+runs, so their page is often read again.

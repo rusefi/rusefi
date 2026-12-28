@@ -99,6 +99,8 @@ public class BinaryProtocol {
     private DataListener saveTextListener;
     private TrackedSaveClient fallbackSaveClient;
     private final Map<Integer, SecondaryWrites> secondaryWrites = new java.util.HashMap<>();
+    /** The last read of each page from its start, for {@link #readCurrentPage}. May be out of date. */
+    private final Map<Integer, byte[]> lastPageReads = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile String saveProgress;
     private volatile java.util.function.Consumer<String> saveProgressListener = message -> { };
 
@@ -1008,7 +1010,41 @@ public class BinaryProtocol {
             System.arraycopy(response, 1, result, idx, thisRead);
             idx += thisRead;
         }
+        if (offset == 0) {
+            // a short read of the page's first settings does not replace the whole page
+            lastPageReads.merge(page, result.clone(), (old, read) -> read.length >= old.length ? read : old);
+        }
         return result;
+    }
+
+    /**
+     * The whole page as ECU RAM holds it now, like {@link #readFromPage}. A copy the console already has
+     * is used when the ECU's CRC of the page confirms it, which takes one request instead of the transfer:
+     * on CAN that is most of the wait. Returns null on failure.
+     */
+    @org.jetbrains.annotations.Nullable
+    public byte[] readCurrentPage(int page, int size) {
+        // one block is read as fast as its CRC; the CRC request has a 16-bit size
+        if (size > getBlockingFactor() && size <= 0xffff) {
+            ConfigurationImage main = page == 0 ? getControllerConfiguration() : null;
+            byte[][] copies = {main == null ? null : main.getContent().clone(), lastPageReads.get(page)};
+            Integer crc = null;
+            for (byte[] copy : copies) {
+                if (copy == null || copy.length != size) {
+                    continue;
+                }
+                if (crc == null) {
+                    crc = getValidatedCrcFromController(page, size);
+                    if (crc == null) {
+                        break;
+                    }
+                }
+                if (crc == IoHelper.getCrc32(copy)) {
+                    return copy.clone();
+                }
+            }
+        }
+        return readFromPage(page, 0, size);
     }
 
     // A settings save may temporarily reject requests. Only retry an explicit busy reply:
@@ -1135,7 +1171,12 @@ public class BinaryProtocol {
 
     @Nullable
     Integer getValidatedCrcFromController(int configSize) {
-        byte[] packet = createRequestCrcPayload(configSize);
+        return getValidatedCrcFromController(0, configSize);
+    }
+
+    @Nullable
+    private Integer getValidatedCrcFromController(int page, int size) {
+        byte[] packet = smartPacketPrefix(page, 0, size);
         byte[] response = executeWhenReady(Integration.TS_CRC_CHECK_COMMAND, packet, "get CRC32");
 
         if (checkResponseCode(response) && response.length == 5) {
@@ -1147,10 +1188,6 @@ public class BinaryProtocol {
         } else {
             return null;
         }
-    }
-
-    private byte[] createRequestCrcPayload(int size) {
-        return smartPacketPrefix(0, size);
     }
 
     public byte[] executeCommand(char opcode, String msg) {
