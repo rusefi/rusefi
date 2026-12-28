@@ -7,6 +7,7 @@ import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ui.UIContext;
 
 import com.rusefi.autotune.LiveTrims;
+import com.rusefi.autotune.KeepArmed;
 import com.rusefi.binaryprotocol.IoHelper;
 import com.rusefi.io.serial.SerialIoStream;
 
@@ -30,6 +31,109 @@ final class VeLiveEcu implements ApplySequence.Ecu {
         this.context = context;
         this.link = link;
         ini = context.iniFileState.getIniFileModel();
+    }
+
+    private boolean automatic;
+
+    void enableAutomaticVe() {
+        automatic = true;
+    }
+
+    private static KeepArmed.Answer answer(byte[] packet) {
+        return IoHelper.checkResponseCode(packet) ? KeepArmed.Answer.TAKEN : KeepArmed.Answer.REFUSED;
+    }
+
+    @Override
+    public void keepArmed(int offset, byte[] bytes, java.util.function.BooleanSupplier stillWanted,
+                          Consumer<KeepArmed.Answer> result) {
+        BinaryProtocol bp = connection();
+        if (!automatic || !active || bp == null || context.getLinkManager().isRemoteSupportOperator()) {
+            result.accept(null);
+            return;
+        }
+        byte[] sent = bytes.clone();
+        context.getLinkManager().submit(() -> {
+            // On the link's thread, which alone changes the console's copy of the RAM: the bytes sent are the ones
+            // it holds now.
+            ConfigurationImage ram = bp.getControllerConfiguration();
+            if (!active || connection() != bp || manualWrite() || !stillWanted.getAsBoolean() || bp.isClosed() || ram == null || ram.getSize() < offset + sent.length
+                    || !Arrays.equals(ram.getRange(offset, sent.length), sent)) {
+                SwingUtilities.invokeLater(() -> result.accept(null));
+                return;
+            }
+            KeepArmed.Answer answer;
+            try {
+                byte[] packet = com.rusefi.io.commands.WriteCommand.getWritePacket(bp, sent, 0, offset,
+                    sent.length, 0);
+                byte[] response = bp.executeCommand(com.rusefi.config.generated.Integration.TS_CHUNK_WRITE_COMMAND,
+                    packet, "keep tuning detector armed", KeepArmed.ANSWER_MILLIS);
+                // An answer of other than one byte is a stale one to something else: the write's own is still due.
+                answer = response == null || response.length != 1
+                    ? inStep(bp, offset, sent.length, System.currentTimeMillis()) : answer(response);
+            } catch (RuntimeException e) {
+                answer = KeepArmed.Answer.UNANSWERED;
+            }
+            KeepArmed.Answer said = answer;
+            SwingUtilities.invokeLater(() -> result.accept(said));
+        });
+    }
+
+    /**
+     * [tag:ve_keep_armed_in_step] After a keep-armed write got no answer in {@link KeepArmed#ANSWER_MILLIS}, on
+     * the link's thread before anything else may use the link: a request that sends nothing else would read the
+     * write's late answer as its own (the link drops pending bytes only before it sends). This sends one page
+     * read of the keep-armed cell itself, whose answer is longer than any chunk write's, and reads answers until
+     * its own came or {@link KeepArmed#IN_STEP_MILLIS} are up. The ECU answers in order: a one-byte answer before
+     * it is the write's late one, and once the read's own answer is in nothing older is still on its way. The page
+     * read is read-only and changes nothing in the ECU (the CRC check would run the firmware's configuration
+     * wizard). Time up without the read's answer: the link is stalled, as for any request of the console after its
+     * time; a one-byte answer read meanwhile stands, else the try counts as not taken. A closed stream ends the wait
+     * at once, and a send or read that fails closes the stream, as the console does for its own requests
+     * ({@code BinaryProtocol.doExecute}): a link whose send failed is not in step, and a closed one reconnects.
+     * @param from when the answer time ran out, or a stale answer came: the time to put the link in step counts
+     *             from then
+     * @return what the ECU said to the keep-armed write
+     */
+    private KeepArmed.Answer inStep(BinaryProtocol bp, int offset, int size, long from) {
+        char read = com.rusefi.config.generated.Integration.TS_READ_COMMAND;
+        com.rusefi.io.IoStream stream = bp.getStream();
+        byte[] request = BinaryProtocol.getFullRequest((byte) read, bp.smartPacketPrefix(0, offset, size));
+        KeepArmed.Answer late = KeepArmed.Answer.UNANSWERED;
+        try (com.rusefi.io.OwnerMutationGate.Permit ignored =
+                 context.getLinkManager().enterBinaryCommandForDispatch(null, read)) {
+            if (stream.isClosed()) {
+                return late;
+            }
+            stream.sendPacket(request);
+            while (System.currentTimeMillis() - from < KeepArmed.IN_STEP_MILLIS) {
+                byte[] packet;
+                synchronized (stream.getIoLock()) {
+                    packet = stream.getDataBuffer().getPacket(KeepArmed.IN_STEP_MILLIS,
+                        "keep tuning detector armed: in step", from);
+                }
+                if (packet == null) {
+                    if (stream.isClosed()) {
+                        return late;
+                    }
+                    continue;
+                }
+                if (packet.length == size + 1) {
+                    // The read's own answer: the link is in step.
+                    return late;
+                }
+                if (packet.length == 1 && late == KeepArmed.Answer.UNANSWERED) {
+                    // The ECU answers in order: the first one-byte answer is the write's, a later one the read's.
+                    late = answer(packet);
+                }
+            }
+        } catch (java.io.IOException e) {
+            stream.close();
+            return KeepArmed.Answer.UNANSWERED;
+        } catch (RuntimeException e) {
+            return KeepArmed.Answer.UNANSWERED;
+        }
+        // A one-byte answer read meanwhile was the ECU's word to the write.
+        return late;
     }
 
     @Override
@@ -60,6 +164,12 @@ final class VeLiveEcu implements ApplySequence.Ecu {
 
     @Override
     public boolean edit(Consumer<ConfigurationImage> edit, Object group) {
+        if (automatic) {
+            return active && connection() != null && !manualWrite() && context.isTuneTakenIn()
+                && !context.isTuneBurnRunning() && !context.isTuneReviewInProgress()
+                && context.isRemoteTuningAllowed() && context.getLinkManager().canEditRemoteTune()
+                && context.applyTuneEdit(edit, group);
+        }
         return permitted() && context.applyTuneEdit(edit, group);
     }
 

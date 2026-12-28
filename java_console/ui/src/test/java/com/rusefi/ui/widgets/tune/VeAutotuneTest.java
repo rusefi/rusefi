@@ -51,6 +51,57 @@ class VeAutotuneTest {
         });
     }
 
+    @Test
+    void liveWritesOnlySelectedBankWaitsForRamAndStopsOnHide() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            VeAutotunePane pane = connected(context, ini, ecu);
+            List<ConfigurationImage> edits = new ArrayList<>();
+            context.setGroupedTuneEditor((edit, group) -> {
+                ConfigurationImage next = context.getCurrentConfigurationImage().clone();
+                edit.accept(next);
+                edits.add(next);
+                context.fireConfigImageChanged(next);
+                return true;
+            });
+            try {
+                pane.pending.offer(1000, System.nanoTime(), poll());
+                pane.refresh();
+                assertTrue(pane.runLive.isEnabled());
+                AutotuneSession reviewed = pane.session;
+                pane.startLive(reviewed, new boolean[]{true, false});
+                assertNotSame(reviewed, pane.session);
+                assertTrue(edits.isEmpty());
+                assertFalse(pane.review.isEnabled());
+                AutotuneSession active = pane.session;
+                for (int i = 0; i < 400; i++) {
+                    pane.pending.offer(2000 + i * 40, System.nanoTime(), poll());
+                }
+                pane.refresh();
+                assertEquals(1, edits.size(), pane.applyState.getText());
+                ConfigurationImage target = edits.get(0);
+                assertTrue(target.getContent()[5] > 80);
+                assertEquals(image().getContent()[9], target.getContent()[9]);
+                pane.refresh();
+                assertSame(active, pane.session);
+                when(ecu.getControllerConfiguration()).thenReturn(target.clone());
+                pane.refresh();
+                assertSame(active, pane.session);
+                assertEquals(1, edits.size());
+                pane.pauseFeed();
+                assertNull(pane.pending);
+                pane.refresh();
+                assertNotSame(active, pane.session);
+                assertFalse(pane.collect.isSelected());
+                assertEquals(1, edits.size());
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
     private static IniFileModel model() throws IniParsingException {
         return model("");
     }

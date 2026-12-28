@@ -27,6 +27,12 @@ final class VeSampleQueue {
     }
 
     private final String[] channels;
+    private long lastArrival;
+
+    long lastArrival() {
+        return lastArrival;
+    }
+
     private ArrayDeque<Poll> pending = new ArrayDeque<>();
     private boolean collecting;
     // A new subscription or dropped data must break delay interpolation even after a short pause.
@@ -69,6 +75,7 @@ final class VeSampleQueue {
         for (Poll poll : batch) {
             sink.add(clock.time(poll.sampledAtMillis, poll.nanos), poll.values, poll.collecting);
         }
+        lastArrival = batch.getLast().nanos;
         return batch.getLast().values;
     }
 

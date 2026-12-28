@@ -45,7 +45,7 @@ public final class KeepArmed {
      * only before it sends a request, so an answer that comes later would be read as the next request's answer:
      * without an answer in this time the link is put back in step before it is free ([tag:ve_keep_armed_in_step]).
      */
-    static final int ANSWER_MILLIS = 500;
+    public static final int ANSWER_MILLIS = 500;
     /**
      * [tag:ve_keep_armed_in_step] How long, after {@link #ANSWER_MILLIS}, the link waits for the answer of the one
      * read that puts it back in step. On a healthy link a lost answer holds the link 0.5 s plus one round trip; an
@@ -53,7 +53,7 @@ public final class KeepArmed {
      * 2.0 s, and so does a stalled link. Past 2.0 s the link is stalled as for any request of the console after its
      * time: an answer that comes later is left on the link.
      */
-    static final int IN_STEP_MILLIS = 1500;
+    public static final int IN_STEP_MILLIS = 1500;
     /**
      * [tag:ve_keep_armed_backs_off] After this many tries in a row without an answer the next try waits
      * {@link #BACK_OFF_SECONDS} instead of {@link #RETRY_SECONDS}: an ECU that answers no keep-armed write gets one

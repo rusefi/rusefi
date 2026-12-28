@@ -139,6 +139,10 @@ public final class LiveTrims {
         return verified != null ? "Live LTFT verified" : (unsupported == null ? problem : unsupported) + " · grid excludes trims";
     }
 
+    double requestedAtSeconds() {
+        return (expires - MAX_AGE_MS) / 1000.0;
+    }
+
     double[][][] verified() {
         return verified;
     }

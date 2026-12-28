@@ -76,6 +76,10 @@ final class VeLimitsPanel extends JPanel {
         }
     }
 
+    Limits current() {
+        return limits;
+    }
+
     void bind(AutotuneSession session) {
         this.session = session;
         if (session != null) {

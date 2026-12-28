@@ -736,8 +736,16 @@ On reconnect, inspect verified data first. Resuming a partial move or clearing
 returned trims needs explicit confirmation and a fresh check on the same link.
 Only an acknowledged main-page Burn records burned VE. The trim save command
 is separate and its acknowledgement does not prove flash contents. A changed
-connection invalidates callbacks even before the timer ticks. Automatic live
-VE tuning and individual trim-cell clearing are disconnected.
+connection invalidates callbacks even before the timer ticks. Individual trim-cell
+clearing remains disconnected.
+
+Live tuning requires confirmation of the selected banks and starts a new sample queue.
+LiveWriter groups automatic VE edits through Tuning. LiveSession uses the original
+VE for cumulative limits, the sample clock for delayed readings and the monotonic
+request time for LTFT freshness. KeepArmed rechecks the same RAM bytes on the link
+thread and drains late answers before releasing the link. Hiding the tab, losing
+fresh data or changing the connection ends the run. Stop does not undo changes
+or cancel an upload already sent. Review and Burn separately in Tuning.
 
 The INI supplies the initial filter thresholds. Drain buffered polls before changing
 them so the new threshold only affects future readings. Reset clears evidence and

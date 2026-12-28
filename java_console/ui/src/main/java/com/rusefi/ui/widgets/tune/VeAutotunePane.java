@@ -6,6 +6,7 @@ import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.ApplyReview;
 import com.rusefi.autotune.ApplySequence;
 import com.rusefi.autotune.LiveTrims;
+import com.rusefi.autotune.LiveTuning;
 import com.rusefi.autotune.TrimRecovery;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.binaryprotocol.BinaryProtocol;
@@ -71,7 +72,23 @@ public final class VeAutotunePane extends JPanel {
         burn = new VeBurn(context, applyState::setText);
         recover.setVisible(false);
         recover.addActionListener(e -> confirmRecovery());
-        JButton reset = new JButton("Reset", CommandIcon.RESET);
+        runLive.setEnabled(false);
+        runLive.addActionListener(e -> {
+            if (live != null) {
+                stopLive("Live tuning stopped.");
+                refresh();
+                return;
+            }
+            refresh();
+            if (canStart()) {
+                AutotuneSession reviewed = session;
+                VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, limits.current());
+                boolean[] selected = dialog.open(this);
+                if (selected != null) {
+                    startLive(reviewed, selected);
+                }
+            }
+        });
         reset.setToolTipText("Discard the collected samples");
         add(createToolbar(reset), BorderLayout.NORTH);
         JPanel page = new JPanel(new BorderLayout(12, 12));
@@ -140,6 +157,7 @@ public final class VeAutotunePane extends JPanel {
             }
         });
         left.add(new JoinedButtons(review));
+        left.add(new JoinedButtons(runLive));
         left.add(new JoinedButtons(burn.button));
         left.add(recover);
 
@@ -165,6 +183,96 @@ public final class VeAutotunePane extends JPanel {
         return toolbar;
     }
 
+    final JButton runLive = new JButton("Live tuning…");
+    private final JButton reset = new JButton("Reset", CommandIcon.RESET);
+    private LiveTuning live;
+    private VeLiveEcu liveEcu;
+
+    private boolean canWrite() {
+        return protocol != null && protocol == context.getBinaryProtocol() && !protocol.isClosed()
+            && ini == context.iniFileState.getIniFileModel() && !context.isOfflineMode()
+            && context.isTuneTakenIn() && !context.isTuneBurnRunning() && !context.isTuneReviewInProgress()
+            && context.isRemoteTuningAllowed() && context.getLinkManager().canEditRemoteTune()
+            && !context.getLinkManager().isRemoteSupportOperator() && !context.tuneWriteSettings.isManual();
+    }
+
+    private boolean canStart() {
+        return live == null && session != null && fresh && !collect.isSelected() && canWrite()
+            && !limits.pendingEdits() && !applyTimer.isRunning() && !burn.busy()
+            && action == TrimRecovery.Action.NONE && matches(context.getCurrentConfigurationImage())
+            && matches(protocol.getControllerConfiguration());
+    }
+
+    void startLive(AutotuneSession reviewed, boolean[] selected) {
+        refresh();
+        if (reviewed != session || !canStart()) {
+            applyState.setText("Tune or connection changed. Review live tuning again.");
+            return;
+        }
+        long received = lastFrame;
+        unsubscribe();
+        configure();
+        live = session.beginLive(selected);
+        liveEcu = adapter();
+        liveEcu.enableAutomaticVe();
+        live.start(liveEcu, monotonicMillis() / 1000.0);
+        lastFrame = received;
+        sequence = null;
+        subscribe();
+        collect.setSelected(true);
+        reset.setEnabled(false);
+        review.setEnabled(false);
+        burn.update(false);
+        recover.setEnabled(false);
+        limits.bind(null);
+        for (Filter check : checks) {
+            if (check.limit != null) {
+                check.limit.setEnabled(false);
+            }
+        }
+        runLive.setText("Stop live tuning");
+        applyState.setText("Live tuning started. Waiting for fresh samples.");
+    }
+
+    private void stopLive(String reason) {
+        if (live == null) {
+            return;
+        }
+        live.stop(reason);
+        liveEcu.close();
+        applyState.setText(reason + (live.inFlight() ? " Last upload unconfirmed. Check ECU RAM." :
+            " Review RAM changes in Tuning before Burn."));
+        live = null;
+        liveEcu = null;
+        unsubscribe();
+        configured = false;
+        runLive.setText("Live tuning…");
+        runLive.setEnabled(false);
+        reset.setEnabled(true);
+    }
+
+    private void pollLive() {
+        if (!canWrite() || !matches(liveEcu.working()) || !live.inFlight() && !matches(liveEcu.ram())) {
+            stopLive("Live tuning stopped because the connection, tune or write permissions changed.");
+            return;
+        }
+        drainAnalysis();
+        if (System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS
+                || fresh && (System.nanoTime() - pending.lastArrival()) / 1_000_000 > LiveChannelFeed.STALE_MILLIS) {
+            stopLive("Live tuning stopped because live data expired.");
+            return;
+        }
+        if (fresh) {
+            live.tick(monotonicMillis() / 1000.0, Double.isFinite(latestRpm) && latestRpm > 0, trims);
+            if (!live.active()) {
+                stopLive(live.message());
+                return;
+            }
+            baseline = liveEcu.working().clone();
+            applyState.setText(live.message());
+        }
+    }
+
     void resetSession() {
         baseline = null;
         refresh();
@@ -172,6 +280,7 @@ public final class VeAutotunePane extends JPanel {
 
     /** Hiding pauses the same tune. A later subscription starts a new timing segment. */
     void pauseFeed() {
+        stopLive("Live tuning stopped when the tab closed.");
         VeSampleQueue previous = pending;
         unsubscribe();
         if (previous != null && session != null) {
@@ -199,6 +308,13 @@ public final class VeAutotunePane extends JPanel {
     }
 
     void refresh() {
+        if (live != null) {
+            pollLive();
+            if (live != null) {
+                return;
+            }
+        }
+        runLive.setEnabled(false);
         BinaryProtocol bp = context.getBinaryProtocol();
         if ((bp != protocol || bp == null || bp.isClosed() || ini != context.iniFileState.getIniFileModel()
                 || recoveryLink != null && recoveryLink != bp) && !applyTimer.isRunning()) {
@@ -251,6 +367,7 @@ public final class VeAutotunePane extends JPanel {
             status.show("Waiting for live data", StatusChip.Tone.NEUTRAL);
         }
         updateRecovery();
+        runLive.setEnabled(canStart());
     }
 
     private boolean drainAnalysis() {
@@ -264,7 +381,7 @@ public final class VeAutotunePane extends JPanel {
         latestRpm = frame.getOrDefault(VeEngineWatch.RPM, Double.NaN);
         fresh = true;
         lastFrame = System.currentTimeMillis();
-        collect.setEnabled(true);
+        collect.setEnabled(live == null);
         for (Filter check : checks) {
             check.update(frame);
         }
