@@ -2069,8 +2069,9 @@ public class CalibrationDialogWidget {
                 log.warn("PC string editor is unavailable for controller command: " + name);
                 return null;
             }
-            String value = editor.getText();
-            if (value.isBlank() || !value.chars().allMatch(character -> character >= 32 && character <= 126)) {
+            // spaces copied along with a code are not part of it
+            String value = editor.getText().strip();
+            if (value.isEmpty() || !value.chars().allMatch(character -> character >= 32 && character <= 126)) {
                 editor.putClientProperty("JComponent.outline", "error");
                 editor.requestFocusInWindow();
                 return null;

@@ -900,6 +900,10 @@ public class CalibrationFieldFactory {
         public void replace(FilterBypass bypass, int offset, int length, String text, AttributeSet attributes)
                 throws BadLocationException {
             String inserted = text == null ? "" : text;
+            if (inserted.indexOf('\n') >= 0 || inserted.indexOf('\r') >= 0) {
+                // This filter bypasses JTextField's own handling of pasted line ends, which would stay invisible.
+                inserted = inserted.strip().replaceAll("[\\r\\n]+", " ");
+            }
             int available = maximumLength - (bypass.getDocument().getLength() - length);
             if (available <= 0) {
                 inserted = "";
