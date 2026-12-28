@@ -51,6 +51,7 @@ Release template (copy/paste this for new release):
  - Transmission slip reporting with selectable RPM source and speed/validity gates.
  - Cooling-fan A/C pressure mode with configurable PWM off/full duty and demand soft-start.. kudos AlphaX!
  - Speedometer output bench test (100 Hz for three seconds).
+ - Option for no ECU spark while cranking, for external ignition modules such as Ford PIP/TFI
  - h-bridge as one GPIO #9673
  - updater: keyboard table operation
  - Option to keep the check engine light off with the key on and the engine stopped

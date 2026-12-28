@@ -149,6 +149,12 @@ void LimpManager::updateState(float rpm, efitick_t nowNt) {
 	}
 
 #if EFI_SHAFT_POSITION_INPUT
+	// An external module fires the coil on its own until the engine runs. Stopped is included, not
+	// only cranking: this runs periodically, so the first cranking teeth still see the previous result.
+	if (engineConfiguration->crankingNoSparkEnabled && !engine->rpmCalculator.isRunning()) {
+		allowSpark.clear(ClearReason::CrankingNoSpark);
+	}
+
 	if (engine->lambdaMonitor.isCut()) {
 		allowFuel.clear(ClearReason::LambdaProtection);
 		if (shouldReportCutWarning(nowNt)) {

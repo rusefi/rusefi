@@ -1876,7 +1876,7 @@ uint8_t autoscale knockFuelTrim;Maximum Amount of Fuel trim when knock;"%", 1, 0
 	bit unusedBit_Fancy9
 	bit unusedBit_Fancy10
 	bit unusedBit_Fancy11
-	bit unusedBit_Fancy12
+	bit crankingNoSparkEnabled,"enabled","disabled";No ECU spark until the engine is running, for an external ignition module that fires on its own while cranking (for example Ford PIP/TFI). ECU spark starts once RPM passes the cranking RPM limit.
 	bit unusedBit_Fancy13
 	bit unusedBit_Fancy14
 	bit unusedBit_Fancy15

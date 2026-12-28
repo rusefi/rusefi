@@ -35,6 +35,7 @@ enum class ClearReason : uint8_t {
 	GdiLimits, // 21
 	GdiPumpLimit, // 22
 	Immobilizer, // 23
+	CrankingNoSpark, // 24 - external ignition module fires while cranking
 
 	// Keep this list in sync with fuelIgnCutCodeList in tunerstudio.template.ini!
 	// todo: add a code generator between ClearReason and fuelIgnCutCodeList in tunerstudio.template.ini

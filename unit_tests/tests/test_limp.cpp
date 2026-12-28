@@ -948,3 +948,50 @@ TEST(limp, noOilPressureAfterStartCutStaysUntilEngineStops) {
 	dut.updateState(0, getTimeNowNt());
 	EXPECT_NE(ClearReason::OilPressure, dut.allowInjection().reason);
 }
+
+TEST(limp, crankingNoSparkOffByDefault) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_FALSE(engineConfiguration->crankingNoSparkEnabled);
+	engineConfiguration->cranking.rpm = 500;
+
+	LimpManager dut;
+	dut.updateState(0, getTimeNowNt());
+	EXPECT_TRUE(dut.allowIgnition());
+
+	engine->rpmCalculator.setRpmValue(300);
+	ASSERT_TRUE(engine->rpmCalculator.isCranking());
+	dut.updateState(300, getTimeNowNt());
+	EXPECT_TRUE(dut.allowIgnition());
+	EXPECT_TRUE(dut.allowInjection());
+}
+
+TEST(limp, crankingNoSparkCutsSparkUntilRunning) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->crankingNoSparkEnabled = true;
+	engineConfiguration->cranking.rpm = 500;
+
+	LimpManager dut;
+
+	// already cut before the first tooth, so nothing slips out before the next periodic update
+	dut.updateState(0, getTimeNowNt());
+	EXPECT_FALSE(dut.allowIgnition());
+
+	engine->rpmCalculator.setRpmValue(300);
+	ASSERT_TRUE(engine->rpmCalculator.isCranking());
+	dut.updateState(300, getTimeNowNt());
+	EXPECT_FALSE(dut.allowIgnition());
+	EXPECT_EQ(ClearReason::CrankingNoSpark, dut.allowIgnition().reason);
+	// fuel is not affected
+	EXPECT_TRUE(dut.allowInjection());
+
+	// ECU spark takes over once the engine runs
+	engine->rpmCalculator.setRpmValue(800);
+	ASSERT_TRUE(engine->rpmCalculator.isRunning());
+	dut.updateState(800, getTimeNowNt());
+	EXPECT_TRUE(dut.allowIgnition());
+
+	// and keeps going if RPM dips below the cranking limit without stopping
+	engine->rpmCalculator.setRpmValue(400);
+	dut.updateState(400, getTimeNowNt());
+	EXPECT_TRUE(dut.allowIgnition());
+}
