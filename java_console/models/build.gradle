@@ -3,6 +3,8 @@ apply from: dependenciesPath
 
 dependencies {
     testImplementation global_libs.mockito
+    testFixturesImplementation global_libs.mockito
+    testFixturesImplementation global_libs.junit5api
     api project(':inifile')
     api project(':logging')
     api project(':shared_io')

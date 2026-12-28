@@ -30,6 +30,7 @@ dependencies {
 */
     testFixturesApi testFixtures(project(':ecu_io'))
     testImplementation testFixtures(project(':connectivity'))
+    testImplementation testFixtures(project(':models'))
     testFixturesApi project(':connectivity')
     testFixturesImplementation project(':ecu_shared')
     implementation global_libs.jaxb_runtime

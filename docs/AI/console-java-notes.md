@@ -736,8 +736,11 @@ On reconnect, inspect verified data first. Resuming a partial move or clearing
 returned trims needs explicit confirmation and a fresh check on the same link.
 Only an acknowledged main-page Burn records burned VE. The trim save command
 is separate and its acknowledgement does not prove flash contents. A changed
-connection invalidates callbacks even before the timer ticks. Individual trim-cell
-clearing remains disconnected.
+connection invalidates callbacks even before the timer ticks. Live lean rescue
+monitors negative trims by default. Clearing individual LTFT cells requires
+opt-in at each Start. The link rechecks eligibility before sending and verifies
+read-back before requesting the separate LTFT save. Cockpit smoothing affects
+only the displayed readings. Sampling and tuning use unsmoothed values.
 
 Live tuning requires confirmation of the selected banks and starts a new sample queue.
 LiveWriter groups automatic VE edits through Tuning. LiveSession uses the original

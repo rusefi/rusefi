@@ -164,8 +164,15 @@ public final class VeAutotunePane extends JPanel {
     private BinaryProtocol protocol;
     private IniFileModel ini;
 
+    private final java.util.function.LongSupplier clockMillis;
+
     public VeAutotunePane(UIContext context) {
+        this(context, () -> System.nanoTime() / 1_000_000);
+    }
+
+    VeAutotunePane(UIContext context, java.util.function.LongSupplier clockMillis) {
         super(new BorderLayout());
+        this.clockMillis = clockMillis;
         this.context = context;
         burn = new VeBurn(context, applyState::setText);
         recover.setVisible(false);
@@ -765,8 +772,8 @@ public final class VeAutotunePane extends JPanel {
         return true;
     }
 
-    private static long monotonicMillis() {
-        return System.nanoTime() / 1_000_000;
+    private long monotonicMillis() {
+        return clockMillis.getAsLong();
     }
 
     private void readTrims() {

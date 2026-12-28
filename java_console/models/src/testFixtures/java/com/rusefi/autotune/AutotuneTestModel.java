@@ -26,7 +26,7 @@ import static org.mockito.Mockito.when;
  * Tables are 5 RPM columns by 4 load rows so orientation mistakes show. {@link #limaIni} is shaped like
  * lts-26lima instead: no display channels, so every table follows a raw kPa channel.
  */
-final class AutotuneTestModel {
+public final class AutotuneTestModel {
     static final double[] RPM_BINS = {1000, 2000, 3000, 4000, 5000};
     static final double[] LOAD_BINS_KPA = {30, 50, 70, 90};
     static final double KPA_TO_PSI = 0.145038;
@@ -62,7 +62,7 @@ final class AutotuneTestModel {
     private AutotuneTestModel() {
     }
 
-    static IniFileModel ini() throws IniParsingException {
+    public static IniFileModel ini() throws IniParsingException {
         return ini(MASTER_SIGNATURE, true);
     }
 
@@ -81,7 +81,7 @@ final class AutotuneTestModel {
      * [tag:ve_lean_rescue] Like {@link #ini()} with the closed-loop state and the launch flag the hd81 INIs declare,
      * which the rich-only trim clear needs; frames of {@link #rescueFrame} carry them.
      */
-    static IniFileModel rescueIni() throws IniParsingException {
+    public static IniFileModel rescueIni() throws IniParsingException {
         return ini(MASTER_SIGNATURE, true, "{ Gego }", RESCUE_CHANNELS, mapsWithFilters());
     }
 
@@ -181,7 +181,7 @@ final class AutotuneTestModel {
         + "isLaunchCondition = bits, U08, 1381, [0:0]\n";
 
     /** {@link #frame} with closed loop correcting and no launch, for {@link #rescueIni}. */
-    static Map<String, Double> rescueFrame(double rpm, double loadKpa, double rearLambda, double frontLambda) {
+    public static Map<String, Double> rescueFrame(double rpm, double loadKpa, double rearLambda, double frontLambda) {
         Map<String, Double> frame = frame(true, rpm, loadKpa, rearLambda, frontLambda);
         frame.put("stftCorrectionState", 0.0);
         frame.put("isLaunchCondition", 0.0);
@@ -420,7 +420,7 @@ final class AutotuneTestModel {
     }
 
     /** Speed density, lambda display, CAN widebands on both banks, constant VE (rear 50, front 60) and target lambda 1.0. */
-    static ConfigurationImage image(boolean metric) {
+    public static ConfigurationImage image(boolean metric) {
         return image(metric, true);
     }
 
@@ -444,7 +444,7 @@ final class AutotuneTestModel {
     }
 
     /** The same tune with VE tables that are not flat, so the ECU's VE tells where on the table it is. */
-    static ConfigurationImage shapedVe(ConfigurationImage image) {
+    public static ConfigurationImage shapedVe(ConfigurationImage image) {
         ConfigurationImage copy = image.clone();
         ByteBuffer buffer = ByteBuffer.wrap(copy.getContent()).order(ByteOrder.LITTLE_ENDIAN);
         for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
@@ -484,14 +484,14 @@ final class AutotuneTestModel {
     }
 
     /** The same tune with long-term fuel trim correction on: the ECU adds its learned trims to the fuel. */
-    static ConfigurationImage ltftCorrecting(ConfigurationImage image) {
+    public static ConfigurationImage ltftCorrecting(ConfigurationImage image) {
         ConfigurationImage copy = image.clone();
         copy.getContent()[139] |= LTFT_CORRECTION_BIT;
         return copy;
     }
 
     /** The trim page as the ECU sends it: trims as fractions per bank, [row][col]. */
-    static byte[] ltftPage(double[][] bank1, double[][] bank2) {
+    public static byte[] ltftPage(double[][] bank1, double[][] bank2) {
         ByteBuffer buffer = ByteBuffer.allocate(LTFT_PAGE_SIZE).order(ByteOrder.LITTLE_ENDIAN);
         double[][][] banks = {bank1, bank2};
         for (int bank = 0; bank < 2; bank++) {
@@ -505,7 +505,7 @@ final class AutotuneTestModel {
     }
 
     /** One trim in every cell of a table. */
-    static double[][] trims(double trim) {
+    public static double[][] trims(double trim) {
         double[][] trims = new double[LOAD_BINS_KPA.length][RPM_BINS.length];
         for (double[] row : trims) {
             java.util.Arrays.fill(row, trim);
@@ -531,7 +531,7 @@ final class AutotuneTestModel {
      * One steady, valid frame as the ECU would report it: every filter passes, both widebands valid, no
      * trims, no cuts, final target equal to the table. Load is given in kPa; display channels follow the unit.
      */
-    static Map<String, Double> frame(boolean metric, double rpm, double loadKpa, double rearLambda, double frontLambda) {
+    public static Map<String, Double> frame(boolean metric, double rpm, double loadKpa, double rearLambda, double frontLambda) {
         double display = metric ? loadKpa : loadKpa * KPA_TO_PSI;
         Map<String, Double> frame = new HashMap<>();
         frame.put("RPMValue", rpm);
