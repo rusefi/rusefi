@@ -143,8 +143,10 @@ class SettingsMenuTreeTest {
         SwingUtilities.invokeAndWait(() -> {
             SettingsMenuTree menuTree = new SettingsMenuTree(() -> ini);
             assertEquals(Collections.singletonList("Fallback solenoid duty"), settingLabels(menuTree, "solenoid"));
-            // wrong: the page shows this label with an electronic wastegate
-            assertEquals(Collections.emptyList(), settingLabels(menuTree, "ewg fallback"));
+            assertEquals(Collections.singletonList("EWG fallback opening"), settingLabels(menuTree, "ewg fallback"),
+                "listed once, although a panel repeats it");
+            assertEquals(Arrays.asList("Fallback solenoid duty", "EWG fallback opening"),
+                settingLabels(menuTree, "fallback"));
         });
     }
 
