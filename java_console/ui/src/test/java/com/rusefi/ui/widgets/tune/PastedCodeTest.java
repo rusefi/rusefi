@@ -42,15 +42,15 @@ class PastedCodeTest {
 
     @Test
     void aCodeWithItsLineEnd() throws Throwable {
-        // wrong: the code looks right in the field, but nothing is sent
-        assertEquals(List.of(), applied("ABCD-1234\n"));
-        assertEquals(List.of(), applied("ABCD-1234\r\n"));
+        assertEquals(List.of(SENT), applied("ABCD-1234\n"));
+        assertEquals(List.of(SENT), applied("ABCD-1234\r\n"));
+        assertEquals(List.of("applyentitlement ABCD-1234-56"), applied("\nABCD-1234-56\n"),
+            "a code as long as the field keeps its last letters");
     }
 
     @Test
     void aCodeWithSpacesAround() throws Throwable {
-        // wrong: the spaces are not part of the code
-        assertEquals(List.of("applyentitlement  ABCD-1234 "), applied(" ABCD-1234 "));
+        assertEquals(List.of(SENT), applied(" ABCD-1234 "));
     }
 
     @Test
