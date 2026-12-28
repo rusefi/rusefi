@@ -34,10 +34,93 @@ class VeLivePaneReferenceTraceTest {
         ride(Ride::secondStart);
     }
 
+    @Test
+    void handEditsToBothBanksSurviveRestore() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            r.ram = r.ram.clone();
+            ByteBuffer data = ByteBuffer.wrap(r.ram.getContent()).order(ByteOrder.LITTLE_ENDIAN);
+            data.putShort(18 + 2 * 7, (short) 480);
+            data.putShort(58 + 2 * 13, (short) 760);
+            r.context.fireConfigImageChanged(r.ram);
+            r.hold(3000, 50, 7);
+            r.hold(4000, 70, 5);
+            assertEquals("Stop live tuning", r.pane.runLive.getText());
+            r.pane.runLive.doClick(0);
+            r.hold(4000, 70, 1);
+            r.pane.restoreStart(r.pane.previousRun, message -> true);
+            r.hold(4000, 70, 1);
+            assertEquals(48, Ride.ve(r.ram, 0, 3000, 50), .01);
+            assertEquals(76, Ride.ve(r.ram, 1, 4000, 70), .01);
+            assertEquals(50, Ride.ve(r.ram, 0, 2000, 50), .01);
+        });
+    }
+
+    @Test
+    void changedTargetLoadEndsConsent() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            r.ram = r.ram.clone();
+            r.ram.getContent()[139] = (byte) ((r.ram.getContent()[139] & ~3) | 1);
+            r.context.fireConfigImageChanged(r.ram);
+            ConfigurationImage changed = r.ram.clone();
+            r.hold(4000, 70, 6);
+            assertEquals("Live tuning…", r.pane.runLive.getText());
+            assertArrayEquals(changed.getContent(), r.ram.getContent());
+            assertNull(r.pane.previousRun);
+        });
+    }
+
+    @Test
+    void replacementLinkCannotInheritLiveWritesOrRestore() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            ConfigurationImage first = r.ram.clone();
+            BinaryProtocol next = mock(BinaryProtocol.class);
+            when(next.getControllerConfiguration()).thenReturn(first);
+            r.context.getLinkManager().setBinaryProtocolForTests(next);
+            r.hold(4000, 70, 6);
+            assertEquals("Live tuning…", r.pane.runLive.getText());
+            assertNull(r.pane.previousRun);
+            assertArrayEquals(first.getContent(), r.ram.getContent());
+            assertEquals(0, r.burns);
+        });
+    }
+
+    @Test
+    void unansweredTrimReadBlocksOnlyFuelRemoval() throws Exception, IniParsingException {
+        ride(ltftCorrecting(shapedVe(image(true))), r -> {
+            // The EDT runs this entire ride before any queued trim reply can land.
+            r.begin();
+            assertTrue(Ride.ve(r.ram, 0, 2000, 50) > 50);
+            assertEquals(60, Ride.ve(r.ram, 1, 2000, 50), .01);
+            r.pane.settings.setSelectedIndex(2);
+            assertTrue(r.pane.diagnostics.getText().contains("Waiting for fresh LTFT"), r.pane.diagnostics.getText());
+        });
+    }
+
+    @Test
+    void alternateLoadUsesAppliedTrims() throws Exception, IniParsingException {
+        ConfigurationImage base = ltftCorrecting(shapedVe(image(true)));
+        base.getContent()[138] = 2;
+        ride(base, r -> {
+            r.override = true;
+            r.begin();
+            r.pane.settings.setSelectedIndex(2);
+            assertTrue(r.pane.diagnostics.getText().contains("using applied LTFT"), r.pane.diagnostics.getText());
+            assertTrue(Ride.ve(r.ram, 0, 2000, 50) > 50);
+            verify(r.ecu, never()).readFromPage(anyInt(), anyInt(), anyInt());
+        });
+    }
+
     private void ride(java.util.function.Consumer<Ride> scenario) throws Exception, IniParsingException {
+        ride(shapedVe(image(true)), scenario);
+    }
+
+    private void ride(ConfigurationImage start, java.util.function.Consumer<Ride> scenario) throws Exception, IniParsingException {
         IniFileModel model = ini();
         SwingUtilities.invokeAndWait(() -> {
-            Ride ride = new Ride(model);
+            Ride ride = new Ride(model, start);
             try {
                 scenario.accept(ride);
             } finally {
@@ -49,16 +132,18 @@ class VeLivePaneReferenceTraceTest {
     private static final class Ride {
         final UIContext context = new UIContext();
         final BinaryProtocol ecu = mock(BinaryProtocol.class);
-        final ConfigurationImage start = shapedVe(image(true));
+        final ConfigurationImage start;
         final Random random = new Random(207);
         final VeAutotunePane pane;
-        ConfigurationImage ram = start;
+        ConfigurationImage ram;
         long millis;
         long editedAt;
         int burns;
         final java.util.List<ConfigurationImage> copies = new java.util.ArrayList<>();
 
-        Ride(IniFileModel model) {
+        Ride(IniFileModel model, ConfigurationImage start) {
+            this.start = start;
+            ram = start;
             when(ecu.getControllerConfiguration()).thenAnswer(call -> ram);
             context.iniFileState.setIniFileModelForTest(model);
             context.getLinkManager().setBinaryProtocolForTests(ecu);
@@ -74,6 +159,14 @@ class VeLivePaneReferenceTraceTest {
             pane = new VeAutotunePane(context, () -> millis);
             pane.startCopy = new VeStartCopy((pages, ini) -> copies.add(pages.get(0)), Runnable::run, Runnable::run);
             pane.refresh();
+        }
+
+        boolean override;
+
+        void begin() {
+            hold(2000, 50, 2);
+            pane.startLive(pane.session, new boolean[]{true, true});
+            hold(2000, 50, 5);
         }
 
         void secondStart() {
@@ -157,8 +250,15 @@ class VeLivePaneReferenceTraceTest {
                     double rear = ve(ram, 0, rpm, load);
                     double front = ve(ram, 1, rpm, load);
                     Map<String, Double> values = frame(true, rpm, load,
-                        1.10 * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
-                        .92 * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
+                        (override ? 1.10 / 1.02 : 1.10) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
+                        (override ? .92 / .97 : .92) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
+                    values.put("ltftLoadPending", 0.0);
+                    values.put("ltftLoadError", 0.0);
+                    if (override) {
+                        values.put("ltftCorrecting", 1.0);
+                        values.put("ltftCorrection1", 2.0);
+                        values.put("ltftCorrection2", -3.0);
+                    }
                     values.put("currentVe", rear);
                     values.put("ve2value", front);
                     if (pane.pending != null) {
