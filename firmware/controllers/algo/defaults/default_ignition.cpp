@@ -3,6 +3,11 @@
 #include "defaults.h"
 #include "table_helper.h"
 
+void setDefaultDwellMapAdjustment() {
+	setLinearCurve(config->dwellMapBins, 30, 150, 1);
+	setArrayValues(config->dwellMapValues, 100);
+}
+
 #if EFI_ENGINE_CONTROL
 static void setDefaultMultisparkParameters() {
 	// 1ms spark + 2ms dwell
@@ -113,6 +118,7 @@ void setDefaultIgnition() {
 
 	setLinearCurve(config->dwellVoltageCorrVoltBins, 8, 15, 0.1f);
 	setLinearCurve(config->dwellVoltageCorrValues, 1, 1, 1);
+	setDefaultDwellMapAdjustment();
 
 	// Dwell Duty Mode - disabled by default; 50% is the standard TFI module target.
 	engineConfiguration->dwellDutyModeEnabled = false;

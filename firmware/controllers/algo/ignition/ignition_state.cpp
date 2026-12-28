@@ -379,6 +379,9 @@ floatms_t IgnitionState::getSparkDwell(float rpm, bool isCranking) {
 		}
 
 		dwellMs = baseDwell * dwellVoltageCorrection;
+		if (auto map = Sensor::get(SensorType::Map)) {
+			dwellMs *= interpolate2d(map.Value, config->dwellMapBins, config->dwellMapValues) * 0.01f;
+		}
 	}
 
 	if (std::isnan(dwellMs) || dwellMs <= 0) {

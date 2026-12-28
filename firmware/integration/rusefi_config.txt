@@ -2618,6 +2618,9 @@ include_file controllers/actuators/vvt_advanced_tables.txt
 #define SD_LOGGING_FIELD_MASK_SIZE 256
     uint8_t[SD_LOGGING_FIELD_MASK_SIZE] sdLoggingFieldMask;;"", 1, 0, 0, 255, 0
     uint32_t sdLoggingSchemaId;;"", 1, 0, 0, 2147483647, 0
+
+    uint16_t[DWELL_CURVE_SIZE] dwellMapBins;;"kPa", 1, 0, 0, 1000, 0
+    uint8_t[DWELL_CURVE_SIZE] autoscale dwellMapValues;Percentage of voltage-corrected dwell in 5% steps;"%", 5, 0, 5, 1275, 0
 end_struct
 
 #define PPS_OK_INDICATOR "Pedal OK"

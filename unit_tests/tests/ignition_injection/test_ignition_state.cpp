@@ -4,6 +4,7 @@
 
 #include "pch.h"
 #include "ignition_state.h"
+#include "defaults.h"
 
 using ::testing::_;
 
@@ -330,6 +331,55 @@ TEST(ignition_state, testCrankingAdvance) {
   EXPECT_NEAR(6, correction, EPS2D);
 }
 
+TEST(ignition_state, dwellMapDefaultsAndRepair) {
+  EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+  auto checkDefaults = [] {
+    EXPECT_EQ(30, config->dwellMapBins[0]);
+    EXPECT_EQ(150, config->dwellMapBins[DWELL_CURVE_SIZE - 1]);
+    EXPECT_TRUE(ensureArrayIsAscending("Dwell MAP", config->dwellMapBins));
+    for (auto value : config->dwellMapValues) {
+      EXPECT_EQ(100, value);
+    }
+  };
+  checkDefaults();
+
+  config->dwellMapBins[0] = 20;
+  config->dwellMapValues[0] = 1275;
+  applyDefaultsOrFixAfterBurn(nullptr);
+  EXPECT_EQ(20, config->dwellMapBins[0]);
+  EXPECT_EQ(1275, config->dwellMapValues[0]);
+
+  config->dwellMapBins[DWELL_CURVE_SIZE - 1] = 0;
+  EXPECT_TRUE(applyDefaultsOrFixAfterBurn(nullptr));
+  checkDefaults();
+}
+
+TEST(ignition_state, dwellMapAdjustment) {
+  EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+  setArrayValues(config->sparkDwellValues, 4);
+  setArrayValues(config->dwellVoltageCorrValues, 1.2f);
+  config->dwellMapBins[0] = 20;
+  config->dwellMapBins[1] = 40;
+  config->dwellMapValues[0] = 80;
+  config->dwellMapValues[DWELL_CURVE_SIZE - 1] = 300;
+
+  Sensor::setMockValue(SensorType::Map, 30);
+  engine->ignitionState.updateDwell(3000, false);
+  EXPECT_NEAR(4.32, engine->ignitionState.getDwell(), EPS2D);
+
+  Sensor::setMockValue(SensorType::Map, 180);
+  engine->ignitionState.updateDwell(3000, false);
+  EXPECT_NEAR(14.4, engine->ignitionState.getDwell(), EPS2D);
+
+  engine->ignitionState.updateDwell(200, true);
+  EXPECT_NEAR(engineConfiguration->ignitionDwellForCrankingMs, engine->ignitionState.getDwell(), EPS2D);
+
+  Sensor::setInvalidMockValue(SensorType::Map);
+  engine->ignitionState.updateDwell(3000, false);
+  EXPECT_NEAR(4.8, engine->ignitionState.getDwell(), EPS2D);
+}
+
 TEST(ignition_state, getSparkDwellTableAndVoltageCorrection) {
   EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
@@ -351,6 +401,8 @@ TEST(ignition_state, getSparkDwellTableAndVoltageCorrection) {
   engine->ignitionState.updateDwell(3000, false);
   EXPECT_NEAR(5, engine->ignitionState.getDwell(), EPS2D);
 
+  Sensor::setMockValue(SensorType::Map, 150);
+  setArrayValues(config->dwellMapValues, 125);
   // Duty mode (for Ford TFI modules) bypasses the table/voltage-correction
   // calculation above entirely, computing dwell as a fixed percentage of the
   // inter-spark interval instead.

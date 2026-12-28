@@ -8,6 +8,7 @@ void setOddEvenCylinderBanks();
 void setDefaultBaseEngine();
 void setDefaultFuel();
 void setDefaultIgnition();
+void setDefaultDwellMapAdjustment();
 void setDefaultCranking();
 void setGDIFueling();
 void setHpfpLobeProfileAngle(int lobes);

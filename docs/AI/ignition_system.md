@@ -5,7 +5,7 @@ The ignition (spark) system determines when to charge (dwell) and fire (discharg
 ## The Spark Pipeline
 
 1.  **Timing Advance Calculation**: Core engine math in `algo/` determines the target advance (e.g., 20° BTDC) based on RPM and Load (MAP or TPS).
-2.  **Dwell Calculation**: Determination of coil charging time (in milliseconds) based on battery voltage and RPM.
+2.  **Dwell Calculation**: Normal running dwell is the RPM-based time multiplied by the battery voltage correction and the Dwell MAP adjustment percentage. Each stored byte represents 5 percentage points per count (5–1275%). Missing MAP uses 100%. Cranking and fixed-duty mode bypass both corrections. On startup or burn, a zero final MAP bin restores the eight-point 30–150 kPa axis and 100% values.
 3.  **Angle Translation**: `engine_cycle/` translates the timing advance into a specific crank angle.
 4.  **Event Generation**: Ignition events are created for each cylinder. An event consists of two actions: `START` (start dwelling) and `END` (fire spark).
 5.  **Scheduling**: The `EventQueue` handles the execution of these actions at the precise crank angle or time.

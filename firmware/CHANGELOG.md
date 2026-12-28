@@ -37,6 +37,7 @@ Release template (copy/paste this for new release):
 ## Unreleased
 
 ### Added
+ - dwell correction by MAP #10673
  - Ghost Cam idle lope mode activated by a switch or the Lua 'setGhostCamTrigger' method. kudos AlphaX!
  - Optional engine state machine, clutch-based shift recognition and state-based STFT regions. kudos AlphaX!
  - Advanced VVT control with oil-pressure base duty, signed-error P-gain curves and configurable integral limits. kudos AlphaX!

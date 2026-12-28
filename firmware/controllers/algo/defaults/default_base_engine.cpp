@@ -132,6 +132,11 @@ void setDynoDefaults() {
 bool applyDefaultsOrFixAfterBurn(const engine_configuration_s* previousConfiguration) {
   bool changed = false;
 
+  if (config->dwellMapBins[DWELL_CURVE_SIZE - 1] == 0) {
+    setDefaultDwellMapAdjustment();
+    changed = true;
+  }
+
   // Older tunes have neither limit. Zero duty is valid, but zero absolute pressure is not.
   for (size_t i = 0; i < TCU_GEAR_COUNT; i++) {
     if (engineConfiguration->gearBasedClosedLoopBoostLimiter[i] == 0) {

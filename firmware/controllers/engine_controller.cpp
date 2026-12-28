@@ -628,6 +628,11 @@ static bool validateConfig(const engine_configuration_s* previousConfiguration, 
     for (size_t i = 0;i<efi::size(config->dwellVoltageCorrValues);i++) {
         maxConfiguredCorr = std::max(maxConfiguredCorr, (float)config->dwellVoltageCorrValues[i]);
     }
+    float maxMapPercent = 100; // Missing MAP leaves dwell unchanged.
+    for (auto percent : config->dwellMapValues) {
+        maxMapPercent = std::max(maxMapPercent, static_cast<float>(percent));
+    }
+    maxConfiguredCorr *= maxMapPercent * 0.01f;
     float maxConfiguredDwell = config->sparkDwellValues[0];
     for (size_t i = 0;i<efi::size(config->sparkDwellValues);i++) {
         maxConfiguredDwell = std::max(maxConfiguredDwell, (float)config->sparkDwellValues[i]);
