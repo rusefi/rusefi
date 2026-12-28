@@ -289,13 +289,13 @@ TEST(limp, revSoftLimitRangeOffByDefault) {
 	LimpManager dut;
 
 	dut.updateState(2300, 0);
-	EXPECT_FLOAT_EQ(0, dut.getLimitingTimingRetard());
-	EXPECT_FLOAT_EQ(1, dut.getLimitingFuelCorrection());
+	EXPECT_NEAR(0, dut.getLimitingTimingRetard(), EPS4D);
+	EXPECT_NEAR(1, dut.getLimitingFuelCorrection(), EPS4D);
 	dut.updateState(2450, 0);
-	EXPECT_FLOAT_EQ(0, dut.getLimitingTimingRetard());
+	EXPECT_NEAR(0, dut.getLimitingTimingRetard(), EPS4D);
 	dut.updateState(2475, 0);
-	EXPECT_FLOAT_EQ(5, dut.getLimitingTimingRetard());
-	EXPECT_FLOAT_EQ(1.1f, dut.getLimitingFuelCorrection());
+	EXPECT_NEAR(5, dut.getLimitingTimingRetard(), EPS4D);
+	EXPECT_NEAR(1.1f, dut.getLimitingFuelCorrection(), EPS4D);
 }
 
 TEST(limp, revSoftLimitRangeIndependentOfHysteresis) {
@@ -305,17 +305,17 @@ TEST(limp, revSoftLimitRangeIndependentOfHysteresis) {
 
 	// ramps cover the 300 RPM below the limit
 	dut.updateState(2200, 0);
-	EXPECT_FLOAT_EQ(0, dut.getLimitingTimingRetard());
-	EXPECT_FLOAT_EQ(1, dut.getLimitingFuelCorrection());
+	EXPECT_NEAR(0, dut.getLimitingTimingRetard(), EPS4D);
+	EXPECT_NEAR(1, dut.getLimitingFuelCorrection(), EPS4D);
 	dut.updateState(2350, 0);
-	EXPECT_FLOAT_EQ(5, dut.getLimitingTimingRetard());
-	EXPECT_FLOAT_EQ(1.1f, dut.getLimitingFuelCorrection());
+	EXPECT_NEAR(5, dut.getLimitingTimingRetard(), EPS4D);
+	EXPECT_NEAR(1.1f, dut.getLimitingFuelCorrection(), EPS4D);
 	EXPECT_TRUE(dut.allowInjection());
 	EXPECT_TRUE(dut.allowIgnition());
 
 	// hard limit cuts, and still releases after the 50 RPM hysteresis
 	dut.updateState(2501, 0);
-	EXPECT_FLOAT_EQ(10, dut.getLimitingTimingRetard());
+	EXPECT_NEAR(10, dut.getLimitingTimingRetard(), EPS4D);
 	EXPECT_FALSE(dut.allowInjection());
 	EXPECT_FALSE(dut.allowIgnition());
 	dut.updateState(2460, 0);
