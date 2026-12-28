@@ -74,9 +74,15 @@ void LimpManager::updateRevLimit(float rpm) {
 	// Require configurable rpm drop before resuming
 	resumeRpm = m_revLimit - engineConfiguration->rpmHardLimitHyst;
 
-	m_timingRetard = interpolateClamped(resumeRpm, 0, m_revLimit, engineConfiguration->rpmSoftLimitTimingRetard, rpm);
+	// By default the soft limit ramps start where the hard limit cut releases
+	float softLimitStartRpm = resumeRpm;
+	if (engineConfiguration->rpmSoftLimitRange != 0) {
+		softLimitStartRpm = m_revLimit - engineConfiguration->rpmSoftLimitRange;
+	}
 
-	percent_t fuelAdded = interpolateClamped(resumeRpm, 0, m_revLimit, engineConfiguration->rpmSoftLimitFuelAdded, rpm);
+	m_timingRetard = interpolateClamped(softLimitStartRpm, 0, m_revLimit, engineConfiguration->rpmSoftLimitTimingRetard, rpm);
+
+	percent_t fuelAdded = interpolateClamped(softLimitStartRpm, 0, m_revLimit, engineConfiguration->rpmSoftLimitFuelAdded, rpm);
 	m_fuelCorrection = 1.0f + fuelAdded / 100;
 }
 

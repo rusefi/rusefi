@@ -271,6 +271,60 @@ TEST(limp, revSoftLimit) {
 	ASSERT_NEAR(normalRunningFuel * 1.1f, getRunningFuel(baseFuel), EPS4D) << "base fuel";	// 10%
 }
 
+static void setupSoftLimitRange(int range) {
+	engineConfiguration->rpmHardLimit = 2500;
+	engineConfiguration->rpmHardLimitHyst = 50;
+	engineConfiguration->rpmSoftLimitRange = range;
+	engineConfiguration->rpmSoftLimitTimingRetard = 10;
+	engineConfiguration->rpmSoftLimitFuelAdded = 20;
+	engineConfiguration->cutFuelOnHardLimit = true;
+	engineConfiguration->cutSparkOnHardLimit = true;
+}
+
+// 0 keeps the soft limit window equal to the hard limit hysteresis
+TEST(limp, revSoftLimitRangeOffByDefault) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_EQ(0, (int)engineConfiguration->rpmSoftLimitRange);
+	setupSoftLimitRange(0);
+	LimpManager dut;
+
+	dut.updateState(2300, 0);
+	EXPECT_FLOAT_EQ(0, dut.getLimitingTimingRetard());
+	EXPECT_FLOAT_EQ(1, dut.getLimitingFuelCorrection());
+	dut.updateState(2450, 0);
+	EXPECT_FLOAT_EQ(0, dut.getLimitingTimingRetard());
+	dut.updateState(2475, 0);
+	EXPECT_FLOAT_EQ(5, dut.getLimitingTimingRetard());
+	EXPECT_FLOAT_EQ(1.1f, dut.getLimitingFuelCorrection());
+}
+
+TEST(limp, revSoftLimitRangeIndependentOfHysteresis) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setupSoftLimitRange(300);
+	LimpManager dut;
+
+	// ramps cover the 300 RPM below the limit
+	dut.updateState(2200, 0);
+	EXPECT_FLOAT_EQ(0, dut.getLimitingTimingRetard());
+	EXPECT_FLOAT_EQ(1, dut.getLimitingFuelCorrection());
+	dut.updateState(2350, 0);
+	EXPECT_FLOAT_EQ(5, dut.getLimitingTimingRetard());
+	EXPECT_FLOAT_EQ(1.1f, dut.getLimitingFuelCorrection());
+	EXPECT_TRUE(dut.allowInjection());
+	EXPECT_TRUE(dut.allowIgnition());
+
+	// hard limit cuts, and still releases after the 50 RPM hysteresis
+	dut.updateState(2501, 0);
+	EXPECT_FLOAT_EQ(10, dut.getLimitingTimingRetard());
+	EXPECT_FALSE(dut.allowInjection());
+	EXPECT_FALSE(dut.allowIgnition());
+	dut.updateState(2460, 0);
+	EXPECT_FALSE(dut.allowInjection());
+	dut.updateState(2440, 0);
+	EXPECT_TRUE(dut.allowInjection());
+	EXPECT_TRUE(dut.allowIgnition());
+}
+
 TEST(limp, boostCut) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
