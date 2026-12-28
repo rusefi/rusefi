@@ -11,6 +11,7 @@
 #include "pch.h"
 
 #include "can_rx.h"
+#include "can_purple_8hp.h"
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 uint32_t getFourBytesLsb(const CANRxFrame& frame, int offset) {
@@ -267,6 +268,7 @@ void processCanRxMessage(const size_t busIndex, const CANRxFrame &frame, efitick
 	// todo: convert to CanListener or not?
 	//Vss is configurable, should we handle it here:
 	processCanRxVss(frame, nowNt);
+	engine->module<Purple8hpGateway>()->processFrame(busIndex, frame, nowNt);
 
 	if (!engineConfiguration->useSpiImu) {
 		// todo: convert to CanListener or not?

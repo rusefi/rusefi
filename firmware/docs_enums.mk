@@ -9,6 +9,7 @@ DOCS_ENUMS_INPUTS = \
   $(PROJECT_DIR)/console/binary/output_channels.txt \
   $(PROJECT_DIR)/tunerstudio/gauge_declarations.ini \
   $(PROJECT_DIR)/controllers/actuators/vvt.txt \
+  $(PROJECT_DIR)/controllers/can/purple_8hp_state.txt \
   $(PROJECT_DIR)/controllers/engine_cycle/knock_controller.txt \
   $(PROJECT_DIR)/controllers/engine_cycle/live_data_rotational_idle.txt \
   $(PROJECT_DIR)/controllers/engine_cycle/prime_injection.txt \

@@ -33,6 +33,7 @@
 #include "injector_model.h"
 #include "launch_control.h"
 #include "rolling_launch.h"
+#include "can_purple_8hp.h"
 #include "shift_torque_reduction_controller.h"
 #include "nitrous_controller.h"
 #include "antilag_system.h"
@@ -224,6 +225,9 @@ public:
         EngineStateMachine,
         GhostCam,
         WotEnrichment,
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+        Purple8hpGateway,
+#endif
 
         EngineModule // dummy placeholder so the previous entries can all have commas
     > engineModules{};

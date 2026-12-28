@@ -387,3 +387,12 @@ template<>
 const wot_enrichment_state_s* getLiveData(size_t) {
 	return &engine->module<WotEnrichment>().unmock();
 }
+
+template<>
+const purple_8hp_state_s* getLiveData(size_t) {
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+	return &engine->module<Purple8hpGateway>().unmock();
+#else
+	return nullptr;
+#endif
+}

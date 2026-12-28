@@ -334,3 +334,10 @@ Usages:
     folder: controllers/modules/wot_enrichment
     output_name: wot_enrichment
     engineModule: WotEnrichment
+
+  - name: purple_8hp_state
+    java: Purple8hp.java
+    folder: controllers/can
+    output_name: purple_8hp
+    engineModule: Purple8hpGateway
+    conditional_compilation: "EFI_CAN_SUPPORT || EFI_UNIT_TEST"

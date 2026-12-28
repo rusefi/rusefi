@@ -5,6 +5,7 @@
 #include "pch.h"
 
 #include "init.h"
+#include "can_purple_8hp.h"
 #include "cli_registry.h"
 #include "io_pins.h"
 #include "lua_hooks.h"
@@ -113,8 +114,13 @@ static void sensorStartUpOrReconfiguration(bool isFirstTime) {
 	initTurbochargerSpeedSensor();
 	initAuxSensors();
 	initAuxSpeedSensors();
-	initInputShaftSpeedSensor();
-	initOutputShaftSpeedSensor();
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+	if (!engine->module<Purple8hpGateway>()->startSensors())
+#endif
+	{
+		initInputShaftSpeedSensor();
+		initOutputShaftSpeedSensor();
+	}
 #if EFI_TCU
 	initRangeSensors();
 #endif
@@ -177,6 +183,9 @@ void stopSensors() {
 	deinitMap();
 	deinitFuelLevel();
 	deinitMaf();
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+	engine->module<Purple8hpGateway>()->stopSensors();
+#endif
 	deinitInputShaftSpeedSensor();
 	deinitOutputShaftSpeedSensor();
 	stopEgt();

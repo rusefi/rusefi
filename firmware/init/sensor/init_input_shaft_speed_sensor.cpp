@@ -26,4 +26,6 @@ void initInputShaftSpeedSensor() {
 
 void deinitInputShaftSpeedSensor() {
 	inputShaftSpeedSensor.deInit();
+	inputShaftSpeedSensor.unregister();
+	inputShaftSpeedSensor.invalidate();
 }
