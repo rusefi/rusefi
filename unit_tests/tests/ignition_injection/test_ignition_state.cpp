@@ -444,17 +444,17 @@ TEST(ignition_state, tractionControlTableAxes) {
 	engineConfiguration->tractionControlTimingDrop[TRACTION_CONTROL_ETB_DROP_SLIP_SIZE - 1][0] = -15;
 	engineConfiguration->tractionControlIgnitionSkip[TRACTION_CONTROL_ETB_DROP_SLIP_SIZE - 1][0] = 50;
 
-	// FIXME: axes are swapped, nothing is applied at high slip and low speed...
+	// both are applied at high slip and low speed
 	Sensor::setMockValue(SensorType::VehicleSpeed, 10);
 	Sensor::setMockValue(SensorType::WheelSlipRatio, 1.2f);
 	getRunningAdvance(4500, 50);
-	EXPECT_NEAR(0, engine->ignitionState.tractionAdvanceDrop, EPS2D);
-	EXPECT_NEAR(0, engine->engineState.tractionControlSparkSkip, EPS2D);
+	EXPECT_NEAR(-15, engine->ignitionState.tractionAdvanceDrop, EPS2D);
+	EXPECT_NEAR(50, engine->engineState.tractionControlSparkSkip, EPS2D);
 
-	// ...but both are applied without slip at high speed
+	// and not without slip at high speed
 	Sensor::setMockValue(SensorType::VehicleSpeed, 120);
 	Sensor::setMockValue(SensorType::WheelSlipRatio, 0.9f);
 	getRunningAdvance(4500, 50);
-	EXPECT_NEAR(-15, engine->ignitionState.tractionAdvanceDrop, EPS2D);
-	EXPECT_NEAR(50, engine->engineState.tractionControlSparkSkip, EPS2D);
+	EXPECT_NEAR(0, engine->ignitionState.tractionAdvanceDrop, EPS2D);
+	EXPECT_NEAR(0, engine->engineState.tractionControlSparkSkip, EPS2D);
 }
