@@ -321,6 +321,7 @@ public final class VeAutotunePane extends JPanel {
                 pending.setCollecting(collect.isSelected());
             }
             updateStatus();
+            updateGlide();
             collect.setText(collect.isSelected() ? "Pause" : "Start");
             collect.setIcon(collect.isSelected() ? CommandIcon.PAUSE : CommandIcon.PLAY);
         });
@@ -907,7 +908,10 @@ public final class VeAutotunePane extends JPanel {
         }
         pending = null;
         frameRate.reset();
+        cockpit.target.setGliding(false);
+        cockpit.target.show(Collections.emptyList());
         for (VeCellGrid grid : previews) {
+            grid.view.clearAim();
             grid.readout.reset();
         }
         if (trims != null) {
@@ -1036,6 +1040,7 @@ public final class VeAutotunePane extends JPanel {
             session.add(time, values, collecting && !restarted);
             for (int bank = 0; bank < previews.size(); bank++) {
                 VeCellGrid grid = previews.get(bank);
+                grid.view.sample(time, session.rpm(bank), session.load(bank));
                 grid.lastReading = session.readout(bank);
                 grid.readout.add(time, grid.lastReading);
             }
@@ -1420,6 +1425,11 @@ public final class VeAutotunePane extends JPanel {
         footer.setToolTipText(message);
     }
 
+    private void updateGlide() {
+        cockpit.target.setGliding(isShowing() && fresh && pending != null
+            && (collect.isSelected() || live != null && live.active()));
+    }
+
     private void updateCockpit() {
         int selected = tables.getSelectedIndex();
         if (!cockpit.isVisible() || selected < 0 || selected >= previews.size()) {
@@ -1444,6 +1454,7 @@ public final class VeAutotunePane extends JPanel {
             empty += view.empty;
         }
         cockpit.target.show(targets);
+        updateGlide();
         cockpit.showCounts(counts, empty);
     }
 

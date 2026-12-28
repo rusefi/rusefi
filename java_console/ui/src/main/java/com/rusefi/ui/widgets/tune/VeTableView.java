@@ -17,6 +17,7 @@ final class VeTableView {
     VeCellTarget.Target target;
     final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
     final JLabel results = new JLabel();
+    private final VeSteadyAim steady = new VeSteadyAim();
     private final VeCellAim.Axis rpm;
     private final VeCellAim.Axis load;
     boolean monitor;
@@ -47,6 +48,18 @@ final class VeTableView {
         results.setBorder(BorderFactory.createEmptyBorder(4, 12, 8, 12));
     }
 
+    void sample(double time, double speed, double currentLoad) {
+        if (VeCellAim.notRunning(speed) != null) {
+            steady.clear();
+        } else {
+            steady.add(time, rpm, load, speed, currentLoad);
+        }
+    }
+
+    void clearAim() {
+        steady.clear();
+    }
+
     void update(AutotuneSession.Table table, boolean fresh, double shown) {
         unavailable = table.stopMessage != null;
         java.util.Arrays.fill(counts, 0);
@@ -71,15 +84,20 @@ final class VeTableView {
             : table.rejection != null ? new VeStatus.Line(VeStatus.Level.WAITING, table.rejection.text)
             : new VeStatus.Line(VeStatus.Level.WORKING, "Readings aligned");
         reading = aligned ? reading(shown, table.target, enrichment) : VeStatusStrip.Reading.NONE;
-        if (!fresh || table.liveRow < 0 || table.liveColumn < 0) {
-            target = VeCellTarget.Target.empty(cylinderName(table.title));
+        if (!fresh) {
+            clearAim();
+        }
+        VeCellAim stopped = fresh ? VeCellAim.notRunning(table.rpm) : null;
+        VeCellAim aim = stopped == null ? steady.aim() : stopped;
+        String name = cylinderName(table.title);
+        if (!aim.hasPoint()) {
+            target = new VeCellTarget.Target(name, aim, "", null, "", null);
             return;
         }
-        AutotuneSession.Cell current = table.cell(table.liveRow, table.liveColumn);
-        CellProposal p = current.proposal;
-        target = new VeCellTarget.Target(cylinderName(table.title), VeCellAim.of(rpm, load, table.rpm, table.load),
-            String.format(Locale.ROOT, "%.1f", p.newVe), null, label(current), null,
-            monitor || unavailable ? "" : VeCellExplanation.detail(current));
+        AutotuneSession.Cell current = table.cell(aim.row(), aim.column());
+        target = new VeCellTarget.Target(name, aim, String.format(Locale.ROOT, "%.1f", current.proposal.newVe),
+            null, label(current), null, monitor || unavailable ? "" : VeCellExplanation.detail(current))
+            .withDrawn(steady.drawn());
     }
 
     static String cylinderName(String title) {

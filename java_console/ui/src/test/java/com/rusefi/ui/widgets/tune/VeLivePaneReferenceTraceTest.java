@@ -20,6 +20,31 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void targetUsesEachPollButGridKeepsTheLatestPosition() throws Exception, IniParsingException {
+        ride(r -> {
+            for (int i = 0; i < 100; i++) {
+                double rpm = i == 99 ? 2510 : 2480;
+                r.pane.pending.offer(1000 + 40 * i, System.nanoTime(), frame(true, rpm, 50, 1, 1));
+            }
+            r.pane.refresh();
+            VeCellTarget.Target target = r.pane.cockpit.target.targets().get(0);
+            assertNotNull(target.drawn);
+            assertEquals(1, target.aim.column());
+            assertEquals("50.0", target.value);
+            assertEquals(2, r.pane.session.snapshot().tables.get(0).liveColumn);
+            r.pane.pending.offer(5000, System.nanoTime(), frame(true, 0, 50, 1, 1));
+            r.pane.refresh();
+            assertSame(VeCellAim.STOPPED, r.pane.cockpit.target.targets().get(0).aim);
+            r.pane.pending.offer(5040, System.nanoTime(), frame(true, 4000, 50, 1, 1));
+            r.pane.refresh();
+            assertEquals(3, r.pane.cockpit.target.targets().get(0).aim.column());
+            r.pane.pauseFeed();
+            assertFalse(r.pane.cockpit.target.glidesForUnitTest());
+            assertNull(r.pane.cockpit.target.targets().get(0).drawn);
+        });
+    }
+
+    @Test
     void narrowBand() throws Exception, IniParsingException {
         ride(r -> r.walk(2));
     }

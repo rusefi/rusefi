@@ -184,6 +184,15 @@ public final class AutotuneSession {
         return true;
     }
 
+    /** Undelayed positions in the bank's display units, without evaluating proposals. */
+    public double rpm(int bank) {
+        return tables.get(bank).ve.xValue(latest);
+    }
+
+    public double load(int bank) {
+        return tables.get(bank).ve.yValue(latest);
+    }
+
     /** Current sensor reading for the dashboard only, independent of delayed sample alignment. */
     public double readout(int bank) {
         return engine.liveWideband[bank] == null ? tables.get(bank).shownReading(latest) : Double.NaN;
