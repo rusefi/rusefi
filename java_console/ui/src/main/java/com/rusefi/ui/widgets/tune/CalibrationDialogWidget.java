@@ -1315,17 +1315,23 @@ public class CalibrationDialogWidget {
 
     /**
      * Marks the row of setting {@code fieldKey} on the page shown and scrolls it into view, until
-     * the next mouse press; false when the page has no such row.
+     * the next mouse press; false when the page has no such row. A page can have several rows for one
+     * setting, with labels for different tunes: the first one shown is marked.
      */
     public boolean highlightField(String fieldKey) {
+        JComponent row = null;
         for (Component component : UiUtils.getAllComponents(contentPane)) {
             if (component instanceof JComponent && fieldKey != null
-                && fieldKey.equals(((JComponent) component).getClientProperty(FIELD_KEY))) {
-                fieldHighlight.show((JComponent) component);
-                return true;
+                && fieldKey.equals(((JComponent) component).getClientProperty(FIELD_KEY))
+                && (row == null || !row.isVisible() && component.isVisible())) {
+                row = (JComponent) component;
             }
         }
-        return false;
+        if (row == null) {
+            return false;
+        }
+        fieldHighlight.show(row);
+        return true;
     }
 
     /** The marked setting row, or null. */
