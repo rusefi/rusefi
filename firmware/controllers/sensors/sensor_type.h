@@ -173,6 +173,9 @@ enum class SensorType : unsigned char {
 	Tps1Unfiltered,
 	Tps2Unfiltered,
 
+	// [tag:purple_8hp] Transmission oil and engine oil have independent sources.
+	TransmissionOilTemperature,
+
 	// Preserve existing numeric sensor IDs: append new types above PlaceholderLast.
 
 	// Leave me at the end!

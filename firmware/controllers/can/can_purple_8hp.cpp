@@ -1,0 +1,145 @@
+#include "pch.h"
+#include "can_purple_8hp.h"
+
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#include "can_rx.h"
+
+void Purple8hpGateway::setDefaultConfiguration() {
+	engineConfiguration->purple8hpEnabled = false;
+	engineConfiguration->purple8hpBaseAddress = 0x720;
+}
+
+void Purple8hpGateway::clearGear() {
+	m_gearDeadline = 0;
+	transmissionGear = 0;
+	transmissionTargetGear = 0;
+	transmissionSelector = -1;
+	transmissionShiftActive = -1;
+	transmissionShiftDirection = -2;
+	transmissionTorqueMode = -1;
+	transmissionTorqueRequest = 0;
+}
+
+void Purple8hpGateway::clearTransmission() {
+	m_transmissionDeadline = 0;
+	transmissionInputRpm = INT16_MIN;
+	transmissionOutputRpm = INT16_MIN;
+	transmissionOilTemperature = -41;
+	transmissionConverterLock = -1;
+	transmissionFanRequest = -1;
+}
+
+bool Purple8hpGateway::startSensors() {
+	clearGear();
+	clearTransmission();
+	if (!engineConfiguration->purple8hpEnabled || !engineConfiguration->enableVerboseCanTx
+		|| !engineConfiguration->canReadEnabled || engineConfiguration->canBroadcastUseChannel >= EFI_CAN_BUS_COUNT) {
+		return false;
+	}
+
+	for (auto sensor : {&m_inputRpm, &m_outputRpm, &m_oilTemperature}) {
+		sensor->invalidate();
+		sensor->Register();
+	}
+	m_active = true;
+	return true;
+}
+
+void Purple8hpGateway::stopSensors() {
+	if (!m_active) {
+		return;
+	}
+
+	{
+		chibios_rt::CriticalSectionLocker lock;
+		m_active = false;
+		clearGear();
+		clearTransmission();
+	}
+	for (auto sensor : {&m_inputRpm, &m_outputRpm, &m_oilTemperature}) {
+		sensor->unregister();
+		sensor->invalidate();
+	}
+}
+
+void Purple8hpGateway::onSlowCallback() {
+	if (!m_active) {
+		return;
+	}
+
+	// Do not clear a newly arrived frame while expiring the previous one.
+	chibios_rt::CriticalSectionLocker lock;
+	const auto nowNt = getTimeNowNt();
+	if (m_gearDeadline && nowNt > m_gearDeadline) {
+		clearGear();
+	}
+	if (m_transmissionDeadline && nowNt > m_transmissionDeadline) {
+		clearTransmission();
+	}
+}
+
+static int8_t decodeGearCode(int8_t gear) {
+	// Purple uses -1/-2/-3 for P/R/N and 0 for unknown. DetectedGear stays independent.
+	return gear >= -3 && gear <= 8 ? gear : 0;
+}
+
+void Purple8hpGateway::decodeGear(const CANRxFrame& frame) {
+	const auto& data = frame.data8;
+	transmissionGear = decodeGearCode(static_cast<int8_t>(data[0]));
+	transmissionTargetGear = decodeGearCode(static_cast<int8_t>(data[1]));
+	transmissionSelector = data[2] <= 4 ? data[2] : -1;
+	transmissionShiftActive = data[3] & 1;
+	const auto direction = static_cast<int8_t>(data[4]);
+	transmissionShiftDirection = direction >= -1 && direction <= 1 ? direction : -2;
+	transmissionTorqueMode = data[5] <= 2 ? data[5] : -1;
+	// Inactive requests can contain the FCA no-request sentinel (1547 Nm).
+	transmissionTorqueRequest = data[5] == 1 || data[5] == 2 ? static_cast<int16_t>(getTwoBytesLsb(frame, 6)) : 0;
+}
+
+static void publish(StoredValueSensor& sensor, int value, bool valid, efitick_t nowNt) {
+	if (valid) {
+		sensor.setValidValue(static_cast<float>(value), nowNt);
+	} else {
+		sensor.invalidate(UnexpectedCode::Inconsistent);
+	}
+}
+
+void Purple8hpGateway::decodeTransmission(const CANRxFrame& frame, efitick_t nowNt) {
+	const auto& data = frame.data8;
+	transmissionInputRpm = static_cast<int16_t>(getTwoBytesLsb(frame, 0));
+	transmissionOutputRpm = static_cast<int16_t>(getTwoBytesLsb(frame, 2));
+	const bool oilValid = data[4] != 0xFF;
+	const int oilCelsius = oilValid ? data[4] - PACK_ADD_TEMPERATURE : -41;
+	transmissionOilTemperature = oilCelsius;
+	transmissionConverterLock = data[5] <= 2 ? data[5] : -1;
+	transmissionFanRequest = data[6] <= 2 ? data[6] : -1;
+
+	publish(m_inputRpm, transmissionInputRpm, transmissionInputRpm != INT16_MIN, nowNt);
+	publish(m_outputRpm, transmissionOutputRpm, transmissionOutputRpm != INT16_MIN, nowNt);
+	publish(m_oilTemperature, oilCelsius, oilValid, nowNt);
+}
+
+void Purple8hpGateway::processFrame(size_t busIndex, const CANRxFrame& frame, efitick_t nowNt) {
+	if (!m_active || busIndex != engineConfiguration->canBroadcastUseChannel || frame.DLC != 8 || CAN_ISRTR(frame)) {
+		return;
+	}
+
+	const uint32_t id = CAN_ID(frame);
+	const uint32_t baseId = engineConfiguration->purple8hpBaseAddress;
+	if ((id != baseId && id != baseId + 1) || bool(CAN_ISX(frame)) != IS_EXT_RANGE_ID(id)) {
+		return;
+	}
+
+	chibios_rt::CriticalSectionLocker lock;
+	if (!m_active) {
+		return;
+	}
+	if (id == baseId) {
+		decodeGear(frame);
+		m_gearDeadline = nowNt + Timeout;
+	} else {
+		decodeTransmission(frame, nowNt);
+		m_transmissionDeadline = nowNt + Timeout;
+	}
+}
+#endif

@@ -1,0 +1,17 @@
+set_prefix "Purple 8HP"
+
+struct_no_prefix purple_8hp_state_s
+	int16_t transmissionTorqueRequest;Torque request;"Nm", 1, 0, -32768, 32767, 0
+	int8_t transmissionGear;Current gear;"", 1, 0, -3, 8, 0
+	int8_t transmissionTargetGear;Target gear;"", 1, 0, -3, 8, 0
+	int8_t transmissionSelector;Selector
+	int8_t transmissionShiftActive;Shift active
+	int8_t transmissionShiftDirection;Shift direction
+	int8_t transmissionTorqueMode;Torque mode
+
+	int16_t transmissionInputRpm;Input shaft speed;"RPM", 1, 0, -32768, 32767, 0
+	int16_t transmissionOutputRpm;Output shaft speed;"RPM", 1, 0, -32768, 32767, 0
+	int16_t autoscale transmissionOilTemperature;Oil temperature;"deg C",{1/@@PACK_MULT_TEMPERATURE@@}, 0, -40, 214, 1
+	int8_t transmissionConverterLock;Converter lock state
+	int8_t transmissionFanRequest;Fan request
+end_struct

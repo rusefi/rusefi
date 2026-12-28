@@ -648,7 +648,7 @@ static void updateMiscSensors() {
 	engine->outputChannels.wastegatePositionSensorValid = wastegatePositionSensor.Valid;
 
 	const auto inputShaftSpeedSensor = Sensor::get(SensorType::InputShaftSpeed);
-	engine->outputChannels.ISSValue = static_cast<uint16_t>(inputShaftSpeedSensor.value_or(0));
+	engine->outputChannels.ISSValue = static_cast<int16_t>(clampF(INT16_MIN, inputShaftSpeedSensor.value_or(0), INT16_MAX));
 	engine->outputChannels.ISSValueValid = inputShaftSpeedSensor.Valid;
 	const auto outputShaftSpeedSensor = Sensor::get(SensorType::OutputShaftSpeed);
 	engine->outputChannels.outputShaftSpeed = outputShaftSpeedSensor.value_or(0);

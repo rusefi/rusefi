@@ -64,6 +64,26 @@ fast ADC setup validates membership before inserting a channel in its sequence.
 - **CAN/OBD**: `consumeObdSensors` reroutes CLT/IAT/TPS/RPM to OBD PID polling and skips analog init.
 - **Lua**: `LuaSensor` lets scripts publish any `SensorType`; `AuxAnalog1..8` expose raw voltages to Lua.
 
+## Purple 8HP gateway
+
+`[tag:purple_8hp]` The Purple 8HP EngineModule receives both frames on
+`canBroadcastUseChannel` (zero-based, like CAN RX) when the 8HP checkbox,
+rusEFI CAN broadcast and CAN read are enabled. Its base ID defaults to
+0x720. The gear frame uses the base ID and the transmission frame uses
+the next ID. Each expires independently after 300 ms.
+
+The module publishes only `TransmissionOilTemperature`, `InputShaftSpeed`
+and `OutputShaftSpeed` to the sensor registry. It takes both shaft slots
+before pin initialization and releases them on sensor shutdown. Both pin
+providers must unregister on deinit. The ratio detector retains
+`DetectedGear` and can use the shaft sensors as usual.
+
+The module live data preserves Purple gear codes (-1 Park, -2 Reverse,
+-3 Neutral, 0 unknown). Missing speeds use -32768 RPM, missing oil
+temperature uses -41 C, and unavailable status codes use -1 (-2 for
+shift direction). A torque request is meaningful only in raise or cut
+mode. Neither torque nor fan requests drive actuators.
+
 ## MAP Sensor Presets: INI Metadata and C++ Calibration
 
 MAP preset names/IDs are represented in both the generated INI and C++, but the

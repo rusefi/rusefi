@@ -266,6 +266,7 @@ TESTS_SRC_CPP = \
 	tests/actuators/boost/boost_test_base.cpp \
 	tests/actuators/boost/test_open_loop_multipliers.cpp \
 	tests/actuators/boost/test_closed_loop_adders.cpp \
+	tests/controllers/can/test_can_purple_8hp.cpp \
 	tests/controllers/can/test_can_rx.cpp \
 	tests/controllers/can/test_can_vss.cpp \
 	tests/controllers/can/test_can_msg_tx.cpp \

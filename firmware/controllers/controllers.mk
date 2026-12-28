@@ -49,6 +49,7 @@ CONTROLLERS_SRC_CPP = \
 	$(CONTROLLERS_DIR)/can/obd2.cpp \
 	$(CONTROLLERS_DIR)/can/uds.cpp \
 	$(CONTROLLERS_DIR)/can/can_verbose.cpp \
+	$(CONTROLLERS_DIR)/can/can_purple_8hp.cpp \
 	$(CONTROLLERS_DIR)/can/can_rx.cpp \
 	$(CONTROLLERS_DIR)/can/can_bench_test.cpp \
 	$(CONTROLLERS_DIR)/can/qc_dynamic_outputs.cpp \
