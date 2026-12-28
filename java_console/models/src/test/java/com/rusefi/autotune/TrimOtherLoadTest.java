@@ -1,0 +1,387 @@
+package com.rusefi.autotune;
+
+import com.opensr5.ConfigurationImage;
+import com.opensr5.ini.IniFileModel;
+import com.rusefi.ini.reader.IniParsingException;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static com.rusefi.autotune.AutotuneTestModel.LOAD_BINS_KPA;
+import static com.rusefi.autotune.AutotuneTestModel.RPM_BINS;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * [tag:ve_trim_other_load] Live tuning of tables whose VE runs on another load than the ECU's learned trims (a VE
+ * override): no trim read counts, and none is waited for. The trim that counts for a cell is the most negative trim
+ * the ECU applied to the readings in the cell's data, as the frames report it; the trim floor ([tag:ve_trim_floor])
+ * takes fuel out with that trim exactly as with a trim read. Made-up axes and frames only (the {@link LiveDyno}).
+ */
+class TrimOtherLoadTest {
+    /** A mid-load cell: 70 kPa, 3000 RPM, below high load (leaner step 5 %). */
+    private static final int MID_ROW = 2;
+    private static final int MID_COL = 2;
+    /** A high-load cell: 90 kPa, 3000 RPM (leaner step 2 %). */
+    private static final int HIGH_ROW = 3;
+
+    /** The dyno with fixed trims the ECU applies everywhere, its tables on another load than the trims. */
+    private static LiveDyno dyno(long seed, double ratio, double trim) throws IniParsingException {
+        LiveDyno dyno = new LiveDyno(seed, (c, rpm, load) -> ratio, 0.3);
+        dyno.trims = new double[][][]{AutotuneTestModel.trims(trim), AutotuneTestModel.trims(trim)};
+        dyno.trimsOnOtherLoad = true;
+        return dyno;
+    }
+
+    /** The trim the frames report for a uniform trim, as the console reads it back (percent over 100). */
+    private static double reported(double trim) {
+        return 100 * trim / 100;
+    }
+
+    /** Runs the hold and returns, per table, the first change sent for the cell that takes fuel out; null for none. */
+    private static LiveSession.Change[] firstLeaner(LiveDyno dyno, LiveDyno.Scenario where, double seconds,
+                                                      int row, int col) {
+        LiveSession.Change[] first = new LiveSession.Change[2];
+        LiveSession.Write seen = dyno.session.lastSentForUnitTest;
+        double end = dyno.time + seconds;
+        while (dyno.time < end) {
+            dyno.run(where, 0.1);
+            LiveSession.Write write = dyno.session.lastSentForUnitTest;
+            if (write == null || write == seen) {
+                continue;
+            }
+            seen = write;
+            for (LiveSession.Change change : write.changes) {
+                if (change.row == row && change.col == col && change.newVe < change.oldVe
+                        && first[change.table] == null) {
+                    first[change.table] = change;
+                }
+            }
+        }
+        return first;
+    }
+
+    /** The trim floor's value for a change, as {@link TrimFloor#floor} gives it on the table's 0.1 grid. */
+    private static double floor(LiveSession.Change change, double trim, double step) {
+        return TrimFloor.floor(change.factor, change.oldVe, trim, 1, step, 0.1);
+    }
+
+    /**
+     * T -3 %, a cell that needs 10 % less, leaner step 5 %, no enrichment: the floor (0.9 x 0.95 / 0.97 of the old VE)
+     * lies below the step, so the cell gets its leaner write, bounded by the step limit only.
+     */
+    @Test
+    void aSmallAppliedTrimLetsTheLeanerWriteGoByTheStepLimitOnly() throws IniParsingException {
+        LiveDyno dyno = dyno(41, 0.90, -0.03);
+        LiveDyno.Scenario mid = LiveDyno.hold(MID_ROW, MID_COL);
+        dyno.run(mid, 5);
+        dyno.startLive();
+        LiveSession.Change[] first = firstLeaner(dyno, mid, 15, MID_ROW, MID_COL);
+        for (int c = 0; c < 2; c++) {
+            List<Double> values = dyno.history()[c][MID_ROW][MID_COL];
+            String where = "cylinder " + c + ": " + values + ", hold "
+                + dyno.session.proposal(c, MID_ROW, MID_COL).trimHold;
+            assertNotNull(first[c], "no leaner write: " + where);
+            assertEquals(Math.round(first[c].oldVe * 0.95 * 10) / 10.0, first[c].newVe, 1e-9, where);
+            assertTrue(floor(first[c], reported(-0.03), 0.05) < first[c].newVe, where);
+        }
+    }
+
+    /**
+     * T -8 % and a cell that needs 4 % less: the floor (F x old x 0.95 / 0.92) lies between the wanted value and the old
+     * VE, so the write is cut to it. (With a cell that needs 10 % less the floor 0.9 x 0.95 / 0.92 = 0.929 lies below
+     * the 5 % step, and the step alone bounds the write.)
+     */
+    @Test
+    void aLargerAppliedTrimCutsTheWriteToTheFloor() throws IniParsingException {
+        LiveDyno dyno = dyno(42, 0.96, -0.08);
+        LiveDyno.Scenario mid = LiveDyno.hold(MID_ROW, MID_COL);
+        dyno.run(mid, 5);
+        dyno.startLive();
+        LiveSession.Change[] first = firstLeaner(dyno, mid, 15, MID_ROW, MID_COL);
+        for (int c = 0; c < 2; c++) {
+            String where = "cylinder " + c + ": " + dyno.history()[c][MID_ROW][MID_COL] + ", hold "
+                + dyno.session.proposal(c, MID_ROW, MID_COL).trimHold;
+            assertNotNull(first[c], "no leaner write: " + where);
+            double floor = floor(first[c], reported(-0.08), 0.05);
+            assertEquals(floor, first[c].newVe, 1e-6, where);
+            assertTrue(floor > first[c].factor * first[c].oldVe + 0.5, where + ": the floor binds");
+        }
+    }
+
+    /**
+     * T -20 %: the floor lies above the old VE, so nothing is written; the cell is held with the hold's trim shown, and
+     * the words do not send the tuner to Move trims, which a VE override refuses.
+     */
+    @Test
+    void aLargeAppliedTrimHoldsTheCellAndSaysItsTrim() throws IniParsingException {
+        LiveDyno dyno = dyno(43, 0.96, -0.20);
+        LiveDyno.Scenario mid = LiveDyno.hold(MID_ROW, MID_COL);
+        dyno.run(mid, 5);
+        dyno.startLive();
+        dyno.run(mid, 15);
+        for (int c = 0; c < 2; c++) {
+            String where = "cylinder " + c + ": " + dyno.history()[c][MID_ROW][MID_COL];
+            assertEquals(1, dyno.history()[c][MID_ROW][MID_COL].size(), where);
+            CellProposal cell = dyno.session.proposal(c, MID_ROW, MID_COL);
+            assertEquals(CellProposal.TrimHold.HELD, cell.trimHold, where);
+            assertEquals(reported(-0.20), cell.holdingTrim, 1e-9, where);
+        }
+        assertEquals(1, dyno.session.heldByTrim(0));
+    }
+
+
+    /**
+     * [tag:ve_trim_floor] R5 with the applied trim: at high load (leaner step 2 %) a trim of -3.1 % cuts a cell that
+     * needs 2.5 % less at the floor F x old x 0.98 / 0.969.
+     */
+    @Test
+    void atHighLoadTheAppliedTrimCutsAtTheFloor() throws IniParsingException {
+        LiveDyno dyno = dyno(44, 0.975, -0.031);
+        LiveDyno.Scenario high = LiveDyno.hold(HIGH_ROW, MID_COL);
+        dyno.run(high, 5);
+        dyno.startLive();
+        assertTrue(dyno.session.highLoad(0, HIGH_ROW));
+        LiveSession.Change[] first = firstLeaner(dyno, high, 20, HIGH_ROW, MID_COL);
+        for (int c = 0; c < 2; c++) {
+            String where = "cylinder " + c + ": " + dyno.history()[c][HIGH_ROW][MID_COL] + ", hold "
+                + dyno.session.proposal(c, HIGH_ROW, MID_COL).trimHold;
+            assertNotNull(first[c], "no leaner write: " + where);
+            double floor = floor(first[c], reported(-0.031), 0.02);
+            assertEquals(floor, first[c].newVe, 1e-6, where);
+            assertTrue(floor > first[c].oldVe * 0.98 + 0.1, where + ": the floor binds, not the 2 % step");
+        }
+    }
+
+    /**
+     * Readings at -1 % and at -6 % in the cell's data: the -6 % counts. Once the cell is written its data starts again,
+     * and then only the new readings (at -1 %) count.
+     */
+    @Test
+    void theMostNegativeTrimInTheCellsDataCountsUntilItsDataStartsAgain() throws IniParsingException {
+        LiveDyno dyno = dyno(45, 0.96, -0.01);
+        LiveDyno.Scenario mid = LiveDyno.hold(MID_ROW, MID_COL);
+        dyno.run(mid, 3);
+        dyno.trims = new double[][][]{AutotuneTestModel.trims(-0.06), AutotuneTestModel.trims(-0.06)};
+        dyno.run(mid, 1.5);
+        dyno.startLive();
+        for (int c = 0; c < 2; c++) {
+            CellProposal cell = dyno.session.proposal(c, MID_ROW, MID_COL);
+            assertEquals(CellProposal.TrimHold.CUT, cell.trimHold, "cylinder " + c);
+            assertEquals(reported(-0.06), cell.holdingTrim, 1e-9, "cylinder " + c);
+        }
+        dyno.trims = new double[][][]{AutotuneTestModel.trims(-0.01), AutotuneTestModel.trims(-0.01)};
+        LiveSession.Change[] first = firstLeaner(dyno, mid, 25, MID_ROW, MID_COL);
+        for (int c = 0; c < 2; c++) {
+            List<Double> values = dyno.history()[c][MID_ROW][MID_COL];
+            String where = "cylinder " + c + ": " + values;
+            assertNotNull(first[c], where);
+            assertEquals(floor(first[c], reported(-0.06), 0.05), first[c].newVe, 1e-6, where);
+            // Counted with -6 % the floor would now hold the cell where it is; with -1 % it reaches the true VE.
+            double truth = dyno.trueVe(c, RPM_BINS[MID_COL], LOAD_BINS_KPA[MID_ROW]);
+            assertTrue(values.size() >= 3, where);
+            assertEquals(0, values.get(values.size() - 1) / truth - 1, 0.01, where);
+        }
+    }
+
+    /**
+     * An INI that does not report the trim the ECU applies: nothing counts the trim, so no fuel is taken out, the cell
+     * says the trims do not fit and the line says why, as before.
+     */
+    @Test
+    void withoutTheAppliedTrimNoFuelIsTakenOutAndTheLineSaysWhy() throws IniParsingException {
+        LiveDyno dyno = new LiveDyno(46, (c, rpm, load) -> 0.90, 0.3, AutotuneTestModel.noAppliedTrimIni());
+        dyno.trims = new double[][][]{AutotuneTestModel.trims(-0.03), AutotuneTestModel.trims(-0.03)};
+        dyno.trimsOnOtherLoad = true;
+        LiveDyno.Scenario mid = LiveDyno.hold(MID_ROW, MID_COL);
+        dyno.run(mid, 5);
+        dyno.startLive();
+        dyno.run(mid, 15);
+        for (int c = 0; c < 2; c++) {
+            assertEquals(1, dyno.history()[c][MID_ROW][MID_COL].size(), "cylinder " + c);
+            assertEquals(CellProposal.TrimHold.MISMATCH, dyno.session.proposal(c, MID_ROW, MID_COL).trimHold);
+        }
+    }
+
+    /** Every write of a ride: {time, cylinder, row, col, VE before, VE after}. */
+    private static List<double[]> ride(double ratio, boolean otherLoad, double seconds) throws IniParsingException {
+        LiveDyno dyno = dyno(47, ratio, -0.03);
+        dyno.trimsOnOtherLoad = otherLoad;
+        List<double[]> writes = new ArrayList<>();
+        dyno.onWrite = w -> writes.add(w.clone());
+        LiveDyno.Scenario mid = LiveDyno.hold(MID_ROW, MID_COL);
+        dyno.run(mid, 5);
+        dyno.startLive();
+        dyno.run(mid, seconds);
+        dyno.run(LiveDyno.hold(1, 3), seconds);
+        return writes;
+    }
+
+    /**
+     * R1: a lean cell on such a table gets each addition at the same moment and with the same VE as on a table whose
+     * trims are read and counted.
+     */
+    @Test
+    void aLeanCellGetsItsAdditionsExactlyAsOnTheSameLoad() throws IniParsingException {
+        List<double[]> same = ride(1.12 * 0.97, false, 20);
+        List<double[]> other = ride(1.12 * 0.97, true, 20);
+        assertFalse(same.isEmpty());
+        assertEquals(same.size(), other.size());
+        for (int i = 0; i < same.size(); i++) {
+            assertArrayEquals(same.get(i), other.get(i), 1e-12, "write " + i);
+            assertTrue(other.get(i)[5] > other.get(i)[4], "an addition");
+        }
+    }
+
+    /**
+     * A steady hold that reads 12 % rich with a -3 % trim applied (the true VE is 14.6 % below the table's, inside the
+     * owner's 15 % session limit): the cell's VE reaches the true VE within 1 %, step by step within the limits. The
+     * trim stays on top of it, as with a trim read, until the ECU gives it back ([tag:ve_trim_floor]).
+     */
+    @Test
+    void aRichHoldReachesTheTrueVeWithinOnePercent() throws IniParsingException {
+        LiveDyno dyno = dyno(48, 0.88 * 0.97, -0.03);
+        LiveDyno.Scenario mid = LiveDyno.hold(MID_ROW, MID_COL);
+        dyno.run(mid, 5);
+        dyno.startLive();
+        dyno.run(mid, 60);
+        for (int c = 0; c < 2; c++) {
+            List<Double> values = dyno.history()[c][MID_ROW][MID_COL];
+            String where = "cylinder " + c + ": " + values;
+            assertEquals(0, dyno.cellError(c, MID_ROW, MID_COL), 0.01, where);
+            for (int i = 1; i < values.size(); i++) {
+                assertTrue(values.get(i) >= values.get(i - 1) * 0.95 - 0.05 - 1e-9, where);
+                assertTrue(values.get(i) >= values.get(0) * 0.85 - 1e-9, where);
+            }
+        }
+    }
+
+    /** A frame between breakpoints (2500 RPM, 60 kPa: a quarter to each of rows 1 and 2, columns 1 and 2). */
+    private static Map<String, Double> between(double appliedPercent) {
+        return appliedFrame(2500, 60, appliedPercent);
+    }
+
+    /** A steady rich frame at a point, with the ECU applying this trim (percent); NaN leaves the trim unreported. */
+    private static Map<String, Double> appliedFrame(double rpm, double load, double appliedPercent) {
+        Map<String, Double> frame = new HashMap<>(AutotuneTestModel.frame(true, rpm, load, 0.95, 0.95));
+        if (Double.isNaN(appliedPercent)) {
+            frame.remove("ltftCorrecting");
+        } else {
+            frame.put("ltftCorrecting", 1.0);
+            frame.put("ltftCorrection1", appliedPercent);
+            frame.put("ltftCorrection2", appliedPercent);
+        }
+        return frame;
+    }
+
+    private static Autotune rear(IniFileModel ini, ConfigurationImage image) {
+        return AutotuneTestModel.withTestLimits(new Autotune(ini, image, ini.getVeAnalyzeMaps().get(0)));
+    }
+
+    /**
+     * The record per cell: every corner cell a reading is spread to gets its applied trim, the most negative one counts,
+     * a reading without a reported trim makes the record unknown, and it starts again where the cell's data does: a
+     * cell live tuning wrote, or one an outside edit cleared. A cell whose data was only rescaled keeps it.
+     */
+    @Test
+    void eachCellKeepsTheMostNegativeAppliedTrimOfItsData() throws IniParsingException {
+        IniFileModel ini = AutotuneTestModel.ini();
+        ConfigurationImage image = AutotuneTestModel.image(true);
+        Autotune tune = rear(ini, image);
+        assertTrue(Double.isNaN(tune.floorAppliedTrim(1, 1)), "no data yet");
+        assertTrue(tune.sample(between(-2), true));
+        int[][] corners = {{1, 1}, {1, 2}, {2, 1}, {2, 2}};
+        for (int[] cell : corners) {
+            assertEquals(-0.02, tune.floorAppliedTrim(cell[0], cell[1]), 1e-9, Arrays.toString(cell));
+        }
+        assertTrue(Double.isNaN(tune.floorAppliedTrim(0, 0)), "a cell the reading did not reach");
+        tune.sample(between(-5), true);
+        tune.sample(between(-1), true);
+        tune.sample(between(3), true);
+        for (int[] cell : corners) {
+            assertEquals(-0.05, tune.floorAppliedTrim(cell[0], cell[1]), 1e-9, Arrays.toString(cell));
+        }
+        // On a breakpoint only that cell gets the reading.
+        tune.sample(appliedFrame(1000, 30, -7), true);
+        assertEquals(-0.07, tune.floorAppliedTrim(0, 0), 1e-9);
+        assertTrue(Double.isNaN(tune.floorAppliedTrim(0, 1)));
+        // The ECU applies no trim (ltftCorrecting 0): 0 counts, not the channel's value.
+        tune.sample(appliedFrame(5000, 90, -9), true);
+        Map<String, Double> notApplied = appliedFrame(5000, 90, -9);
+        notApplied.put("ltftCorrecting", 0.0);
+        Autotune off = rear(ini, image);
+        off.sample(notApplied, true);
+        assertEquals(0, off.floorAppliedTrim(3, 4), 1e-12);
+        // A reading without a reported trim: unknown until the cell's data starts again.
+        tune.sample(between(Double.NaN), true);
+        tune.sample(between(-1), true);
+        for (int[] cell : corners) {
+            assertTrue(Double.isNaN(tune.floorAppliedTrim(cell[0], cell[1])), Arrays.toString(cell));
+        }
+        // Live tuning writes cell 1/1: its data starts again; the cells next to it keep theirs, rescaled.
+        ConfigurationImage written = image.clone();
+        tune.writeVe(written, 1, 1, tune.ve.values[1][1] - 2);
+        // These frames carry no time: the ECU runs the new values from before the first of them.
+        assertEquals(1, tune.reloadVe(written, Double.NEGATIVE_INFINITY).size());
+        assertTrue(Double.isNaN(tune.floorAppliedTrim(1, 1)), "empty");
+        // The ECU runs the written cell: a quarter of 48 and three quarters of 50 at this point.
+        Map<String, Double> afterWrite = between(-1);
+        afterWrite.put("currentVe", 49.5);
+        assertTrue(tune.sample(afterWrite, true));
+        assertEquals(-0.01, tune.floorAppliedTrim(1, 1), 1e-9);
+        assertTrue(Double.isNaN(tune.floorAppliedTrim(1, 2)), "kept its data, so still unknown");
+        // An outside edit of cell 2/2 clears it and the cells next to it.
+        ConfigurationImage edited = written.clone();
+        tune.writeVe(edited, 2, 2, tune.ve.values[2][2] + 2);
+        tune.handEdited(edited);
+        tune.editReached(Double.NEGATIVE_INFINITY);
+        for (int[] cell : corners) {
+            assertTrue(Double.isNaN(tune.floorAppliedTrim(cell[0], cell[1])), "cleared " + Arrays.toString(cell));
+        }
+        // The ECU runs the edit too: 48, 50, 50 and 52 around the point.
+        assertTrue(tune.sample(between(-4), true));
+        for (int[] cell : corners) {
+            assertEquals(-0.04, tune.floorAppliedTrim(cell[0], cell[1]), 1e-9, Arrays.toString(cell));
+        }
+        // An INI that does not report the applied trim: never known.
+        IniFileModel unreported = AutotuneTestModel.noAppliedTrimIni();
+        Autotune blind = rear(unreported, image);
+        blind.sample(between(-2), true);
+        assertTrue(Double.isNaN(blind.floorAppliedTrim(1, 1)));
+    }
+
+    /**
+     * The record is bookkeeping next to the factor: the factor, the statistics and the proposals of a table are the same
+     * whatever trim the frames report, once the factor itself is the same.
+     */
+    @Test
+    void theRecordChangesNoOtherNumber() throws IniParsingException {
+        IniFileModel ini = AutotuneTestModel.ini();
+        ConfigurationImage image = AutotuneTestModel.image(true);
+        Autotune with = rear(ini, image);
+        Autotune without = rear(ini, image);
+        for (int i = 0; i < 40; i++) {
+            // 0.95 / 0.97 x 0.97 = 0.95: the same factor with and without the trim.
+            Map<String, Double> trimmed = between(-3);
+            trimmed.put("lambdaValue", 0.95 / 0.97);
+            trimmed.put("veAnalyzeAfrLambda1", 0.95 / 0.97);
+            Map<String, Double> plain = between(0);
+            with.sample(trimmed, true);
+            without.sample(plain, true);
+        }
+        for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
+            for (int col = 0; col < RPM_BINS.length; col++) {
+                CellProposal a = with.proposal(row, col);
+                CellProposal b = without.proposal(row, col);
+                assertEquals(b.status, a.status);
+                assertEquals(b.factor, a.factor, 1e-9);
+                assertEquals(b.weight, a.weight, 1e-9);
+                assertEquals(b.newVe, a.newVe, 1e-9);
+            }
+        }
+    }
+
+}

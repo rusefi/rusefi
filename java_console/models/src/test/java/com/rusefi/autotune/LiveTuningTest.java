@@ -25,6 +25,19 @@ class LiveTuningTest {
     }
 
     @Test
+    void overrideUsesAppliedFeedbackInsteadOfReadingAnotherLoadsCells() throws IniParsingException {
+        ConfigurationImage base = ltftCorrecting(image(true));
+        base.getContent()[138] = 2;
+        AutotuneSession analysis = new AutotuneSession(percentLoadIni(), base);
+        LiveTrims trims = analysis.enableLiveTrims();
+        LiveTuning live = analysis.beginLive(new boolean[]{true, true});
+        live.start(new ApplySequenceTest.FakeEcu(base, null), 0);
+        live.tick(1, true, trims);
+        assertTrue(live.trimStatus(0).contains("VE override"), live.trimStatus(0));
+        assertNull(trims.request(1000));
+    }
+
+    @Test
     void lockedBankReceivesNoAutomaticCorrection() throws IniParsingException {
         ConfigurationImage base = image(true);
         AutotuneSession analysis = new AutotuneSession(ini(), base);

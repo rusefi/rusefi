@@ -1012,6 +1012,10 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void updateFooter() {
+        if (live != null && tables.getSelectedIndex() >= 0) {
+            footer.setText("Live tuning · " + live.trimStatus(tables.getSelectedIndex()));
+            return;
+        }
         footer.setText((live == null ? "VE preview · " : "Live tuning · ") + (trims == null ? "Hover for evidence · Right-click a cell to lock it" : trims.status()));
     }
 

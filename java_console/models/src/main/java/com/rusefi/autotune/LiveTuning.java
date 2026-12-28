@@ -15,6 +15,7 @@ public final class LiveTuning {
     private LiveWriter writer;
     private final boolean detector;
     private final boolean learns;
+    private final boolean sameLoad;
     private boolean running;
     private double latest = Double.NaN;
 
@@ -24,6 +25,7 @@ public final class LiveTuning {
             throw new IllegalArgumentException("Select one entry per VE table");
         }
         this.engine = engine;
+        sameLoad = LtftTrims.veUsesFuelingLoad(ini, baseline);
         Double enabled = Autotune.setting(ini, baseline, "isTuningDetectorEnabled");
         Double mode = Autotune.setting(ini, baseline, "accelEnrichmentMode");
         Double closed = Autotune.setting(ini, baseline, "fuelClosedLoopCorrectionEnabled");
@@ -75,18 +77,50 @@ public final class LiveTuning {
         session.at(now);
         if (session.trimsCounted()) {
             double[][][] read = trims == null ? null : trims.verified();
-            session.waitsForRun(read == null);
-            for (int i = 0; i < session.tunes.size(); i++) {
-                int bank = session.tunes.get(i).trimBank - 1;
-                boolean learning = KeepArmed.learnsTrims(learns, writer.keepArmed() != null);
-                if (read == null || bank < 0 || bank >= read.length) {
-                    session.trimsRead(i, null, Double.NaN, learning);
-                } else {
-                    session.trimsRead(i, read[bank], trims.requestedAtSeconds(), learning);
+            session.waitsForRun(sameLoad && read == null);
+            feedTrims(read, trims == null ? Double.NaN : trims.requestedAtSeconds());
+        }
+        writer.tick(now, () -> latest, engine.judgedTimes(), engineRunning ? null : "Waiting for running engine");
+        if (trims != null && sameLoad && writer.active() && !writer.inFlight()) {
+            for (int bank = 0; bank < session.tunes.size(); bank++) {
+                if (session.writable(bank) && session.wantsTrims(bank)) {
+                    trims.requestSoon((long) (now * 1000));
+                    break;
                 }
             }
         }
-        writer.tick(now, () -> latest, engine.judgedTimes(), engineRunning ? null : "Waiting for running engine");
+    }
+
+    private void feedTrims(double[][][] read, double requestedAt) {
+        boolean learning = KeepArmed.learnsTrims(learns, writer.keepArmed() != null);
+        for (int i = 0; i < session.tunes.size(); i++) {
+            Autotune tune = session.tunes.get(i);
+            int bank = tune.trimBank - 1;
+            if (!sameLoad) {
+                session.trimsOnOtherLoad(i, learning);
+            } else if (read == null) {
+                session.trimsRead(i, null, requestedAt, learning);
+            } else if (bank < 0 || bank >= read.length || read[bank].length != tune.ve.y.length
+                    || Arrays.stream(read[bank]).anyMatch(row -> row.length != tune.ve.x.length)) {
+                session.trimsDoNotFit(i, learning);
+            } else {
+                session.trimsRead(i, read[bank], requestedAt, learning);
+            }
+        }
+    }
+
+    public String trimStatus(int bank) {
+        if (!session.trimsCounted()) {
+            return "LTFT correction off";
+        }
+        if (!sameLoad) {
+            return session.tunes.get(bank).reportsAppliedTrim() ? "VE override · using applied LTFT from samples"
+                : "VE override · applied LTFT unavailable · no fuel removal";
+        }
+        if (session.trimsMismatch(bank)) {
+            return "LTFT grid mismatch · no fuel removal";
+        }
+        return session.trimsFresh(bank) ? "Fresh LTFT" : "Waiting for fresh LTFT before removing fuel";
     }
 
     boolean acceptEdit(ConfigurationImage image) {

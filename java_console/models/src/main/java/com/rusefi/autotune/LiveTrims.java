@@ -107,6 +107,13 @@ public final class LiveTrims {
         return pending;
     }
 
+    /** A correction due now needs a read requested after it became due. Keep failed reads rate limited. */
+    void requestSoon(long now) {
+        if (verified != null && pending == null) {
+            nextRead = Math.min(nextRead, Math.max(now, expires - MAX_AGE_MS + 250));
+        }
+    }
+
     public void complete(Request request, byte[] bytes, long now) {
         if (request == null || pending != request) {
             return;
