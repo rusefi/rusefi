@@ -8,7 +8,6 @@
 #include "dodge_neon.h"
 #include "dodge_ram.h"
 
-#include "ford_aspire.h"
 #include "ford_1995_inline_6.h"
 #include "ford_ecoboost.h"
 
@@ -75,6 +74,7 @@ void applyEngineType(engine_type_e engineType) {
 	switch (engineType) {
 	case engine_type_e::FORD_COYOTE:
 	case engine_type_e::DISCOVERY_PDM:
+	case engine_type_e::UNUSED3:
 	case engine_type_e::UNUSED13:
 	case engine_type_e::UNUSED94:
 	case engine_type_e::UNUSED_97:
@@ -381,9 +381,6 @@ void applyEngineType(engine_type_e engineType) {
 		break;
 	case engine_type_e::ET_DODGE_NEON_2003:
 		setDodgeNeonNGCEngineConfiguration();
-		break;
-	case engine_type_e::FORD_ASPIRE_1996:
-		setFordAspireEngineConfiguration();
 		break;
 	case engine_type_e::FRANKENSO_MIATA_NA6_MAP:
 		setMiataNA6_MAP_Frankenso();
