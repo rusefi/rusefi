@@ -346,7 +346,7 @@ class ApplyPlanTest {
         tunes.get(0).setTrims(trims[0]);
         assertTrue(tunes.get(0).proposal(high, 0).newVe < tunes.get(0).proposal(high, 0).oldVe);
     }
-    private static Limits randomLimits(Random random) {
+    static Limits randomLimits(Random random) {
         double step = between(random, 0.5, 25);
         double session = between(random, Math.max(step, 1), 50);
         // A leaner limit at high load is 0 or at least the smallest general one.

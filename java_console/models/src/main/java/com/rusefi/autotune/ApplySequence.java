@@ -106,6 +106,18 @@ public final class ApplySequence {
         }
 
         /**
+         * [tag:ve_keep_armed] Writes {@code bytes} at {@code offset} of the main page of the ECU's RAM in one request
+         * on the link, sent once, and only when the console's copy of the ECU's RAM holds exactly these bytes there
+         * as the request gets the link: no value changes, and the ECU's tuning detector starts its 20 s anew. Nothing
+         * goes through Tuning: no edit, no undo step, no upload, and the console's copy of the RAM stays as it is.
+         * @param stillWanted asked on the link's thread right before the request goes out
+         * @param result what the ECU said to it; null when nothing was sent
+         */
+        default void keepArmed(int offset, byte[] bytes, java.util.function.BooleanSupplier stillWanted,
+                               Consumer<KeepArmed.Answer> result) {
+            result.accept(null);
+        }
+        /**
          * [tag:ve_burn] Requests a burn. The caller reports completion separately.
          * @param failed gets the reason when it could not be sent or failed
          */

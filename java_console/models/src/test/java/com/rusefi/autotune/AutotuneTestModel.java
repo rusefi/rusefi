@@ -13,10 +13,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * A small synthetic tune shaped like the hd81 INI: rear VE table (map 1, lambdaValue, Gego) follows the
+ * display-unit load channel, front VE table (map 2, lambdaValue2, 100 + stftCorrection2) follows the raw kPa
+ * channel, both share the target table, and the load bins scale with useMetricOnInterface (kPa or psi).
+ * Tables are 5 RPM columns by 4 load rows so orientation mistakes show. {@link #limaIni} is shaped like
+ * lts-26lima instead: no display channels, so every table follows a raw kPa channel.
+ */
 final class AutotuneTestModel {
     static final double[] RPM_BINS = {1000, 2000, 3000, 4000, 5000};
     static final double[] LOAD_BINS_KPA = {30, 50, 70, 90};
@@ -57,6 +66,142 @@ final class AutotuneTestModel {
         return ini(MASTER_SIGNATURE, true);
     }
 
+    /** {@link #ini()} whose rear map names a table the INI does not have. */
+    static IniFileModel brokenIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }",
+            "veAnalyzeMap = noSuchTable, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n");
+    }
+
+    /** Like lts-26lima: both VE tables and the target table follow the raw load channels. */
+    static IniFileModel limaIni() throws IniParsingException {
+        return ini("rusEFI lts-26lima.2026.10.01.hd81.test", false);
+    }
+
+    /**
+     * [tag:ve_lean_rescue] Like {@link #ini()} with the closed-loop state and the launch flag the hd81 INIs declare,
+     * which the rich-only trim clear needs; frames of {@link #rescueFrame} carry them.
+     */
+    static IniFileModel rescueIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", RESCUE_CHANNELS, mapsWithFilters());
+    }
+
+    /**
+     * {@link #rescueIni()} with another signature, and with the tune's trim learning setting (ltft_enabled in bit 3 of
+     * byte 139, off in {@link #image}) when {@code learningSetting}: the ECU then learns no trims.
+     */
+    static IniFileModel rescueIni(String signature, boolean learningSetting) throws IniParsingException {
+        return ini(signature, true, "{ Gego }", RESCUE_CHANNELS, mapsWithFilters(),
+            learningSetting ? "ltft_enabled = bits, U08, 139, [3:3], \"no\", \"yes\"\n" : "");
+    }
+
+    /**
+     * {@link #ini()} with the tune's "Suspend corrections after VE edits" (isTuningDetectorEnabled in bit 0 of byte
+     * 140, off in {@link #image}; {@link #tuningDetector} switches it on).
+     */
+    static IniFileModel tuningDetectorIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "", mapsWithFilters(),
+            "isTuningDetectorEnabled = bits, U08, 140, [0:0], \"no\", \"yes\"\n");
+    }
+
+    /**
+     * [tag:ve_keep_armed_learns_no_trims] {@link #rescueIni()} with the settings of {@link #suspendSettingsIni()}: a tune
+     * whose closed loop the setting really switches off, with the channels the rich-only trim clear needs.
+     */
+    static IniFileModel rescueSuspendIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", RESCUE_CHANNELS, mapsWithFilters(), SUSPEND_SETTINGS);
+    }
+
+    /** The byte of the keep-list setting of {@link #keptSettingIni()}: forceO2Heating in bit 7. */
+    static final int KEPT_SETTING_OFFSET = 140;
+
+    /** {@link #ini()} with one setting of {@link TuneChange#KEEP}: forceO2Heating, off in {@link #image}. */
+    static IniFileModel keptSettingIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "", mapsWithFilters(),
+            "forceO2Heating = bits, U08, " + KEPT_SETTING_OFFSET + ", [7:7], \"no\", \"yes\"\n");
+    }
+
+    /** The settings of {@link #suspendSettingsIni()}. */
+    private static final String SUSPEND_SETTINGS = "isTuningDetectorEnabled = bits, U08, 140, [0:0], \"no\", \"yes\"\n"
+        + "fuelClosedLoopCorrectionEnabled = bits, U08, 140, [1:1], \"no\", \"yes\"\n"
+        + "coastingFuelCutEnabled = bits, U08, 140, [2:2], \"no\", \"yes\"\n"
+        + "accelEnrichmentMode = bits, U08, 140, [4:5], \"MS Adder\", \"Percent Adder\", \"MAP Prediction\", "
+        + "\"Lua\"\n"
+        + "ltft_enabled = bits, U08, 139, [3:3], \"no\", \"yes\"\n";
+
+    /**
+     * {@link #tuningDetectorIni()} with what the setting switches off: closed loop (fuelClosedLoopCorrectionEnabled, bit
+     * 1 of byte 140), the overrun fuel cut (coastingFuelCutEnabled, bit 2), accel enrichment's mode
+     * (accelEnrichmentMode, bits 4 and 5) and trim learning (ltft_enabled, bit 3 of byte 139); all off and "MS Adder"
+     * in {@link #image}, set with {@link #suspendSettings}.
+     */
+    static IniFileModel suspendSettingsIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "", mapsWithFilters(), SUSPEND_SETTINGS);
+    }
+
+    /** {@link #suspendSettingsIni()} whose ECU reports whether it suspends, as the hd81 INI declares the flag. */
+    static IniFileModel tuningNowIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "isTuningNow = bits, U32, 0, [29:29]\n", mapsWithFilters(),
+            SUSPEND_SETTINGS);
+    }
+
+    /** For {@link #suspendSettingsIni()}: the detector, closed loop, overrun cut, accel enrichment mode and learning. */
+    static ConfigurationImage suspendSettings(ConfigurationImage image, boolean detector, boolean closedLoop,
+                                              boolean overrunCut, int accelMode, boolean learning) {
+        ConfigurationImage copy = image.clone();
+        byte[] content = copy.getContent();
+        content[140] = (byte) ((content[140] & ~0x37) | (detector ? 1 : 0) | (closedLoop ? 2 : 0)
+            | (overrunCut ? 4 : 0) | (accelMode & 3) << 4);
+        content[139] = (byte) (learning ? content[139] | 8 : content[139] & ~8);
+        return copy;
+    }
+
+    /** The same tune with "Suspend corrections after VE edits" on, for {@link #tuningDetectorIni()}. */
+    static ConfigurationImage tuningDetector(ConfigurationImage image) {
+        ConfigurationImage copy = image.clone();
+        copy.getContent()[140] |= 1;
+        return copy;
+    }
+
+    /** {@link #ini()} whose ECU can ask the console to read the settings page again, as the rusEFI INIs have it. */
+    static IniFileModel pageRefreshIni() throws IniParsingException {
+        IniFileModel ini = ini(MASTER_SIGNATURE, true, "{ Gego }",
+            PAGE_REFRESH_CHANNEL + " = bits, U08, 2242, [0:0]\n",
+            mapsWithFilters() + "[EventTriggers]\ntriggeredPageRefresh = 1, { " + PAGE_REFRESH_CHANNEL + " }\n");
+        when(ini.getMetaInfo().getPageSize(0)).thenReturn(PAGE_SIZE);
+        return ini;
+    }
+
+    /** The flag of {@link #pageRefreshIni()}: the page is read again when it goes up. */
+    static final String PAGE_REFRESH_CHANNEL = "tunePageRefresh";
+
+    /** Closed loop correcting, no launch. */
+    static final String RESCUE_CHANNELS = "stftCorrectionState = bits, U08, 1380, [0:3], \"Enabled\", \"Settings\", "
+        + "\"Tuning\", \"RPM\", \"Cranking Delay\", \"Clt\", \"AFR out of range\", \"DFCO\", \"TPS Accel\", "
+        + "\"Fuel Cut\", \"Launch\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\"\n"
+        + "isLaunchCondition = bits, U08, 1381, [0:0]\n";
+
+    /** {@link #frame} with closed loop correcting and no launch, for {@link #rescueIni}. */
+    static Map<String, Double> rescueFrame(double rpm, double loadKpa, double rearLambda, double frontLambda) {
+        Map<String, Double> frame = frame(true, rpm, loadKpa, rearLambda, frontLambda);
+        frame.put("stftCorrectionState", 0.0);
+        frame.put("isLaunchCondition", 0.0);
+        return frame;
+    }
+
+    private static String mapsWithFilters() {
+        return "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
+            + filters()
+            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda2, egoCorrectionForVeAnalyze2, { 1 }\n"
+            + filters();
+    }
+
+    /** {@link #ini()} with the trim tables shifted by 1 % (an INI translation). */
+    static IniFileModel translatedTrimsIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "", "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, "
+            + "veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n", "", "1");
+    }
+
     /** @param signature null like an INI read without meta information */
     static IniFileModel ini(String signature, boolean displayChannels) throws IniParsingException {
         return ini(signature, displayChannels, "{ Gego }",
@@ -64,6 +209,31 @@ final class AutotuneTestModel {
             + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
             + filters()
             + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda2, egoCorrectionForVeAnalyze2, { 1 }\n"
+            + filters());
+    }
+
+    /** {@link #ini()} with the rear VE table's map only: a tune with one table. */
+    static IniFileModel oneTableIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }",
+            "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
+            + filters());
+    }
+
+    /**
+     * Like the older master INIs (hd81 2026.08, uaefi121): one rear map per display mode, the AFR one naming the
+     * plain AFR channel, and one EGO expression for both tables that reads the bank 1 short-term trim.
+     * @param lambdaMap false to leave out the lambda-display map, so nothing names the rear wideband
+     */
+    static IniFileModel oldMapsIni(boolean lambdaMap) throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ 100 + stftCorrection1 }",
+            (lambdaMap ? "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, lambdaValue, egoCorrectionForVeAnalyze, "
+                + "{ useLambdaOnInterface }\n" : "")
+            + "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, afrGasolineScale, egoCorrectionForVeAnalyze, "
+            + "{ !useLambdaOnInterface }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
+            + filters()
+            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, lambdaValue2, egoCorrectionForVeAnalyze, { 1 }\n"
             + filters());
     }
 
@@ -81,12 +251,40 @@ final class AutotuneTestModel {
                                     String veAnalyze, String moreConstants) throws IniParsingException {
         return ini(signature, displayChannels, rearEgo, moreChannels, veAnalyze, moreConstants, "0");
     }
+
+    /**
+     * [tag:ve_trim_other_load] {@link #ini()} without the output channel that says whether the ECU applies its
+     * long-term trims (ltftCorrecting): the console cannot tell the trim the ECU applied to a reading.
+     */
+    static IniFileModel noAppliedTrimIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "",
+            "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
+            + filters()
+            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda2, egoCorrectionForVeAnalyze2, { 1 }\n"
+            + filters(), "", "0", false);
+    }
+
     private static IniFileModel ini(String signature, boolean displayChannels, String rearEgo, String moreChannels,
                                     String veAnalyze, String moreConstants, String trimTranslate)
             throws IniParsingException {
         return ini(signature, displayChannels, rearEgo, moreChannels, veAnalyze, moreConstants, trimTranslate, true);
     }
 
+    /**
+     * {@link #ini()} with the VE tables' load breakpoints in percent (throttle position and the like), as a VE override
+     * on TPS (veOverrideMode = 2) shows them.
+     */
+    static IniFileModel percentLoadIni() throws IniParsingException {
+        return ini(MASTER_SIGNATURE, true, "{ Gego }", "",
+            "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n"
+            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
+            + filters()
+            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda2, egoCorrectionForVeAnalyze2, { 1 }\n"
+            + filters(), "", "0", true, "%");
+    }
+
+    /** @param appliedTrim the INI declares ltftCorrecting, so the trim the ECU applies to a frame is known */
     private static IniFileModel ini(String signature, boolean displayChannels, String rearEgo, String moreChannels,
                                     String veAnalyze, String moreConstants, String trimTranslate, boolean appliedTrim)
             throws IniParsingException {
@@ -240,6 +438,36 @@ final class AutotuneTestModel {
         return new ConfigurationImage(buffer.array(), ByteOrder.LITTLE_ENDIAN);
     }
 
+    /** Rear VE of a cell in {@link #shapedVe}: rises with load and RPM, front is 10 higher. */
+    static double shapedRearVe(int row, int col) {
+        return 40 + 8 * row + 2 * col;
+    }
+
+    /** The same tune with VE tables that are not flat, so the ECU's VE tells where on the table it is. */
+    static ConfigurationImage shapedVe(ConfigurationImage image) {
+        ConfigurationImage copy = image.clone();
+        ByteBuffer buffer = ByteBuffer.wrap(copy.getContent()).order(ByteOrder.LITTLE_ENDIAN);
+        for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
+            for (int col = 0; col < RPM_BINS.length; col++) {
+                int cell = row * RPM_BINS.length + col;
+                buffer.putShort(18 + cell * 2, (short) Math.round(shapedRearVe(row, col) * 10));
+                buffer.putShort(58 + cell * 2, (short) Math.round((shapedRearVe(row, col) + 10) * 10));
+            }
+        }
+        return copy;
+    }
+
+    /**
+     * The same tune with other breakpoints, as many as {@link #RPM_BINS} and {@link #LOAD_BINS_KPA}, for the VE and the
+     * target table alike (load in kPa, the metric tune).
+     */
+    static ConfigurationImage withBins(ConfigurationImage image, double[] rpmBins, double[] loadBins) {
+        ConfigurationImage copy = image.clone();
+        putBins(ByteBuffer.wrap(copy.getContent()).order(ByteOrder.LITTLE_ENDIAN), rpmBins, loadBins);
+        return copy;
+    }
+
+    /** Writes the VE and target tables' breakpoints, as many as {@link #RPM_BINS} and {@link #LOAD_BINS_KPA}. */
     private static void putBins(ByteBuffer buffer, double[] rpmBins, double[] loadBins) {
         if (rpmBins.length != RPM_BINS.length || loadBins.length != LOAD_BINS_KPA.length) {
             throw new IllegalArgumentException("the test INI has " + RPM_BINS.length + " RPM and "
@@ -255,6 +483,35 @@ final class AutotuneTestModel {
         }
     }
 
+    /** The same tune with long-term fuel trim correction on: the ECU adds its learned trims to the fuel. */
+    static ConfigurationImage ltftCorrecting(ConfigurationImage image) {
+        ConfigurationImage copy = image.clone();
+        copy.getContent()[139] |= LTFT_CORRECTION_BIT;
+        return copy;
+    }
+
+    /** The trim page as the ECU sends it: trims as fractions per bank, [row][col]. */
+    static byte[] ltftPage(double[][] bank1, double[][] bank2) {
+        ByteBuffer buffer = ByteBuffer.allocate(LTFT_PAGE_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        double[][][] banks = {bank1, bank2};
+        for (int bank = 0; bank < 2; bank++) {
+            for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
+                for (int col = 0; col < RPM_BINS.length; col++) {
+                    buffer.putFloat(bank * 80 + (row * RPM_BINS.length + col) * 4, (float) banks[bank][row][col]);
+                }
+            }
+        }
+        return buffer.array();
+    }
+
+    /** One trim in every cell of a table. */
+    static double[][] trims(double trim) {
+        double[][] trims = new double[LOAD_BINS_KPA.length][RPM_BINS.length];
+        for (double[] row : trims) {
+            java.util.Arrays.fill(row, trim);
+        }
+        return trims;
+    }
 
     /** The same tune with the CAN wideband off: the firmware reads analog lambda sensors instead. */
     static ConfigurationImage analogWidebands(ConfigurationImage image) {
@@ -334,45 +591,6 @@ final class AutotuneTestModel {
         return frame;
     }
 
-    static IniFileModel limaIni() throws IniParsingException {
-        return ini("rusEFI lts-26lima.2026.10.01.hd81.test", false);
-    }
-
-    /**
-     * Like the older master INIs (hd81 2026.08, uaefi121): one rear map per display mode, the AFR one naming the
-     * plain AFR channel, and one EGO expression for both tables that reads the bank 1 short-term trim.
-     * @param lambdaMap false to leave out the lambda-display map, so nothing names the rear wideband
-     */
-    static IniFileModel oldMapsIni(boolean lambdaMap) throws IniParsingException {
-        return ini(MASTER_SIGNATURE, true, "{ 100 + stftCorrection1 }",
-            (lambdaMap ? "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, lambdaValue, egoCorrectionForVeAnalyze, "
-                + "{ useLambdaOnInterface }\n" : "")
-            + "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, afrGasolineScale, egoCorrectionForVeAnalyze, "
-            + "{ !useLambdaOnInterface }\n"
-            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
-            + filters()
-            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, lambdaValue2, egoCorrectionForVeAnalyze, { 1 }\n"
-            + filters());
-    }
-
-    /** Rear VE of a cell in {@link #shapedVe}: rises with load and RPM, front is 10 higher. */
-    static double shapedRearVe(int row, int col) {
-        return 40 + 8 * row + 2 * col;
-    }
-
-    /** The same tune with VE tables that are not flat, so the ECU's VE tells where on the table it is. */
-    static ConfigurationImage shapedVe(ConfigurationImage image) {
-        ConfigurationImage copy = image.clone();
-        ByteBuffer buffer = ByteBuffer.wrap(copy.getContent()).order(ByteOrder.LITTLE_ENDIAN);
-        for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
-            for (int col = 0; col < RPM_BINS.length; col++) {
-                int cell = row * RPM_BINS.length + col;
-                buffer.putShort(18 + cell * 2, (short) Math.round(shapedRearVe(row, col) * 10));
-                buffer.putShort(58 + cell * 2, (short) Math.round((shapedRearVe(row, col) + 10) * 10));
-            }
-        }
-        return copy;
-    }
 
     /** Every frame must be accepted. */
     static void feed(Autotune tune, Map<String, Double> frame, int count) {
@@ -381,7 +599,10 @@ final class AutotuneTestModel {
         }
     }
 
-    /** The same frame as an AFR-display tune shows it: the map's channels carry AFR. */
+
+
+    static final Limits TEST_LIMITS = Limits.DEFAULTS.withPercents(new double[]{5, 2, 15, 6, 15, 30}).withDoneWithin(0.5);
+
     static Map<String, Double> afrDisplay(Map<String, Double> frame) {
         frame.put("veAnalyzeAfrLambda1", frame.get("afrGasolineScale"));
         frame.put("veAnalyzeAfrLambda2", frame.get("afr2GasolineScale"));
@@ -394,63 +615,4 @@ final class AutotuneTestModel {
         return table;
     }
 
-    static ConfigurationImage ltftCorrecting(ConfigurationImage image) {
-        ConfigurationImage copy = image.clone();
-        copy.getContent()[139] |= LTFT_CORRECTION_BIT;
-        return copy;
-    }
-
-    /** The trim page as the ECU sends it: trims as fractions per bank, [row][col]. */
-    static byte[] ltftPage(double[][] bank1, double[][] bank2) {
-        ByteBuffer buffer = ByteBuffer.allocate(LTFT_PAGE_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        double[][][] banks = {bank1, bank2};
-        for (int bank = 0; bank < 2; bank++) {
-            for (int row = 0; row < LOAD_BINS_KPA.length; row++) {
-                for (int col = 0; col < RPM_BINS.length; col++) {
-                    buffer.putFloat(bank * 80 + (row * RPM_BINS.length + col) * 4, (float) banks[bank][row][col]);
-                }
-            }
-        }
-        return buffer.array();
-    }
-
-    /** One trim in every cell of a table. */
-    static double[][] trims(double trim) {
-        double[][] trims = new double[LOAD_BINS_KPA.length][RPM_BINS.length];
-        for (double[] row : trims) {
-            java.util.Arrays.fill(row, trim);
-        }
-        return trims;
-    }
-
-    static IniFileModel rescueIni() throws IniParsingException {
-        return ini(MASTER_SIGNATURE, true, "{ Gego }", RESCUE_CHANNELS, mapsWithFilters());
-    }
-
-    static final String RESCUE_CHANNELS = "stftCorrectionState = bits, U08, 1380, [0:3], \"Enabled\", \"Settings\", "
-        + "\"Tuning\", \"RPM\", \"Cranking Delay\", \"Clt\", \"AFR out of range\", \"DFCO\", \"TPS Accel\", "
-        + "\"Fuel Cut\", \"Launch\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\"\n"
-        + "isLaunchCondition = bits, U08, 1381, [0:0]\n";
-
-    /** {@link #frame} with closed loop correcting and no launch, for {@link #rescueIni}. */
-    static Map<String, Double> rescueFrame(double rpm, double loadKpa, double rearLambda, double frontLambda) {
-        Map<String, Double> frame = frame(true, rpm, loadKpa, rearLambda, frontLambda);
-        frame.put("stftCorrectionState", 0.0);
-        frame.put("isLaunchCondition", 0.0);
-        return frame;
-    }
-
-    private static String mapsWithFilters() {
-        return "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n"
-            + "lambdaTargetTables = veAnalyzeTargetTableTbl, afrTSCustom\n"
-            + filters()
-            + "veAnalyzeMap = ve2TableTbl, veAnalyzeTargetTableTbl, veAnalyzeAfrLambda2, egoCorrectionForVeAnalyze2, { 1 }\n"
-            + filters();
-    }
-
-    /** {@link #ini()} with the trim tables shifted by 1 % (an INI translation). */
-    static IniFileModel translatedTrimsIni() throws IniParsingException {
-        return ini(MASTER_SIGNATURE, true, "{ Gego }", "", "veAnalyzeMap = veTableTbl, veAnalyzeTargetTableTbl, "
-            + "veAnalyzeAfrLambda1, egoCorrectionForVeAnalyze, { 1 }\n", "", "1");
-    }
 }
