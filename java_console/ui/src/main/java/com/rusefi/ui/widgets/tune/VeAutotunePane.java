@@ -1476,7 +1476,7 @@ public final class VeAutotunePane extends JPanel {
                 tables.setTitleAt(i, table.title + (live.selected(i) ? " · " + live.changed(i) + " changed" : " · Monitor"));
             }
             for (AutotuneSession.Cell cell : table.cells) {
-                if (cell.proposal.seconds > 0) {
+                if (cell.steadySeconds > 0) {
                     sampled++;
                 }
                 if (cell.proposal.newVe != cell.proposal.oldVe) {

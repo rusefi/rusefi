@@ -509,6 +509,9 @@ public final class AutotuneSession {
         public final boolean locked;
         public final boolean lugOnly;
         public final double errorPercent;
+        public final double steadySeconds;
+        public final boolean dataCleared;
+        public final boolean measuringAgain;
         public final double bandPercent;
         /** Full blend weight is independent of the writer's scheduling rules. */
         public final double fullWeight;
@@ -524,7 +527,7 @@ public final class AutotuneSession {
         public final double dueShare;
         public final CellProposal proposal;
 
-        private Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal,
+        Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal,
                      double changePercent, double dueShare) {
             this.dueShare = dueShare;
             this.row = row;
@@ -535,7 +538,10 @@ public final class AutotuneSession {
             locked = source.isLocked(row, column);
             lugOnly = proposal.status == CellProposal.Status.NO_DATA && source.lugOnly(row, column);
             double since = source.measuredSinceWritePercent(row, column, proposal.trim);
-            errorPercent = source.measuredAgain(row, column) ? Double.NaN
+            steadySeconds = source.secondsSinceChange(row, column);
+            dataCleared = source.dataCleared(row, column);
+            measuringAgain = source.measuredAgain(row, column);
+            errorPercent = measuringAgain ? Double.NaN
                 : Double.isFinite(since) ? since : proposal.weight >= Autotune.MIN_WEIGHT ? proposal.needPercent : Double.NaN;
             bandPercent = 100 * source.doneWithin(row, Double.isFinite(errorPercent) ? errorPercent / 100 : 0, source.limits());
             this.changePercent = changePercent;

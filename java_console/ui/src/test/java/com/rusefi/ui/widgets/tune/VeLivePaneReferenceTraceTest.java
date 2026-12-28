@@ -2,6 +2,7 @@ package com.rusefi.ui.widgets.tune;
 
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.IniFileModel;
+import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.autotune.TableRebin;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.ini.reader.IniParsingException;
@@ -19,6 +20,30 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
+    @Test
+    void dataViewDistinguishesClearedNeighborsFromUntouchedCells() throws Exception, IniParsingException {
+        ride(r -> {
+            r.pane.collect.setSelected(true);
+            r.hold(2000, 50, 4);
+            AutotuneSession.Table table = r.pane.session.snapshot().tables.get(0);
+            VeTableView view = new VeTableView(table, () -> {});
+            view.mode = VeTableCells.View.DATA;
+            assertTrue(view.text(table.cell(1, 1)).endsWith(" s"));
+            assertTrue(VeCellExplanation.measurement(table.cell(1, 1)).contains("measured error"));
+            r.ram = r.ram.clone();
+            ByteBuffer.wrap(r.ram.getContent()).order(ByteOrder.LITTLE_ENDIAN).putShort(18 + 2 * 11, (short) 650);
+            r.context.fireConfigImageChanged(r.ram);
+            r.pane.refresh();
+            table = r.pane.session.snapshot().tables.get(0);
+            assertEquals("0.0 s", view.text(table.cell(1, 1)));
+            assertEquals("0.0 s", view.text(table.cell(2, 1)));
+            assertEquals("", view.text(table.cell(3, 1)));
+            assertTrue(VeCellExplanation.measurement(table.cell(1, 1)).contains("since last change"));
+            view.mode = VeTableCells.View.ERROR;
+            assertEquals("", view.text(table.cell(1, 1)));
+        });
+    }
+
     @Test
     void targetUsesEachPollButGridKeepsTheLatestPosition() throws Exception, IniParsingException {
         ride(r -> {

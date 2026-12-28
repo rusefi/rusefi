@@ -38,6 +38,11 @@ final class VeTableView {
         buttons.setOpaque(false);
         for (VeTableCells.View view : VeTableCells.View.values()) {
             JToggleButton button = new JToggleButton(view.label, view == mode);
+            if (view == VeTableCells.View.DATA) {
+                button.setToolTipText("Steady time since the last change. Blank cells have no readings. Cleared cells start at 0.0 s.");
+            } else if (view == VeTableCells.View.ERROR) {
+                button.setToolTipText("Measured error. After a write, this stays blank until enough fresh readings arrive.");
+            }
             group.add(button);
             buttons.add(button);
             button.addActionListener(e -> {
@@ -194,7 +199,7 @@ final class VeTableView {
         if (mode == VeTableCells.View.TODO) {
             return VeCellPalette.toDoColour(look(cell), cell.errorPercent);
         }
-        double value = mode == VeTableCells.View.DATA ? p.seconds
+        double value = mode == VeTableCells.View.DATA ? cell.steadySeconds
             : mode == VeTableCells.View.ERROR ? cell.errorPercent : p.offeredPercent;
         return VeCellPalette.colour(mode, value, 0, 0, look(cell) == VeCellNeed.Look.DONE);
     }
@@ -203,8 +208,12 @@ final class VeTableView {
         CellProposal p = cell.proposal;
         switch (mode) {
             case CHANGE: return String.format(Locale.ROOT, "%+.1f%%", p.offeredPercent);
-            case ERROR: return Double.isFinite(cell.errorPercent) ? String.format(Locale.ROOT, "%+.1f%%", cell.errorPercent) : "—";
-            case DATA: return String.format(Locale.ROOT, "%.1f s", p.seconds);
+            case ERROR: return Double.isFinite(cell.errorPercent) ? String.format(Locale.ROOT, "%+.1f%%", cell.errorPercent) : "";
+            case DATA:
+                if (cell.steadySeconds < .05 && !cell.dataCleared) {
+                    return "";
+                }
+                return String.format(Locale.ROOT, cell.steadySeconds >= 999.95 ? "%.0f s" : "%.1f s", cell.steadySeconds);
             case TODO: return label(cell);
             default: return String.format(Locale.ROOT, "%.1f", p.newVe);
         }

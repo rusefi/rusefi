@@ -196,10 +196,10 @@ final class VeCellGrid extends AbstractTableModel {
             String reason = view.monitor ? "Monitoring only. This bank is excluded from live writes."
                 : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.reason(cell);
             setToolTipText(String.format(Locale.ROOT,
-                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>%s"
+                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %s<br>weight %.2f<br>%s"
                     + "<br>Target band ±%.1f%% · step limit %.1f%% · spread %s"
                     + "<br>Confirmed since Start %+.2f%%%s<br>Right-click to %s</html>",
-                original, proposed, proposal.offeredPercent, reason, cell.hits, proposal.seconds, proposal.weight,
+                original, proposed, proposal.offeredPercent, reason, cell.hits, VeCellExplanation.measurement(cell), proposal.weight,
                 VeCellExplanation.evidence(cell), cell.bandPercent, cell.stepLimitPercent, reading(proposal.spread),
                 change, touched == null ? "" : "<br>Touched " + VeCellMemory.when(touched.writtenAt), cell.locked ? "unlock" : "lock"));
             setHorizontalAlignment(SwingConstants.LEFT);
@@ -213,7 +213,7 @@ final class VeCellGrid extends AbstractTableModel {
                 setForeground(CalibrationColorPalette.foreground(background));
                 setFont(table.getFont().deriveFont(Font.BOLD));
             } else {
-                background = proposal.seconds > 0 ? themed("Console.Card.sectionBackground", new Color(0xf7f8fa)) : table.getBackground();
+                background = cell.steadySeconds > 0 ? themed("Console.Card.sectionBackground", new Color(0xf7f8fa)) : table.getBackground();
                 setForeground(table.getForeground());
                 setFont(table.getFont());
             }

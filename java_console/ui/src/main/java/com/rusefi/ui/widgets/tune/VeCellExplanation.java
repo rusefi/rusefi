@@ -10,6 +10,16 @@ final class VeCellExplanation {
     private VeCellExplanation() {
     }
 
+    static String measurement(Cell cell) {
+        String time = String.format(Locale.ROOT, "%.2f s steady", cell.steadySeconds)
+            + (cell.dataCleared ? " since last change" : "");
+        if (cell.measuringAgain) {
+            return time + " · measuring again";
+        }
+        return Double.isFinite(cell.errorPercent)
+            ? time + String.format(Locale.ROOT, " · measured error %+.1f%%", cell.errorPercent) : time;
+    }
+
     static boolean blocked(Cell cell) {
         return cell.removalStop != null || noRemoval(cell);
     }

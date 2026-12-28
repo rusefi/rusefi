@@ -761,7 +761,9 @@ Keep reusable analysis in `com.rusefi.autotune` in `:models`. Its tests run with
 `bash gradlew :models:test --tests 'com.rusefi.autotune.*'` without the Swing console
 or a connected ECU. Replay and the Swing tab share `AutotuneSession`. Replay remains read-only.
 The grid reads proposals and hit counts from immutable snapshots, with rows reversed
-only for display. The position marker follows the newest poll. Readings and rejection
+only for display. The grid marker follows the newest poll. The cockpit crosshair
+uses VeSteadyAim on each poll to damp jitter near bin boundaries and resets when
+the feed stops. Readings and rejection
 reasons follow the latest judged point, which can lag behind while the engine waits
 for wideband data. Collecting never writes a tune. Pause and let the delayed
 samples settle before confirming Apply. Review uses the selected banks for ride
@@ -794,11 +796,17 @@ monitors negative trims by default. Clearing individual LTFT cells requires
 opt-in at each Start. The link rechecks eligibility before sending and verifies
 read-back before requesting the separate LTFT save. Cockpit smoothing affects
 only the displayed readings. Sampling and tuning use unsmoothed values.
+The dashboard derives the effective AFR or lambda target from the first active
+table's temperature corrections. Details preserves the original table target.
 
 Live tuning requires confirmation of the selected banks and starts a new sample queue.
 The shared cockpit shows both banks while the selected table supplies the load
 units. The grid, target and To Do counts use the same snapshot. Cell evidence
-shows the share of full blending weight, not when the writer will send a change.
+shows the share of full blending weight. The quarter-circle indicator tracks
+the live writer's hold weight. Reaching 100% still leaves other write checks.
+Data shows each contributing reading's full steady duration since the last
+change. Cleared cells show zero and untouched empty cells stay blank. Error
+waits for minimum fresh weight after a write even when blending retains older data.
 Only RAM-confirmed live and Apply changes create persistent touched marks.
 Marks are keyed by ECU identity and VE field, checked against axes and current
 VE, and kept separate from session evidence. Without a UID or VIN the marks
@@ -840,7 +848,9 @@ uses a simulated serial stream to exercise ordering and timeout recovery.
 The INI supplies the initial filter thresholds. Drain buffered polls before changing
 them so the new threshold only affects future readings. Reset clears evidence and
 keeps the thresholds for the same INI. In VE limits, Use limits validates the
-whole set before recalculating offers from existing evidence. High-load thresholds
+whole set before saving and recalculating offers from existing evidence.
+Per-update and session limits distinguish adding and removing fuel at high load.
+High-load thresholds
 follow the displayed axis units. Lugging settings use kPa for MAP-based tables.
 Replay continues to use defaults. Run the UI tests with
 `bash gradlew :ui:test --tests 'com.rusefi.ui.widgets.tune.Ve*'`.
