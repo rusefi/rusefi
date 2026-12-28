@@ -43,7 +43,7 @@ final class VeSessionResult {
             for (AutotuneSession.Cell cell : table.cells) {
                 limited[bank][cell.row][cell.column] = cell.proposal.status == CellProposal.Status.SESSION_LIMIT;
                 errors[bank][cell.row][cell.column] = cell.errorPercent;
-                looks[bank][cell.row][cell.column] = VeTableView.classify(cell);
+                looks[bank][cell.row][cell.column] = VeCellNeed.of(cell, false, false, false).look;
             }
         }
         VeSessionResult result = new VeSessionResult(names, chosen, limited, errors);

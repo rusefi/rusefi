@@ -204,7 +204,7 @@ public final class CellProposal {
     }
 
     /** A leaner write that waits because the ECU's trims do not count now (not read, or not matching the cells). */
-    boolean waitsForTrims() {
+    public boolean waitsForTrims() {
         return trimHold == TrimHold.UNREAD || trimHold == TrimHold.MISMATCH;
     }
 

@@ -1,7 +1,16 @@
 package com.rusefi.ui.widgets.tune;
 
+import com.rusefi.autotune.AutotuneSession.Cell;
+import com.rusefi.autotune.CellProposal;
+
 /** Display categories shared by the cell legend and session summary. */
-final class VeCellNeed {
+enum VeCellNeed {
+    DONE(Look.DONE), STILL_OFF(Look.STILL_OFF), RIDE_MORE(Look.RIDE_MORE), NONE(Look.NO_DATA),
+    LOCKED(Look.CANNOT), UNAVAILABLE(Look.CANNOT), MONITOR(Look.CANNOT),
+    SESSION_LIMIT(Look.CANNOT), LUGGING(Look.CANNOT);
+
+    final Look look;
+
     enum Look {
         /** The status is "within the band", as the done mark says it. */
         DONE("Done"),
@@ -19,6 +28,36 @@ final class VeCellNeed {
         }
     }
 
-    private VeCellNeed() {
+    VeCellNeed(Look look) {
+        this.look = look;
+    }
+
+    static boolean atLimit(CellProposal p) {
+        return p.status == CellProposal.Status.SESSION_LIMIT && (p.waitsForTrims()
+            || Math.abs(p.newVe - p.oldVe) <= 1e-9);
+    }
+
+    // A temporary write hold does not change how much work remains in the cell.
+    static VeCellNeed of(Cell cell, boolean unavailable, boolean monitor, boolean live) {
+        CellProposal p = cell.proposal;
+        if (p.status == CellProposal.Status.WITHIN_DEADBAND) {
+            return DONE;
+        }
+        if (cell.locked) {
+            return LOCKED;
+        }
+        if (unavailable) {
+            return UNAVAILABLE;
+        }
+        if (monitor) {
+            return MONITOR;
+        }
+        if (live && atLimit(p)) {
+            return SESSION_LIMIT;
+        }
+        if (p.status == CellProposal.Status.NO_DATA) {
+            return cell.lugOnly ? LUGGING : NONE;
+        }
+        return Math.abs(cell.errorPercent) >= cell.bandPercent ? STILL_OFF : RIDE_MORE;
     }
 }

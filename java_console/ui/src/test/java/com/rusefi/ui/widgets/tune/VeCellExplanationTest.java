@@ -10,6 +10,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VeCellExplanationTest {
     @Test
+    void classificationUsesDoneAndLockBeforeTableExclusions() throws IniParsingException {
+        AutotuneSession session = new AutotuneSession(ini(), image(true));
+        AutotuneSession.Cell blank = session.snapshot().tables.get(0).cell(1, 1);
+        assertEquals(VeCellNeed.NONE, VeCellNeed.of(blank, false, false, false));
+        assertEquals(VeCellNeed.MONITOR, VeCellNeed.of(blank, false, true, true));
+        assertEquals(VeCellNeed.UNAVAILABLE, VeCellNeed.of(blank, true, true, true));
+        for (int i = 0; i < 250; i++) {
+            session.add(i * .04, frame(true, 2000, 50, 1, 1), true);
+        }
+        assertEquals(VeCellNeed.DONE, VeCellNeed.of(session.snapshot().tables.get(0).cell(1, 1), true, true, true));
+        session.setLocked(0, 1, 1, true);
+        assertEquals(VeCellNeed.LOCKED, VeCellNeed.of(session.snapshot().tables.get(0).cell(1, 1), true, true, true));
+    }
+
+    @Test
     void progressNeverRoundsUpToTheHoldThreshold() {
         assertEquals(99, VeCellExplanation.percent(.9999999));
         assertEquals(100, VeCellExplanation.percent(1));
@@ -31,7 +46,7 @@ class VeCellExplanationTest {
         assertTrue(rich.proposal.needPercent < 0);
         assertEquals("High-load limit prevents fuel removal", VeCellExplanation.reason(rich));
         assertEquals(VeCellExplanation.reason(rich), VeCellExplanation.detail(rich));
-        assertEquals(VeCellNeed.Look.CANNOT, VeTableView.classify(rich));
+        assertEquals(VeCellNeed.STILL_OFF, VeCellNeed.of(rich, false, false, true));
         assertFalse(VeCellExplanation.blocked(session.snapshot().tables.get(1).cell(3, 2)));
     }
 }

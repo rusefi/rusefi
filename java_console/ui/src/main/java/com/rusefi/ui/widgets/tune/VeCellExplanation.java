@@ -87,7 +87,7 @@ final class VeCellExplanation {
     static String detail(Cell cell) {
         CellProposal p = cell.proposal;
         if (blocked(cell) || cell.checking || p.trimHold != CellProposal.TrimHold.NONE
-                || VeTableView.classify(cell) == VeCellNeed.Look.CANNOT) {
+                || cell.locked || cell.lugOnly || VeCellNeed.atLimit(p) || p.status == CellProposal.Status.REVERSION_HELD) {
             return reason(cell);
         }
         if (progresses(cell)) {

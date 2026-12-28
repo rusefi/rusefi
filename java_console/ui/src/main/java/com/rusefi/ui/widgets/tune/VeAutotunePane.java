@@ -1468,6 +1468,7 @@ public final class VeAutotunePane extends JPanel {
         int changed = 0;
         for (int i = 0; i < previews.size(); i++) {
             AutotuneSession.Table table = result.tables.get(i);
+            previews.get(i).view.live = live != null;
             previews.get(i).view.monitor = live != null && !live.selected(i);
             previews.get(i).view.enrichment = session.displayEnrichment();
             previews.get(i).update(table, fresh);

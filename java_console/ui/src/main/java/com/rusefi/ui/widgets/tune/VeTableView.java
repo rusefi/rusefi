@@ -21,6 +21,7 @@ final class VeTableView {
     private final VeCellAim.Axis rpm;
     private final VeCellAim.Axis load;
     boolean monitor;
+    boolean live;
     Enrichment enrichment = Enrichment.NONE;
     private boolean unavailable;
     VeTableCells.View mode = VeTableCells.View.VE;
@@ -133,46 +134,20 @@ final class VeTableView {
             enrichment.origin(original), enrichment.originShort(original));
     }
 
-    static VeCellNeed.Look classify(AutotuneSession.Cell cell) {
-        CellProposal p = cell.proposal;
-        if (cell.locked || cell.lugOnly || VeCellExplanation.blocked(cell) || p.status == CellProposal.Status.SESSION_LIMIT
-                || p.status == CellProposal.Status.REVERSION_HELD || held(p)) {
-            return VeCellNeed.Look.CANNOT;
-        }
-        if (p.status == CellProposal.Status.WITHIN_DEADBAND) {
-            return VeCellNeed.Look.DONE;
-        }
-        if (p.status == CellProposal.Status.NO_DATA) {
-            return VeCellNeed.Look.NO_DATA;
-        }
-        return Math.abs(cell.errorPercent) >= cell.bandPercent ? VeCellNeed.Look.STILL_OFF : VeCellNeed.Look.RIDE_MORE;
-    }
-
-    private static boolean held(CellProposal p) {
-        return p.trimHold != CellProposal.TrimHold.NONE && p.trimHold != CellProposal.TrimHold.CUT;
-    }
-
     VeCellNeed.Look look(AutotuneSession.Cell cell) {
-        return monitor || unavailable ? VeCellNeed.Look.CANNOT : classify(cell);
+        return VeCellNeed.of(cell, unavailable, monitor, live).look;
     }
 
     String label(AutotuneSession.Cell cell) {
-        if (monitor) {
-            return "Monitor";
+        VeCellNeed need = VeCellNeed.of(cell, unavailable, monitor, live);
+        switch (need) {
+            case MONITOR: return "Monitor";
+            case UNAVAILABLE: return "Unavailable";
+            case LOCKED: return "Locked";
+            case LUGGING: return "Lugging";
+            case SESSION_LIMIT: return "Session limit";
+            default: return need.look.label;
         }
-        if (unavailable) {
-            return "Unavailable";
-        }
-        if (cell.locked) {
-            return "Locked";
-        }
-        if (cell.lugOnly) {
-            return "Lugging";
-        }
-        if (cell.proposal.status == CellProposal.Status.SESSION_LIMIT) {
-            return "Session limit";
-        }
-        return look(cell) == VeCellNeed.Look.CANNOT ? "Held" : look(cell).label;
     }
 
     VeTableCells.Mark badge(AutotuneSession.Cell cell, boolean touched) {
@@ -182,7 +157,7 @@ final class VeTableView {
         if (look(cell) == VeCellNeed.Look.DONE) {
             return VeTableCells.Mark.DONE;
         }
-        if (cell.proposal.status == CellProposal.Status.SESSION_LIMIT) {
+        if (live && VeCellNeed.atLimit(cell.proposal)) {
             return VeTableCells.Mark.SESSION_LIMIT;
         }
         if (look(cell) == VeCellNeed.Look.CANNOT) {
