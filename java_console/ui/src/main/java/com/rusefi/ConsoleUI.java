@@ -740,7 +740,8 @@ console live data tab is broken #8402
                 }
             }.getContent();
             tabbedPane.insertTab("Tuning", tuningTab, tuningIndex);
-            tabbedPane.insertTab("VE Autotune", new VeAutotunePane(uiContext), tuningIndex + 1);
+            tabbedPane.insertTab("VE Autotune", new VeAutotunePane(uiContext,
+                getConfig().getRoot().getChild(VeAutotunePane.SETTINGS_NODE), () -> getConfig().save()), tuningIndex + 1);
             // Until Tuning is built, the menu actions build it on first click then delegate; once
             // built, buildTuning re-points the menu at the real actions.
             mainFrame.setTuneActions(

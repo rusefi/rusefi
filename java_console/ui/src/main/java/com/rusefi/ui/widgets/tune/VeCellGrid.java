@@ -19,6 +19,7 @@ final class VeCellGrid extends AbstractTableModel {
     final VeTableView view;
     double lastReading = Double.NaN;
     final VeReadoutSmoother readout = new VeReadoutSmoother(VeReadoutSmoother.Mode.NORMAL);
+    VeCellMemory memory;
     private boolean fresh;
     private final boolean[][] marked;
     private final double[][] changes;
@@ -195,7 +196,8 @@ final class VeCellGrid extends AbstractTableModel {
             }
             AutotuneSession.Cell cell = tune.cell(y, x);
             double change = changes[y][x];
-            setIcon(cell.locked ? LOCK : Math.abs(change) > 1e-7 ? TOUCHED : null);
+            VeCellMemory.Mark touched = memory == null ? null : memory.at(tune.name, y, x, cell.proposal.oldVe);
+            setIcon(cell.locked ? LOCK : touched != null ? TOUCHED : null);
             count = view.mode == VeTableCells.View.VE ? cell.hits : 0;
             CellProposal proposal = cell.proposal;
             double original = proposal.oldVe;
@@ -213,10 +215,10 @@ final class VeCellGrid extends AbstractTableModel {
                 default: trim = "";
             }
             setToolTipText(String.format(Locale.ROOT,
-                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Confidence %.0f%% · spread %s%s<br>Confirmed since Start %+.2f%%<br>Right-click to %s</html>",
+                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Confidence %.0f%% · spread %s%s<br>Confirmed since Start %+.2f%%%s<br>Right-click to %s</html>",
                 original, proposed, proposal.offeredPercent, proposal.status.name().replace('_', ' '),
                 cell.hits, proposal.seconds, proposal.weight, cell.confidence * 100, reading(proposal.spread), trim.isEmpty() ? "" : "<br>" + trim,
-                change, cell.locked ? "unlock" : "lock"));
+                change, touched == null ? "" : "<br>Touched " + VeCellMemory.when(touched.writtenAt), cell.locked ? "unlock" : "lock"));
             setHorizontalAlignment(SwingConstants.LEFT);
             Color background;
             if (view.mode != VeTableCells.View.VE) {

@@ -717,15 +717,18 @@ class VeAutotuneTest {
                     pane.pending.offer(1000 + i * 40, 0, poll());
                 }
                 pane.refresh();
+                long marksBefore = pane.memory.version();
                 ApplyReview plan = owner.selectedReview(selected);
                 pane.apply(owner, plan, selected);
                 assertEquals(1, edits.size(), pane.applyState.getText());
                 assertNotEquals(80, edits.get(0).getContent()[5]);
                 assertEquals(100, edits.get(0).getContent()[9]);
                 assertFalse(pane.applyState.getText().startsWith("Applied"));
+                assertEquals(marksBefore, pane.memory.version());
                 when(ecu.getControllerConfiguration()).thenReturn(edits.get(0));
                 pane.pollApply();
                 assertTrue(pane.applyState.getText().startsWith("Applied"), pane.applyState.getText());
+                assertTrue(pane.memory.version() > marksBefore);
                 List<ConfigurationImage> burns = new ArrayList<>();
                 context.setTuneBurner(failed -> burns.add(context.getCurrentConfigurationImage()),
                     () -> false, () -> true);

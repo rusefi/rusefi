@@ -1,6 +1,8 @@
 package com.rusefi.ui.widgets.tune;
 
 import com.opensr5.ConfigurationImage;
+import com.opensr5.ConfigurationImageGetterSetter;
+import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.ApplyReview;
@@ -11,6 +13,7 @@ import com.rusefi.autotune.LiveTuning;
 import com.rusefi.autotune.TrimRecovery;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.binaryprotocol.BinaryProtocol;
+import com.rusefi.core.preferences.storage.Node;
 import com.rusefi.core.OutputChannelSnapshot;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.core.SensorSubscription;
@@ -169,13 +172,30 @@ public final class VeAutotunePane extends JPanel {
     final JLabel copyState = new JLabel();
     private long copyNumber;
 
+    public static final String SETTINGS_NODE = "ve_autotune";
+    final VeCellMemory memory;
+    private final Node preferences;
+    private final Runnable savePreferences;
+    private ConfigurationImage beforeApply;
+
     public VeAutotunePane(UIContext context) {
-        this(context, () -> System.nanoTime() / 1_000_000);
+        this(context, new Node(), () -> {});
+    }
+
+    public VeAutotunePane(UIContext context, Node preferences, Runnable savePreferences) {
+        this(context, () -> System.nanoTime() / 1_000_000, preferences, savePreferences);
         startCopy = new VeStartCopy(com.rusefi.util.RestorePointStore.shared());
     }
 
     VeAutotunePane(UIContext context, java.util.function.LongSupplier clockMillis) {
+        this(context, clockMillis, new Node(), () -> {});
+    }
+
+    VeAutotunePane(UIContext context, java.util.function.LongSupplier clockMillis, Node preferences, Runnable savePreferences) {
         super(new BorderLayout());
+        this.preferences = preferences;
+        this.savePreferences = savePreferences;
+        memory = new VeCellMemory(preferences);
         this.clockMillis = clockMillis;
         this.context = context;
         burn = new VeBurn(context, applyState::setText);
@@ -486,6 +506,7 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         copyLocks(before);
+        beforeLiveWrite = null;
         live = session.beginLive(selected);
         liveEcu = adapter();
         liveEcu.enableAutomaticVe();
@@ -558,6 +579,7 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         double now = nowMillis / 1000.0;
+        recordLiveWrite();
         live.tick(now, false, null);
         if (!live.inFlight()) {
             finishLive(live.message(now) + (matches(liveEcu.ram()) ? " RAM confirmed." : " Last upload unconfirmed."));
@@ -567,6 +589,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void finishLive(String reason) {
+        saveMarks(true);
         finalUpload.stop();
         editDeadline = 0;
         boolean confirmed = !restarted && !live.inFlight() && liveEcu.connection() != null
@@ -617,6 +640,10 @@ public final class VeAutotunePane extends JPanel {
             return false;
         }
         baseline = image.clone();
+        for (AutotuneSession.Table table : session.snapshot().tables) {
+            bindMarks(table);
+        }
+        saveMarks(true);
         // Do not attribute polls queued during the external upload to either tune.
         pending.drainTo(clock, (time, values, collecting) -> {
             observeRestart(values);
@@ -624,6 +651,53 @@ public final class VeAutotunePane extends JPanel {
         });
         displaySnapshot();
         return true;
+    }
+
+    private void saveMarks(boolean force) {
+        if (memory.save(System.currentTimeMillis(), force)) {
+            savePreferences.run();
+        }
+    }
+
+    private void bindMarks(AutotuneSession.Table table) {
+        double[] x = new double[table.columns];
+        double[] y = new double[table.rows];
+        for (AutotuneSession.Cell cell : table.cells) {
+            x[cell.column] = cell.x;
+            y[cell.row] = cell.y;
+        }
+        long now = System.currentTimeMillis();
+        memory.use(VeCellMemory.identity(ini, baseline), table.name, x, y, now);
+        for (AutotuneSession.Cell cell : table.cells) {
+            memory.check(table.name, cell.row, cell.column, cell.proposal.oldVe, now);
+        }
+    }
+
+    private void recordWrite(ConfigurationImage before, ConfigurationImage after) {
+        long now = System.currentTimeMillis();
+        for (VeCellGrid grid : previews) {
+            String name = grid.tune.name;
+            ArrayIniField field = (ArrayIniField) ini.findIniField(name).orElseThrow();
+            Double[][] old = ConfigurationImageGetterSetter.getArrayValues(field, before);
+            Double[][] next = ConfigurationImageGetterSetter.getArrayValues(field, after);
+            for (AutotuneSession.Cell cell : grid.tune.cells) {
+                int y = cell.row;
+                int x = cell.column;
+                if (!old[y][x].equals(next[y][x])) {
+                    memory.wrote(name, y, x, next[y][x], now);
+                }
+            }
+        }
+        saveMarks(false);
+    }
+
+    private ConfigurationImage beforeLiveWrite;
+
+    private void recordLiveWrite() {
+        if (!restoring && beforeLiveWrite != null && live.inFlight() && matches(liveEcu.ram())) {
+            recordWrite(beforeLiveWrite, baseline);
+            beforeLiveWrite = null;
+        }
     }
 
     private void pollLive() {
@@ -670,12 +744,14 @@ public final class VeAutotunePane extends JPanel {
         }
         if (fresh) {
             double now = monotonicMillis() / 1000.0;
+            recordLiveWrite();
             live.tick(now, Double.isFinite(latestRpm) && latestRpm > 0, trims);
             if (!live.active()) {
                 stopLive(live.message(now));
                 return;
             }
             if (!matches(liveEcu.working())) {
+                beforeLiveWrite = baseline;
                 baseline = liveEcu.working().clone();
             }
             displaySnapshot();
@@ -695,6 +771,7 @@ public final class VeAutotunePane extends JPanel {
     /** Hiding pauses the same tune. A later subscription starts a new timing segment. */
     void pauseFeed() {
         stopLive("Live tuning stopped when the tab closed.");
+        saveMarks(true);
         VeSampleQueue previous = pending;
         unsubscribe();
         if (previous != null && session != null) {
@@ -958,6 +1035,10 @@ public final class VeAutotunePane extends JPanel {
             }
             for (AutotuneSession.Table table : analysis.snapshot().tables) {
                 VeCellGrid grid = new VeCellGrid(table);
+                if (synced) {
+                    bindMarks(table);
+                    grid.memory = memory;
+                }
                 grid.readout.setMode((VeReadoutSmoother.Mode) smoothing.getSelectedItem());
                 int bank = previews.size();
                 if (session != null) {
@@ -973,6 +1054,7 @@ public final class VeAutotunePane extends JPanel {
                 previews.add(grid);
                 tables.addTab(table.title, grid.panel);
             }
+            saveMarks(true);
             addFilterHeader();
             Set<String> seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
             for (VeAnalyzeFilter filter : ini.getVeAnalyzeFilters()) {
@@ -1060,6 +1142,7 @@ public final class VeAutotunePane extends JPanel {
             if (recovery != null) {
                 applying.watchEngine();
             }
+            beforeApply = baseline.clone();
             sequence = owner.apply(shown, selected, applying, monotonicMillis() / 1000.0, recovery);
             burn.bind(protocol, sequence, recovery);
             burn.update(false);
@@ -1108,6 +1191,12 @@ public final class VeAutotunePane extends JPanel {
             applyTimer.start();
         } else {
             applyTimer.stop();
+            if (beforeApply != null && sequence.appliedToRam() && applying.connection() != null
+                    && sequence.wrote(applying.ram()) && protocol == recoveryLink) {
+                recordWrite(beforeApply, applying.ram());
+                saveMarks(true);
+            }
+            beforeApply = null;
             applying.close();
         }
     }
@@ -1177,6 +1266,7 @@ public final class VeAutotunePane extends JPanel {
         try {
             applying.watchEngine();
             recovery.reconcile(shown, trims, applying, monotonicMillis() / 1000.0);
+            beforeApply = null;
             reconciling = true;
             applyTimer.start();
         } catch (java.io.IOException | IllegalStateException failure) {

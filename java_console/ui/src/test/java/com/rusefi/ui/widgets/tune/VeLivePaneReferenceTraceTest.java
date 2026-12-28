@@ -131,6 +131,7 @@ class VeLivePaneReferenceTraceTest {
 
     private static final class Ride {
         final UIContext context = new UIContext();
+        final com.rusefi.core.preferences.storage.Node settings = new com.rusefi.core.preferences.storage.Node();
         final BinaryProtocol ecu = mock(BinaryProtocol.class);
         final ConfigurationImage start;
         final Random random = new Random(207);
@@ -156,7 +157,7 @@ class VeLivePaneReferenceTraceTest {
                 return true;
             });
             context.setTuneBurner(failed -> burns++, () -> false, () -> true);
-            pane = new VeAutotunePane(context, () -> millis);
+            pane = new VeAutotunePane(context, () -> millis, settings, () -> {});
             pane.startCopy = new VeStartCopy((pages, ini) -> copies.add(pages.get(0)), Runnable::run, Runnable::run);
             pane.refresh();
         }
@@ -212,6 +213,16 @@ class VeLivePaneReferenceTraceTest {
             hold(3000, 90, 1);
             // Endpoints from ve-autotune's pane-start-stop-burn traces.
             assertEquals(55, ve(ram, 0, 2000, 50), .11);
+            String field = pane.session.snapshot().tables.get(0).name;
+            double confirmed = ve(ram, 0, 2000, 50);
+            assertNotNull(pane.memory.at(field, 1, 1, confirmed));
+            VeAutotunePane reopened = new VeAutotunePane(context, () -> millis, settings, () -> {});
+            try {
+                reopened.refresh();
+                assertNotNull(reopened.memory.at(field, 1, 1, confirmed));
+            } finally {
+                reopened.pauseFeed();
+            }
             assertEquals(55.2, ve(ram, 1, 2000, 50), .11);
             assertEquals(59.3, ve(ram, 0, 4000, 50), .11);
             assertEquals(59, ve(ram, 1, 4000, 50), .11);
@@ -240,6 +251,7 @@ class VeLivePaneReferenceTraceTest {
             pane.restoreStart(pane.previousRun, message -> true);
             hold(3000, 90, 1);
             assertArrayEquals(start.getContent(), ram.getContent());
+            assertNull(pane.memory.at(field, 1, 1, confirmed));
         }
 
         void hold(double rpm, double load, int seconds) {
