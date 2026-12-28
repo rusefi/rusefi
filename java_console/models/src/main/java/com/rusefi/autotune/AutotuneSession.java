@@ -140,6 +140,39 @@ public final class AutotuneSession {
         return table.highLoadRowsText(table.limits());
     }
 
+    /** Both images are from the same INI and connection. Only accept edits already confirmed in RAM. */
+    public boolean acceptEdit(ConfigurationImage before, ConfigurationImage image) {
+        requireOpen();
+        List<String> names = new ArrayList<>();
+        List<String> targets = new ArrayList<>();
+        List<String> axes = new ArrayList<>();
+        for (Autotune tune : tables) {
+            names.add(tune.ve.field.getName());
+            targets.add(tune.targetField());
+            com.opensr5.ini.TableModel table = ini.getTable(tune.map.getTableName());
+            if (table != null) {
+                axes.add(table.getXBinsConstant());
+                axes.add(table.getYBinsConstant());
+            }
+        }
+        TuneChange change = TuneChange.of(ini, names, targets, axes, before, image);
+        if (change.clearedBy != null || change.structuralBy != null || live != null && !live.acceptEdit(image)) {
+            return false;
+        }
+        double since = engine.beforeEdit();
+        for (Autotune tune : tables) {
+            if (change.keptGroups.contains(TuneChange.TARGET_TABLE)) {
+                tune.targetEdited(ini, image);
+            }
+            if (change.veChanged) {
+                tune.handEdited(image);
+                tune.editReached(since);
+            }
+        }
+        System.arraycopy(image.getContent(), 0, baseline.getContent(), 0, image.getSize());
+        return true;
+    }
+
     public LiveTuning beginLive(boolean[] selected) {
         requireOpen();
         if (live != null) {

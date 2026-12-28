@@ -87,10 +87,11 @@ public final class VeAutotunePane extends JPanel {
             refresh();
             if (canStart()) {
                 AutotuneSession reviewed = session;
+                ConfigurationImage shown = baseline;
                 VeLiveWindow dialog = new VeLiveWindow(session.snapshot().tables, limits.current());
                 boolean[] selected = dialog.open(this);
                 if (selected != null) {
-                    startLive(reviewed, selected);
+                    startLive(reviewed, shown, selected);
                 }
             }
         });
@@ -267,8 +268,12 @@ public final class VeAutotunePane extends JPanel {
     }
 
     void startLive(AutotuneSession reviewed, boolean[] selected) {
+        startLive(reviewed, baseline, selected);
+    }
+
+    private void startLive(AutotuneSession reviewed, ConfigurationImage shown, boolean[] selected) {
         refresh();
-        if (reviewed != session || !canStart()) {
+        if (baseline != shown || reviewed != session || !canStart()) {
             applyState.setText("Tune or connection changed. Review live tuning again.");
             return;
         }
@@ -343,6 +348,7 @@ public final class VeAutotunePane extends JPanel {
 
     private void finishLive(String reason) {
         finalUpload.stop();
+        editDeadline = 0;
         boolean confirmed = !restarted && !live.inFlight() && liveEcu.connection() != null
             && matches(liveEcu.ram()) && matches(liveEcu.working());
         if (confirmed && (restoring || live.canRestore(baseline))) {
@@ -369,7 +375,45 @@ public final class VeAutotunePane extends JPanel {
         reset.setEnabled(true);
     }
 
+    private long editDeadline;
+
+    private boolean acceptEdit(ConfigurationImage image) {
+        if (!session.acceptEdit(baseline, image)) {
+            return false;
+        }
+        baseline = image.clone();
+        // Do not attribute polls queued during the external upload to either tune.
+        pending.drainTo(clock, (time, values, collecting) -> {
+            observeRestart(values);
+            session.add(time, values, false);
+        });
+        displaySnapshot();
+        return true;
+    }
+
     private void pollLive() {
+        if (canWrite() && !live.inFlight() && !matches(liveEcu.working()) && liveEcu.working() != null) {
+            if (editDeadline == 0) {
+                editDeadline = monotonicMillis() + LiveTuning.CONFIRM_MILLIS;
+            }
+            ConfigurationImage ram = liveEcu.ram();
+            if (ram != null && Arrays.equals(ram.getContent(), liveEcu.working().getContent())) {
+                if (acceptEdit(liveEcu.working())) {
+                    if (restarted) {
+                        stopLive("ECU restarted during an edit. Verify VE and LTFT.");
+                        return;
+                    }
+                    editDeadline = 0;
+                    applyState.setText("Edit confirmed. Waiting for fresh readings.");
+                    fresh = false;
+                    return;
+                }
+            } else if (monotonicMillis() < editDeadline) {
+                applyState.setText("Waiting for Tuning to upload the edit.");
+                return;
+            }
+        }
+        editDeadline = 0;
         if (!canWrite() || !matches(liveEcu.working()) || !live.inFlight() && !matches(liveEcu.ram())) {
             stopLive("Live tuning stopped because the connection, tune or write permissions changed.");
             return;
@@ -472,6 +516,11 @@ public final class VeAutotunePane extends JPanel {
         ConfigurationImage ram = context.isOfflineMode() || bp == null || bp.isClosed()
             ? null : bp.getControllerConfiguration();
         boolean ready = image != null && ram != null && Arrays.equals(image.getContent(), ram.getContent());
+        if (configured && synced && ready && bp == protocol && ini == model && session != null
+                && pending != null && baseline != null && !matches(image) && !applyTimer.isRunning()
+                && sequence == null && !context.isTuneReviewInProgress()) {
+            acceptEdit(image);
+        }
         if (!configured || bp != protocol || ini != model || !matches(image) || synced != ready) {
             configured = true;
             unsubscribe();
@@ -511,6 +560,19 @@ public final class VeAutotunePane extends JPanel {
         restore.setEnabled(previousRun != null && canStart());
     }
 
+    private void observeRestart(Map<String, Double> values) {
+        double seconds = values.getOrDefault("seconds", Double.NaN);
+        double error = values.getOrDefault("ltftLoadError", Double.NaN);
+        restarted |= seconds < uptime || trims != null && (values.getOrDefault("ltftLoadPending", 0.0) >= 0.5
+            || error >= 0.5 && loadError < 0.5);
+        if (Double.isFinite(seconds)) {
+            uptime = seconds;
+        }
+        if (Double.isFinite(error)) {
+            loadError = error;
+        }
+    }
+
     private boolean drainAnalysis() {
         if (session == null || pending == null) {
             return false;
@@ -518,16 +580,7 @@ public final class VeAutotunePane extends JPanel {
         // Check every poll. A short LTFT reload can start and end between two UI updates.
         restarted = false;
         Map<String, Double> frame = pending.drainTo(clock, (time, values, collecting) -> {
-            double seconds = values.getOrDefault("seconds", Double.NaN);
-            double error = values.getOrDefault("ltftLoadError", Double.NaN);
-            restarted |= seconds < uptime || trims != null && (values.getOrDefault("ltftLoadPending", 0.0) >= 0.5
-                || error >= 0.5 && loadError < 0.5);
-            if (Double.isFinite(seconds)) {
-                uptime = seconds;
-            }
-            if (Double.isFinite(error)) {
-                loadError = error;
-            }
+            observeRestart(values);
             session.add(time, values, collecting && !restarted);
         });
         if (restarted) {

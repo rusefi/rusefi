@@ -336,6 +336,13 @@ final class AutotuneEngine {
         return frames;
     }
 
+    double beforeEdit() {
+        if (!history.isEmpty()) {
+            endSegment(true);
+        }
+        return lastTime;
+    }
+
     private void endSegment(boolean gap) {
         process(true, gap);
         history.clear();

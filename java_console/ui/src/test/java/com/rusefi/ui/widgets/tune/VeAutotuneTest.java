@@ -206,6 +206,39 @@ class VeAutotuneTest {
         });
     }
 
+    @Test
+    void syncedHandEditKeepsTheOtherBanksEvidenceAndAxisChangeResetsIt() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            VeAutotunePane pane = connected(context, ini, ecu);
+            try {
+                AutotuneSession original = pane.session;
+                for (int i = 0; i < 300; i++) {
+                    original.add(i * 0.04, poll(), true);
+                }
+                ConfigurationImage edit = image();
+                edit.getContent()[5]++;
+                when(ecu.getControllerConfiguration()).thenReturn(edit);
+                context.fireConfigImageChanged(edit);
+                pane.refresh();
+                assertSame(original, pane.session);
+                AutotuneSession.Result result = original.snapshot();
+                assertEquals(0, result.tables.get(0).cell(0, 1).hits);
+                assertTrue(result.tables.get(1).cell(0, 1).hits > 0);
+                ConfigurationImage axis = edit.clone();
+                axis.getContent()[0]++;
+                when(ecu.getControllerConfiguration()).thenReturn(axis);
+                context.fireConfigImageChanged(axis);
+                pane.refresh();
+                assertNotSame(original, pane.session);
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
     static IniFileModel model() throws IniParsingException {
         return model("");
     }
