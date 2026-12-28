@@ -345,7 +345,26 @@ public final class LiveTuning {
     }
 
     public boolean lean(int bank) {
-        return guard.lean(bank, latest);
+        return guard.lean(bank, latest) && engine.liveWideband[bank] == null;
+    }
+
+    /** Use the lean reading's interpolation weights, independent of the cockpit crosshair. */
+    public String leanBlock(int bank) {
+        if (!lean(bank)) {
+            return null;
+        }
+        if (!writing()) {
+            return active() ? "writing is paused" : "live tuning stopped";
+        }
+        if (engine.liveReason == RejectReason.WARM_UP || engine.liveReason == RejectReason.FILTERED) {
+            return engine.liveReason.text;
+        }
+        int[] point = guard.leanCell(bank);
+        String reason = session.noMoreFuel(bank, point[0], point[1]);
+        if (reason == null && guard.leanHeldByLocks(bank)) {
+            return "the reading sits on locked cells";
+        }
+        return reason;
     }
 
     double dueShare(int bank, int row, int column, CellProposal cell) {

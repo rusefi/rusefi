@@ -1430,6 +1430,17 @@ public final class VeAutotunePane extends JPanel {
             && (collect.isSelected() || live != null && live.active()));
     }
 
+    VeStatus.Line leanWarning(int bank) {
+        if (live == null || !live.lean(bank)) {
+            return null;
+        }
+        String block = live.leanBlock(bank);
+        String warning = "Lean at high load · Reduce load";
+        return block == null ? new VeStatus.Line(VeStatus.Level.DANGER, warning)
+            : new VeStatus.Line(VeStatus.Level.DANGER, warning + " · Fuel increase blocked",
+                "Cannot add fuel because " + block);
+    }
+
     private void updateCockpit() {
         int selected = tables.getSelectedIndex();
         if (!cockpit.isVisible() || selected < 0 || selected >= previews.size()) {
@@ -1442,9 +1453,8 @@ public final class VeAutotunePane extends JPanel {
         int empty = 0;
         for (int bank = 0; bank < previews.size(); bank++) {
             VeTableView view = previews.get(bank).view;
-            VeStatus.Line line = live != null && live.lean(bank)
-                ? new VeStatus.Line(VeStatus.Level.DANGER, "Lean at high load · Reduce load") : view.line;
-            cockpit.cylinders.show(bank, line, view.reading);
+            VeStatus.Line warning = leanWarning(bank);
+            cockpit.cylinders.show(bank, warning == null ? view.line : warning, view.reading);
             if (previews.size() <= 2 || bank == selected) {
                 targets.add(previews.size() == 2
                     ? VeBothCells.paired(view, previews.get(1 - bank).view, live != null && live.writing() && collect.isSelected())

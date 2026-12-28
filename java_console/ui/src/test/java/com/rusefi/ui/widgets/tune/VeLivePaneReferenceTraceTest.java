@@ -21,6 +21,25 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void leanWarningUsesLockedShareAtLastLeanPointInThisBank() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            r.leanPull = true;
+            r.pane.session.setLocked(1, 3, 2, true);
+            r.hold(2400, 90, 1);
+            assertNull(r.pane.leanWarning(0).detail);
+            r.pane.session.setLocked(0, 3, 2, true);
+            r.hold(2250, 90, 1);
+            assertNull(r.pane.leanWarning(0).detail);
+            r.hold(2400, 90, 1);
+            assertTrue(r.pane.leanWarning(0).detail.contains("locked cells"));
+            assertEquals(VeStatus.Level.DANGER, r.pane.leanWarning(0).level);
+            r.hold(3000, 90, 1);
+            assertTrue(r.pane.leanWarning(0).detail.contains("cell is locked"));
+        });
+    }
+
+    @Test
     void dataViewDistinguishesClearedNeighborsFromUntouchedCells() throws Exception, IniParsingException {
         ride(r -> {
             r.pane.collect.setSelected(true);
@@ -213,6 +232,7 @@ class VeLivePaneReferenceTraceTest {
         }
 
         boolean override;
+        boolean leanPull;
 
         void begin() {
             hold(2000, 50, 2);
@@ -311,7 +331,7 @@ class VeLivePaneReferenceTraceTest {
                     millis += 40;
                     double rear = ve(ram, 0, rpm, load);
                     double front = ve(ram, 1, rpm, load);
-                    Map<String, Double> values = frame(true, rpm, load,
+                    Map<String, Double> values = frame(true, rpm, load, leanPull ? 1.25 :
                         (override ? 1.10 / 1.02 : 1.10) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
                         (override ? .92 / .97 : .92) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
                     values.put("ltftLoadPending", 0.0);
