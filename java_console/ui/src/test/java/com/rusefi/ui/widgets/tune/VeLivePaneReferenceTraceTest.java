@@ -56,6 +56,7 @@ class VeLivePaneReferenceTraceTest {
         long millis;
         long editedAt;
         int burns;
+        final java.util.List<ConfigurationImage> copies = new java.util.ArrayList<>();
 
         Ride(IniFileModel model) {
             when(ecu.getControllerConfiguration()).thenAnswer(call -> ram);
@@ -71,6 +72,7 @@ class VeLivePaneReferenceTraceTest {
             });
             context.setTuneBurner(failed -> burns++, () -> false, () -> true);
             pane = new VeAutotunePane(context, () -> millis);
+            pane.startCopy = new VeStartCopy((pages, ini) -> copies.add(pages.get(0)), Runnable::run, Runnable::run);
             pane.refresh();
         }
 
@@ -95,6 +97,9 @@ class VeLivePaneReferenceTraceTest {
             assertEquals(1, burns);
             pane.burn.confirm(ecu, ram);
             assertEquals(2, burns);
+            assertEquals(2, copies.size());
+            assertArrayEquals(start.getContent(), copies.get(0).getContent());
+            assertArrayEquals(first.getContent(), copies.get(1).getContent());
             context.publishTuneBurn(ram, true);
             pane.restoreStart(pane.previousRun);
             hold(3000, 70, 1);

@@ -165,9 +165,13 @@ public final class VeAutotunePane extends JPanel {
     private IniFileModel ini;
 
     private final java.util.function.LongSupplier clockMillis;
+    VeStartCopy startCopy;
+    final JLabel copyState = new JLabel();
+    private long copyNumber;
 
     public VeAutotunePane(UIContext context) {
         this(context, () -> System.nanoTime() / 1_000_000);
+        startCopy = new VeStartCopy(com.rusefi.util.RestorePointStore.shared());
     }
 
     VeAutotunePane(UIContext context, java.util.function.LongSupplier clockMillis) {
@@ -232,6 +236,7 @@ public final class VeAutotunePane extends JPanel {
         applyState.setWrapStyleWord(true);
         bottom.add(footer, BorderLayout.NORTH);
         bottom.add(applyState);
+        bottom.add(copyState, BorderLayout.SOUTH);
         page.add(bottom, BorderLayout.SOUTH);
         add(page);
         collect.addItemListener(e -> {
@@ -405,6 +410,15 @@ public final class VeAutotunePane extends JPanel {
         liveEcu.enableAutomaticVe();
         diagnostics.setText("");
         live.start(liveEcu, monotonicMillis() / 1000.0);
+        if (startCopy != null) {
+            long number = ++copyNumber;
+            copyState.setText("");
+            startCopy.keep(baseline, context.getWorkingSecondaryTunePages(), ini, saved -> {
+                if (!saved && number == copyNumber) {
+                    copyState.setText(VeStartCopy.FAILED);
+                }
+            });
+        }
         lastFrame = received;
         sequence = null;
         subscribe();

@@ -324,7 +324,7 @@ class VeAutotuneTest {
             context.setOfflineMode(true);
             context.setIniFileModelForOffline(ini);
             context.fireConfigImageChanged(image());
-            VeAutotunePane pane = new VeAutotunePane(context);
+            VeAutotunePane pane = new VeAutotunePane(context, () -> System.nanoTime() / 1_000_000);
             pane.refresh();
             assertEquals(2, pane.tables.getTabCount());
             assertFalse(pane.collect.isEnabled());
@@ -370,7 +370,7 @@ class VeAutotuneTest {
         when(ecu.getControllerConfiguration()).thenReturn(image());
         context.iniFileState.setIniFileModelForTest(ini);
         context.getLinkManager().setBinaryProtocolForTests(ecu);
-        VeAutotunePane pane = new VeAutotunePane(context);
+        VeAutotunePane pane = new VeAutotunePane(context, () -> System.nanoTime() / 1_000_000);
         pane.refresh();
         assertNotNull(pane.session);
         return pane;
@@ -633,7 +633,7 @@ class VeAutotuneTest {
         SwingUtilities.invokeAndWait(() -> {
             context.iniFileState.setIniFileModelForTest(ini);
             context.getLinkManager().setBinaryProtocolForTests(ecu);
-            VeAutotunePane pane = new VeAutotunePane(context);
+            VeAutotunePane pane = new VeAutotunePane(context, () -> System.nanoTime() / 1_000_000);
             holder[0] = pane;
             pane.refresh();
             Map<String, Double> values = poll();
@@ -772,7 +772,7 @@ class VeAutotuneTest {
                 events.add("edit");
                 return true;
             });
-            VeAutotunePane pane = new VeAutotunePane(context);
+            VeAutotunePane pane = new VeAutotunePane(context, () -> System.nanoTime() / 1_000_000);
             pane.recoveryDirectory = folder;
             holder[0] = pane;
             pane.refresh();
