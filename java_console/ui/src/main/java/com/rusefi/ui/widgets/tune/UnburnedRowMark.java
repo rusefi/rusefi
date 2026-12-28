@@ -204,7 +204,7 @@ final class UnburnedRowMark {
      * an expression are resolved against the burned tune, so they match the burned value.
      */
     static String burnedText(IniField field, @Nullable IniFileModel ini, ConfigurationImage burned) {
-        String raw = ConfigurationImageGetterSetter.getStringValue(field, burned);
+        String raw = ConfigurationImageGetterSetter.getStringValue(CalibrationFieldFactory.displayField(field, ini, burned), burned);
         if (field instanceof EnumIniField) {
             EnumIniField enumField = (EnumIniField) field;
             if (CalibrationFieldFactory.isCheckboxEnum(enumField)) {
@@ -228,7 +228,8 @@ final class UnburnedRowMark {
             // shown first: the editor writes what it shows, which can be rounded to the displayed digits
             @SuppressWarnings("unchecked")
             Consumer<String> setter = (Consumer<String>) editor;
-            setter.accept(ConfigurationImageGetterSetter.getStringValue(field, burned));
+            IniField editorField = CalibrationFieldFactory.displayField(field, ini, working);
+            setter.accept(ConfigurationImageGetterSetter.getStringValue(editorField, burned));
         }
         // then the exact burned value, bit for bit
         UnburnedChanges.restore(field, burned, working);

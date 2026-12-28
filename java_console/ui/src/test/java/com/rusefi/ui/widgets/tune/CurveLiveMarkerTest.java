@@ -29,6 +29,24 @@ public class CurveLiveMarkerTest {
     private static final String CHANNEL = "issue10670Coolant";
 
     @Test
+    public void speedMarkerFollowsImperialBreakpoints() throws Throwable {
+        String text = "[Constants]\npage = 1\nmetric = bits, U08, 0, [0:0], \"Imperial\", \"Metric\"\n"
+            + "speed = array, U08, 1, [3], \"\", {metric ? 1 : 0.62137119}, 0, 0, 158, 0\n"
+            + "duty = array, U08, 4, [3], \"%\", 1, 0, 0, 100, 0\n"
+            + "[OutputChannels]\nvehicleSpeedKph = scalar, U16, 0, \"kph\", 0.01, 0\n"
+            + "[CurveEditor]\ncurve = shift, \"Shift\"\ncolumnLabel = \"Speed\", \"Duty\"\n"
+            + "xAxis = 0, 200, 20\nyAxis = 0, 100, 10\nxBins = speed, vehicleSpeedKph\nyBins = duty\n";
+        IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))), "shift.ini", mock(IniFileMetaInfo.class));
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(new byte[]{0, 40, 80, 120, 0, 50, 100});
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = widget(ini, "shift", image);
+            widget.liveFeedForUnitTest().setValues(80);
+            assertEquals(1, widget.liveRow(), "80 kph must still mark the middle breakpoint shown in mph");
+        });
+    }
+
+    @Test
     public void curveFollowsTheChannelOfItsXAxis() throws Throwable {
         IniFileModel ini = readFanIni();
         ConfigurationImage image = fanImage(ini);

@@ -9,7 +9,6 @@ import com.opensr5.ini.TsStringFunction;
 import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.PcVariableArrayIniField;
-import com.rusefi.config.Field;
 import com.rusefi.ui.util.WrapLayout;
 import com.rusefi.ui.widgets.JoinedButtons;
 
@@ -92,9 +91,9 @@ public class CurveWidget {
     private int xDigits;
     private int yDigits;
     private ConfigurationImage imageTarget;
-    private CurveBins xBins;
+    private TuningBins xBins;
     private boolean xBinsFixed;
-    private CurveBins yBins;
+    private TuningBins yBins;
     private Runnable onEdit;
     /** [tag:unburned_marks] The last burned tune; null marks nothing. */
     private Supplier<ConfigurationImage> burnedImage = () -> null;
@@ -306,21 +305,21 @@ public class CurveWidget {
         this.xLabel = resolveCurveLabel(curveModel.getXLabel(), iniFile, valuesImage, configImage, xField.getPageIndex());
         this.yLabel = resolveCurveLabel(curveModel.getYLabel(), iniFile, valuesImage, configImage, xField.getPageIndex());
         this.xUnits = resolveUnits(xField.getUnits(), iniFile, configImage);
-        this.xDigits = parseDigits(xField.getDigits());
-        this.xBins = new CurveBins(xField, iniFile, configImage);
+        this.xBins = new TuningBins(xField, iniFile, configImage, curveModel.getXBinsChannel());
+        this.xDigits = xBins.digits;
         // PC variable bins (gear numbers, #10626) are fixed by the INI and have no tune storage
         this.xBinsFixed = xField instanceof PcVariableArrayIniField;
 
         IniField yField = iniFile.findIniField(curveModel.getyBins()).get();
         this.yUnits = resolveUnits(yField.getUnits(), iniFile, configImage);
-        this.yDigits = parseDigits(yField.getDigits());
-        this.yBins = new CurveBins(yField, iniFile, configImage);
+        this.yBins = new TuningBins(yField, iniFile, configImage);
+        this.yDigits = yBins.digits;
 
         // Field limits are engineering values, independent of the INI's suggested plot range (#9191).
-        xMin = resolveNumber(xBins.field == null ? null : xBins.field.getMin(), iniFile, configImage, Double.NEGATIVE_INFINITY);
-        xMax = resolveNumber(xBins.field == null ? null : xBins.field.getMax(), iniFile, configImage, Double.POSITIVE_INFINITY);
-        yMin = resolveNumber(yBins.field == null ? null : yBins.field.getMin(), iniFile, configImage, Double.NEGATIVE_INFINITY);
-        yMax = resolveNumber(yBins.field == null ? null : yBins.field.getMax(), iniFile, configImage, Double.POSITIVE_INFINITY);
+        xMin = xBins.min;
+        xMax = xBins.max;
+        yMin = yBins.min;
+        yMax = yBins.max;
 
         this.xValues = xBins.read(valuesImage);
         this.yValues = yBins.read(valuesImage);
@@ -380,12 +379,12 @@ public class CurveWidget {
     }
 
     private String cellText(int row, int column, ConfigurationImage burned) {
-        CurveBins bins = column == 0 ? xBins : yBins;
+        TuningBins bins = column == 0 ? xBins : yBins;
         ArrayIniField field = bins.field;
         if (burned == null || field == null || field.getCols() <= 0) {
             return null;
         }
-        // curve points are the field's cells in row-major order, as CurveBins reads them
+        // curve points are the field's cells in row-major order, as TuningBins reads them
         int storedRow = row / field.getCols();
         int storedColumn = row % field.getCols();
         if (!UnburnedChanges.of(imageTarget, burned).isCellChanged(field, storedRow, storedColumn)) {
@@ -404,7 +403,7 @@ public class CurveWidget {
         if (xValues == null || yValues == null) {
             return null;
         }
-        return LiveOperatingPoint.axisPosition(xValues, Math.min(xValues.length, yValues.length), live.value(0));
+        return LiveOperatingPoint.axisPosition(xValues, Math.min(xValues.length, yValues.length), xBins.liveValue(live.value(0)));
     }
 
     /** The table row nearest the live X value, or -1. */
@@ -582,17 +581,6 @@ public class CurveWidget {
         onUndoBoundary.run();
     }
 
-    private static double resolveNumber(String raw, IniFileModel ini, ConfigurationImage image, double fallback) {
-        if (raw == null) {
-            return fallback;
-        }
-        Double value = ExpressionEvaluator.evaluateNumericExpression(raw, ini, image);
-        if (value == null) {
-            value = ExpressionEvaluator.tryEvaluate(raw);
-        }
-        return value != null && Double.isFinite(value) ? value : fallback;
-    }
-
     /**
      * After an edit the plot only grows, when a value leaves it: a scale that shrank or moved with
      * every edit made the points that were not edited jump on screen. Opening the curve fits it tightly.
@@ -689,70 +677,6 @@ public class CurveWidget {
             return Long.toString(Math.round(value));
         }
         return String.format(Locale.ROOT, "%." + digits + "f", value);
-    }
-
-    private int parseDigits(String digits) {
-        if (digits == null || digits.isEmpty()) {
-            return 1;
-        }
-        try {
-            return Integer.parseInt(digits);
-        } catch (NumberFormatException e) {
-            return 1;
-        }
-    }
-
-    /** Resolve once per curve, using the same settings as the axis labels and limits.
-     * The values themselves can live on a different ECU page. */
-    private static final class CurveBins {
-        final ArrayIniField field;
-        final double scale;
-        final double translate;
-
-        CurveBins(IniField bins, IniFileModel ini, ConfigurationImage config) {
-            field = bins instanceof ArrayIniField ? (ArrayIniField) bins : null;
-            scale = field == null ? 1 : resolveNumber(field.getScaleExpression(), ini, config, field.getMultiplier());
-            translate = field == null ? 0 : resolveNumber(field.getTranslateExpression(), ini, config, field.getTranslate());
-        }
-
-        double readCell(ConfigurationImage image, int row, int col) {
-            double raw = field.getType().readRawValue(image.getByteBuffer(field.getOffset(row, col),
-                field.getType().getStorageSize()));
-            return (raw + translate) * scale;
-        }
-
-        Double[] read(ConfigurationImage image) {
-            if (field == null) {
-                return new Double[0];
-            }
-            if (field instanceof PcVariableArrayIniField) {
-                // INI defaults are already in display units.
-                return Arrays.stream(((PcVariableArrayIniField) field).getValues())
-                    .flatMap(Arrays::stream).toArray(Double[]::new);
-            }
-            Double[] values = new Double[field.getRows() * field.getCols()];
-            for (int i = 0; i < values.length; i++) {
-                values[i] = image == null ? 0.0 : readCell(image, i / field.getCols(), i % field.getCols());
-            }
-            return values;
-        }
-
-        void write(ConfigurationImage image, Double[] values) {
-            if (field == null || field instanceof PcVariableArrayIniField || scale == 0) {
-                return;
-            }
-            for (int i = 0; i < values.length; i++) {
-                int row = i / field.getCols();
-                int col = i % field.getCols();
-                if (Double.compare(values[i], readCell(image, row, col)) == 0) {
-                    continue;
-                }
-                // setScalarValue takes an offset in display units, after scaling.
-                ConfigurationImage.setScalarValue(
-                    image.getByteBuffer(field.getOffset(row, col), field.getType().getStorageSize()),
-                    field.getType(), String.valueOf(values[i]), Field.NO_BIT_OFFSET, scale, translate * scale);
-            }
-        }
     }
 
     /** The curve's title with its INI expressions resolved. */

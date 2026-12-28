@@ -439,16 +439,31 @@ as offline preparation, including nonzero translation for Fahrenheit arrays.
 Test the file loader and preview directly: a passing `openOffline` test alone
 does not exercise either image path.
 
-### Curve editor units
+### Tuning editor units
 
 For a conditional array scale, `ArrayIniField.getMultiplier()` can represent
 the first branch even when the tune selects the second. Resolve scale and
 translation against the same main settings image as the axis and limits,
-including when curve data comes from a secondary page. The displayed value
+including when the data comes from a secondary page. The displayed value
 is `(raw + translate) * scale`. The offset passed to
 `ConfigurationImage.setScalarValue` is therefore `translate * scale`.
 PC variable defaults already use display units. Check the stored bytes
 after an edit, since matching labels and limits alone can hide a unit error.
+
+`TuningBins` keeps the conversion local to the editor. The target table uses
+the same bytes for lambda (`raw / 147`) and gasoline-scale AFR (`raw / 10`).
+Switching units can put a stored value outside the new display limits. Clamp
+only edited cells, and compare reference values in the current display units.
+Displayed decimals can be coarser than one stored step (lambda shows 0.01, a
+step is 1/147), so table copy uses `TuningBins.copyText`, not the cell text.
+For the live marker, convert a plain ECU channel to the axis units once;
+an expression channel such as `afrTableYAxisDisplay` already converts it.
+
+`CalibrationFieldFactory.displayField` resolves a scalar's scale and offset
+for the editor while keeping the original INI field for tune I/O. Compare
+stored bytes when reporting edits: 99 and 100 km/h both display as 62 mph
+at zero decimal places. A selector on the current page, such as the target
+table load override, can also change the conversion for an open editor.
 
 ### Gear-bin units on tune import
 

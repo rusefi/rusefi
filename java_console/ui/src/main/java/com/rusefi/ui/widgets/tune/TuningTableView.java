@@ -2,7 +2,6 @@ package com.rusefi.ui.widgets.tune;
 
 import com.rusefi.autotune.TableRebin;
 import com.opensr5.ConfigurationImage;
-import com.opensr5.ConfigurationImageGetterSetter;
 import com.opensr5.ini.CurveModel;
 import com.opensr5.ini.ExpressionEvaluator;
 import com.opensr5.ini.IniFileModel;
@@ -165,19 +164,12 @@ public class TuningTableView {
     private double minValue = Double.MAX_VALUE;
     private double maxValue = -Double.MAX_VALUE;
     private ConfigurationImage imageTarget;
-    private ArrayIniField zBinsField;
-    /** [tag:table_cell_range] Each value cell is clamped to this range before it is stored. */
-    private double cellMin = Double.NEGATIVE_INFINITY;
-    private double cellMax = Double.POSITIVE_INFINITY;
-    // [tag:table_cell_range] the same limits for typed X and Y axis breakpoints
-    private double xAxisMin = Double.NEGATIVE_INFINITY;
-    private double xAxisMax = Double.POSITIVE_INFINITY;
-    private double yAxisMin = Double.NEGATIVE_INFINITY;
-    private double yAxisMax = Double.POSITIVE_INFINITY;
+    private ConfigurationImage mainPage;
+    private TuningBins zBins;
     private ConfigurationImage axisImageTarget;
     private ConfigurationImage yAxisImageTarget;
-    private ArrayIniField xBinsField;
-    private ArrayIniField yBinsField;
+    private TuningBins xAxis;
+    private TuningBins yAxis;
     private final JTextField xAxisEditor = new JTextField();
     private int xAxisEditingColumn = -1;
     private Runnable onEdit;
@@ -483,8 +475,8 @@ public class TuningTableView {
         }
         long now = live.nowMillis();
         for (double[] entry : trail) {
-            Double x = LiveOperatingPoint.axisPosition(model.xBins, model.data[0].length, entry[0]);
-            Double y = LiveOperatingPoint.axisPosition(model.yBins, model.data.length, entry[1]);
+            Double x = xPosition(model, entry[0]);
+            Double y = yPosition(model, entry[1]);
             if (x != null && y != null) {
                 points.add(new double[]{x, y, Math.max(0, 1 - (now - entry[2]) / (double) TRAIL_MILLIS)});
             }
@@ -548,9 +540,19 @@ public class TuningTableView {
         if (model.data.length == 0 || model.data[0].length == 0) {
             return null;
         }
-        Double x = LiveOperatingPoint.axisPosition(model.xBins, model.data[0].length, live.value(0));
-        Double y = LiveOperatingPoint.axisPosition(model.yBins, model.data.length, live.value(1));
+        Double x = xPosition(model, live.value(0));
+        Double y = yPosition(model, live.value(1));
         return x == null || y == null ? null : new Point2D.Double(x, y);
+    }
+
+    private Double xPosition(TuningTableModel model, double value) {
+        return LiveOperatingPoint.axisPosition(model.xBins, model.data[0].length,
+            xAxis == null ? value : xAxis.liveValue(value));
+    }
+
+    private Double yPosition(TuningTableModel model, double value) {
+        return LiveOperatingPoint.axisPosition(model.yBins, model.data.length,
+            yAxis == null ? value : yAxis.liveValue(value));
     }
 
     /** The table cell (row, column) nearest the live operating point, or null when none is shown. */
@@ -711,7 +713,7 @@ public class TuningTableView {
         // Convert the current displayed targets back to source X/Y before applying the orientation.
         ConfigurationImage sourceX = flipAxes ? yAxisImageTarget : axisImageTarget;
         ConfigurationImage sourceY = flipAxes ? axisImageTarget : yAxisImageTarget;
-        displayTable(currentIni, currentTableName, imageTarget, sourceX, sourceY);
+        displayTable(currentIni, currentTableName, imageTarget, sourceX, sourceY, mainPage);
     }
 
     private void addOrientationOption(JPopupMenu menu, String label, String key, boolean selected) {
@@ -834,10 +836,12 @@ public class TuningTableView {
      * settings are read from whichever of the table's images holds that settings page.
      */
     private static Function<String, String> axisLabelResolver(IniFileModel ini, TableModel iniTable,
+                                                              ConfigurationImage mainPage,
                                                               ConfigurationImage zImage,
                                                               ConfigurationImage xAxisImage,
                                                               ConfigurationImage yAxisImage) {
         Map<Integer, ConfigurationImage> imageByPage = new HashMap<>();
+        imageByPage.put(0, mainPage);
         putPageImage(imageByPage, ini, iniTable.getXBinsConstant(), xAxisImage);
         putPageImage(imageByPage, ini, iniTable.getYBinsConstant(), yAxisImage);
         putPageImage(imageByPage, ini, iniTable.getZBinsConstant(), zImage);
@@ -847,7 +851,6 @@ public class TuningTableView {
                 && field.getOffset() + field.getSize() <= image.getSize();
             return inside ? image.readNumericValue(field) : null;
         };
-        ConfigurationImage mainPage = imageByPage.getOrDefault(0, zImage);
         return label -> {
             if (label == null || !TsStringFunction.containsStringFunction(label)) {
                 return plainLabel(label);
@@ -1108,7 +1111,8 @@ public class TuningTableView {
             int row = model.data.length - 1 - selectedRow;
             for (int selectedColumn : getSelectedDataColumns()) {
                 Double old = model.data[row][selectedColumn - 1];
-                if (old == null || Double.compare(old, value) != 0) {
+                // The displayed lambda can represent two different stored bytes.
+                if (old == null || (Double.compare(old, value) != 0 && !text.equals(model.formatNumber(old)))) {
                     model.data[row][selectedColumn - 1] = value;
                     changed = true;
                 }
@@ -1343,7 +1347,7 @@ public class TuningTableView {
                 public void actionPerformed(ActionEvent e) {
                     int column = xAxisEditingColumn;
                     if (column > 0 && finishXAxisEdit(true, true)) {
-                        int count = Math.min(table.getColumnCount() - 1, xBinsField.getRows() * xBinsField.getCols());
+                        int count = Math.min(table.getColumnCount() - 1, xAxis.field.getRows() * xAxis.field.getCols());
                         startXAxisEdit(1 + Math.floorMod(column - 1 + (backwards ? -1 : 1), count));
                     }
                 }
@@ -1358,7 +1362,7 @@ public class TuningTableView {
     }
 
     private void startXAxisEdit(int column) {
-        if (viewMode || xBinsField == null || axisImageTarget == null || column <= 0
+        if (viewMode || xAxis == null || axisImageTarget == null || column <= 0
             || column >= table.getColumnCount() || !(table.getModel() instanceof TuningTableModel)) {
             return;
         }
@@ -1614,7 +1618,8 @@ public class TuningTableView {
     Supplier<Clipboard> clipboard = () -> Toolkit.getDefaultToolkit().getSystemClipboard();
 
     /**
-     * Ctrl+C: the selected value cells as tab-separated rows, top row first, as displayed;
+     * Ctrl+C: the selected value cells as tab-separated rows, top row first, as displayed, with more
+     * decimals where the displayed ones would paste as another stored value;
      * spreadsheets and other tables paste it as a block. The axis column is left out.
      */
     void copySelectedCells() {
@@ -1638,13 +1643,15 @@ public class TuningTableView {
         if (rows.length == 0 || columns.length == 0) {
             return null;
         }
+        TuningTableModel model = (TuningTableModel) table.getModel();
         StringBuilder text = new StringBuilder();
         for (int row : rows) {
             for (int i = 0; i < columns.length; i++) {
                 if (i > 0) {
                     text.append('\t');
                 }
-                text.append(table.getModel().getValueAt(row, columns[i]));
+                Double value = model.data[model.data.length - 1 - row][columns[i] - 1];
+                text.append(zBins == null || value == null ? model.getValueAt(row, columns[i]) : zBins.copyText(value));
             }
             text.append('\n');
         }
@@ -1720,7 +1727,11 @@ public class TuningTableView {
             Double[] line = fill ? block[0] : block[i];
             for (int j = 0; j < columnCount; j++) {
                 Double value = fill ? line[0] : j < line.length ? line[j] : null;
-                if (value != null && !value.equals(model.data[row][columns[j] - 1])) {
+                Double old = model.data[row][columns[j] - 1];
+                // A cell's own copied text keeps its stored value, even one outside the limits.
+                boolean same = value != null && (value.equals(old) || zBins != null && old != null
+                    && Double.isFinite(old) && value == Double.parseDouble(zBins.copyText(old)));
+                if (value != null && !same) {
                     model.data[row][columns[j] - 1] = value;
                     changed = true;
                 }
@@ -1772,29 +1783,31 @@ public class TuningTableView {
         this.onOrientationChange = onOrientationChange;
     }
 
-    private ArrayIniField editableAxisField(IniFileModel ini, String name) {
-        Optional<IniField> field = ini.findIniField(name);
-        // PC variable bins are fixed by the INI and have no tune storage
-        if (field.isPresent() && field.get() instanceof ArrayIniField
-            && !(field.get() instanceof PcVariableArrayIniField)) {
-            ArrayIniField array = (ArrayIniField) field.get();
-            if (array.getRows() == 1 || array.getCols() == 1) {
-                return array;
-            }
+    private TuningBins axisBins(String name, String channel) {
+        if (name == null) {
+            return null;
         }
-        return null;
+        IniField field = currentIni.findIniField(name).orElse(null);
+        return field instanceof ArrayIniField ? new TuningBins(field, currentIni, mainPage, channel) : null;
+    }
+
+    private static TuningBins editableAxis(TuningBins bins) {
+        // PC variable bins are fixed by the INI and have no tune storage.
+        return bins != null && !(bins.field instanceof PcVariableArrayIniField)
+            && (bins.field.getRows() == 1 || bins.field.getCols() == 1) ? bins : null;
     }
 
     private void setAxisValue(boolean xAxis, int index, Object value) {
-        ArrayIniField field = xAxis ? xBinsField : yBinsField;
+        TuningBins axis = xAxis ? this.xAxis : this.yAxis;
         ConfigurationImage target = xAxis ? axisImageTarget : yAxisImageTarget;
-        if (viewMode || field == null || target == null || value == null
+        if (viewMode || axis == null || target == null || value == null
             || !(table.getModel() instanceof TuningTableModel)) {
             return;
         }
         TuningTableModel model = (TuningTableModel) table.getModel();
         Double[] bins = xAxis ? model.xBins : model.yBins;
-        if (bins == null || index < 0 || index >= bins.length) {
+        if (bins == null || index < 0 || index >= bins.length
+            || value.equals(model.formatNumber(bins[index], axis.digits))) {
             return;
         }
         double number;
@@ -1807,16 +1820,16 @@ public class TuningTableView {
             return;
         }
         // [tag:table_cell_range] stop at the axis's INI min/max instead of wrapping in integer storage
-        number = Math.max(xAxis ? xAxisMin : yAxisMin, Math.min(xAxis ? xAxisMax : yAxisMax, number));
+        number = Math.max(axis.limit(false), Math.min(axis.limit(true), number));
+        ArrayIniField field = axis.field;
         int storedIndex = (xAxis ? invertX : invertY) ? bins.length - 1 - index : index;
         int row = field.getRows() == 1 ? 0 : storedIndex;
         int column = field.getRows() == 1 ? storedIndex : 0;
         // Encode only the edited element, then display the actual stored precision.
         int offset = field.getOffset(row, column);
         ConfigurationImage candidate = target.clone();
-        ConfigurationImage.setScalarValue(candidate.getByteBuffer(offset, field.getType().getStorageSize()),
-            field.getType(), Double.toString(number), com.rusefi.config.Field.NO_BIT_OFFSET, field.getMultiplier(), 0);
-        double encoded = ConfigurationImageGetterSetter.getArrayValues(field, candidate)[row][column];
+        axis.writeCell(candidate, row, column, number);
+        double encoded = axis.readCell(candidate, row, column);
         if (!Double.isFinite(encoded) || Double.compare(bins[index], encoded) == 0) {
             return;
         }
@@ -1879,12 +1892,12 @@ public class TuningTableView {
         if (storedY.changed) {
             changedAxes.put(iniTable.getYBinsConstant(), new Double[][]{storedY.oldStored, storedY.newStored});
         }
-        Map<ArrayIniField, Double[][]> sharedValues = resampleSharedTables(changedAxes);
+        Map<TuningBins, Double[][]> sharedValues = resampleSharedTables(changedAxes);
 
         x.write();
         y.write();
-        for (Map.Entry<ArrayIniField, Double[][]> shared : sharedValues.entrySet()) {
-            ConfigurationImageGetterSetter.setArrayValues(shared.getKey(), imageTarget, shared.getValue());
+        for (Map.Entry<TuningBins, Double[][]> shared : sharedValues.entrySet()) {
+            shared.getKey().writeTable(imageTarget, shared.getValue());
         }
         for (int row = 0; row < model.data.length; row++) {
             System.arraycopy(oriented[row], 0, model.data[row], 0, model.data[row].length);
@@ -1930,7 +1943,7 @@ public class TuningTableView {
             return users;
         }
         java.util.Set<String> seenValues = new java.util.HashSet<>();
-        seenValues.add(zBinsField == null ? null : zBinsField.getName());
+        seenValues.add(zBins == null ? null : zBins.field.getName());
         for (TableModel other : currentIni.getTables().values()) {
             if (!constant.equals(other.getXBinsConstant()) && !constant.equals(other.getYBinsConstant())) {
                 continue;
@@ -1973,13 +1986,13 @@ public class TuningTableView {
 
     /** The values of a table sharing an axis, when they can be re-binned in this table's image; else null. */
     private ArrayIniField sharedValuesField(TableModel other) {
-        if (zBinsField == null || imageTarget == null) {
+        if (zBins == null || imageTarget == null) {
             return null;
         }
         Optional<IniField> field = currentIni.findIniField(other.getZBinsConstant());
         if (!field.isPresent() || !(field.get() instanceof ArrayIniField)
             || field.get() instanceof PcVariableArrayIniField
-            || field.get().getPageIndex() != zBinsField.getPageIndex()
+            || field.get().getPageIndex() != zBins.field.getPageIndex()
             || field.get().getOffset() < 0 || field.get().getOffset() + field.get().getSize() > imageTarget.getSize()) {
             return null;
         }
@@ -1993,19 +2006,19 @@ public class TuningTableView {
     }
 
     private Double[] sharedTableBins(String constant) {
-        Optional<IniField> field = constant == null ? Optional.empty() : currentIni.findIniField(constant);
-        if (!field.isPresent() || (!(field.get() instanceof PcVariableArrayIniField)
-            && field.get().getPageIndex() != zBinsField.getPageIndex())) {
+        TuningBins bins = axisBins(constant, null);
+        if (bins == null || (!(bins.field instanceof PcVariableArrayIniField)
+            && bins.field.getPageIndex() != zBins.field.getPageIndex())) {
             return null;
         }
-        return extractAxisBins(currentIni, constant, imageTarget);
+        return extractAxisBins(bins, imageTarget);
     }
 
     /** The re-binned values of every other table sharing a changed stored axis, by values field. */
-    private Map<ArrayIniField, Double[][]> resampleSharedTables(Map<String, Double[][]> changedAxes) {
-        Map<ArrayIniField, Double[][]> result = new java.util.LinkedHashMap<>();
+    private Map<TuningBins, Double[][]> resampleSharedTables(Map<String, Double[][]> changedAxes) {
+        Map<TuningBins, Double[][]> result = new java.util.LinkedHashMap<>();
         java.util.Set<String> seenValues = new java.util.HashSet<>();
-        seenValues.add(zBinsField.getName());
+        seenValues.add(zBins.field.getName());
         for (TableModel other : currentIni.getTables().values()) {
             Double[][] xChange = changedAxes.get(other.getXBinsConstant());
             Double[][] yChange = changedAxes.get(other.getYBinsConstant());
@@ -2020,8 +2033,8 @@ public class TuningTableView {
             Double[] newX = xChange != null ? xChange[1] : oldX;
             Double[] oldY = yChange != null ? yChange[0] : sharedTableBins(other.getYBinsConstant());
             Double[] newY = yChange != null ? yChange[1] : oldY;
-            result.put(values, TableRebin.resample(oldX, oldY,
-                ConfigurationImageGetterSetter.getArrayValues(values, imageTarget), newX, newY));
+            TuningBins bins = new TuningBins(values, currentIni, mainPage);
+            result.put(bins, TableRebin.resample(oldX, oldY, bins.readTable(imageTarget), newX, newY));
         }
         return result;
     }
@@ -2039,18 +2052,18 @@ public class TuningTableView {
 
     private String rebinUnavailable() {
         if (viewMode || !(table.getModel() instanceof TuningTableModel) || imageTarget == null
-            || zBinsField == null) {
+            || zBins == null) {
             return "This table cannot be edited";
         }
         return null;
     }
 
     private RebinAxis prepareRebinX(TuningTableModel model, Double[] newX) {
-        return RebinAxis.prepare("X", xBinsField, axisImageTarget, model.xBins, newX, invertX, model.data[0].length);
+        return RebinAxis.prepare("X", xAxis, axisImageTarget, model.xBins, newX, invertX, model.data[0].length);
     }
 
     private RebinAxis prepareRebinY(TuningTableModel model, Double[] newY) {
-        return RebinAxis.prepare("Y", yBinsField, yAxisImageTarget, model.yBins, newY, invertY, model.data.length);
+        return RebinAxis.prepare("Y", yAxis, yAxisImageTarget, model.yBins, newY, invertY, model.data.length);
     }
 
     /**
@@ -2059,9 +2072,9 @@ public class TuningTableView {
      */
     RebinPanel createRebinPanel() {
         TuningTableModel model = (TuningTableModel) table.getModel();
-        boolean xEditable = xBinsField != null && axisImageTarget != null && model.xBins != null
+        boolean xEditable = xAxis != null && axisImageTarget != null && model.xBins != null
             && model.xBins.length == model.data[0].length;
-        boolean yEditable = yBinsField != null && yAxisImageTarget != null && model.yBins != null
+        boolean yEditable = yAxis != null && yAxisImageTarget != null && model.yBins != null
             && model.yBins.length == model.data.length;
         TableModel iniTable = currentIni.getTable(currentTableName);
         String storedXConstant = iniTable == null ? null : iniTable.getXBinsConstant();
@@ -2110,20 +2123,19 @@ public class TuningTableView {
         private ConfigurationImage target;
         private ConfigurationImage candidate;
 
-        static RebinAxis prepare(String name, ArrayIniField field, ConfigurationImage target, Double[] shownBins,
+        static RebinAxis prepare(String name, TuningBins bins, ConfigurationImage target, Double[] shownBins,
                                  Double[] requested, boolean inverted, int count) {
             RebinAxis axis = new RebinAxis();
             if (shownBins != null && shownBins.length != count) {
                 // an INI axis that does not match the table: resample by bin index, never edit it
                 shownBins = null;
-                field = null;
             }
             axis.oldStored = shownBins == null ? indexBins(count) : reverseIf(shownBins, inverted);
             axis.newStored = axis.oldStored;
             if (requested == null || java.util.Arrays.equals(requested, shownBins)) {
                 return axis;
             }
-            if (field == null || target == null || shownBins == null) {
+            if (bins == null || target == null || shownBins == null) {
                 axis.error = "The " + name + " axis breakpoints are fixed and cannot be changed";
                 return axis;
             }
@@ -2133,14 +2145,12 @@ public class TuningTableView {
                 return axis;
             }
             Double[] stored = reverseIf(requested, inverted);
-            double min = limit(field.getMin(), Double.NEGATIVE_INFINITY);
-            double max = limit(field.getMax(), Double.POSITIVE_INFINITY);
-            String error = TableRebin.axisError(stored, min, max);
+            String error = TableRebin.axisError(stored, bins.limit(false), bins.limit(true));
             if (error == null) {
                 // Rounding to the stored precision can merge neighbours: check what will be stored.
                 axis.candidate = target.clone();
-                ConfigurationImageGetterSetter.setArrayValues(field, axis.candidate, stored);
-                axis.newStored = flatten(ConfigurationImageGetterSetter.getArrayValues(field, axis.candidate));
+                bins.write(axis.candidate, stored);
+                axis.newStored = bins.read(axis.candidate);
                 error = TableRebin.axisError(axis.newStored, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY);
                 if (error != null) {
                     error += " once stored with the axis precision";
@@ -2150,7 +2160,7 @@ public class TuningTableView {
                 axis.error = name + " axis: " + error;
                 return axis;
             }
-            axis.field = field;
+            axis.field = bins.field;
             axis.target = target;
             axis.changed = !java.util.Arrays.equals(axis.newStored, axis.oldStored);
             return axis;
@@ -2160,15 +2170,6 @@ public class TuningTableView {
             if (changed) {
                 int size = field.getSize();
                 System.arraycopy(candidate.getContent(), field.getOffset(), target.getContent(), field.getOffset(), size);
-            }
-        }
-
-        private static double limit(String text, double fallback) {
-            try {
-                return text == null ? fallback : Double.parseDouble(text.trim());
-            } catch (NumberFormatException e) {
-                // an expression limit: the dialog cannot check it
-                return fallback;
             }
         }
 
@@ -2190,101 +2191,18 @@ public class TuningTableView {
             return result;
         }
 
-        private static Double[] flatten(Double[][] values) {
-            Double[] result = new Double[values.length * values[0].length];
-            int index = 0;
-            for (Double[] row : values) {
-                for (Double value : row) {
-                    result[index++] = value;
-                }
-            }
-            return result;
-        }
     }
 
     private boolean writeBackZBins(TuningTableModel model) {
-        if (imageTarget == null || zBinsField == null) {
+        if (imageTarget == null || zBins == null) {
             return false;
         }
-        clampToCellRange(model.data);
-        ConfigurationImageGetterSetter.setArrayValues(zBinsField, imageTarget, toStoredData(model.data));
-        Double[][] encodedValues = orientData(ConfigurationImageGetterSetter.getArrayValues(zBinsField, imageTarget));
+        zBins.writeTable(imageTarget, toStoredData(model.data));
+        Double[][] encodedValues = orientData(zBins.readTable(imageTarget));
         for (int row = 0; row < model.data.length; row++) {
             System.arraycopy(encodedValues[row], 0, model.data[row], 0, model.data[row].length);
         }
         return true;
-    }
-
-    /**
-     * [tag:table_cell_range] Every edit (Δ, typing, paste, interpolate, smooth) is stored through
-     * {@link #writeBackZBins}: a value outside the range would otherwise wrap around in its integer
-     * storage, so −1 in an unsigned table would read back as 255.
-     */
-    private void clampToCellRange(Double[][] data) {
-        for (Double[] row : data) {
-            for (int column = 0; column < row.length; column++) {
-                Double value = row[column];
-                if (value != null && Double.isFinite(value)) {
-                    row[column] = Math.max(cellMin, Math.min(cellMax, value));
-                }
-            }
-        }
-    }
-
-    /** The lower or upper bound a breakpoint of this axis may take: its INI limit within its storage. */
-    private static double axisLimit(ArrayIniField field, IniFileModel ini, ConfigurationImage image, boolean upper) {
-        if (field == null) {
-            return upper ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
-        }
-        if (upper) {
-            return Math.min(resolveLimit(field.getMax(), ini, image, Double.POSITIVE_INFINITY), storageLimit(field, true));
-        }
-        return Math.max(resolveLimit(field.getMin(), ini, image, Double.NEGATIVE_INFINITY), storageLimit(field, false));
-    }
-
-    /** An INI limit, numeric or an expression; {@code fallback} when it cannot be evaluated. */
-    private static double resolveLimit(String raw, IniFileModel ini, ConfigurationImage image, double fallback) {
-        if (raw == null) {
-            return fallback;
-        }
-        Double value = ExpressionEvaluator.evaluateNumericExpression(raw, ini, image);
-        if (value == null) {
-            value = ExpressionEvaluator.tryEvaluate(raw);
-        }
-        return value != null && Double.isFinite(value) ? value : fallback;
-    }
-
-    /** The lowest or highest value the field's integer storage holds, after its multiplier; floats have none. */
-    static double storageLimit(ArrayIniField field, boolean upper) {
-        double low;
-        double high;
-        switch (field.getType()) {
-            case INT8:
-                low = Byte.MIN_VALUE;
-                high = Byte.MAX_VALUE;
-                break;
-            case UINT8:
-                low = 0;
-                high = 0xFF;
-                break;
-            case INT16:
-                low = Short.MIN_VALUE;
-                high = Short.MAX_VALUE;
-                break;
-            case UINT16:
-                low = 0;
-                high = 0xFFFF;
-                break;
-            case INT:
-                low = Integer.MIN_VALUE;
-                high = Integer.MAX_VALUE;
-                break;
-            default:
-                return upper ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
-        }
-        double a = low * field.getMultiplier();
-        double b = high * field.getMultiplier();
-        return upper ? Math.max(a, b) : Math.min(a, b);
     }
 
     /**
@@ -2597,11 +2515,16 @@ public class TuningTableView {
     }
 
     public void displayTable(IniFileModel iniFile, String tableName, ConfigurationImage zImage, ConfigurationImage axisImage) {
-        displayTable(iniFile, tableName, zImage, axisImage, axisImage);
+        displayTable(iniFile, tableName, zImage, axisImage, axisImage, axisImage);
     }
 
     void displayTable(IniFileModel iniFile, String tableName, ConfigurationImage zImage,
                       ConfigurationImage xAxisImage, ConfigurationImage yAxisImage) {
+        displayTable(iniFile, tableName, zImage, xAxisImage, yAxisImage, zImage);
+    }
+
+    void displayTable(IniFileModel iniFile, String tableName, ConfigurationImage zImage,
+                      ConfigurationImage xAxisImage, ConfigurationImage yAxisImage, ConfigurationImage mainPage) {
         finishXAxisEdit(false);
         if (table.isEditing()) {
             table.getCellEditor().cancelCellEditing();
@@ -2617,66 +2540,52 @@ public class TuningTableView {
             return;
         }
 
-        ArrayIniField ltft = (ArrayIniField) zBinsField.get();
-        int precision = IniField.parseDigits(ltft.getDigits());
-
-        // Extract data from outputs buffer using the field's offset
-        Double[][] storedValues = ConfigurationImageGetterSetter.getArrayValues(ltft, zImage);
-
-        Double[] storedX = extractAxisBins(iniFile, iniTable.getXBinsConstant(), xAxisImage);
-        Double[] storedY = extractAxisBins(iniFile, iniTable.getYBinsConstant(), yAxisImage);
-
         currentIni = iniFile;
         currentTableName = tableName;
+        this.mainPage = mainPage;
+        zBins = new TuningBins(zBinsField.get(), iniFile, mainPage);
+        TuningBins sourceX = axisBins(iniTable.getXBinsConstant(), iniTable.getXBinsChannel());
+        TuningBins sourceY = axisBins(iniTable.getYBinsConstant(), iniTable.getYBinsChannel());
+        Double[] storedX = extractAxisBins(sourceX, xAxisImage);
+        Double[] storedY = extractAxisBins(sourceY, yAxisImage);
         orientationNode = orientationConfig.getChild(tableName);
         delta.load(orientationNode);
         flipAxes = orientationNode.getBoolProperty("flip_xy");
         invertX = orientationNode.getBoolProperty("invert_x");
         invertY = orientationNode.getBoolProperty("invert_y");
+        xAxis = editableAxis(flipAxes ? sourceY : sourceX);
+        yAxis = editableAxis(flipAxes ? sourceX : sourceY);
         live.setChannels(flipAxes ? iniTable.getYBinsChannel() : iniTable.getXBinsChannel(),
             flipAxes ? iniTable.getXBinsChannel() : iniTable.getYBinsChannel());
-        Double[][] dataValues = orientData(storedValues);
+        Double[][] dataValues = orientData(zBins.readTable(zImage));
         Double[] xBins = orientAxis(flipAxes ? storedY : storedX, invertX);
         Double[] yBins = orientAxis(flipAxes ? storedX : storedY, invertY);
 
         calculateMinMax(dataValues);
 
         this.imageTarget = zImage;
-        this.zBinsField = ltft;
-        this.cellMin = Math.max(resolveLimit(ltft.getMin(), iniFile, zImage, Double.NEGATIVE_INFINITY),
-            storageLimit(ltft, false));
-        this.cellMax = Math.min(resolveLimit(ltft.getMax(), iniFile, zImage, Double.POSITIVE_INFINITY),
-            storageLimit(ltft, true));
         // Axis targets follow displayed axes after flip_xy, not the source X/Y names.
         this.axisImageTarget = flipAxes ? yAxisImage : xAxisImage;
         this.yAxisImageTarget = flipAxes ? xAxisImage : yAxisImage;
-        this.xBinsField = editableAxisField(iniFile,
-            flipAxes ? iniTable.getYBinsConstant() : iniTable.getXBinsConstant());
-        this.yBinsField = editableAxisField(iniFile,
-            flipAxes ? iniTable.getXBinsConstant() : iniTable.getYBinsConstant());
-        this.xAxisMin = axisLimit(xBinsField, iniFile, axisImageTarget, false);
-        this.xAxisMax = axisLimit(xBinsField, iniFile, axisImageTarget, true);
-        this.yAxisMin = axisLimit(yBinsField, iniFile, yAxisImageTarget, false);
-        this.yAxisMax = axisLimit(yBinsField, iniFile, yAxisImageTarget, true);
 
-        Function<String, String> labels = axisLabelResolver(iniFile, iniTable, zImage, xAxisImage, yAxisImage);
+        Function<String, String> labels = axisLabelResolver(iniFile, iniTable, mainPage, zImage, xAxisImage, yAxisImage);
         String storedXLabel = labels.apply(iniTable.getXLabel());
         String storedYLabel = labels.apply(iniTable.getYLabel());
         String storedXName = axisName(storedXLabel, iniTable.getXBinsChannel(), iniTable.getXBinsConstant());
         String storedYName = axisName(storedYLabel, iniTable.getYBinsChannel(), iniTable.getYBinsConstant());
         shownXName = flipAxes ? storedYName : storedXName;
         shownYName = flipAxes ? storedXName : storedYName;
-        TuningTableModel model = new TuningTableModel(dataValues, xBins, yBins, precision, !viewMode,
+        TuningTableModel model = new TuningTableModel(dataValues, xBins, yBins, zBins.digits, !viewMode,
             edited -> commitEdit(edited, table.getSelectedRows(), table.getSelectedColumns()),
             flipAxes ? storedXName + " \\ " + storedYName : storedYName + " \\ " + storedXName);
-        if (!viewMode && yAxisImageTarget != null && yBinsField != null) {
+        if (!viewMode && yAxisImageTarget != null && yAxis != null) {
             model.onYAxisEdit = (index, value) -> setAxisValue(false, index, value);
         }
-        model.xPrecision = xBinsField == null ? precision : IniField.parseDigits(xBinsField.getDigits());
-        model.yPrecision = yBinsField == null ? precision : IniField.parseDigits(yBinsField.getDigits());
+        model.xPrecision = xAxis == null ? zBins.digits : xAxis.digits;
+        model.yPrecision = yAxis == null ? zBins.digits : yAxis.digits;
         String xLabel = flipAxes ? storedYLabel : storedXLabel;
         String yLabel = flipAxes ? storedXLabel : storedYLabel;
-        String zLabel = plainLabel(ltft.getUnits());
+        String zLabel = labels.apply(zBins.field.getUnits());
         surface3DView.setAxisTitles(xLabel, yLabel, zLabel);
         mini3DView.setAxisTitles(xLabel, yLabel, zLabel);
         table.setModel(model);
@@ -2722,10 +2631,9 @@ public class TuningTableView {
     /** Values cells plus axis values that differ from {@code burned}; 0 without it. */
     int changedCellCount(ConfigurationImage burned) {
         UnburnedChanges values = UnburnedChanges.of(imageTarget, burned);
-        UnburnedChanges xAxis = UnburnedChanges.of(axisImageTarget, burned);
-        UnburnedChanges yAxis = UnburnedChanges.of(yAxisImageTarget, burned);
-        return values.countChangedCells(zBinsField) + xAxis.countChangedCells(xBinsField)
-            + yAxis.countChangedCells(yBinsField);
+        return (zBins == null ? 0 : values.countChangedCells(zBins.field))
+            + (xAxis == null ? 0 : UnburnedChanges.of(axisImageTarget, burned).countChangedCells(xAxis.field))
+            + (yAxis == null ? 0 : UnburnedChanges.of(yAxisImageTarget, burned).countChangedCells(yAxis.field));
     }
 
     /**
@@ -2771,7 +2679,7 @@ public class TuningTableView {
     }
 
     /**
-     * The stored [row, column] of {@link #zBinsField} shown in table cell ({@code row}, {@code column} >= 1):
+     * The stored [row, column] of {@link #zBins} shown in table cell ({@code row}, {@code column} >= 1):
      * rows are shown bottom-up, then {@link #orientData} applies the invert and flip options.
      */
     int[] storedValuesCell(int row, int column) {
@@ -2809,23 +2717,23 @@ public class TuningTableView {
         TuningTableModel model = (TuningTableModel) table.getModel();
         if (column == 0) {
             int index = model.data.length - 1 - row;
-            if (yBinsField == null || model.yBins == null || index < 0 || index >= model.yBins.length) {
+            if (yAxis == null || model.yBins == null || index < 0 || index >= model.yBins.length) {
                 return null;
             }
-            int[] cell = storedAxisCell(yBinsField, model.yBins.length, invertY, index);
-            if (!UnburnedChanges.of(yAxisImageTarget, burned).isCellChanged(yBinsField, cell[0], cell[1])) {
+            int[] cell = storedAxisCell(yAxis.field, model.yBins.length, invertY, index);
+            if (!UnburnedChanges.of(yAxisImageTarget, burned).isCellChanged(yAxis.field, cell[0], cell[1])) {
                 return null;
             }
-            return model.formatNumber(UnburnedCellMark.burnedValue(yBinsField, cell[0], cell[1], burned), model.yPrecision);
+            return model.formatNumber(yAxis.readCell(burned, cell[0], cell[1]), model.yPrecision);
         }
-        if (zBinsField == null || row < 0 || row >= model.data.length || column > model.data[0].length) {
+        if (zBins == null || row < 0 || row >= model.data.length || column > model.data[0].length) {
             return null;
         }
         int[] cell = storedValuesCell(row, column);
-        if (!UnburnedChanges.of(imageTarget, burned).isCellChanged(zBinsField, cell[0], cell[1])) {
+        if (!UnburnedChanges.of(imageTarget, burned).isCellChanged(zBins.field, cell[0], cell[1])) {
             return null;
         }
-        return model.formatNumber(UnburnedCellMark.burnedValue(zBinsField, cell[0], cell[1], burned));
+        return model.formatNumber(zBins.readCell(burned, cell[0], cell[1]));
     }
 
     /** The burned value of X axis header {@code column} when it differs, else null. */
@@ -2835,7 +2743,7 @@ public class TuningTableView {
 
     /** The value of X axis header {@code column} in {@code burned} when it differs, else null. */
     private String xAxisText(int column, ConfigurationImage burned) {
-        if (burned == null || column < 1 || xBinsField == null || !(table.getModel() instanceof TuningTableModel)) {
+        if (burned == null || column < 1 || xAxis == null || !(table.getModel() instanceof TuningTableModel)) {
             return null;
         }
         TuningTableModel model = (TuningTableModel) table.getModel();
@@ -2843,11 +2751,11 @@ public class TuningTableView {
         if (model.xBins == null || index >= model.xBins.length) {
             return null;
         }
-        int[] cell = storedAxisCell(xBinsField, model.xBins.length, invertX, index);
-        if (!UnburnedChanges.of(axisImageTarget, burned).isCellChanged(xBinsField, cell[0], cell[1])) {
+        int[] cell = storedAxisCell(xAxis.field, model.xBins.length, invertX, index);
+        if (!UnburnedChanges.of(axisImageTarget, burned).isCellChanged(xAxis.field, cell[0], cell[1])) {
             return null;
         }
-        return model.formatNumber(UnburnedCellMark.burnedValue(xBinsField, cell[0], cell[1], burned), model.xPrecision);
+        return model.formatNumber(xAxis.readCell(burned, cell[0], cell[1]), model.xPrecision);
     }
 
     public void displayTable(IniFileModel iniFile, String tableName, ConfigurationImage image) {
@@ -2916,23 +2824,16 @@ public class TuningTableView {
         this.maxValue = max;
     }
 
-    private Double[] extractAxisBins(IniFileModel iniFile,
-                                     String binConstant,
-                                     ConfigurationImage image) {
-        if (image == null) {
+    private Double[] extractAxisBins(TuningBins bins, ConfigurationImage image) {
+        if (image == null || bins == null) {
             return null;
         }
-        Optional<IniField> binsField = iniFile.findIniField(binConstant);
-        if (!binsField.isPresent() || !(binsField.get() instanceof ArrayIniField)) {
+        ArrayIniField field = bins.field;
+        if (!(field instanceof PcVariableArrayIniField)
+                && (field.getOffset() < 0 || field.getOffset() + field.getSize() > image.getSize())) {
             return null;
         }
-
-        ArrayIniField field = (ArrayIniField) binsField.get();
-        if (!(field instanceof com.opensr5.ini.field.PcVariableArrayIniField)
-                && (image == null || field.getOffset() < 0 || field.getOffset() + field.getSize() > image.getSize())) {
-            return null;
-        }
-        Double[][] values = ConfigurationImageGetterSetter.getArrayValues(field, image);
+        Double[][] values = bins.readTable(image);
 
         if (values.length == 0 || values[0].length == 0) {
             return null;
@@ -2997,7 +2898,7 @@ public class TuningTableView {
 
         @Override
         public void setValueAt(Object value, int row, int column) {
-            if (!isCellEditable(row, column)) {
+            if (!isCellEditable(row, column) || getValueAt(row, column).equals(value)) {
                 return;
             }
             if (column == 0) {

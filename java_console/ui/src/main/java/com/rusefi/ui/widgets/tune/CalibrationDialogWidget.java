@@ -11,9 +11,11 @@ import com.opensr5.ini.TsStringFunction;
 import com.opensr5.ini.ReadoutModel;
 import com.opensr5.ini.PanelModel;
 import com.opensr5.ini.TableModel;
+import com.opensr5.ini.field.ArrayIniField;
 import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
 import com.opensr5.ini.field.OrdinalOutOfRangeException;
+import com.opensr5.ini.field.ScalarIniField;
 import com.rusefi.core.ISensorHolder;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.core.SensorSubscription;
@@ -89,6 +91,7 @@ public class CalibrationDialogWidget {
     private IniFileModel currentIniFileModel;
     private int fieldRowVerticalMargin = 3;
     private final List<ExpressionRow> expressionRows = new ArrayList<>();
+    private final Set<String> unitSelectors = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, JTextField> pcStringEditors = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     /** Output channels that the shown rows' conditions depend on. */
     private final Set<String> liveExpressionChannels = new LinkedHashSet<>();
@@ -326,6 +329,12 @@ public class CalibrationDialogWidget {
     private JComponent createTableView(IniFileModel iniFileModel, TableModel table, Runnable notifyEdit, boolean show3D,
                                        boolean titleInHeader) {
         Optional<IniField> valuesField = iniFileModel.findIniField(table.getZBinsConstant());
+        valuesField.ifPresent(this::watchUnits);
+        for (String name : Arrays.asList(table.getXBinsConstant(), table.getYBinsConstant())) {
+            if (name != null) {
+                iniFileModel.findIniField(name).ifPresent(this::watchUnits);
+            }
+        }
         if (!valuesField.isPresent() || valuesField.get().getPageIndex() == 0) {
             TuningTableView view = new TuningTableView(table.getTitle(), false, tableOrientationConfig);
             view.displayTable(iniFileModel, table.getTableId(), workingImage);
@@ -404,7 +413,7 @@ public class CalibrationDialogWidget {
                                        ConfigurationImage tablePage, ConfigurationImage mainPage) {
         view.displayTable(ini, table.getTableId(), tablePage,
             tableAxisPage(ini, table.getXBinsConstant(), values.getPageIndex(), tablePage, mainPage),
-            tableAxisPage(ini, table.getYBinsConstant(), values.getPageIndex(), tablePage, mainPage));
+            tableAxisPage(ini, table.getYBinsConstant(), values.getPageIndex(), tablePage, mainPage), mainPage);
     }
 
     private ConfigurationImage tableAxisPage(IniFileModel ini, String name, int tablePageId,
@@ -431,6 +440,8 @@ public class CalibrationDialogWidget {
     private JComponent createCurveView(IniFileModel ini, CurveModel curve, Runnable notifyEdit, boolean titleInHeader) {
         IniField xField = ini.findIniField(curve.getxBins()).orElse(null);
         IniField yField = ini.findIniField(curve.getyBins()).orElse(null);
+        watchUnits(xField);
+        watchUnits(yField);
         if (xField == null || yField == null || xField.getPageIndex() == 0 && yField.getPageIndex() == 0) {
             CurveWidget widget = new CurveWidget(curve, ini, workingImage);
             // [tag:unburned_marks]
@@ -1209,7 +1220,8 @@ public class CalibrationDialogWidget {
             if (iniField.isPresent()) {
                 try {
                     String currentValue = ci == null ? "" :
-                        ConfigurationImageGetterSetter.getStringValue(iniField.get(), ci);
+                        ConfigurationImageGetterSetter.getStringValue(
+                            CalibrationFieldFactory.displayField(iniField.get(), iniFileModel, ci), ci);
                     width = Math.max(width,
                         CalibrationFieldFactory.getFieldEditorPreferredWidth(iniField.get(), currentValue));
                 } catch (OrdinalOutOfRangeException e) {
@@ -1267,6 +1279,10 @@ public class CalibrationDialogWidget {
             return;
         }
         Runnable fieldChange = () -> {
+            // A load override can change the units of an axis on this very page.
+            if (unitSelectors.contains(field.getKey())) {
+                currentViewRestorer.run();
+            }
             refreshUnburnedMarks();
             refreshExpressions();
             if ("trigger_type".equalsIgnoreCase(field.getKey()) ||
@@ -1276,6 +1292,7 @@ public class CalibrationDialogWidget {
             }
         };
         Optional<IniField> iniField = iniFileModel.findIniField(field.getKey());
+        iniField.ifPresent(this::watchUnits);
         // [tag:setting_entry_accept] a value accepted in a text field is its own undo step
         boolean textEntry = iniField.isPresent() && !(iniField.get() instanceof EnumIniField);
         Runnable onChange = !textEntry ? fieldChange : () -> {
@@ -1501,7 +1518,28 @@ public class CalibrationDialogWidget {
         }
     }
 
+    private void watchUnits(IniField field) {
+        if (field instanceof ArrayIniField) {
+            ArrayIniField array = (ArrayIniField) field;
+            unitSelectors.addAll(ExpressionEvaluator.extractVariables(array.getScaleExpression()));
+            unitSelectors.addAll(ExpressionEvaluator.extractVariables(array.getTranslateExpression()));
+            unitSelectors.addAll(ExpressionEvaluator.extractVariables(array.getMin()));
+            unitSelectors.addAll(ExpressionEvaluator.extractVariables(array.getMax()));
+        } else if (field instanceof ScalarIniField) {
+            ScalarIniField scalar = (ScalarIniField) field;
+            unitSelectors.addAll(ExpressionEvaluator.extractVariables(scalar.getScaleExpression()));
+            unitSelectors.addAll(ExpressionEvaluator.extractVariables(scalar.getTranslateExpression()));
+        } else {
+            return;
+        }
+        unitSelectors.addAll(ExpressionEvaluator.extractVariables(field.getDigits()));
+        if (TsStringFunction.containsStringFunction(field.getUnits())) {
+            unitSelectors.addAll(ExpressionEvaluator.extractVariables(field.getUnits()));
+        }
+    }
+
     private void clearLiveComponents() {
+        unitSelectors.clear();
         pcStringEditors.clear();
         for (IndicatorPanel indicatorPanel : indicatorPanels) {
             indicatorPanel.destroy();
