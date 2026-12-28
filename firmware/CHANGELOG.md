@@ -52,6 +52,7 @@ Release template (copy/paste this for new release):
  - Launch control can be activated by the clutch-up switch #7188
  - Transmission slip reporting with selectable RPM source and speed/validity gates.
  - Cooling-fan A/C pressure mode with configurable PWM off/full duty and demand soft-start.. kudos AlphaX!
+ - Soft RPM limit can start at its own distance below the hard limit, separate from the RPM limit hysteresis
  - Speedometer output bench test (100 Hz for three seconds).
  - h-bridge as one GPIO #9673
  - updater: keyboard table operation
