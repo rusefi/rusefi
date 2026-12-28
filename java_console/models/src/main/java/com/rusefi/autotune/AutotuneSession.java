@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 
@@ -26,6 +27,7 @@ import java.util.function.Consumer;
 public final class AutotuneSession {
     private final List<Autotune> tables = new ArrayList<>();
     private final List<VeAnalyzeFilter> filters = new ArrayList<>();
+    private final Map<String, Double> thresholds = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> channels;
     private final AutotuneEngine engine;
     private Result finished;
@@ -70,6 +72,73 @@ public final class AutotuneSession {
         return channels;
     }
 
+    /** Filter changes apply to subsequent samples. Already queued engine points keep their verdict. */
+    public void setFilterLimit(String name, double value) {
+        requireOpen();
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException("Expected a finite filter threshold");
+        }
+        for (VeAnalyzeFilter filter : filters) {
+            if (filter.getName().equalsIgnoreCase(name) && filter.isUserAdjustable()) {
+                thresholds.put(name, value);
+                return;
+            }
+        }
+        throw new IllegalArgumentException("Unknown or fixed filter " + name);
+    }
+
+    public static boolean passes(VeAnalyzeFilter rule, double reading, double threshold) {
+        return Autotune.passes(rule, reading, threshold);
+    }
+
+    public boolean mapBased() {
+        return tables.get(0).mapBased;
+    }
+
+    public String loadUnit() {
+        return tables.get(0).loadUnit;
+    }
+
+    public double highLoadStart(Limits limits) {
+        Autotune table = tables.get(0);
+        return limits.start(table.ve.y, table.mapBased, table.loadUnit) * (table.mapBased ? table.ve.yRatio : 1);
+    }
+
+    /** Convert the operator's display units exactly once, keeping non-MAP thresholds separate. */
+    public Limits withHighLoadStart(Limits limits, double shown) {
+        Autotune table = tables.get(0);
+        if (!Double.isFinite(shown)) {
+            throw new IllegalArgumentException("Enter a high-load threshold in " + loadUnit());
+        }
+        if (!table.mapBased) {
+            return limits.withHighLoadOther(shown, table.loadUnit);
+        }
+        double kpa = Limits.enteredKpa(shown, table.ve.yRatio);
+        Limits.check(Limits.HIGH_LOAD_LABEL, Limits.highLoadKpaProblem(kpa, table.ve.yRatio, table.loadUnit));
+        return limits.withHighLoadKpa(kpa);
+    }
+
+    /** Recalculate offers from existing evidence. Future samples use the new gates. */
+    public void setLimits(Limits limits, boolean waitForWarm) {
+        requireOpen();
+        for (Autotune table : tables) {
+            table.setLimits(limits);
+            table.setBandInForce(limits.doneWithinPercent);
+        }
+        engine.waitForWarm = waitForWarm;
+    }
+
+    public String highLoadRows() {
+        Autotune table = tables.get(0);
+        return table.highLoadRowsText(table.limits());
+    }
+
+    private void requireOpen() {
+        if (finished != null) {
+            throw new IllegalStateException("Autotune session is finished");
+        }
+    }
+
     /** Called synchronously once per judged point per table, possibly several frames after ingestion. */
     public void setListener(Consumer<Decision> listener) {
         Objects.requireNonNull(listener);
@@ -85,9 +154,7 @@ public final class AutotuneSession {
      * Feed uncollected frames during a pause to maintain sensor timing without learning from them.
      */
     public void add(double time, Map<String, Double> values, boolean collecting) {
-        if (finished != null) {
-            throw new IllegalStateException("Autotune session is finished");
-        }
+        requireOpen();
         if (!Double.isFinite(time)) {
             throw new IllegalArgumentException("Expected a finite timestamp");
         }
@@ -101,7 +168,8 @@ public final class AutotuneSession {
         boolean pass = true;
         for (VeAnalyzeFilter filter : filters) {
             double value = AutotuneFrame.value(frame, filter.getOutputChannel());
-            if (!Autotune.passes(filter, value, filter.getDefaultValue())) {
+            if (!passes(filter, value, filter.isUserAdjustable()
+                    ? thresholds.getOrDefault(filter.getName(), filter.getDefaultValue()) : filter.getDefaultValue())) {
                 pass = false;
                 break;
             }

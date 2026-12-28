@@ -102,4 +102,43 @@ class AutotuneSessionTest {
         session.add(1.05, frame(), true);
         assertEquals(2, session.finish().ignoredFrames);
     }
+
+    @Test
+    void changedLimitsRepriceTheSameEvidenceAndValidateBeforeUse() throws IniParsingException {
+        AutotuneSession session = new AutotuneSession(AutotuneTestModel.ini(), AutotuneTestModel.image(true));
+        for (int i = 0; i < 300; i++) {
+            session.add(i * 0.05, frame(), true);
+        }
+        AutotuneSession.Cell before = session.snapshot().tables.get(0).cells.get(6);
+        Limits limits = Limits.DEFAULTS.preview(3, 1, 5, 2, true, 1300, 55);
+        session.setLimits(limits, true);
+        AutotuneSession.Cell after = session.snapshot().tables.get(0).cells.get(6);
+        assertEquals(before.hits, after.hits);
+        assertTrue(before.proposal.newVe > after.proposal.newVe);
+        assertEquals(51.5, after.proposal.newVe, 1e-6);
+        assertThrows(IllegalArgumentException.class, () -> limits.preview(3, 4, 5, 2, true, 1300, 55));
+        assertThrows(IllegalArgumentException.class, () -> limits.preview(3, 1, 5, 0, true, 1300, 55));
+        assertThrows(IllegalArgumentException.class, () -> session.withHighLoadStart(limits, 500));
+        assertEquals(51.5, session.snapshot().tables.get(0).cells.get(6).proposal.newVe, 1e-6);
+    }
+
+    @Test
+    void filterEditsOnlyAffectNewFrames() throws IniParsingException {
+        AutotuneSession session = new AutotuneSession(AutotuneTestModel.ini(), AutotuneTestModel.image(true));
+        List<AutotuneSession.Decision> decisions = new ArrayList<>();
+        session.setListener(decisions::add);
+        for (int i = 0; i < 120; i++) {
+            session.add(i * 0.05, frame(), true);
+        }
+        session.setFilterLimit("minCltFilter", 95);
+        for (int i = 120; i < 220; i++) {
+            session.add(i * 0.05, frame(), true);
+        }
+        assertThrows(IllegalArgumentException.class, () -> session.setFilterLimit("missing", 1));
+        assertThrows(IllegalArgumentException.class, () -> session.setFilterLimit("VBatt", Double.NaN));
+        session.finish();
+        assertTrue(decisions.stream().anyMatch(p -> p.time > 5.9 && p.time < 6 && p.rejection == null));
+        assertTrue(decisions.stream().anyMatch(p -> p.time == 6 && p.rejection == RejectReason.FILTERED));
+        assertThrows(IllegalStateException.class, () -> session.setLimits(Limits.DEFAULTS, true));
+    }
 }

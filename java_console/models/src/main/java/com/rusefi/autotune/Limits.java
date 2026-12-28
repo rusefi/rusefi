@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  * load it starts at {@link #highLoadOther} in that axis's unit, kept apart so that one is never read as the other;
  * NaN, or a value entered for another unit, means the first row of the top third of the axis.
  */
-final class Limits {
+public final class Limits {
     static final double DEFAULT_HIGH_LOAD_KPA = 75;
     static final double MIN_HIGH_LOAD_KPA = 20;
     static final double MAX_HIGH_LOAD_KPA = 400;
@@ -70,7 +70,7 @@ final class Limits {
      * The six percentages, in the order the settings show them. The smallest change per update other than 0 is the
      * deadband ({@link Autotune#DEADBAND}): a smaller limit would never move a cell.
      */
-    enum Setting {
+    public enum Setting {
         STEP("Largest change per update, richer or leaner", "step_percent", 50, 0.5, 50, false),
         STEP_LEANER_HIGH_LOAD("Largest leaner change per update at high load", "step_leaner_high_load_percent", 50,
             0.5, 50, true),
@@ -82,7 +82,7 @@ final class Limits {
         SESSION_RICHER_HIGH_LOAD("Largest richer change per session at high load",
             "session_richer_high_load_percent", 50, 1, 50, false);
 
-        final String label;
+        public final String label;
         final String key;
         final double defaultPercent;
         /** The smallest value other than 0. */
@@ -110,7 +110,7 @@ final class Limits {
         }
 
         /** "0, or 0.5 to 50 %" */
-        String range() {
+        public String range() {
             return (zero ? "0, or " : "") + number(minPercent) + " to " + number(maxPercent) + " %";
         }
     }
@@ -152,7 +152,7 @@ final class Limits {
     static final String LUG_RPM_KEY = "lug_filter_rpm";
     static final String LUG_KPA_KEY = "lug_filter_kpa";
 
-    static final Limits DEFAULTS = new Limits(defaults(), DEFAULT_HIGH_LOAD_KPA, Double.NaN, null,
+    public static final Limits DEFAULTS = new Limits(defaults(), DEFAULT_HIGH_LOAD_KPA, Double.NaN, null,
         DEFAULT_DONE_WITHIN_PERCENT);
 
     /** Percentages over {@link Setting} order. */
@@ -163,13 +163,13 @@ final class Limits {
     @Nullable
     final String highLoadOtherUnit;
     /** The leave-alone band, in percent ({@link #DEFAULT_DONE_WITHIN_PERCENT}). */
-    final double doneWithinPercent;
+    public final double doneWithinPercent;
     /** [tag:ve_lug_filter] The lugging filter is on. */
-    final boolean lugOn;
+    public final boolean lugOn;
     /** [tag:ve_lug_filter] A lugging reading's RPM is at or below this. */
-    final double lugRpm;
+    public final double lugRpm;
     /** [tag:ve_lug_filter] A lugging reading's load is at or above this, in kPa. */
-    final double lugKpa;
+    public final double lugKpa;
 
     Limits(double[] percent, double highLoadKpa, double highLoadOther, @Nullable String highLoadOtherUnit) {
         this(percent, highLoadKpa, highLoadOther, highLoadOtherUnit, DEFAULT_DONE_WITHIN_PERCENT);
@@ -204,7 +204,7 @@ final class Limits {
         return values;
     }
 
-    double percent(Setting setting) {
+    public double percent(Setting setting) {
         return percent[setting.ordinal()];
     }
 
@@ -243,6 +243,29 @@ final class Limits {
     /** [tag:ve_lug_filter] The lugging filter off, its numbers kept. */
     Limits withoutLugFilter() {
         return withLugFilter(false, lugRpm, lugKpa);
+    }
+
+    /** Validate all editable preview fields before any table adopts a new limit. */
+    public Limits preview(double step, double leaner, double richer, double band,
+                          boolean lug, double rpm, double kpa) {
+        double[] values = percents();
+        values[Setting.STEP.ordinal()] = step;
+        values[Setting.STEP_LEANER_HIGH_LOAD.ordinal()] = leaner;
+        values[Setting.STEP_RICHER_HIGH_LOAD.ordinal()] = richer;
+        String[] errors = problems(values);
+        for (Setting setting : Setting.values()) {
+            check(setting.label, errors[setting.ordinal()]);
+        }
+        check(DONE_WITHIN_LABEL, doneWithinProblem(band));
+        check("Lugging speed", lugRpmProblem(rpm));
+        check("Lugging load", lugKpaProblem(kpa));
+        return withPercents(values).withDoneWithin(band).withLugFilter(lug, rpm, kpa);
+    }
+
+    static void check(String label, @Nullable String problem) {
+        if (problem != null) {
+            throw new IllegalArgumentException(label + ". " + problem);
+        }
     }
 
     /**
@@ -533,7 +556,7 @@ final class Limits {
     private static final Pattern NUMBER = Pattern.compile("[+-]?(\\d+([.,]\\d*)?|[.,]\\d+)");
 
     /** A number typed by the user, with a decimal point or comma; NaN for anything else. */
-    static double parse(@Nullable String text) {
+    public static double parse(@Nullable String text) {
         String trimmed = text == null ? "" : text.trim();
         if (!NUMBER.matcher(trimmed).matches()) {
             return Double.NaN;
@@ -555,12 +578,12 @@ final class Limits {
     }
 
     /** A value as the settings show it: at most two decimals, no trailing zeros. */
-    static String number(double value) {
+    public static String number(double value) {
         return BigDecimal.valueOf(Math.rint(value * 100) / 100).stripTrailingZeros().toPlainString();
     }
 
     /** A load in a unit with this display ratio: two decimals in psi, one in kPa. */
-    static String number(double value, double ratio) {
+    public static String number(double value, double ratio) {
         double scale = Math.abs(ratio - 1) < 1e-9 ? 10 : 100;
         return BigDecimal.valueOf(Math.rint(value * scale) / scale).stripTrailingZeros().toPlainString();
     }

@@ -38,6 +38,7 @@ public final class VeAutotunePane extends JPanel {
     final JLabel summary = new JLabel();
     final JToggleButton collect = new JToggleButton("Start", CommandIcon.PLAY);
     final JButton apply = new JButton("Apply all tables");
+    final VeLimitsPanel limits = new VeLimitsPanel(this::drainAnalysis, this::updateSummary);
     private final JPanel filters = new JPanel(new GridBagLayout());
     private int filterRow;
     final JTabbedPane tables = new JTabbedPane();
@@ -68,7 +69,10 @@ public final class VeAutotunePane extends JPanel {
         tableCard.setBorder(BorderFactory.createLineBorder(themed("Console.Card.borderColor", Color.LIGHT_GRAY)));
         tables.setBackground(tableCard.getBackground());
         tableCard.add(tables);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, createFiltersCard());
+        JTabbedPane settings = new JTabbedPane();
+        settings.addTab("Sample filters", createFiltersCard());
+        settings.addTab("Preview limits", new JScrollPane(limits));
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, settings);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setResizeWeight(0.7);
         split.setDividerLocation(360);
@@ -170,6 +174,7 @@ public final class VeAutotunePane extends JPanel {
         if (bp != protocol || ini != model || !matches(image)) {
             unsubscribe();
             session = null;
+            limits.bind(null);
             protocol = bp;
             ini = model;
             baseline = image == null ? null : image.clone();
@@ -181,6 +186,7 @@ public final class VeAutotunePane extends JPanel {
         if (context.isOfflineMode() || bp == null || bp.isClosed() || !matches(bp.getControllerConfiguration())) {
             unsubscribe();
             session = null;
+            limits.bind(null);
             showFrame(Collections.emptyMap());
             status.show("Connect and sync the working tune with ECU RAM", StatusChip.Tone.WARNING);
             return;
@@ -201,11 +207,21 @@ public final class VeAutotunePane extends JPanel {
         }
     }
 
+    private void drainAnalysis() {
+        if (session != null && pending != null) {
+            pending.drainTo(clock, session::add);
+        }
+    }
+
     private void subscribe() {
         if (session == null) {
             clock = new VeSampleQueue.FrameClock();
             try {
                 session = new AutotuneSession(ini, baseline);
+                limits.bind(session);
+                for (Filter check : checks) {
+                    check.sync();
+                }
             } catch (IllegalArgumentException unsupported) {
                 // Older firmware may still support the existing preview.
                 com.devexperts.logging.Logging.getLogging(VeAutotunePane.class)
@@ -435,9 +451,20 @@ public final class VeAutotunePane extends JPanel {
             condition.setForeground(themed("Console.Calibration.axisForeground", Color.DARK_GRAY));
             limit = new JSpinner(new SpinnerNumberModel(rule.getDefaultValue(), null, null, 1.0));
             limit.setEnabled(rule.isUserAdjustable());
+            limit.getAccessibleContext().setAccessibleName(rule.getDisplayName());
+            limit.addChangeListener(e -> {
+                drainAnalysis();
+                sync();
+            });
             limit.setPreferredSize(new Dimension(110, limit.getPreferredSize().height));
             state.show("No data", StatusChip.Tone.NEUTRAL);
             addFilterRow(bold(rule.getDisplayName()), condition, limit, value, state);
+        }
+
+        void sync() {
+            if (session != null && limit != null && rule.isUserAdjustable()) {
+                session.setFilterLimit(rule.getName(), ((Number) limit.getValue()).doubleValue());
+            }
         }
 
         boolean update(Map<String, Double> frame) {
@@ -445,7 +472,7 @@ public final class VeAutotunePane extends JPanel {
                 return rule.getName().equalsIgnoreCase("std_Custom");
             }
             double reading = frame.getOrDefault(rule.getOutputChannel(), Double.NaN);
-            boolean pass = VeAutotune.passes(rule, reading, ((Number) limit.getValue()).doubleValue());
+            boolean pass = AutotuneSession.passes(rule, reading, ((Number) limit.getValue()).doubleValue());
             if (Double.isFinite(reading)) {
                 value.setText(String.format(Locale.ROOT, "%.2f", reading));
                 state.show(pass ? "Pass" : "Blocked", pass ? StatusChip.Tone.GOOD : StatusChip.Tone.WARNING);
