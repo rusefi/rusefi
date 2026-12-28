@@ -10,6 +10,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VeCellExplanationTest {
     @Test
+    void limitAdviceUsesMeasuredDirectionAndFlagsClippedReadings() {
+        assertEquals("Session limit, still 12 % lean - Stop, then Start", VeCellExplanation.limitLine(12.1, false));
+        assertEquals("Session limit, still 3.2 % rich - Stop, then Start", VeCellExplanation.limitLine(-3.2, false));
+        assertTrue(VeCellExplanation.limitLine(45, true).contains("more than 45 % lean"));
+        assertTrue(VeCellExplanation.limitAdvice(12).contains("exhaust leak"));
+        assertFalse(VeCellExplanation.limitAdvice(-10).contains("exhaust leak"));
+        for (double error : new double[]{Double.NaN, .049, -.049}) {
+            assertTrue(Double.isNaN(VeCellExplanation.remaining(error)));
+            assertEquals("Session limit - Stop, then Start", VeCellExplanation.limitLine(error, false));
+            assertEquals(VeSessionResult.CHECK_ENGINE_AND_WIDEBAND, VeCellExplanation.limitAdvice(error));
+        }
+    }
+
+    @Test
     void classificationUsesDoneAndLockBeforeTableExclusions() throws IniParsingException {
         AutotuneSession session = new AutotuneSession(ini(), image(true));
         AutotuneSession.Cell blank = session.snapshot().tables.get(0).cell(1, 1);

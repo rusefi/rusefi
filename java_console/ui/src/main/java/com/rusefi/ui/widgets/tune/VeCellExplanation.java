@@ -28,6 +28,28 @@ final class VeCellExplanation {
         return cell.highLoad && cell.stepLimitPercent == 0 && cell.proposal.needPercent < 0;
     }
 
+    static double remaining(double error) {
+        return Double.isFinite(error) && Math.abs(error) >= .05 ? error : Double.NaN;
+    }
+
+    static String limitLine(double error, boolean edge) {
+        String line = "Session limit";
+        if (Double.isFinite(remaining(error))) {
+            double magnitude = Math.abs(error);
+            String amount = String.format(Locale.ROOT, magnitude >= 9.95 ? "%.0f" : "%.1f", magnitude);
+            if (amount.endsWith(".0")) {
+                amount = amount.substring(0, amount.length() - 2);
+            }
+            line += (edge ? ", more than " : ", still ") + amount + " % " + (error > 0 ? "lean" : "rich");
+        }
+        return line + " - Stop, then Start";
+    }
+
+    static String limitAdvice(double error) {
+        return remaining(error) > 0 ? VeSessionResult.CHECK_WHAT_ELSE_READS_LEAN
+            : VeSessionResult.CHECK_ENGINE_AND_WIDEBAND;
+    }
+
     static String reason(Cell cell) {
         CellProposal p = cell.proposal;
         if (cell.locked) {
@@ -35,6 +57,9 @@ final class VeCellExplanation {
         }
         if (cell.lugOnly) {
             return "Lugging filter excludes this area";
+        }
+        if (VeCellNeed.atLimit(p)) {
+            return limitLine(cell.errorPercent, cell.errorAtEdge) + ". " + limitAdvice(cell.errorPercent);
         }
         if (cell.removalStop != null) {
             return cell.removalStop;
@@ -56,7 +81,7 @@ final class VeCellExplanation {
             return "Waiting for readings since the last VE write";
         }
         switch (p.status) {
-            case SESSION_LIMIT: return "Reached the change limit for this run";
+            case SESSION_LIMIT: return "Final step to the session limit proposed";
             case REVERSION_HELD: return "Possible exhaust reversion prevents a reliable correction";
             case NO_DATA: return "No accepted samples";
             case LOW_DATA: return "More steady readings needed";
@@ -86,8 +111,11 @@ final class VeCellExplanation {
 
     static String detail(Cell cell) {
         CellProposal p = cell.proposal;
+        if (VeCellNeed.atLimit(p)) {
+            return limitLine(cell.errorPercent, cell.errorAtEdge);
+        }
         if (blocked(cell) || cell.checking || p.trimHold != CellProposal.TrimHold.NONE
-                || cell.locked || cell.lugOnly || VeCellNeed.atLimit(p) || p.status == CellProposal.Status.REVERSION_HELD) {
+                || cell.locked || cell.lugOnly || p.status == CellProposal.Status.REVERSION_HELD) {
             return reason(cell);
         }
         if (progresses(cell)) {

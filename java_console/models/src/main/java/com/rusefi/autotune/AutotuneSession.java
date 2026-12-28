@@ -509,6 +509,7 @@ public final class AutotuneSession {
         public final boolean locked;
         public final boolean lugOnly;
         public final double errorPercent;
+        public final boolean errorAtEdge;
         public final double steadySeconds;
         public final boolean dataCleared;
         public final boolean measuringAgain;
@@ -544,6 +545,8 @@ public final class AutotuneSession {
             measuringAgain = source.measuredAgain(row, column);
             errorPercent = measuringAgain ? Double.NaN
                 : Double.isFinite(since) ? since : proposal.weight >= Autotune.MIN_WEIGHT ? proposal.needPercent : Double.NaN;
+            errorAtEdge = Double.isFinite(errorPercent) && (Double.isFinite(since)
+                ? source.stats.freshSummary(row, column).edge() : source.dataEdge(row, column, proposal)) != 0;
             bandPercent = 100 * source.doneWithin(row, Double.isFinite(errorPercent) ? errorPercent / 100 : 0, source.limits());
             this.changePercent = changePercent;
             this.proposal = proposal;

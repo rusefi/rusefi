@@ -1,7 +1,6 @@
 package com.rusefi.ui.widgets.tune;
 
 import com.rusefi.autotune.AutotuneSession;
-import com.rusefi.autotune.CellProposal;
 import com.rusefi.autotune.LiveTuning;
 import org.jetbrains.annotations.Nullable;
 
@@ -41,8 +40,8 @@ final class VeSessionResult {
             errors[bank] = new double[table.rows][table.columns];
             looks[bank] = new VeCellNeed.Look[table.rows][table.columns];
             for (AutotuneSession.Cell cell : table.cells) {
-                limited[bank][cell.row][cell.column] = cell.proposal.status == CellProposal.Status.SESSION_LIMIT;
-                errors[bank][cell.row][cell.column] = cell.errorPercent;
+                limited[bank][cell.row][cell.column] = VeCellNeed.atLimit(cell.proposal);
+                errors[bank][cell.row][cell.column] = VeCellExplanation.remaining(cell.errorPercent);
                 looks[bank][cell.row][cell.column] = VeCellNeed.of(cell, false, false, false).look;
             }
         }
