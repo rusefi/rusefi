@@ -804,6 +804,9 @@ The shared cockpit shows both banks while the selected table supplies the load
 units. The grid, target and To Do counts use the same snapshot. Cell evidence
 shows the share of full blending weight. The quarter-circle indicator tracks
 the live writer's hold weight. Reaching 100% still leaves other write checks.
+The threshold can be crossed in the tick that sends the edit. Display the
+writer’s pending VE for that cell until RAM confirms it. Polling the previous
+frame cannot predict that crossing. Never delay the writer for a repaint.
 Data shows each contributing reading's full steady duration since the last
 change. Cleared cells show zero and untouched empty cells stay blank. Error
 waits for minimum fresh weight after a write even when blending retains older data.

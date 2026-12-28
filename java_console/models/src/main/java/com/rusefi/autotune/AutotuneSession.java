@@ -493,7 +493,8 @@ public final class AutotuneSession {
                     CellProposal proposal = live == null ? source.proposal(row, col) : live.proposal(bank, row, col);
                     copies.add(new Cell(source, row, col, removalStop, proposal,
                         live == null ? 0 : live.changePercent(bank, row, col),
-                        live == null ? Double.NaN : live.dueShare(bank, row, col, proposal)));
+                        live == null ? Double.NaN : live.dueShare(bank, row, col, proposal),
+                        live == null ? Double.NaN : live.pendingVe(bank, row, col)));
                 }
             }
             cells = Collections.unmodifiableList(copies);
@@ -527,10 +528,28 @@ public final class AutotuneSession {
         public final double confidence;
         /** Live evidence relative to the hold threshold. This does not imply an upload. */
         public final double dueShare;
+        /** VE sent to Tuning and awaiting RAM confirmation, or NaN. */
+        public final double pendingVe;
+
+        public double displayedVe() {
+            return Double.isFinite(pendingVe) ? pendingVe : proposal.newVe;
+        }
+
+        public double displayedChangePercent() {
+            return Double.isFinite(pendingVe) && proposal.effectiveVe > 0
+                ? (pendingVe / proposal.effectiveVe - 1) * 100 : proposal.offeredPercent;
+        }
+
         public final CellProposal proposal;
 
         Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal,
-                     double changePercent, double dueShare) {
+             double changePercent, double dueShare) {
+            this(source, row, column, removalStop, proposal, changePercent, dueShare, Double.NaN);
+        }
+
+        private Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal,
+                     double changePercent, double dueShare, double pendingVe) {
+            this.pendingVe = pendingVe;
             this.dueShare = dueShare;
             this.row = row;
             this.column = column;

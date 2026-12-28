@@ -21,6 +21,31 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void pendingUploadIsShownOnlyOnTheSentCellUntilRamConfirmation() throws Exception, IniParsingException {
+        ride(r -> {
+            r.hold(2000, 50, 2);
+            r.pane.startLive(r.pane.session, new boolean[]{true, false});
+            r.pauseAtEdit = true;
+            r.hold(2000, 50, 10);
+            assertTrue(r.editedAt > 0);
+            AutotuneSession.Result sent = r.pane.session.snapshot();
+            AutotuneSession.Cell pending = sent.tables.get(0).cell(1, 1);
+            assertEquals(0, pending.changePercent);
+            assertEquals(Ride.ve(r.context.getCurrentConfigurationImage(), 0, 2000, 50), pending.displayedVe(), .001);
+            assertTrue(pending.displayedChangePercent() > 0);
+            assertTrue(VeCellExplanation.detail(pending).startsWith("Sending VE"), VeCellExplanation.detail(pending));
+            assertFalse(VeCellExplanation.progresses(pending));
+            assertFalse(VeCellExplanation.detail(sent.tables.get(0).cell(1, 2)).startsWith("Sending VE"));
+            assertFalse(VeCellExplanation.detail(sent.tables.get(1).cell(1, 1)).startsWith("Sending VE"));
+            r.pauseAtEdit = false;
+            r.hold(2000, 50, 1);
+            AutotuneSession.Cell confirmed = r.pane.session.snapshot().tables.get(0).cell(1, 1);
+            assertTrue(confirmed.changePercent > 0);
+            assertFalse(VeCellExplanation.detail(confirmed).startsWith("Sending VE"));
+        });
+    }
+
+    @Test
     void stoppedReadingsFollowLocksAndStayOutOfTheNextPreview() throws Exception, IniParsingException {
         ride(r -> {
             r.onTarget = true;
@@ -259,6 +284,7 @@ class VeLivePaneReferenceTraceTest {
         boolean override;
         boolean leanPull;
         boolean onTarget;
+        boolean pauseAtEdit;
 
         void begin() {
             hold(2000, 50, 2);
@@ -380,6 +406,9 @@ class VeLivePaneReferenceTraceTest {
                     ram = context.getCurrentConfigurationImage();
                 }
                 pane.refresh();
+                if (pauseAtEdit && editedAt > 0) {
+                    return;
+                }
             }
         }
 

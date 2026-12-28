@@ -71,6 +71,9 @@ final class VeCellExplanation {
     }
 
     static String reason(Cell cell, boolean live) {
+        if (Double.isFinite(cell.pendingVe)) {
+            return String.format(Locale.ROOT, "Sending VE %.1f · awaiting RAM confirmation", cell.pendingVe);
+        }
         CellProposal p = cell.proposal;
         if (cell.locked) {
             return "Locked against automatic changes";
@@ -116,7 +119,7 @@ final class VeCellExplanation {
     }
 
     static boolean progresses(Cell cell) {
-        return Double.isFinite(cell.dueShare) && !blocked(cell) && !cell.locked && !cell.checking
+        return !Double.isFinite(cell.pendingVe) && Double.isFinite(cell.dueShare) && !blocked(cell) && !cell.locked && !cell.checking
             && (cell.proposal.status == CellProposal.Status.LOW_DATA || cell.proposal.newVe != cell.proposal.oldVe)
             && !(Math.abs(cell.errorPercent) < cell.bandPercent);
     }
@@ -134,6 +137,9 @@ final class VeCellExplanation {
     }
 
     static String detail(Cell cell, boolean live) {
+        if (Double.isFinite(cell.pendingVe)) {
+            return reason(cell, live);
+        }
         CellProposal p = cell.proposal;
         if (VeCellNeed.atLimit(p)) {
             return limitLine(cell.errorPercent, cell.errorAtEdge, live);

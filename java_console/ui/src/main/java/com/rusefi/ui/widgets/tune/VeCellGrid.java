@@ -196,14 +196,14 @@ final class VeCellGrid extends AbstractTableModel {
             }
             CellProposal proposal = cell.proposal;
             double original = proposal.oldVe;
-            double proposed = proposal.newVe;
+            double proposed = cell.displayedVe();
             String reason = view.monitor ? "Monitoring only. This bank is excluded from live writes."
                 : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.reason(cell, view.live);
             setToolTipText(String.format(Locale.ROOT,
                 "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %s<br>weight %.2f<br>%s"
                     + "<br>Target band ±%.1f%% · step limit %.1f%% · spread %s"
                     + "<br>Confirmed since Start %+.2f%%%s<br>Right-click to %s</html>",
-                original, proposed, proposal.offeredPercent, reason, cell.hits, VeCellExplanation.measurement(cell), proposal.weight,
+                original, proposed, cell.displayedChangePercent(), reason, cell.hits, VeCellExplanation.measurement(cell), proposal.weight,
                 VeCellExplanation.evidence(cell), cell.bandPercent, cell.stepLimitPercent, reading(proposal.spread),
                 change, touched == null ? "" : "<br>Touched " + VeCellMemory.when(touched.writtenAt), cell.locked ? "unlock" : "lock"));
             setHorizontalAlignment(SwingConstants.LEFT);

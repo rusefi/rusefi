@@ -263,6 +263,10 @@ public final class LiveTuning {
         return session.writable(bank);
     }
 
+    double pendingVe(int bank, int row, int column) {
+        return writer == null ? Double.NaN : writer.pendingVe(bank, row, column);
+    }
+
     double changePercent(int bank, int row, int column) {
         return session.fuelChange(bank, row, column) * 100;
     }

@@ -291,6 +291,18 @@ final class LiveWriter {
         return inFlight;
     }
 
+    /** Only the upload being confirmed counts, even if another change is already due. */
+    double pendingVe(int bank, int row, int column) {
+        if (inFlight && flight != null) {
+            for (LiveSession.Change change : flight.changes) {
+                if (change.table == bank && change.row == row && change.col == column) {
+                    return change.newVe;
+                }
+            }
+        }
+        return Double.NaN;
+    }
+
     /** Writing may still go on, now or after a pause. */
     boolean active() {
         return !stopped;

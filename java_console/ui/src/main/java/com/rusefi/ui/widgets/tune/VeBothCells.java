@@ -95,7 +95,7 @@ final class VeBothCells {
 
     private static boolean holdHelps(Cell cell) {
         CellProposal p = cell.proposal;
-        if (VeCellExplanation.blocked(cell) || cell.locked || cell.checking || p.waitsForTrims()
+        if (Double.isFinite(cell.pendingVe) || VeCellExplanation.blocked(cell) || cell.locked || cell.checking || p.waitsForTrims()
                 || p.trimHold == CellProposal.TrimHold.HELD || VeCellNeed.atLimit(p)) {
             return false;
         }

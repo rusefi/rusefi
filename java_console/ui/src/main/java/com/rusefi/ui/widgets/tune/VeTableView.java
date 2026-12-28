@@ -115,7 +115,7 @@ final class VeTableView {
             return;
         }
         current = displayed(table.cell(aim.row(), aim.column()));
-        target = new VeCellTarget.Target(name, aim, String.format(Locale.ROOT, "%.1f", current.proposal.newVe),
+        target = new VeCellTarget.Target(name, aim, String.format(Locale.ROOT, "%.1f", current.displayedVe()),
             null, label(current), null, monitor || unavailable ? "" : VeCellExplanation.detail(current, live))
             .withDrawn(steady.drawn());
     }
@@ -200,19 +200,17 @@ final class VeTableView {
     }
 
     Color fill(AutotuneSession.Cell cell) {
-        CellProposal p = cell.proposal;
         if (mode == VeTableCells.View.TODO) {
             return VeCellPalette.toDoColour(look(cell), cell.errorPercent);
         }
         double value = mode == VeTableCells.View.DATA ? cell.steadySeconds
-            : mode == VeTableCells.View.ERROR ? cell.errorPercent : p.offeredPercent;
+            : mode == VeTableCells.View.ERROR ? cell.errorPercent : cell.displayedChangePercent();
         return VeCellPalette.colour(mode, value, 0, 0, look(cell) == VeCellNeed.Look.DONE);
     }
 
     String text(AutotuneSession.Cell cell) {
-        CellProposal p = cell.proposal;
         switch (mode) {
-            case CHANGE: return String.format(Locale.ROOT, "%+.1f%%", p.offeredPercent);
+            case CHANGE: return String.format(Locale.ROOT, "%+.1f%%", cell.displayedChangePercent());
             case ERROR: return VeCellExplanation.errorText(cell);
             case DATA:
                 if (cell.steadySeconds < .05 && !cell.dataCleared) {
@@ -220,7 +218,7 @@ final class VeTableView {
                 }
                 return String.format(Locale.ROOT, cell.steadySeconds >= 999.95 ? "%.0f s" : "%.1f s", cell.steadySeconds);
             case TODO: return label(cell);
-            default: return String.format(Locale.ROOT, "%.1f", p.newVe);
+            default: return String.format(Locale.ROOT, "%.1f", cell.displayedVe());
         }
     }
 }
