@@ -26,6 +26,9 @@ final class VeLimitsPanel extends JPanel {
     final JButton use = new JButton("Use limits");
     final JButton defaults = new JButton("Back to defaults");
     final JLabel message = new JLabel();
+    final JLabel bandAt = new JLabel();
+    private double target = Double.NaN;
+    private boolean bandOnly;
     private final JLabel units = new JLabel();
     private final Runnable beforeChange;
     private final Runnable afterChange;
@@ -49,7 +52,14 @@ final class VeLimitsPanel extends JPanel {
         percent(Limits.Setting.SESSION, new JTextField(7));
         percent(Limits.Setting.SESSION_LEANER_HIGH_LOAD, new JTextField(7));
         percent(Limits.Setting.SESSION_RICHER_HIGH_LOAD, new JTextField(7));
-        field("Leave alone within ±", band, new JLabel("% AFR error"));
+        field("Leave alone within ±", band, bandAt);
+        band.setToolTipText("Lean cells in guarded rows still get fuel outside ±0.5%.");
+        band.addActionListener(e -> use.doClick(0));
+        band.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { showTarget(target); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { showTarget(target); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { showTarget(target); }
+        });
         field("High load starts at", load, units);
         line(lug, rpm, new JLabel("rpm or less, from"), kpa, new JLabel("kPa"));
         line(warm);
@@ -94,7 +104,19 @@ final class VeLimitsPanel extends JPanel {
         return limits;
     }
 
+    void showTarget(double target) {
+        this.target = target;
+        String hint = Limits.bandAt(Limits.parse(band.getText()), target);
+        String label = hint.isEmpty() ? "% AFR error" : "% " + hint;
+        if (!label.equals(bandAt.getText())) {
+            bandAt.setText(label);
+        }
+    }
+
     void bind(AutotuneSession session) {
+        bandOnly = false;
+        target = Double.NaN;
+        use.setText("Use limits");
         this.session = session;
         if (session != null) {
             session.setLimits(limits, waitForWarm);
@@ -102,14 +124,27 @@ final class VeLimitsPanel extends JPanel {
         display();
     }
 
-    void freeze() {
+    void freeze(boolean allowBand) {
+        bandOnly = allowBand;
         for (Component component : getComponents()) {
             component.setEnabled(false);
         }
-        message.setText("Stop live tuning to change limits.");
+        if (bandOnly) {
+            band.setEnabled(true);
+            bandAt.setEnabled(true);
+            use.setEnabled(true);
+            use.setText("Use band");
+            message.setText("Only the leave-alone band can change during live tuning.");
+        } else {
+            message.setText("Restoring starting VE.");
+        }
     }
 
     private void updateEnabled() {
+        if (bandOnly) {
+            freeze(true);
+            return;
+        }
         boolean connected = session != null;
         for (Component component : getComponents()) {
             component.setEnabled(connected);
@@ -143,6 +178,10 @@ final class VeLimitsPanel extends JPanel {
 
     private void change() {
         try {
+            if (bandOnly) {
+                install(limits.withValidatedBand(Limits.parse(band.getText())), waitForWarm);
+                return;
+            }
             double[] values = new double[Limits.Setting.values().length];
             fields.forEach((setting, input) -> values[setting.ordinal()] = Limits.parse(input.getText()));
             Limits next = limits.validated(values, Limits.parse(band.getText()), lug.isSelected(),

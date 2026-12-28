@@ -12,6 +12,46 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VeLimitsPanelTest {
     @Test
+    void liveBandChangesDoNotAlterOtherLimitsOrRelaxGuardedLeanRows() throws Exception, IniParsingException {
+        AutotuneSession session = new AutotuneSession(ini(), image(true));
+        SwingUtilities.invokeAndWait(() -> {
+            Node prefs = new Node();
+            VeLimitsPanel panel = new VeLimitsPanel(() -> {}, () -> {}, prefs, () -> {});
+            panel.bind(session);
+            panel.band.setText("0.5");
+            panel.use.doClick(0);
+            session.beginLive(new boolean[]{true, true});
+            panel.freeze(true);
+            panel.showTarget(14.7);
+            assertEquals("% = ±0.07 AFR at 14.7", panel.bandAt.getText());
+            assertTrue(panel.band.isEnabled());
+            assertTrue(panel.use.isEnabled());
+            assertFalse(panel.step.isEnabled());
+            assertFalse(panel.defaults.isEnabled());
+            assertFalse(panel.warm.isEnabled());
+            for (int i = 0; i < 250; i++) {
+                session.add(i * .04, frame(true, 2000, 50, 1.02, 1.02), true);
+            }
+            assertTrue(session.snapshot().tables.get(0).cell(1, 1).proposal.newVe > 50);
+            panel.band.setText("9");
+            panel.use.doClick(0);
+            assertEquals(.5, panel.current().doneWithinPercent);
+            panel.band.setText("3");
+            panel.use.doClick(0);
+            assertEquals(3, panel.current().doneWithinPercent);
+            panel.showTarget(.85);
+            assertTrue(panel.bandAt.getText().contains("λ at 0.85"));
+            assertFalse(panel.step.isEnabled());
+            assertEquals(50, session.snapshot().tables.get(0).cell(1, 1).proposal.newVe);
+            for (int i = 250; i < 500; i++) {
+                session.add(i * .04, frame(true, 2000, 90, 1.02, 1.02), true);
+            }
+            assertTrue(session.snapshot().tables.get(0).cell(3, 1).proposal.newVe > 50);
+            assertEquals(3, Limits.load(key -> prefs.getProperty(key, null)).doneWithinPercent);
+        });
+    }
+
+    @Test
     void onlyValidatedSetsSurviveReopening() throws Exception, IniParsingException {
         AutotuneSession session = new AutotuneSession(ini(), image(true));
         SwingUtilities.invokeAndWait(() -> {

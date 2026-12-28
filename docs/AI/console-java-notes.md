@@ -870,6 +870,9 @@ them so the new threshold only affects future readings. Reset clears evidence an
 keeps the thresholds for the same INI. In VE limits, Use limits validates the
 whole set before saving and recalculating offers from existing evidence.
 Per-update and session limits distinguish adding and removing fuel at high load.
+During live tuning only the leave-alone band is editable. Use band or Enter
+applies the validated value. A lean cell in a guarded row still uses at most
+0.5% tolerance. Restore disables the entire panel.
 High-load thresholds
 follow the displayed axis units. Lugging settings use kPa for MAP-based tables.
 Replay continues to use defaults. Run the UI tests with

@@ -481,7 +481,7 @@ public final class VeAutotunePane extends JPanel {
         review.setEnabled(false);
         reset.setEnabled(false);
         burn.update(false);
-        limits.freeze();
+        limits.freeze(false);
         awaitFinalUpload("Restoring starting VE.");
     }
 
@@ -671,7 +671,7 @@ public final class VeAutotunePane extends JPanel {
         review.setEnabled(false);
         burn.update(false);
         recover.setEnabled(false);
-        limits.freeze();
+        limits.freeze(true);
         for (Filter check : checks) {
             if (check.limit != null) {
                 check.limit.setEnabled(false);
@@ -1473,6 +1473,7 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         AutotuneSession.Table table = previews.get(selected).tune;
+        limits.showTarget(fresh && Double.isFinite(table.judgedTime) ? table.target : Double.NaN);
         cockpit.showLive(fresh ? table.rpm : Double.NaN, fresh ? table.load : Double.NaN, table.loadUnit, table.loadRatio);
         List<VeCellTarget.Target> targets = new ArrayList<>();
         int[] counts = new int[3];

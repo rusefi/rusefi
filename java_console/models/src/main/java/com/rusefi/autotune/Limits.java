@@ -59,7 +59,7 @@ public final class Limits {
      * What a band means at a target, beside the entry: "= ±0.29 AFR at 14.6", or in lambda "= ±0.020 λ at 1.00"; empty
      * without a target. AFR when the target is above 3, as the cards show it.
      */
-    static String bandAt(double percent, double target) {
+    public static String bandAt(double percent, double target) {
         if (!(target > 0) || !Double.isFinite(percent)) {
             return "";
         }
@@ -230,6 +230,11 @@ public final class Limits {
     /** @param value NaN for the top third of the axis */
     Limits withHighLoadOther(double value, @Nullable String unit) {
         return new Limits(percent, highLoadKpa, value, unit, doneWithinPercent, lugOn, lugRpm, lugKpa);
+    }
+
+    public Limits withValidatedBand(double percent) {
+        check(DONE_WITHIN_LABEL, doneWithinProblem(percent));
+        return withDoneWithin(percent);
     }
 
     Limits withDoneWithin(double percent) {
