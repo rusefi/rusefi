@@ -8,6 +8,7 @@ import java.util.List;
 
 /** One run, with independent bank clocks and a fixed starting image for cumulative limits. */
 public final class LiveTuning {
+    public static final long CONFIRM_MILLIS = (long) (LiveWriter.CONFIRM_SECONDS * 1000);
     private final AutotuneEngine engine;
     private final LiveSession session;
     private final LiveGuard guard;

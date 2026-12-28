@@ -189,6 +189,9 @@ public final class VeAutotunePane extends JPanel {
     private final JButton reset = new JButton("Reset", CommandIcon.RESET);
     private LiveTuning live;
     private VeLiveEcu liveEcu;
+    // A hidden tab stops its feed timer, but Tuning can still be uploading the final edit.
+    private final javax.swing.Timer finalUpload = new javax.swing.Timer(100, e -> pollFinalUpload());
+    private long finalDeadline;
 
     private boolean canWrite() {
         return protocol != null && protocol == context.getBinaryProtocol() && !protocol.isClosed()
@@ -242,16 +245,49 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void stopLive(String reason) {
-        if (live == null) {
+        if (live == null || finalUpload.isRunning()) {
             return;
         }
         live.stop(reason);
+        awaitFinalUpload(reason);
+    }
+
+    private void awaitFinalUpload(String reason) {
+        unsubscribe();
+        runLive.setEnabled(false);
+        if (live.inFlight()) {
+            finalDeadline = monotonicMillis() + LiveTuning.CONFIRM_MILLIS;
+            applyState.setText(reason + " Waiting for ECU RAM confirmation.");
+            finalUpload.start();
+            pollFinalUpload();
+        } else {
+            finishLive(reason);
+        }
+    }
+
+    private void pollFinalUpload() {
+        if (!finalUpload.isRunning()) {
+            return;
+        }
+        if (liveEcu.connection() == null || !matches(liveEcu.working())) {
+            finishLive("Connection or tune changed. Last upload unconfirmed.");
+            return;
+        }
+        double now = monotonicMillis() / 1000.0;
+        live.tick(now, false, null);
+        if (!live.inFlight()) {
+            finishLive(live.message(now) + (matches(liveEcu.ram()) ? " RAM confirmed." : " Last upload unconfirmed."));
+        } else if (monotonicMillis() >= finalDeadline) {
+            finishLive("Timed out waiting for ECU RAM. Last upload unconfirmed.");
+        }
+    }
+
+    private void finishLive(String reason) {
+        finalUpload.stop();
         liveEcu.close();
-        applyState.setText(reason + (live.inFlight() ? " Last upload unconfirmed. Check ECU RAM." :
-            " Review RAM changes in Tuning before Burn."));
+        applyState.setText(reason + " Review RAM changes in Tuning before Burn.");
         live = null;
         liveEcu = null;
-        unsubscribe();
         configured = false;
         runLive.setText("Live tuning…");
         runLive.setToolTipText(START_HINT);
@@ -320,6 +356,12 @@ public final class VeAutotunePane extends JPanel {
     }
 
     void refresh() {
+        if (finalUpload.isRunning()) {
+            pollFinalUpload();
+            if (finalUpload.isRunning()) {
+                return;
+            }
+        }
         if (live != null) {
             pollLive();
             if (live != null) {

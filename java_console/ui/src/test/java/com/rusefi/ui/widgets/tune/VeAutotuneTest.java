@@ -52,7 +52,16 @@ class VeAutotuneTest {
     }
 
     @Test
+    void stopDuringUploadWaitsEvenWhenHidden() throws Exception, IniParsingException {
+        exerciseLive(true);
+    }
+
+    @Test
     void liveWritesOnlySelectedBankWaitsForRamAndStopsOnHide() throws Exception, IniParsingException {
+        exerciseLive(false);
+    }
+
+    private void exerciseLive(boolean stopEarly) throws Exception, IniParsingException {
         IniFileModel ini = model();
         SwingUtilities.invokeAndWait(() -> {
             UIContext context = new UIContext();
@@ -88,6 +97,19 @@ class VeAutotuneTest {
                 assertEquals(image().getContent()[9], target.getContent()[9]);
                 pane.refresh();
                 assertSame(active, pane.session);
+                if (stopEarly) {
+                    pane.runLive.doClick(0);
+                    pane.pauseFeed();
+                    assertNull(pane.pending);
+                    assertFalse(pane.runLive.isEnabled());
+                    assertTrue(pane.applyState.getText().contains("Waiting for ECU RAM"));
+                    when(ecu.getControllerConfiguration()).thenReturn(target.clone());
+                    pane.refresh();
+                    assertTrue(pane.applyState.getText().contains("RAM confirmed"));
+                    assertNotSame(active, pane.session);
+                    assertEquals(1, edits.size());
+                    return;
+                }
                 when(ecu.getControllerConfiguration()).thenReturn(target.clone());
                 pane.refresh();
                 assertSame(active, pane.session);
