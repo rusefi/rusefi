@@ -27,7 +27,10 @@ public final class TuneSnapshot {
     private TuneSnapshot() {
     }
 
-    /** Read fresh configuration pages on the link thread. Call from a background thread. */
+    /**
+     * The configuration pages as the ECU holds them now, on the link thread; pages the console already has are
+     * only confirmed by CRC. Call from a background thread.
+     */
     public static Msq read(LinkManager lm, BinaryProtocol bp, IniFileModel ini) throws Exception {
         return read(lm, bp, ini, 60);
     }
@@ -46,11 +49,11 @@ public final class TuneSnapshot {
                     throw new CancellationException("Tune read abandoned");
                 }
                 int id = ini.getMetaInfo().getPageIdentifier(index);
-                byte[] bytes = bp.readFromPage(id, 0, ini.getMetaInfo().getPageSize(index));
+                byte[] bytes = bp.readCurrentPage(id, ini.getMetaInfo().getPageSize(index));
                 if (bytes == null) {
                     throw new IOException("Failed to read tune page " + id);
                 }
-                // readFromPage returns the ECU's raw bytes.  Preserve the byte order declared by
+                // readCurrentPage returns the ECU's raw bytes.  Preserve the byte order declared by
                 // the connected firmware's INI when those bytes are decoded into MSQ constants.
                 // The one-argument constructor defaults to little-endian and silently byte-swaps
                 // every multi-byte scalar exported from big-endian PowerPC targets.

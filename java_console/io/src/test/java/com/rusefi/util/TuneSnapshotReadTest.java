@@ -71,19 +71,26 @@ class TuneSnapshotReadTest {
 
     @Test
     void anUnchangedTuneIsNotReadAgain() throws Exception {
-        // wrong: the console has the main page since it connected
-        assertTune(11, 12, 13, MAIN_READS + LUA_READS);
-        // wrong: nothing changed since the last snapshot
-        assertTune(11, 12, 13, MAIN_READS + LUA_READS);
+        // the console has the main page since it connected
+        assertTune(11, 12, 13, LUA_READS);
+        assertTune(11, 12, 13, 0);
     }
 
     @Test
     void aPageChangedInTheEcuIsRead() throws Exception {
-        assertTune(11, 12, 13, MAIN_READS + LUA_READS);
+        assertTune(11, 12, 13, LUA_READS);
         ecuMain[MAIN_SIZE - 1] = 22;
-        assertTune(11, 22, 13, MAIN_READS + LUA_READS);
+        assertTune(11, 22, 13, MAIN_READS);
         ecuLua[LUA_SIZE - 1] = 33;
-        assertTune(11, 22, 33, MAIN_READS + LUA_READS);
+        assertTune(11, 22, 33, LUA_READS);
+    }
+
+    /** The first bytes of a page, as the Tuning tab reads for one table, are not a copy of the page. */
+    @Test
+    void aPartialReadKeepsTheWholePage() throws Exception {
+        assertTune(11, 12, 13, LUA_READS);
+        assertNotNull(protocol.readFromPage(EcuSimulator.PAGE_LUA, 0, 10));
+        assertTune(11, 12, 13, 0);
     }
 
     @Test
