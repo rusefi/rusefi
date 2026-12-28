@@ -57,6 +57,7 @@ class OfflineReplayTest {
         assertEquals(257, cells.size());
         List<String> samples = report("samples");
         assertEquals(602, samples.size());
+        assertTrue(report("filters").stream().skip(1).allMatch(line -> line.endsWith(",601,0,0")));
         assertTrue(samples.get(1).contains(",DATA_GAP,"));
         assertTrue(samples.get(200).contains(",1.08,PASSED,"));
         assertEquals(1, cells.stream().filter(line -> line.contains(",UPDATED,")).count());
@@ -121,6 +122,48 @@ class OfflineReplayTest {
             String[] cell = cells.stream().filter(line -> line.startsWith(table + ",0,17,")).findFirst().get().split(",");
             assertEquals("UPDATED", cell[7]);
             assertEquals("veTable".equals(table) ? 42.9 : 42.2, Double.parseDouble(cell[6]), 1e-6);
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "hd81Recordings", matches = ".+")
+    void freeRevRecordingFailsCoolantGate() throws Exception, IniParsingException {
+        coldRecording("free-rev.mlg", 4467, 3228, 237, 0);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "hd81Recordings", matches = ".+")
+    void julyRecordingFailsCoolantGateAndIncludesLowVoltage() throws Exception, IniParsingException {
+        coldRecording("july-5/2026-07-05_10.49.15.mlg", 4711, 3561, 1142, 403);
+    }
+
+    private void coldRecording(String name, int rows, int filtered, int rpmRejected, int lowVoltage)
+            throws Exception, IniParsingException {
+        Path board = Paths.get(System.getProperty("hd81Generated"));
+        Path tune = board.resolve("simulator_tune_HARLEY_2021.msq");
+        byte[] before = Files.readAllBytes(tune);
+        OfflineReplay.main(new String[]{board.resolve("tunerstudio/generated/rusefi_hd81.ini").toString(),
+            tune.toString(), Paths.get(System.getProperty("hd81Recordings")).resolve(name).toString(),
+            temp.resolve("report").toString(), resource("hd81-binary-labels.properties").toString()});
+        assertArrayEquals(before, Files.readAllBytes(tune));
+        List<String> filters = report("filters");
+        assertEquals(6, filters.size());
+        assertTrue(filters.contains("minCltFilter,coolant,<,60.0,0," + rows + ",0"));
+        assertTrue(filters.contains("VBatt,VBatt,<,12.0," + (rows - lowVoltage) + "," + lowVoltage + ",0"));
+        List<String> samples = report("samples");
+        assertEquals(1 + 2 * (filtered + rpmRejected), samples.size());
+        for (String bank : new String[]{"veTable", "ve2Table"}) {
+            assertEquals(filtered, samples.stream().filter(line -> line.contains("," + bank + ",")
+                && line.contains(",FILTERED,")).count());
+            assertEquals(rpmRejected, samples.stream().filter(line -> line.contains("," + bank + ",")
+                && line.contains(",RPM_RANGE,")).count());
+        }
+        List<String> cells = report("cells");
+        assertEquals(769, cells.size());
+        for (String line : cells.subList(1, cells.size())) {
+            String[] cell = line.split(",");
+            assertEquals("NO_DATA", cell[7], line);
+            assertEquals(cell[5], cell[6], line);
         }
     }
 

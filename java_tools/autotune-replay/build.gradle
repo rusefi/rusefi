@@ -25,3 +25,15 @@ if (project.hasProperty('hd81Generated')) {
         systemProperty 'hd81Generated', generated.absolutePath
     }
 }
+
+if (project.hasProperty('hd81Recordings')) {
+    if (!project.hasProperty('hd81Generated')) {
+        throw new GradleException('Set -Phd81Generated alongside -Phd81Recordings for HD81 replay')
+    }
+    def recordings = rootProject.file(project.property('hd81Recordings'))
+    test {
+        inputs.files(new File(recordings, 'free-rev.mlg'),
+                     new File(recordings, 'july-5/2026-07-05_10.49.15.mlg'))
+        systemProperty 'hd81Recordings', recordings.absolutePath
+    }
+}

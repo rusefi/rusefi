@@ -3,6 +3,7 @@ package com.rusefi.autotune;
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ini.ExpressionEvaluator;
 import com.opensr5.ini.IniFileModel;
+import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.logview.CsvLogReader;
 
 import java.io.BufferedWriter;
@@ -49,7 +50,17 @@ public final class OfflineAnalysis {
                     throw new UncheckedIOException(e);
                 }
             });
-            replay(log, session, readers);
+            Map<String, FilterCounts> counts = new LinkedHashMap<>();
+            for (VeAnalyzeFilter rule : ini.getVeAnalyzeFilters()) {
+                if (!rule.isStandard()) {
+                    // A multi-bank INI can repeat the same filter definition for each table.
+                    String key = rule.getName() + "," + rule.getOutputChannel() + "," + rule.getOperator() + ","
+                        + rule.getDefaultValue();
+                    counts.putIfAbsent(key, new FilterCounts(rule));
+                }
+            }
+            replay(log, session, readers, counts);
+            writeFilters(output, counts);
             result = session.finish();
         } catch (UncheckedIOException e) {
             throw e.getCause();
@@ -67,7 +78,41 @@ public final class OfflineAnalysis {
         }
     }
 
-    private static void replay(CsvLogReader log, AutotuneSession session, Map<String, IntFunction<Double>> readers) {
+    /** Evaluate every default filter independently, even when an earlier gate rejects the row. */
+    private static final class FilterCounts {
+        final VeAnalyzeFilter filter;
+        int passed;
+        int missing;
+        int rejected;
+
+        FilterCounts(VeAnalyzeFilter filter) {
+            this.filter = filter;
+        }
+
+        void observe(Map<String, Double> values) {
+            double value = AutotuneFrame.value(values, filter.getOutputChannel());
+            if (!Double.isFinite(value)) {
+                missing++;
+            } else if (AutotuneSession.passes(filter, value, filter.getDefaultValue())) {
+                passed++;
+            } else {
+                rejected++;
+            }
+        }
+    }
+
+    private static void writeFilters(Path output, Map<String, FilterCounts> counts) throws IOException {
+        try (BufferedWriter out = Files.newBufferedWriter(output.resolve("filters.csv"))) {
+            out.write("filter,channel,rejectWhen,threshold,passed,rejected,missing\n");
+            for (Map.Entry<String, FilterCounts> entry : counts.entrySet()) {
+                FilterCounts count = entry.getValue();
+                out.write(entry.getKey() + "," + count.passed + "," + count.rejected + "," + count.missing + "\n");
+            }
+        }
+    }
+
+    private static void replay(CsvLogReader log, AutotuneSession session, Map<String, IntFunction<Double>> readers,
+                               Map<String, FilterCounts> counts) {
         Set<String> missing = new LinkedHashSet<>(session.channels());
         Map<String, Double> values = new HashMap<>();
         for (int i = 0; i < log.sampleCount(); i++) {
@@ -78,6 +123,9 @@ public final class OfflineAnalysis {
                     values.put(reader.getKey(), value);
                     missing.remove(reader.getKey());
                 }
+            }
+            for (FilterCounts count : counts.values()) {
+                count.observe(values);
             }
             session.add(log.value(i, 0), values, true);
         }
