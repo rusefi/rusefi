@@ -128,4 +128,10 @@ abstract class CardGauge extends JComponent implements GaugeDisplay {
 
     /** Paints the presentation inside the card {@code face} for one consistent {@code value}. */
     abstract void paintContent(Graphics2D g, RoundRectangle2D.Double face, double value);
+
+    @Override
+    protected void paintChildren(Graphics graphics) {
+        super.paintChildren(graphics);
+        GaugeValidity.paint(this, graphics);
+    }
 }

@@ -53,6 +53,12 @@ public class TextGauge {
     private final LiveValueTrace trace = new LiveValueTrace();
     private final JPanel content = new JPanel(new BorderLayout(0, 0)) {
         @Override
+        protected void paintChildren(Graphics g) {
+            super.paintChildren(g);
+            GaugeValidity.paint(this, g);
+        }
+
+        @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
             // below the title row, so title and units stay on the plain card; inside the 1 px card
@@ -79,6 +85,7 @@ public class TextGauge {
 
     private SensorCentral.ResponseListenerToken valueToken;
     private SensorCentral.ResponseListenerToken responseToken;
+    private GaugeValidity validity;
     private final ConnectionStatusLogic.Listener connectionStatusListener;
     private boolean active;
     private GaugeModel gaugeModel;
@@ -260,6 +267,7 @@ public class TextGauge {
                     showValue(SensorCentral.getInstance().getValue(channel), gaugeModel);
                 }
             }), new SensorSubscription(channel));
+        validity = new GaugeValidity(uiContext.viewSettings, ini, channel, content);
         setActive(active);
 
         Double currentValue = SensorCentral.getInstance().getValue(channel);
@@ -526,6 +534,10 @@ public class TextGauge {
     }
 
     private void cleanup() {
+        if (validity != null) {
+            validity.remove();
+            validity = null;
+        }
         if (valueToken != null) {
             valueToken.remove();
             valueToken = null;
@@ -538,6 +550,9 @@ public class TextGauge {
 
     public void setActive(boolean active) {
         this.active = active;
+        if (validity != null) {
+            validity.setActive(active);
+        }
         if (valueToken != null) {
             valueToken.setActive(active);
         }

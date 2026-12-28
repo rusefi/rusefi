@@ -2,6 +2,7 @@ package com.rusefi.ui.wizard;
 
 import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageGetterSetter;
+import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.field.EnumIniField;
 import com.opensr5.ini.field.IniField;
 import com.rusefi.core.ISensorCentral;
@@ -22,7 +23,7 @@ public class MapSensorTypePanel extends AbstractWizardStep {
     static final String HIGH_PRESSURE_FIELD = "map_sensor_highValue";
     static final String RAW_MAP_CHANNEL = "rawMap";
     static final String MAP_CHANNEL = "MapPressure";
-    static final String MAP_VALID_CHANNEL = "isMapValid";
+    static final String MAP_VALID_CHANNEL = "instantMAPValueValid";
 
     private final UIContext uiContext;
     private final ISensorCentral sensorCentral;
@@ -335,14 +336,18 @@ public class MapSensorTypePanel extends AbstractWizardStep {
 
     private void startLiveUpdates() {
         stopLiveUpdates();
+        // Older firmware names the instant MAP validity bit isMapValid.
+        IniFileModel ini = uiContext.iniFileState.getIniFileModel();
+        String validityChannel = ini != null && ini.getAllOutputChannels().keySet().stream()
+            .anyMatch(MAP_VALID_CHANNEL::equalsIgnoreCase) ? MAP_VALID_CHANNEL : "isMapValid";
         voltageListener = sensorCentral.addListener(RAW_MAP_CHANNEL,
             value -> updateReadout(voltageValue, value, 3, "V"));
         mapListener = sensorCentral.addListener(MAP_CHANNEL,
             value -> updateReadout(mapValue, value, 1, pressureUnits()));
-        mapValidityListener = sensorCentral.addListener(MAP_VALID_CHANNEL, this::updateMapValidity);
+        mapValidityListener = sensorCentral.addListener(validityChannel, this::updateMapValidity);
         updateReadout(voltageValue, sensorCentral.getValue(RAW_MAP_CHANNEL), 3, "V");
         updateReadout(mapValue, sensorCentral.getValue(MAP_CHANNEL), 1, pressureUnits());
-        updateMapValidity(sensorCentral.getValue(MAP_VALID_CHANNEL));
+        updateMapValidity(sensorCentral.getValue(validityChannel));
     }
 
     private void updateMapValidity(double value) {

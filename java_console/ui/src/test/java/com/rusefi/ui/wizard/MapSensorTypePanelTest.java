@@ -65,7 +65,7 @@ class MapSensorTypePanelTest {
         verify(sensors).addListener(eq(MapSensorTypePanel.MAP_CHANNEL), any());
         ArgumentCaptor<SensorCentral.SensorListener> validityListener =
             ArgumentCaptor.forClass(SensorCentral.SensorListener.class);
-        verify(sensors).addListener(eq(MapSensorTypePanel.MAP_VALID_CHANNEL), validityListener.capture());
+        verify(sensors).addListener(eq("isMapValid"), validityListener.capture());
 
         validityListener.getValue().onSensorUpdate(1);
         SwingUtilities.invokeAndWait(() -> { });
@@ -79,6 +79,24 @@ class MapSensorTypePanelTest {
         verify(voltageToken).remove();
         verify(mapToken).remove();
         verify(validityToken).remove();
+    }
+
+    @Test
+    void subscribesToTheRenamedInstantMapValidityWhenPublished() throws Throwable {
+        IniFileModel ini = spy(loadTestIni());
+        when(ini.getAllOutputChannels()).thenReturn(java.util.Map.of(MapSensorTypePanel.MAP_VALID_CHANNEL,
+            mock(com.opensr5.ini.field.IniField.class)));
+        UIContext context = WizardSandbox.createOfflineContext(ini);
+        ISensorCentral sensors = mock(ISensorCentral.class);
+        when(sensors.addListener(anyString(), any())).thenReturn(mock(SensorCentral.ListenerToken.class));
+        MapSensorTypePanel panel = new MapSensorTypePanel(context, sensors);
+        try {
+            panel.onShow();
+            verify(sensors).addListener(eq(MapSensorTypePanel.MAP_VALID_CHANNEL), any());
+            verify(sensors, never()).addListener(eq("isMapValid"), any());
+        } finally {
+            panel.onHide();
+        }
     }
 
     private static IniFileModel loadTestIni() throws Throwable {

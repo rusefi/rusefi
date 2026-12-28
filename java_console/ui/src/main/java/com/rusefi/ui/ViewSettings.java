@@ -26,6 +26,7 @@ public class ViewSettings {
     /** The Gauges tab's gauges are in a window of their own. */
     static final String GAUGES_WINDOW_KEY = "gauges_in_window";
     static final String GAUGES_WINDOW_BOUNDS_KEY = "gauges_window";
+    private static final String GAUGE_VALIDITY_KEY = "show_invalid_gauge_overlays";
 
     /** The settings menus, each on its own side. */
     public enum Menu {
@@ -137,6 +138,22 @@ public class ViewSettings {
 
     public boolean isShown(Part part) {
         return config.getBoolProperty(part.key, true);
+    }
+
+    public boolean isGaugeValidityShown() {
+        return config.getBoolProperty(GAUGE_VALIDITY_KEY, true);
+    }
+
+    public void setGaugeValidityShown(boolean shown) {
+        if (shown == isGaugeValidityShown()) {
+            return;
+        }
+        if (shown) {
+            config.getConfig().remove(GAUGE_VALIDITY_KEY);
+        } else {
+            config.setBoolProperty(GAUGE_VALIDITY_KEY, false);
+        }
+        fireChanged();
     }
 
     public void setShown(Part part, boolean shown) {

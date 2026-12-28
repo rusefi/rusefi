@@ -602,6 +602,11 @@ public class MainFrame {
         gaugesWindowItem.addActionListener(e -> view.setGaugesInWindow(gaugesWindowItem.isSelected()));
         view.addListener(() -> gaugesWindowItem.setSelected(view.isGaugesInWindow()));
         viewMenu.add(gaugesWindowItem);
+        JCheckBoxMenuItem validityItem = new JCheckBoxMenuItem("Show invalid gauge overlays", view.isGaugeValidityShown());
+        validityItem.setToolTipText("Show Invalid when a gauge's associated <channel>Valid output channel is zero");
+        validityItem.addActionListener(e -> view.setGaugeValidityShown(validityItem.isSelected()));
+        view.addListener(() -> validityItem.setSelected(view.isGaugeValidityShown()));
+        viewMenu.add(validityItem);
         viewMenu.addSeparator();
         JMenu indicatorsPosition = StripMenus.createPositionMenu(VIEW_INDICATORS_POSITION, view,
             ViewSettings.Strip.INDICATORS);
