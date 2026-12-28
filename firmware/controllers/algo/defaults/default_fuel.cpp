@@ -95,11 +95,11 @@ static void setDefaultWarmupFuelEnrichment() {
 	static const float values[] =
 	{
 		1.50,
-		1.42,
-		1.28,
-		1.12,
-		1.06,
-		1.03,
+		1.42f,
+		1.28f,
+		1.12f,
+		1.06f,
+		1.03f,
 		1,
 		1
 	};

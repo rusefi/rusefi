@@ -269,10 +269,9 @@ void setDefaultSdCardParameters() {
  * see also setTargetRpmCurve()
  */
 static void setDefaultIdleSpeedTarget() {
-#if CLT_CURVE_SIZE == 16
-	copyArray(config->cltIdleRpmBins, {  -30, - 20,  -10,    0,   10,   20,   30,   40,   50,  60,  70,  80,  90, 100 , 110,  120 });
-	copyArray(config->cltIdleRpm,     { 1350, 1350, 1300, 1200, 1150, 1100, 1050, 1000, 1000, 950, 950, 930, 900, 900, 1000, 1100 });
-#endif // CLT_CURVE_SIZE
+	// resampled for boards with a different CLT_CURVE_SIZE
+	copyArrayInterpolated(config->cltIdleRpmBins, {  -30, - 20,  -10,    0,   10,   20,   30,   40,   50,  60,  70,  80,  90, 100 , 110,  120 });
+	copyArrayInterpolated(config->cltIdleRpm,     { 1350, 1350, 1300, 1200, 1150, 1100, 1050, 1000, 1000, 950, 950, 930, 900, 900, 1000, 1100 });
 }
 #endif // EFI_ENGINE_CONTROL
 
@@ -455,7 +454,8 @@ static void setDefaultEngineConfiguration() {
 	engineConfiguration->maxAcClt = 100;
 	engineConfiguration->maxAcTps = 75;
 
-	initTemperatureCurve(IAT_FUEL_CORRECTION_CURVE, 1);
+	// -40..110C at any IAT_CURVE_SIZE
+	initTemperatureCurve(IAT_FUEL_CORRECTION_CURVE, 1, -40.0f, 150.0f / (IAT_CURVE_SIZE - 1));
 
 	initBoostTemperatureCurve(config->cltBoostCorrBins, config->cltBoostCorr, 1.0f);
 	initBoostTemperatureCurve(config->iatBoostCorrBins, config->iatBoostCorr, 1.0f);
