@@ -1,0 +1,73 @@
+package com.rusefi.ui.widgets.tune;
+
+import com.rusefi.autotune.AutotuneSession.Cell;
+import com.rusefi.autotune.CellProposal;
+
+import java.util.Locale;
+
+/** Read only the displayed snapshot. Full evidence alone does not schedule a write. */
+final class VeCellExplanation {
+    private VeCellExplanation() {
+    }
+
+    static boolean blocked(Cell cell) {
+        return cell.removalStop != null || noRemoval(cell);
+    }
+
+    private static boolean noRemoval(Cell cell) {
+        return cell.highLoad && cell.stepLimitPercent == 0 && cell.proposal.needPercent < 0;
+    }
+
+    static String reason(Cell cell) {
+        CellProposal p = cell.proposal;
+        if (cell.locked) {
+            return "Locked against automatic changes";
+        }
+        if (cell.lugOnly) {
+            return "Lugging filter excludes this area";
+        }
+        if (cell.removalStop != null) {
+            return cell.removalStop;
+        }
+        if (noRemoval(cell)) {
+            return "High-load limit prevents fuel removal";
+        }
+        switch (p.trimHold) {
+            case MISMATCH: return "Cannot match LTFT to this cell";
+            case UNREAD: return "Waiting for verified LTFT before removing fuel";
+            case HELD:
+            case CUT:
+                String source = p.heldByTrim() ? String.format(Locale.ROOT, "LTFT %+.1f%%", p.holdingTrim * 100)
+                    : "Temperature correction";
+                return source + (p.trimHold == CellProposal.TrimHold.HELD ? " blocks" : " limits") + " fuel removal";
+            default: break;
+        }
+        if (cell.checking) {
+            return "Waiting for readings since the last VE write";
+        }
+        switch (p.status) {
+            case SESSION_LIMIT: return "Reached the change limit for this run";
+            case REVERSION_HELD: return "Possible exhaust reversion prevents a reliable correction";
+            case NO_DATA: return "No accepted samples";
+            case LOW_DATA: return "More steady readings needed";
+            case WITHIN_DEADBAND: return "Within the target band";
+            case LIMITED: return cell.highLoad ? "High-load step limit or VE bound" : "Step limit or VE bound";
+            default: return "Correction proposed";
+        }
+    }
+
+    static String evidence(Cell cell) {
+        return String.format(Locale.ROOT, "Evidence %.0f%% · %.1f more weight for full blending",
+            cell.confidence * 100, Math.max(0, cell.fullWeight - cell.proposal.weight));
+    }
+
+    static String detail(Cell cell) {
+        CellProposal p = cell.proposal;
+        if (blocked(cell) || cell.checking || p.trimHold != CellProposal.TrimHold.NONE
+                || VeTableView.classify(cell) == VeCellNeed.Look.CANNOT) {
+            return reason(cell);
+        }
+        return Double.isFinite(p.wantedPercent)
+            ? String.format(Locale.ROOT, "Wants %+.1f%% · data %.0f%%", p.wantedPercent, cell.confidence * 100) : "";
+    }
+}

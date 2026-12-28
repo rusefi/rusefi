@@ -466,9 +466,10 @@ public final class AutotuneSession {
             }
             rejectedSeconds = Collections.unmodifiableMap(rejected);
             List<Cell> copies = new ArrayList<>();
+            String removalStop = live == null ? null : live.removalStop(bank);
             for (int row = 0; row < source.ve.y.length; row++) {
                 for (int col = 0; col < source.ve.x.length; col++) {
-                    copies.add(new Cell(source, row, col, live == null ? source.proposal(row, col)
+                    copies.add(new Cell(source, row, col, removalStop, live == null ? source.proposal(row, col)
                         : live.proposal(bank, row, col), live == null ? 0 : live.changePercent(bank, row, col)));
                 }
             }
@@ -486,13 +487,19 @@ public final class AutotuneSession {
         public final boolean lugOnly;
         public final double errorPercent;
         public final double bandPercent;
+        /** Full blend weight is independent of the writer's scheduling rules. */
+        public final double fullWeight;
+        public final boolean highLoad;
+        public final double stepLimitPercent;
+        public final boolean checking;
+        @Nullable public final String removalStop;
         /** Confirmed fuel difference from Start. Pending writes are excluded. */
         public final double changePercent;
         /** Fraction of the full evidence weight used for this correction. */
         public final double confidence;
         public final CellProposal proposal;
 
-        private Cell(Autotune source, int row, int column, CellProposal proposal, double changePercent) {
+        private Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal, double changePercent) {
             this.row = row;
             this.column = column;
             x = source.ve.x[column];
@@ -506,8 +513,14 @@ public final class AutotuneSession {
             bandPercent = 100 * source.doneWithin(row, Double.isFinite(errorPercent) ? errorPercent / 100 : 0, source.limits());
             this.changePercent = changePercent;
             this.proposal = proposal;
-            confidence = Double.isFinite(proposal.needPercent)
-                ? Math.min(1, proposal.weight / source.fullWeight(proposal.needPercent / 100)) : 0;
+            fullWeight = source.fullWeight(proposal.needPercent / 100);
+            confidence = Math.min(1, proposal.weight / fullWeight);
+            highLoad = source.highLoad[row];
+            boolean leaner = proposal.needPercent < 0;
+            Limits limits = source.limits();
+            stepLimitPercent = 100 * (leaner ? limits.maxStepDown(highLoad) : limits.maxStepUp(highLoad));
+            checking = proposal.checking || source.waitsForReadingsSinceWrite(row, column, proposal, limits);
+            this.removalStop = leaner ? removalStop : null;
         }
     }
 }

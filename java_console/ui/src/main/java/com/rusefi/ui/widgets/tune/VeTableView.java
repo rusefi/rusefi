@@ -77,7 +77,8 @@ final class VeTableView {
         AutotuneSession.Cell current = table.cell(table.liveRow, table.liveColumn);
         CellProposal p = current.proposal;
         target = new VeCellTarget.Target(table.title, VeCellAim.of(rpm, load, table.rpm, table.load),
-            String.format(Locale.ROOT, "%.1f", p.newVe), null, label(current), null);
+            String.format(Locale.ROOT, "%.1f", p.newVe), null, label(current), null,
+            monitor || unavailable ? "" : VeCellExplanation.detail(current));
     }
 
     private static String number(double value) {
@@ -86,7 +87,7 @@ final class VeTableView {
 
     static VeCellNeed.Look classify(AutotuneSession.Cell cell) {
         CellProposal p = cell.proposal;
-        if (cell.locked || cell.lugOnly || p.status == CellProposal.Status.SESSION_LIMIT
+        if (cell.locked || cell.lugOnly || VeCellExplanation.blocked(cell) || p.status == CellProposal.Status.SESSION_LIMIT
                 || p.status == CellProposal.Status.REVERSION_HELD || held(p)) {
             return VeCellNeed.Look.CANNOT;
         }

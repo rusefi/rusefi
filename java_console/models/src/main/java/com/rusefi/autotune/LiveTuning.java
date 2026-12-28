@@ -263,6 +263,10 @@ public final class LiveTuning {
         return session.fuelChange(bank, row, column) * 100;
     }
 
+    String removalStop(int bank) {
+        return session.removalStop(bank);
+    }
+
     public int changed(int bank) {
         return session.changedCells(bank);
     }

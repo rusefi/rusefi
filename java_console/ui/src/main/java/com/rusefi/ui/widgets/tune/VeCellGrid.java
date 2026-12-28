@@ -188,22 +188,14 @@ final class VeCellGrid extends AbstractTableModel {
             CellProposal proposal = cell.proposal;
             double original = proposal.oldVe;
             double proposed = proposal.newVe;
-            String trim;
-            switch (proposal.trimHold) {
-                case MISMATCH: trim = "Cannot match LTFT to this cell"; break;
-                case UNREAD: trim = "Waiting for a verified LTFT reading"; break;
-                case HELD:
-                case CUT:
-                    trim = !proposal.heldByTrim() ? "Temperature correction limits fuel removal"
-                        : String.format(Locale.ROOT, "LTFT %+.1f%% %s fuel removal", proposal.holdingTrim * 100,
-                        proposal.trimHold == CellProposal.TrimHold.HELD ? "blocks" : "limits");
-                    break;
-                default: trim = "";
-            }
+            String reason = view.monitor ? "Monitoring only. This bank is excluded from live writes."
+                : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.reason(cell);
             setToolTipText(String.format(Locale.ROOT,
-                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>Confidence %.0f%% · spread %s%s<br>Confirmed since Start %+.2f%%%s<br>Right-click to %s</html>",
-                original, proposed, proposal.offeredPercent, proposal.status.name().replace('_', ' '),
-                cell.hits, proposal.seconds, proposal.weight, cell.confidence * 100, reading(proposal.spread), trim.isEmpty() ? "" : "<br>" + trim,
+                "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %.2f s · weight %.2f<br>%s"
+                    + "<br>Target band ±%.1f%% · step limit %.1f%% · spread %s"
+                    + "<br>Confirmed since Start %+.2f%%%s<br>Right-click to %s</html>",
+                original, proposed, proposal.offeredPercent, reason, cell.hits, proposal.seconds, proposal.weight,
+                VeCellExplanation.evidence(cell), cell.bandPercent, cell.stepLimitPercent, reading(proposal.spread),
                 change, touched == null ? "" : "<br>Touched " + VeCellMemory.when(touched.writtenAt), cell.locked ? "unlock" : "lock"));
             setHorizontalAlignment(SwingConstants.LEFT);
             Color background;

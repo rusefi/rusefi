@@ -1,0 +1,30 @@
+package com.rusefi.ui.widgets.tune;
+
+import com.rusefi.autotune.AutotuneSession;
+import com.rusefi.autotune.Limits;
+import com.rusefi.ini.reader.IniParsingException;
+import org.junit.jupiter.api.Test;
+
+import static com.rusefi.autotune.AutotuneTestModel.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class VeCellExplanationTest {
+    @Test
+    void zeroHighLoadLeanerLimitIsVisibleOnTheTargetAndInTheGrid() throws IniParsingException {
+        AutotuneSession session = new AutotuneSession(ini(), image(true));
+        Limits limits = Limits.DEFAULTS.preview(5, 0, 5, 2, false, Limits.DEFAULTS.lugRpm, Limits.DEFAULTS.lugKpa);
+        session.setLimits(session.withHighLoadStart(limits, 80), false);
+        AutotuneSession.Cell blank = session.snapshot().tables.get(0).cell(3, 2);
+        assertEquals("No accepted samples", VeCellExplanation.reason(blank));
+        assertTrue(VeCellExplanation.evidence(blank).contains("Evidence 0%"));
+        for (int i = 0; i < 250; i++) {
+            session.add(i * .04, frame(true, 3000, 90, .88, 1.1), true);
+        }
+        AutotuneSession.Cell rich = session.snapshot().tables.get(0).cell(3, 2);
+        assertTrue(rich.proposal.needPercent < 0);
+        assertEquals("High-load limit prevents fuel removal", VeCellExplanation.reason(rich));
+        assertEquals(VeCellExplanation.reason(rich), VeCellExplanation.detail(rich));
+        assertEquals(VeCellNeed.Look.CANNOT, VeTableView.classify(rich));
+        assertFalse(VeCellExplanation.blocked(session.snapshot().tables.get(1).cell(3, 2)));
+    }
+}
