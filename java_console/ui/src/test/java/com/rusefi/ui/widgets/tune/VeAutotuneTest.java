@@ -44,20 +44,91 @@ class VeAutotuneTest {
             VeAutotunePane pane = connected(context, ini, mock(BinaryProtocol.class));
             try {
                 pane.settings.setSelectedComponent(pane.readinessCard);
-                assertTrue(pane.readiness.getText().contains("Waiting for fresh ECU readings"));
+                assertTrue(pane.readinessCard.textForUnitTest().contains("Waiting for fresh ECU readings"));
                 pane.pending.offer(1000, System.nanoTime(), poll());
                 pane.refresh();
                 assertTrue(pane.runLive.isEnabled());
-                assertTrue(pane.readiness.getText().contains("Review the banks"));
+                assertTrue(pane.readinessCard.textForUnitTest().contains("Review the banks"));
                 pane.collect.doClick(0);
                 pane.refresh();
                 assertFalse(pane.runLive.isEnabled());
-                assertTrue(pane.readiness.getText().contains("Pause sample collection"));
+                assertTrue(pane.readinessCard.textForUnitTest().contains("Pause sample collection"));
                 pane.collect.doClick(0);
                 context.setTuneReviewInProgress(true);
                 pane.refresh();
                 assertFalse(pane.runLive.isEnabled());
-                assertTrue(pane.readiness.getText().contains("finish any tune review"));
+                assertTrue(pane.readinessCard.textForUnitTest().contains("finish any tune review"));
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
+    @Test
+    void checklistCanBeHiddenAndDetailsTrackRealPollTime() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            when(ecu.getControllerConfiguration()).thenReturn(image());
+            context.iniFileState.setIniFileModelForTest(ini);
+            context.getLinkManager().setBinaryProtocolForTests(ecu);
+            com.rusefi.core.preferences.storage.Node prefs = new com.rusefi.core.preferences.storage.Node();
+            VeAutotunePane pane = new VeAutotunePane(context, prefs, () -> {});
+            try {
+                pane.refresh();
+                assertSame(pane.readinessCard, pane.settings.getSelectedComponent());
+                assertTrue(pane.readinessCard.factsForUnitTest().contains(VeStartCopy.START_LINE));
+                for (int i = 0; i < 80; i++) {
+                    pane.pending.offer(1000 + 100 * i, System.nanoTime(), poll());
+                }
+                pane.refresh();
+                assertTrue(pane.detailsText().contains("10.0 frames/s"));
+                assertTrue(pane.detailsText().contains("fill slowly"));
+                assertTrue(pane.detailsText().contains("Analysis channels"));
+                pane.readinessCard.dontShow.doClick(0);
+                pane.readinessCard.hide.doClick(0);
+                assertEquals(0, pane.settings.getSelectedIndex());
+                assertTrue(VeIntroCard.hidden(prefs));
+                assertEquals(0, new VeAutotunePane(context, prefs, () -> {}).settings.getSelectedIndex());
+            } finally {
+                pane.pauseFeed();
+            }
+            assertFalse(pane.detailsText().contains("fill slowly"));
+        });
+    }
+
+    private static void layoutPane(java.awt.Container parent) {
+        parent.doLayout();
+        for (java.awt.Component child : parent.getComponents()) {
+            if (child instanceof java.awt.Container) {
+                layoutPane((java.awt.Container) child);
+            }
+        }
+    }
+
+    @Test
+    void bothReadingsAndGridFitAfterResizing() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            VeAutotunePane pane = connected(new UIContext(), ini, mock(BinaryProtocol.class));
+            try {
+                for (int i = 0; i < 80; i++) {
+                    pane.pending.offer(1000 + 100 * i, System.nanoTime(), poll());
+                }
+                pane.refresh();
+                for (int width : new int[]{820, 1260, 910}) {
+                    pane.setSize(width, 700);
+                    layoutPane(pane);
+                    layoutPane(pane);
+                    assertTrue(pane.tables.getHeight() > 160, "Space for grid at width " + width);
+                    assertTrue(pane.settings.getHeight() > 100);
+                    assertTrue(pane.cockpit.target.isVisible());
+                    for (VeStatusStrip.Row row : pane.cockpit.cylinders.rows) {
+                        assertTrue(row.measured.getWidth() >= row.measured.getPreferredSize().width,
+                            "Clipped reading at width " + width);
+                    }
+                }
             } finally {
                 pane.pauseFeed();
             }
@@ -432,10 +503,10 @@ class VeAutotuneTest {
                 assertEquals(2, pane.cockpit.target.targets().size());
                 assertNotEquals("", pane.cockpit.cylinders.rows.get(1).reading.now);
                 pane.tables.setSelectedIndex(1);
-                assertEquals("1.000", pane.cockpit.cylinders.rows.get(0).reading.now);
+                assertEquals("1.00", pane.cockpit.cylinders.rows.get(0).reading.now);
                 assertTrue(rear.readings.getText().contains(String.format(java.util.Locale.ROOT, "%.3f", raw)));
                 pane.smoothing.setSelectedItem(VeReadoutSmoother.Mode.OFF);
-                assertEquals("1.040", pane.cockpit.cylinders.rows.get(0).reading.now);
+                assertEquals("1.04", pane.cockpit.cylinders.rows.get(0).reading.now);
                 assertEquals(raw, pane.session.snapshot().tables.get(0).measured);
             } finally {
                 pane.pauseFeed();

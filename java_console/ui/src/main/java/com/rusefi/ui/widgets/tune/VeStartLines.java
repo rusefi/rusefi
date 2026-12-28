@@ -32,6 +32,12 @@ final class VeStartLines {
             }
             lines.add(table.title + " · " + state);
         }
+        lines.addAll(facts(session, trims, blocker));
+        return String.join("\n", lines);
+    }
+
+    static List<String> facts(AutotuneSession session, LiveTrims trims, String blocker) {
+        List<String> lines = new ArrayList<>();
         lines.addAll(target(session));
         lines.add(trims == null ? "LTFT correction off" : trims.status());
         lines.add(blocker == null ? "Lean rescue is optional and starts off." : blocker);
@@ -42,7 +48,7 @@ final class VeStartLines {
         lines.add("Fix exhaust leaks first. They can cause false lean readings.");
         lines.add("Start uses fresh samples and writes VE automatically to ECU RAM. " + VeStartCopy.START_LINE);
         lines.add("Stop leaves changes in RAM. Review and Burn the whole tune separately.");
-        return String.join("\n", lines);
+        return lines;
     }
 
     static List<String> target(AutotuneSession session) {

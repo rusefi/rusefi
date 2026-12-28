@@ -758,6 +758,17 @@ read-back before requesting the separate LTFT save. Cockpit smoothing affects
 only the displayed readings. Sampling and tuning use unsmoothed values.
 
 Live tuning requires confirmation of the selected banks and starts a new sample queue.
+The shared cockpit shows both banks while the selected table supplies the load
+units. The grid, target and To Do counts use the same snapshot. Cell evidence
+shows the share of full blending weight, not when the writer will send a change.
+Only RAM-confirmed live and Apply changes create persistent touched marks.
+Marks are keyed by ECU identity and VE field, checked against axes and current
+VE, and kept separate from session evidence. Without a UID or VIN the marks
+share a fallback identity. The Done badge takes precedence over Touched.
+
+Details reports feed rate from poll timestamps and resets it on resubscription.
+Only a full sensor log warrants the warning about polling every channel.
+
 The Before you start tab and confirmation share the learner’s target values and
 wideband readiness checks. Start snapshots the main and working secondary pages
 before automatic edits and saves a named restore point asynchronously. Save

@@ -145,6 +145,7 @@ class SensorLoggerTest {
         try {
             assertTrue(logger.start(file.toFile(), tune));
             assertTrue(logger.isLogging());
+            assertTrue(logger.isLoggingEveryChannel());
             assertTrue(logger.start(file.toFile()));
             SensorCentral sensorCentral = SensorCentral.getInstance();
             long generation = sensorCentral.getOutputChannelDemand().getGeneration();
@@ -244,6 +245,7 @@ class SensorLoggerTest {
         recordingDemand.add("coolant");
         try {
             assertTrue(logger.start(file.toFile(), null, profile));
+            assertFalse(logger.isLoggingEveryChannel());
             long generation = sensorCentral.getOutputChannelDemand().getGeneration();
             assertFalse(sensorCentral.getOutputChannelDemand().isFull());
             assertEquals(recordingDemand, sensorCentral.getOutputChannelDemand().getChannels());

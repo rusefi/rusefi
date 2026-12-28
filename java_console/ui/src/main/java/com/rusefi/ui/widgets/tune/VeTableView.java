@@ -68,21 +68,37 @@ final class VeTableView {
             : !aligned ? new VeStatus.Line(VeStatus.Level.WAITING, "Waiting for readings")
             : table.rejection != null ? new VeStatus.Line(VeStatus.Level.WAITING, table.rejection.text)
             : new VeStatus.Line(VeStatus.Level.WORKING, "Readings aligned");
-        reading = aligned
-            ? new VeStatusStrip.Reading("", number(shown), number(table.target)) : VeStatusStrip.Reading.NONE;
+        reading = aligned ? reading(shown, table.target) : VeStatusStrip.Reading.NONE;
         if (!fresh || table.liveRow < 0 || table.liveColumn < 0) {
-            target = VeCellTarget.Target.empty(table.title);
+            target = VeCellTarget.Target.empty(cylinderName(table.title));
             return;
         }
         AutotuneSession.Cell current = table.cell(table.liveRow, table.liveColumn);
         CellProposal p = current.proposal;
-        target = new VeCellTarget.Target(table.title, VeCellAim.of(rpm, load, table.rpm, table.load),
+        target = new VeCellTarget.Target(cylinderName(table.title), VeCellAim.of(rpm, load, table.rpm, table.load),
             String.format(Locale.ROOT, "%.1f", p.newVe), null, label(current), null,
             monitor || unavailable ? "" : VeCellExplanation.detail(current));
     }
 
-    private static String number(double value) {
-        return Double.isFinite(value) ? String.format(Locale.ROOT, "%.3f", value) : "—";
+    static String cylinderName(String title) {
+        String lower = title.toLowerCase(Locale.ROOT);
+        if (lower.contains("rear")) {
+            return "Rear";
+        }
+        if (lower.contains("front")) {
+            return "Front";
+        }
+        return title;
+    }
+
+    private static VeStatusStrip.Reading reading(double shown, double target) {
+        if (!Double.isFinite(shown) || shown <= 0) {
+            return VeStatusStrip.Reading.NONE;
+        }
+        boolean afr = shown > 3;
+        String format = afr ? "%.1f" : "%.2f";
+        return new VeStatusStrip.Reading(afr ? "AFR" : "λ", String.format(Locale.ROOT, format, shown),
+            Double.isFinite(target) && target > 0 ? String.format(Locale.ROOT, format, target) : "");
     }
 
     static VeCellNeed.Look classify(AutotuneSession.Cell cell) {

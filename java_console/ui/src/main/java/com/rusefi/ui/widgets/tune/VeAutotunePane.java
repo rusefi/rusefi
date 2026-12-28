@@ -175,7 +175,6 @@ public final class VeAutotunePane extends JPanel {
 
     public static final String SETTINGS_NODE = "ve_autotune";
     final VeCellMemory memory;
-    private final Node preferences;
     private final Runnable savePreferences;
     private ConfigurationImage beforeApply;
 
@@ -194,7 +193,6 @@ public final class VeAutotunePane extends JPanel {
 
     VeAutotunePane(UIContext context, java.util.function.LongSupplier clockMillis, Node preferences, Runnable savePreferences) {
         super(new BorderLayout());
-        this.preferences = preferences;
         this.savePreferences = savePreferences;
         memory = new VeCellMemory(preferences);
         this.clockMillis = clockMillis;
@@ -232,11 +230,16 @@ public final class VeAutotunePane extends JPanel {
         JPanel tableCard = new JPanel(new BorderLayout()) {
             @Override
             public void doLayout() {
-                boolean wide = VeCockpit.wideFor(getWidth());
-                cockpit.setWide(wide);
                 cockpit.setStripRoom(getWidth());
+                boolean wide = VeCockpit.wideFor(getWidth()) && getHeight() >= cockpit.columnFloor(true);
+                boolean low = !wide && getHeight() - cockpit.stripHeightWithCards() < 240
+                    && getHeight() - cockpit.cylinders.inlineHeight() >= cockpit.sideFloor();
+                cockpit.setArrangement(wide, low);
+                String edge = wide || low ? BorderLayout.EAST : BorderLayout.NORTH;
+                if (low && cockpit.cylinders.getParent() != this) {
+                    add(cockpit.cylinders, BorderLayout.NORTH);
+                }
                 BorderLayout layout = (BorderLayout) getLayout();
-                String edge = wide ? BorderLayout.EAST : BorderLayout.NORTH;
                 if (!edge.equals(layout.getConstraints(cockpit))) {
                     remove(cockpit);
                     add(cockpit, edge);
@@ -259,20 +262,43 @@ public final class VeAutotunePane extends JPanel {
         settings.addTab("Sample filters", createFiltersCard());
         settings.addTab("VE limits", new JScrollPane(limits));
         settings.addTab("Readouts and LTFT", readouts());
-        readiness.setEditable(false);
-        readiness.setLineWrap(true);
-        readiness.setWrapStyleWord(true);
-        settings.addTab("Before you start", readinessCard);
+        readinessCard = new VeIntroCard(preferences, savePreferences, () -> settings.setSelectedIndex(0));
+        readinessCard.whatStartDoes.addActionListener(e -> {
+            if (startHelp == null) {
+                startHelp = new VeDetailsWindow(SwingUtilities.getWindowAncestor(this), "What Start does", this::startText);
+            }
+            startHelp.open();
+        });
+        settings.addTab(VeIntroCard.TITLE, readinessCard);
+        if (!VeIntroCard.hidden(preferences)) {
+            settings.setSelectedComponent(readinessCard);
+        }
+        details.addActionListener(e -> {
+            if (detailsWindow == null) {
+                detailsWindow = new VeDetailsWindow(SwingUtilities.getWindowAncestor(this), VeDetailsWindow.TITLE, this::detailsText);
+            }
+            detailsWindow.open();
+        });
         settings.addChangeListener(e -> {
             updateReadiness();
             if (settings.getSelectedIndex() == 2) {
                 updateDiagnostics();
             }
         });
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, settings);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, settings) {
+            private boolean initial = true;
+
+            @Override
+            public void doLayout() {
+                if (initial && getHeight() > 0) {
+                    initial = false;
+                    setDividerLocation(Math.min(460, getHeight() * 2 / 3));
+                }
+                super.doLayout();
+            }
+        };
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setResizeWeight(0.7);
-        split.setDividerLocation(460);
         page.add(split);
         footer.setText("VE preview");
         footer.setForeground(themed("Console.Tuning.mutedForeground", Color.GRAY));
@@ -281,7 +307,10 @@ public final class VeAutotunePane extends JPanel {
         applyState.setOpaque(false);
         applyState.setLineWrap(true);
         applyState.setWrapStyleWord(true);
-        bottom.add(footer, BorderLayout.NORTH);
+        JPanel information = new JPanel(new BorderLayout(8, 0));
+        information.add(footer);
+        information.add(details, BorderLayout.EAST);
+        bottom.add(information, BorderLayout.NORTH);
         bottom.add(applyState);
         bottom.add(copyState, BorderLayout.SOUTH);
         page.add(bottom, BorderLayout.SOUTH);
@@ -349,7 +378,15 @@ public final class VeAutotunePane extends JPanel {
         right.add(status);
         right.add(summary);
 
-        JPanel toolbar = new ToolbarStrip(new BorderLayout());
+        JPanel toolbar = new ToolbarStrip(new BorderLayout()) {
+            @Override
+            public void doLayout() {
+                int available = getWidth() - getInsets().left - getInsets().right - left.getPreferredSize().width;
+                int needed = status.getPreferredSize().width + summary.getPreferredSize().width + 3 * JoinedButtons.ROW_GAP;
+                summary.setVisible(available >= needed);
+                super.doLayout();
+            }
+        };
         toolbar.setBorder(BorderFactory.createEmptyBorder(8, 0, 9, JoinedButtons.ROW_END_INSET - JoinedButtons.ROW_GAP));
         toolbar.add(left, BorderLayout.CENTER);
         toolbar.add(right, BorderLayout.EAST);
@@ -448,8 +485,11 @@ public final class VeAutotunePane extends JPanel {
             && !context.getLinkManager().isRemoteSupportOperator() && !context.tuneWriteSettings.isManual();
     }
 
-    final JTextArea readiness = new JTextArea(7, 60);
-    final JScrollPane readinessCard = new JScrollPane(readiness);
+    final VeIntroCard readinessCard;
+    final JButton details = new JButton("Details…");
+    private final VeFrameRate frameRate = new VeFrameRate();
+    private VeDetailsWindow detailsWindow;
+    private VeDetailsWindow startHelp;
 
     private String rescueBlocker() {
         return context.isRemoteOperator() ? "Rescue requires a local connection." : session.rescueBlocker();
@@ -490,19 +530,69 @@ public final class VeAutotunePane extends JPanel {
         return startBlocker() == null;
     }
 
+    private String startText() {
+        if (session == null || !synced) {
+            return "Connect and sync the working tune with ECU RAM.";
+        }
+        return VeStartLines.review(session, trims, fresh, rescueBlocker()) + "\n" + limits.current()
+            + "\nSelect the banks to change. Unselected banks are monitored only."
+            + "\nRescue requires separate consent at each Start. Restore VE cannot undo saved trim changes.";
+    }
+
     private void updateReadiness() {
         if (settings.getSelectedComponent() != readinessCard) {
             return;
         }
         String blocker = startBlocker();
-        String text = blocker == null ? "Review the banks and limits before starting." : blocker;
+        List<VeIntroCard.Item> checks = new ArrayList<>();
+        checks.add(new VeIntroCard.Item(blocker == null,
+            blocker == null ? "Review the banks and limits before starting." : blocker));
+        List<String> facts = new ArrayList<>();
         if (session != null && live == null && synced) {
-            text += "\n" + VeStartLines.review(session, trims, fresh, rescueBlocker());
+            for (int i = 0; i < previews.size(); i++) {
+                AutotuneSession.Table table = previews.get(i).tune;
+                boolean ready = fresh && Double.isFinite(session.readout(i)) && table.stopMessage == null;
+                String message = table.stopMessage != null ? table.stopMessage
+                    : ready ? "Wideband reading available" : "Waiting for a valid wideband reading";
+                checks.add(new VeIntroCard.Item(ready, table.title + " · " + message));
+            }
+            facts.addAll(VeStartLines.facts(session, trims, rescueBlocker()));
         }
-        if (!text.equals(readiness.getText())) {
-            readiness.setText(text);
-            readiness.setCaretPosition(0);
+        readinessCard.show(checks, facts);
+    }
+
+    String detailsText() {
+        StringBuilder text = new StringBuilder();
+        if (fresh && Double.isFinite(frameRate.rate())) {
+            text.append(String.format(Locale.ROOT, "Live data %.1f frames/s\n", frameRate.rate()));
+            if (frameRate.slow()) {
+                text.append(frameRate.text(context.sensorLogger.isLoggingEveryChannel())).append('\n');
+            }
+        } else {
+            text.append("Waiting for live data rate\n");
         }
+        if (session == null) {
+            return text.append(startText()).toString();
+        }
+        if (live != null) {
+            text.append(live.diagnostics(trims));
+        } else {
+            text.append(startText());
+        }
+        for (VeCellGrid grid : previews) {
+            AutotuneSession.Table table = grid.tune;
+            text.append("\n\n").append(table.title).append(" · ").append(grid.view.line.text)
+                .append("\n").append(grid.view.results.getText());
+            for (Map.Entry<com.rusefi.autotune.RejectReason, Double> item : table.rejectedSeconds.entrySet()) {
+                text.append(String.format(Locale.ROOT, "\n%.2f s · %s", item.getValue(), item.getKey().text));
+            }
+            if (fresh && table.liveRow >= 0 && table.liveColumn >= 0) {
+                AutotuneSession.Cell cell = table.cell(table.liveRow, table.liveColumn);
+                text.append("\n").append(grid.view.monitor ? "Monitor only" : VeCellExplanation.reason(cell))
+                    .append("\n").append(VeCellExplanation.evidence(cell));
+            }
+        }
+        return text.append("\n\nAnalysis channels\n").append(String.join(", ", session.channels())).toString();
     }
 
     void startLive(AutotuneSession reviewed, boolean[] selected) {
@@ -561,6 +651,9 @@ public final class VeAutotunePane extends JPanel {
             }
         }
         displaySnapshot();
+        if (settings.getSelectedComponent() == readinessCard) {
+            settings.setSelectedIndex(2);
+        }
         runLive.setText("Stop live tuning");
         updateReadiness();
         runLive.setToolTipText("End automatic edits. Changes already sent stay in RAM.");
@@ -808,6 +901,7 @@ public final class VeAutotunePane extends JPanel {
             listener = null;
         }
         pending = null;
+        frameRate.reset();
         for (VeCellGrid grid : previews) {
             grid.readout.reset();
         }
@@ -894,6 +988,7 @@ public final class VeAutotunePane extends JPanel {
         if (!drainAnalysis() && (fresh || collect.isEnabled())
                 && System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS) {
             fresh = false;
+            frameRate.reset();
             if (trims != null) {
                 trims.disconnect();
             }
@@ -932,6 +1027,7 @@ public final class VeAutotunePane extends JPanel {
         restarted = false;
         Map<String, Double> frame = pending.drainTo(clock, (time, values, collecting) -> {
             observeRestart(values);
+            frameRate.add(time);
             session.add(time, values, collecting && !restarted);
             for (int bank = 0; bank < previews.size(); bank++) {
                 VeCellGrid grid = previews.get(bank);
@@ -1029,6 +1125,7 @@ public final class VeAutotunePane extends JPanel {
     private void configure() {
         filters.removeAll();
         filterRow = 0;
+        cockpit.setArrangement(true, false);
         cockpit.setVisible(false);
         tables.removeAll();
         checks.clear();
@@ -1103,7 +1200,7 @@ public final class VeAutotunePane extends JPanel {
         if (!previews.isEmpty()) {
             List<String> names = new ArrayList<>();
             for (VeCellGrid grid : previews) {
-                names.add(grid.tune.title);
+                names.add(VeTableView.cylinderName(grid.tune.title));
             }
             cockpit.cylinders.setRows(names);
             cockpit.setVisible(true);
@@ -1308,11 +1405,14 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void updateFooter() {
-        if (live != null && tables.getSelectedIndex() >= 0) {
-            footer.setText("Live tuning · " + live.trimStatus(tables.getSelectedIndex()));
-            return;
+        int bank = tables.getSelectedIndex();
+        String message = live != null && bank >= 0 ? "Live tuning · " + live.trimStatus(bank)
+            : "VE preview · " + (trims == null ? "Hover for evidence · Right-click a cell to lock it" : trims.status());
+        if (fresh && frameRate.slow()) {
+            message += " · " + frameRate.text(context.sensorLogger.isLoggingEveryChannel());
         }
-        footer.setText((live == null ? "VE preview · " : "Live tuning · ") + (trims == null ? "Hover for evidence · Right-click a cell to lock it" : trims.status()));
+        footer.setText(message);
+        footer.setToolTipText(message);
     }
 
     private void updateCockpit() {

@@ -163,6 +163,10 @@ public class SensorLogger {
         return sensorLog != null;
     }
 
+    public synchronized boolean isLoggingEveryChannel() {
+        return sensorLog != null && profileFields == null;
+    }
+
     /**
      * Seconds from the first to the last row of the recording stopped last, as a log viewer reads it from the
      * rows' timestamps; NaN when no recording has stopped or it has no rows.
