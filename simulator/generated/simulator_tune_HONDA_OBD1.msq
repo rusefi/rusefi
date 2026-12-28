@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17052">
+    <page number="0" size="17076">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -591,7 +591,7 @@
          1050
 </constant>
         <constant digits="0" name="byFirmwareVersion" units="index">0</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261227</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20261228</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -998,6 +998,26 @@
         <constant name="drv8860spiDevice">"Off"</constant>
         <constant name="dwellDutyModeEnabled">"disabled"</constant>
         <constant digits="0" name="dwellDutyPercent" units="%">50</constant>
+        <constant cols="1" digits="0" name="dwellMapBins" rows="8" units="kPa">
+         30
+         47
+         64
+         81
+         99
+         116
+         133
+         150
+</constant>
+        <constant cols="1" digits="0" name="dwellMapValues" rows="8" units="%">
+         100
+         100
+         100
+         100
+         100
+         100
+         100
+         100
+</constant>
         <constant cols="1" digits="2" name="dwellVoltageCorrValues" rows="8" units="multiplier">
          1.0
          1.0
@@ -5793,7 +5813,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.27.f407-discovery.2209325302" version="5.0"/>
+    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.28.f407-discovery.1982766251" version="5.0"/>
     <bibliography author="rusEFI 20261227" writeDate="date"/>
     <settings/>
     <userComments/>
