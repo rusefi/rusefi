@@ -62,7 +62,10 @@ void applyIACposition(percent_t position) {
 
 	if (engineConfiguration->useStepperIdle) {
 #if EFI_STEPPER_MOTOR
-		iacMotor.setTargetPosition(duty * engineConfiguration->idleStepperTotalSteps);
+		// Step 0 is always the parking end. When flipped, that end is fully open: a higher idle
+		// position still means more air, only the end the valve parks at changes.
+		float stepperDuty = engineConfiguration->stepperFlipDirection ? 1 - duty : duty;
+		iacMotor.setTargetPosition(stepperDuty * engineConfiguration->idleStepperTotalSteps);
 #endif // EFI_STEPPER_MOTOR
 	} else {
 		// if not spinning or running a bench test, turn off the idle valve(s) to be quieter and save power

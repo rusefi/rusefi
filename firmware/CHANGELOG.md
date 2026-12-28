@@ -56,6 +56,7 @@ Release template (copy/paste this for new release):
  - updater: keyboard table operation
  - Option to keep the check engine light off with the key on and the engine stopped
  - 36-2-2 Suzuki trigger
+ - Stepper idle: option to park at the fully open end of travel
  - better MLVLG v2 support: logs have embedded tune
  - Nissan VK56DE (36-1-1) crank and PHASE cam triggers
  - 1-8-3-6-4-5-2-7 firing order for newer Ferrari flat-plane crank V8

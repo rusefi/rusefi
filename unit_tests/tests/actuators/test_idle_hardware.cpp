@@ -113,6 +113,60 @@ TEST(Actuators, StepDirStepperIdle) {
 	EXPECT_TRUE(isIdleMotorBusy());
 }
 
+static void initStepDirStepper(int totalSteps) {
+	Sensor::setMockValue(SensorType::BatteryVoltage, 12);
+
+	engineConfiguration->useStepperIdle = true;
+	engineConfiguration->useHbridgesToDriveIdleStepper = false;
+	engineConfiguration->useRawOutputToDriveIdleStepper = false;
+	engineConfiguration->idleStepperTotalSteps = totalSteps;
+	engineConfiguration->stepperForceParkingEveryRestart = true;
+	engineConfiguration->idle.stepperStepPin = Gpio::C13;
+	engineConfiguration->idle.stepperDirectionPin = Gpio::C14;
+
+	EXPECT_NO_FATAL_ERROR(initIdleHardware());
+}
+
+TEST(Actuators, StepperFlipDirectionOffByDefault) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_FALSE(engineConfiguration->stepperFlipDirection);
+	initStepDirStepper(200);
+	auto& iac = getIacMotorForUnitTest();
+
+	applyIACposition(0);
+	EXPECT_FLOAT_EQ(0, iac.getTargetPosition());
+	applyIACposition(25);
+	EXPECT_FLOAT_EQ(50, iac.getTargetPosition());
+	applyIACposition(100);
+	EXPECT_FLOAT_EQ(200, iac.getTargetPosition());
+}
+
+TEST(Actuators, StepperFlipDirectionParksFullyOpen) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->stepperFlipDirection = true;
+	initStepDirStepper(200);
+	auto& iac = getIacMotorForUnitTest();
+
+	// parking still ends at step 0...
+	iac.doIteration();
+	EXPECT_EQ(0, iac.m_currentPosition);
+
+	// ...which is now the fully open end, so the valve is already there
+	applyIACposition(100);
+	EXPECT_FLOAT_EQ(0, iac.getTargetPosition());
+	iac.doIteration();
+	EXPECT_EQ(0, iac.m_currentPosition);
+	EXPECT_FALSE(isIdleMotorBusy());
+
+	// less air moves away from the parking end, and never past the total steps
+	applyIACposition(75);
+	EXPECT_FLOAT_EQ(50, iac.getTargetPosition());
+	iac.doIteration();
+	EXPECT_EQ(1, iac.m_currentPosition);
+	applyIACposition(0);
+	EXPECT_FLOAT_EQ(200, iac.getTargetPosition());
+}
+
 // full-step "two phase on" quadrature sequence of DualHBridgeStepper, see stepper_dual_hbridge.cpp
 static void expectHbridgePhase(int phase) {
 	static const float phaseA[] = { 1, 1, -1, -1 };
