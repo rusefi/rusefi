@@ -134,6 +134,7 @@ public final class VeAutotunePane extends JPanel {
     }
     private final List<Filter> checks = new ArrayList<>();
     private final Map<String, Double> filterLimits = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    final VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
     private final List<VeCellGrid> previews = new ArrayList<>();
     private boolean configured;
     private boolean synced;
@@ -228,11 +229,31 @@ public final class VeAutotunePane extends JPanel {
         add(createToolbar(reset), BorderLayout.NORTH);
         JPanel page = new JPanel(new BorderLayout(12, 12));
         page.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        JPanel tableCard = new JPanel(new BorderLayout());
+        JPanel tableCard = new JPanel(new BorderLayout()) {
+            @Override
+            public void doLayout() {
+                boolean wide = VeCockpit.wideFor(getWidth());
+                cockpit.setWide(wide);
+                cockpit.setStripRoom(getWidth());
+                BorderLayout layout = (BorderLayout) getLayout();
+                String edge = wide ? BorderLayout.EAST : BorderLayout.NORTH;
+                if (!edge.equals(layout.getConstraints(cockpit))) {
+                    remove(cockpit);
+                    add(cockpit, edge);
+                }
+                super.doLayout();
+            }
+        };
+        cockpit.setRoom(VeCockpit.WIDTH);
+        cockpit.setVisible(false);
+        tableCard.add(cockpit, BorderLayout.EAST);
         tableCard.setBackground(themed("Console.Card.background", Color.WHITE));
         tableCard.setBorder(BorderFactory.createLineBorder(themed("Console.Card.borderColor", Color.LIGHT_GRAY)));
         tables.setBackground(tableCard.getBackground());
-        tables.addChangeListener(e -> updateStatus());
+        tables.addChangeListener(e -> {
+            updateStatus();
+            updateCockpit();
+        });
         tableCard.add(tables);
 
         settings.addTab("Sample filters", createFiltersCard());
@@ -1008,6 +1029,7 @@ public final class VeAutotunePane extends JPanel {
     private void configure() {
         filters.removeAll();
         filterRow = 0;
+        cockpit.setVisible(false);
         tables.removeAll();
         checks.clear();
         previews.clear();
@@ -1077,6 +1099,15 @@ public final class VeAutotunePane extends JPanel {
             previews.clear();
             tables.removeAll();
             status.show("VE analysis unavailable: " + ex.getMessage(), StatusChip.Tone.BAD);
+        }
+        if (!previews.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (VeCellGrid grid : previews) {
+                names.add(grid.tune.title);
+            }
+            cockpit.cylinders.setRows(names);
+            cockpit.setVisible(true);
+            updateCockpit();
         }
         revalidate();
         repaint();
@@ -1284,6 +1315,33 @@ public final class VeAutotunePane extends JPanel {
         footer.setText((live == null ? "VE preview · " : "Live tuning · ") + (trims == null ? "Hover for evidence · Right-click a cell to lock it" : trims.status()));
     }
 
+    private void updateCockpit() {
+        int selected = tables.getSelectedIndex();
+        if (!cockpit.isVisible() || selected < 0 || selected >= previews.size()) {
+            return;
+        }
+        AutotuneSession.Table table = previews.get(selected).tune;
+        cockpit.showLive(fresh ? table.rpm : Double.NaN, fresh ? table.load : Double.NaN, table.loadUnit, table.loadRatio);
+        List<VeCellTarget.Target> targets = new ArrayList<>();
+        int[] counts = new int[3];
+        int empty = 0;
+        for (int bank = 0; bank < previews.size(); bank++) {
+            VeTableView view = previews.get(bank).view;
+            VeStatus.Line line = live != null && live.lean(bank)
+                ? new VeStatus.Line(VeStatus.Level.DANGER, "Lean at high load · Reduce load") : view.line;
+            cockpit.cylinders.show(bank, line, view.reading);
+            if (previews.size() <= 2 || bank == selected) {
+                targets.add(view.target);
+            }
+            for (int i = 0; i < counts.length; i++) {
+                counts[i] += view.counts[i];
+            }
+            empty += view.empty;
+        }
+        cockpit.target.show(targets);
+        cockpit.showCounts(counts, empty);
+    }
+
     private void displaySnapshot() {
         updateFooter();
         if (session == null) {
@@ -1309,6 +1367,7 @@ public final class VeAutotunePane extends JPanel {
                 }
             }
         }
+        updateCockpit();
         summary.setText(sampled + (sampled == 1 ? " cell" : " cells") + " with data · "
             + changed + (changed == 1 ? " proposed change" : " proposed changes"));
         updateStatus();

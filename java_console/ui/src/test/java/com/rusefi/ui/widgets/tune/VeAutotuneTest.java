@@ -132,7 +132,7 @@ class VeAutotuneTest {
                 assertEquals("Locked", selectedGrid.getValueAt(selectedGrid.getRowCount() - 2, 1));
                 assertEquals("Monitor", monitor.getValueAt(0, 1));
                 assertEquals(VeTableCells.Mark.LOCKED, selectedGrid.view.badge(selectedGrid.tune.cell(1, 0), true));
-                assertTrue(monitor.view.cockpit.countsForUnitTest().endsWith(" 0"));
+                assertEquals(0, monitor.view.empty);
                 assertNotSame(reviewed, pane.session);
                 assertTrue(edits.isEmpty());
                 assertFalse(pane.review.isEnabled());
@@ -146,6 +146,7 @@ class VeAutotuneTest {
                 assertTrue(pane.applyState.getText().contains("Waiting for ECU RAM"));
                 assertEquals(0, active.snapshot().tables.get(0).cell(0, 1).changePercent);
                 assertTrue(pane.tables.getTitleAt(1).contains("Monitor"));
+                assertEquals("Monitor only", pane.cockpit.cylinders.textForUnitTest(1));
                 assertTrue(target.getContent()[5] > 80);
                 assertEquals(image().getContent()[9], target.getContent()[9]);
                 pane.refresh();
@@ -427,10 +428,14 @@ class VeAutotuneTest {
                 pane.refresh();
                 double raw = pane.session.snapshot().tables.get(0).measured;
                 assertEquals(1.04, pane.session.readout(0), 1e-9);
-                assertEquals("1.000", rear.view.cockpit.cylinders.rows.get(0).reading.now);
+                assertEquals(2, pane.cockpit.cylinders.shownRowsForUnitTest());
+                assertEquals(2, pane.cockpit.target.targets().size());
+                assertNotEquals("", pane.cockpit.cylinders.rows.get(1).reading.now);
+                pane.tables.setSelectedIndex(1);
+                assertEquals("1.000", pane.cockpit.cylinders.rows.get(0).reading.now);
                 assertTrue(rear.readings.getText().contains(String.format(java.util.Locale.ROOT, "%.3f", raw)));
                 pane.smoothing.setSelectedItem(VeReadoutSmoother.Mode.OFF);
-                assertEquals("1.040", rear.view.cockpit.cylinders.rows.get(0).reading.now);
+                assertEquals("1.040", pane.cockpit.cylinders.rows.get(0).reading.now);
                 assertEquals(raw, pane.session.snapshot().tables.get(0).measured);
             } finally {
                 pane.pauseFeed();

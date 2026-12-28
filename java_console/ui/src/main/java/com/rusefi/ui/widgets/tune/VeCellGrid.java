@@ -96,24 +96,6 @@ final class VeCellGrid extends AbstractTableModel {
         top.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         top.add(readings, BorderLayout.SOUTH);
         top.add(view.buttons, BorderLayout.CENTER);
-        JPanel body = new JPanel(new BorderLayout()) {
-            @Override
-            public void doLayout() {
-                boolean wide = VeCockpit.wideFor(getWidth());
-                view.cockpit.setWide(wide);
-                view.cockpit.setStripRoom(getWidth());
-                BorderLayout layout = (BorderLayout) getLayout();
-                String edge = wide ? BorderLayout.EAST : BorderLayout.NORTH;
-                if (!edge.equals(layout.getConstraints(view.cockpit))) {
-                    remove(view.cockpit);
-                    add(view.cockpit, edge);
-                }
-                super.doLayout();
-            }
-        };
-        body.setOpaque(false);
-        body.add(view.cockpit, BorderLayout.EAST);
-        panel.add(body);
         panel.add(view.results, BorderLayout.SOUTH);
         panel.add(top, BorderLayout.NORTH);
 
@@ -136,7 +118,7 @@ final class VeCellGrid extends AbstractTableModel {
         JScrollPane scroll = new JScrollPane(grid);
         scroll.setBorder(BorderFactory.createEmptyBorder(0, 12, 12, 12));
         scroll.getViewport().setBackground(card);
-        body.add(scroll);
+        panel.add(scroll);
         update(tune, false);
     }
 

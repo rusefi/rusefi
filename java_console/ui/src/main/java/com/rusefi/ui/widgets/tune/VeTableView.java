@@ -5,12 +5,15 @@ import com.rusefi.autotune.CellProposal;
 
 import javax.swing.*;
 import java.awt.*;
-import java.util.Collections;
 import java.util.Locale;
 
 /** Presentation for one bank. Live position and delayed measurements have different clocks. */
 final class VeTableView {
-    final VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
+    final int[] counts = new int[3];
+    int empty;
+    VeStatus.Line line;
+    VeStatusStrip.Reading reading;
+    VeCellTarget.Target target;
     final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
     final JLabel results = new JLabel();
     private final VeCellAim.Axis rpm;
@@ -28,9 +31,6 @@ final class VeTableView {
         }
         rpm = VeCellAim.Axis.rpm(x, x.length);
         load = VeCellAim.Axis.load(y, y.length, table.loadUnit, table.loadRatio);
-        cockpit.setWide(true);
-        cockpit.setRoom(VeCockpit.WIDTH);
-        cockpit.cylinders.setRows(Collections.singletonList(table.title));
         ButtonGroup group = new ButtonGroup();
         buttons.setOpaque(false);
         for (VeTableCells.View view : VeTableCells.View.values()) {
@@ -47,8 +47,8 @@ final class VeTableView {
 
     void update(AutotuneSession.Table table, boolean fresh, double shown) {
         unavailable = table.stopMessage != null;
-        int[] counts = new int[3];
-        int empty = 0;
+        java.util.Arrays.fill(counts, 0);
+        empty = 0;
         for (AutotuneSession.Cell cell : table.cells) {
             switch (look(cell)) {
                 case DONE: counts[0]++; break;
@@ -58,27 +58,26 @@ final class VeTableView {
                 default: break;
             }
         }
-        cockpit.showCounts(counts, empty);
         double rejected = table.rejectedSeconds.values().stream().mapToDouble(Double::doubleValue).sum();
         results.setText(String.format(Locale.ROOT, "%d of %d within target · %d outside target · %.2f s rejected",
             counts[0], table.cells.size(), counts[1], rejected));
-        cockpit.showLive(fresh ? table.rpm : Double.NaN, fresh ? table.load : Double.NaN, table.loadUnit, table.loadRatio);
         boolean aligned = fresh && Double.isFinite(table.judgedTime);
-        VeStatus.Line line = !fresh ? new VeStatus.Line(VeStatus.Level.IDLE, "Waiting for live data")
+        line = !fresh ? new VeStatus.Line(VeStatus.Level.IDLE, "Waiting for live data")
             : table.stopMessage != null ? new VeStatus.Line(VeStatus.Level.DANGER, table.stopMessage)
+            : monitor ? new VeStatus.Line(VeStatus.Level.IDLE, "Monitor only")
             : !aligned ? new VeStatus.Line(VeStatus.Level.WAITING, "Waiting for readings")
             : table.rejection != null ? new VeStatus.Line(VeStatus.Level.WAITING, table.rejection.text)
             : new VeStatus.Line(VeStatus.Level.WORKING, "Readings aligned");
-        cockpit.cylinders.show(0, line, aligned
-            ? new VeStatusStrip.Reading("", number(shown), number(table.target)) : VeStatusStrip.Reading.NONE);
+        reading = aligned
+            ? new VeStatusStrip.Reading("", number(shown), number(table.target)) : VeStatusStrip.Reading.NONE;
         if (!fresh || table.liveRow < 0 || table.liveColumn < 0) {
-            cockpit.target.show(VeCellTarget.Target.empty(table.title));
+            target = VeCellTarget.Target.empty(table.title);
             return;
         }
         AutotuneSession.Cell current = table.cell(table.liveRow, table.liveColumn);
         CellProposal p = current.proposal;
-        cockpit.target.show(new VeCellTarget.Target(table.title, VeCellAim.of(rpm, load, table.rpm, table.load),
-            String.format(Locale.ROOT, "%.1f", p.newVe), null, label(current), null));
+        target = new VeCellTarget.Target(table.title, VeCellAim.of(rpm, load, table.rpm, table.load),
+            String.format(Locale.ROOT, "%.1f", p.newVe), null, label(current), null);
     }
 
     private static String number(double value) {
