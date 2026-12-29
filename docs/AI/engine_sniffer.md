@@ -19,6 +19,14 @@ digital interpretation, not the analog sensor voltage. TDC/sync markers depend
 on the ECU's decoder and configuration; they do not establish mechanical timing
 independently.
 
+With `EFI_LOGIC_ANALYZER` and `EFI_TUNER_STUDIO`, configured inputs publish
+`logicAnalyzerDuty1` through `logicAnalyzerDuty4` (%) and
+`logicAnalyzerFrequency1` through `logicAnalyzerFrequency4` (Hz) independently
+of debug mode and WaveChart collection. Pin index 0 maps to channel 1.
+`PwmHardwareTestLogic` checks that input against the idle PWM output.
+After four seconds without edges, duty reads zero while frequency retains
+the last measured value.
+
 ## Source map
 
 Paths below are relative to the repository root.
