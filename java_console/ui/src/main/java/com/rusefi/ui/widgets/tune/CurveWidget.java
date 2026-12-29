@@ -172,22 +172,7 @@ public class CurveWidget {
         // The table header is reparented into the JScrollPane's column header by configureEnclosingScrollPane(),
         // so it does not need (and must not get) a separate NORTH slot here.
         rightPanel.add(new JScrollPane(table), BorderLayout.CENTER);
-        unburnedCountLabel.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-        // The count's line is reserved while it is hidden: the plot shares this row, and appearing on
-        // the first edit made the window grow the row and stretch the curve.
-        JPanel countLine = new JPanel(new BorderLayout()) {
-            @Override
-            public Dimension getPreferredSize() {
-                Dimension size = super.getPreferredSize();
-                Insets insets = unburnedCountLabel.getInsets();
-                size.height = Math.max(size.height, unburnedCountLabel.getFontMetrics(unburnedCountLabel.getFont()).getHeight()
-                    + insets.top + insets.bottom);
-                return size;
-            }
-        };
-        countLine.setOpaque(false);
-        countLine.add(unburnedCountLabel, BorderLayout.CENTER);
-        rightPanel.add(countLine, BorderLayout.SOUTH);
+        rightPanel.add(UnburnedCellMark.createCountLine(unburnedCountLabel), BorderLayout.SOUTH);
 
         content.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
