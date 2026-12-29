@@ -68,6 +68,40 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void restoreConfirmationCannotOutliveRamOrEngineRestart() throws Exception, IniParsingException {
+        for (boolean restart : new boolean[]{false, true}) {
+            ride(r -> {
+                r.begin();
+                r.pane.runLive.doClick(0);
+                r.hold(2000, 50, 1);
+                long edit = r.editedAt;
+                ConfigurationImage before = r.ram.clone();
+                Map<String, Double> stopped = frame(true, 0, 50, 1, 1);
+                stopped.put("seconds", 120.0);
+                r.pane.pending.offer(1000 + r.millis, System.nanoTime(), stopped);
+                boolean[] prompted = {false};
+                r.pane.restoreStart(r.pane.previousRun, message -> {
+                    prompted[0] = true;
+                    assertFalse(message.contains("engine may be running"));
+                    if (restart) {
+                        Map<String, Double> running = frame(true, 2000, 50, 1, 1);
+                        running.put("seconds", 1.0);
+                        r.pane.pending.offer(1040 + r.millis, System.nanoTime(), running);
+                    } else {
+                        r.ram = before.clone();
+                        r.ram.getContent()[30]++;
+                    }
+                    return true;
+                });
+                assertTrue(prompted[0]);
+                assertEquals(edit, r.editedAt);
+                assertArrayEquals(before.getContent(), r.context.getCurrentConfigurationImage().getContent());
+                assertEquals(0, r.burns);
+            });
+        }
+    }
+
+    @Test
     void returnedTrimsRestoreHandEditedFuel(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
             throws Exception, IniParsingException {
         for (int band : new int[]{2, 5}) {
@@ -106,6 +140,20 @@ class VeLivePaneReferenceTraceTest {
                 pump(r, 35, 3000, 50);
                 SwingUtilities.invokeAndWait(() -> {
                     assertTrue(r.pane.restore.isEnabled());
+                    ConfigurationImage reviewed = r.ram.clone();
+                    long edit = r.editedAt;
+                    r.pane.restoreStart(r.pane.previousRun, message -> {
+                        assertTrue(message.contains("without those trims"));
+                        // A modal confirmation can outlive the LTFT proof while RPM stays fresh.
+                        r.hold(3000, 50, 6);
+                        return true;
+                    });
+                    assertEquals(edit, r.editedAt);
+                    assertArrayEquals(reviewed.getContent(), r.context.getCurrentConfigurationImage().getContent());
+                    assertNotNull(r.pane.previousRun);
+                });
+                pump(r, 20, 3000, 50);
+                SwingUtilities.invokeAndWait(() -> {
                     r.pane.restoreStart(r.pane.previousRun, message -> {
                         assertTrue(message.contains("without those trims"));
                         return true;
