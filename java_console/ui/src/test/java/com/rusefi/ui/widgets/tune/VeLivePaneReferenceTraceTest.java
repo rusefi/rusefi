@@ -21,6 +21,41 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void burnRequiresTheReviewedLinkAndAnAcknowledgedMatchingPage() throws Exception, IniParsingException {
+        ride(r -> {
+            VeBurn burn = r.pane.burn;
+            burn.bind(r.ecu, null, null);
+            burn.trackLive(r.ram);
+            burn.update(true);
+            assertTrue(burn.button.isEnabled());
+            ConfigurationImage other = r.ram.clone();
+            other.getContent()[30]++;
+            burn.confirm(r.ecu, other);
+            assertEquals(0, r.burns);
+            burn.confirm(r.ecu, r.ram);
+            assertEquals(1, r.burns);
+            r.context.publishTuneBurn(r.ram, false);
+            r.context.publishTuneBurn(other, true);
+            assertTrue(burn.liveDue());
+            BinaryProtocol replacement = mock(BinaryProtocol.class);
+            when(replacement.getControllerConfiguration()).thenReturn(r.ram);
+            r.context.getLinkManager().setBinaryProtocolForTests(replacement);
+            r.context.publishTuneBurn(r.ram, true);
+            assertTrue(burn.liveDue());
+            burn.bind(replacement, null, null);
+            assertFalse(burn.liveDue());
+            burn.trackLive(r.ram);
+            burn.update(true);
+            burn.confirm(r.ecu, r.ram);
+            assertEquals(1, r.burns);
+            burn.confirm(replacement, r.ram);
+            assertEquals(2, r.burns);
+            r.context.publishTuneBurn(r.ram, true);
+            assertFalse(burn.liveDue());
+        });
+    }
+
+    @Test
     void lateHandEditConfirmationCannotResumeLiveWrites() throws Exception, IniParsingException {
         ride(r -> {
             r.begin();

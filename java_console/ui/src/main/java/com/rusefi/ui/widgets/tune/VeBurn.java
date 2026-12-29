@@ -43,6 +43,7 @@ final class VeBurn {
         context.addTuneBurnTakenListener(this::burned);
         button.addActionListener(e -> {
             BinaryProtocol before = link;
+            int reviewedGeneration = generation;
             ConfigurationImage image = context.getCurrentConfigurationImage();
             if (image == null) {
                 return;
@@ -51,7 +52,7 @@ final class VeBurn {
             if (JOptionPane.showConfirmDialog(button,
                     "Burn the current working tune to ECU flash, including other pending Tuning changes?",
                     "Keep changes after power off", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
-                    == JOptionPane.OK_OPTION) {
+                    == JOptionPane.OK_OPTION && reviewedGeneration == generation) {
                 confirm(before, reviewed);
             }
         });
@@ -93,9 +94,11 @@ final class VeBurn {
     }
 
     void confirm(BinaryProtocol before, ConfigurationImage reviewed) {
-        if (before != link || !button.isEnabled() || !ready()
-                || !Arrays.equals(reviewed.getContent(), context.getCurrentConfigurationImage().getContent())
-                || !Arrays.equals(reviewed.getContent(), link.getControllerConfiguration().getContent())) {
+        ConfigurationImage working = context.getCurrentConfigurationImage();
+        ConfigurationImage ram = connected() ? link.getControllerConfiguration() : null;
+        if (before != link || reviewed == null || working == null || ram == null || !button.isEnabled() || !ready()
+                || !Arrays.equals(reviewed.getContent(), working.getContent())
+                || !Arrays.equals(reviewed.getContent(), ram.getContent())) {
             message.accept("The tune or connection changed. Review it before burning.");
             return;
         }
