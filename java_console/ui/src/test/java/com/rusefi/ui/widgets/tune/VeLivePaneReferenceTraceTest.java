@@ -21,6 +21,33 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void startCapturesAllPagesBeforeEditsAndReportsBackupFailure() throws Exception, IniParsingException {
+        ride(r -> {
+            ConfigurationImage secondary = r.start.clone();
+            r.context.setWorkingSecondaryTunePages(java.util.Collections.singletonMap(7, secondary));
+            java.util.List<Runnable> delayed = new java.util.ArrayList<>();
+            java.util.List<Map<Integer, ConfigurationImage>> copies = new java.util.ArrayList<>();
+            r.pane.startCopy = new VeStartCopy((pages, ini) -> copies.add(pages), delayed::add, Runnable::run);
+            r.begin();
+            assertTrue(r.editedAt > 0);
+            secondary.getContent()[0]++;
+            assertEquals(1, delayed.size());
+            delayed.remove(0).run();
+            assertArrayEquals(r.start.getContent(), copies.get(0).get(0).getContent());
+            assertArrayEquals(r.start.getContent(), copies.get(0).get(7).getContent());
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            r.pane.startCopy = new VeStartCopy((pages, ini) -> {
+                throw new java.io.IOException("No space for the restore point");
+            }, Runnable::run, Runnable::run);
+            r.pane.startLive(r.pane.session, new boolean[]{true, false});
+            assertEquals(VeStartCopy.FAILED, r.pane.copyState.getText());
+            assertEquals("Stop live tuning", r.pane.runLive.getText());
+            assertEquals(0, r.burns);
+        });
+    }
+
+    @Test
     void monitorBankKeepsDoneCellsButIsExcludedFromStoppedReport() throws Exception, IniParsingException {
         ride(r -> {
             r.onTarget = true;
