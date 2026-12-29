@@ -506,6 +506,10 @@ public final class VeAutotunePane extends JPanel {
         String message = mode == LiveTuning.RestoreMode.WITHOUT_TRIMS
             ? "The ECU has reloaded the moved trims. Restore VE without those trims and keep hand-edited fuel?"
             : "Return VE to the start of this run in ECU RAM? LTFT stays in place.";
+        if (mode == LiveTuning.RestoreMode.START_FUEL) {
+            message = "Restore starting fuel in RAM? VE will include the trims verified at Start. "
+                + "Excluded negative trims stay excluded. Review and Burn separately.";
+        }
         if (cut.cells > 0) {
             message += String.format(java.util.Locale.ROOT,
                 "\nThis reduces VE in %d cells by up to %.1f%%.", cut.cells, 100 * cut.largestFraction);
@@ -526,7 +530,7 @@ public final class VeAutotunePane extends JPanel {
         }
         clearReport();
         restoring = true;
-        if (mode == LiveTuning.RestoreMode.WITHOUT_TRIMS) {
+        if (mode != LiveTuning.RestoreMode.START) {
             burnDueAtStart = true;
         }
         beforeLiveWrite = baseline;
@@ -709,6 +713,7 @@ public final class VeAutotunePane extends JPanel {
         burnDueAtStart = burn.liveDue();
         forgetRun();
         clearReport();
+        LiveTrims.AtStart startTrims = trims == null ? null : trims.atStart(monotonicMillis());
         AutotuneSession.Result before = session.snapshot();
         long received = lastFrame;
         unsubscribe();
@@ -720,6 +725,7 @@ public final class VeAutotunePane extends JPanel {
         copyLocks(before);
         beforeLiveWrite = null;
         live = session.beginLive(selected);
+        live.captureStartTrims(startTrims);
         liveEcu = adapter();
         liveEcu.enableAutomaticVe();
         diagnostics.setText("");
@@ -1068,7 +1074,8 @@ public final class VeAutotunePane extends JPanel {
                 return;
             }
         }
-        if (previousRun != null && !stillCurrent()) {
+        if (previousRun != null && !stillCurrent() && !(applyTimer.isRunning() && pendingFuel != null
+                && pendingFuel.usesTrimPage && previousEcu.connection() != null)) {
             forgetRun();
         }
         runLive.setEnabled(false);
@@ -1500,6 +1507,9 @@ public final class VeAutotunePane extends JPanel {
         } catch (java.io.IOException | IllegalStateException failure) {
             reconciling = false;
             applyTimer.stop();
+            if (pendingFuel != null && pendingFuel.usesTrimPage) {
+                forgetRun();
+            }
             applying.close();
             applyState.setText("Could not save trim recovery state. Check VE and LTFT before continuing. " + failure.getMessage());
             return;
@@ -1509,6 +1519,22 @@ public final class VeAutotunePane extends JPanel {
             applyTimer.start();
         } else {
             applyTimer.stop();
+            if (previousRun != null && pendingFuel != null && pendingFuel.usesTrimPage) {
+                // During the move the bridge image may differ from both endpoints.
+                // Only its confirmed final image can replace the stopped run's baseline.
+                ConfigurationImage ram = applying.ram();
+                if (previousEcu.connection() != null && previousEcu.connection() == applying.connection()
+                        && protocol == recoveryLink && ram != null && beforeApply != null
+                        && Arrays.equals(previousImage.getContent(), beforeApply.getContent())
+                        && previousRun.followMove(beforeApply, ram, pendingFuel, sequence)) {
+                    previousImage = ram.clone();
+                    if (trims != null) {
+                        trims.disconnect();
+                    }
+                } else {
+                    forgetRun();
+                }
+            }
             if (beforeApply != null && sequence.appliedToRam() && applying.connection() != null
                     && sequence.wrote(applying.ram()) && protocol == recoveryLink) {
                 if (pendingFuel != null) {

@@ -68,6 +68,61 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void restoreFuelAfterConfirmedApply(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+            throws Exception, IniParsingException {
+        Ride r = trimmedRide(3, .08, .08);
+        try {
+            com.rusefi.io.serial.SerialIoStream stream = mock(com.rusefi.io.serial.SerialIoStream.class);
+            when(stream.getUsbSerialNumber()).thenReturn("restore-after-apply");
+            when(r.ecu.getStream()).thenReturn(stream);
+            r.pane.recoveryDirectory = directory;
+            java.util.concurrent.atomic.AtomicBoolean cleared = new java.util.concurrent.atomic.AtomicBoolean();
+            when(r.ecu.readFromPage(anyInt(), anyInt(), anyInt())).thenAnswer(call -> {
+                double trim = cleared.get() ? 0 : .08;
+                return ltftPage(trims(trim), trims(trim));
+            });
+            when(r.ecu.executeCommand('Z', new byte[]{0, 22, 0, 30}, "cmd_ltft_reset")).thenAnswer(call -> {
+                cleared.set(true);
+                return new byte[]{(byte) com.rusefi.config.generated.Integration.TS_RESPONSE_OK};
+            });
+            pump(r, 20, 2000, 50);
+            SwingUtilities.invokeAndWait(() -> r.pane.startLive(r.pane.session, new boolean[]{true, true}));
+            pump(r, 55, 2000, 50);
+            SwingUtilities.invokeAndWait(() -> r.pane.runLive.doClick(0));
+            pump(r, 10, 3000, 50);
+            SwingUtilities.invokeAndWait(() -> r.pane.collect.doClick(0));
+            pump(r, 50, 3000, 50);
+            SwingUtilities.invokeAndWait(() -> r.pane.collect.doClick(0));
+            pump(r, 20, 0, 50);
+            SwingUtilities.invokeAndWait(() -> {
+                assertNotNull(r.pane.previousRun);
+                boolean[] both = {true, true};
+                com.rusefi.autotune.ApplyReview plan = r.pane.session.selectedReview(both);
+                assertNull(plan.refusal);
+                assertNull(r.pane.applyProblem(r.pane.session, plan));
+                r.pane.apply(r.pane.session, plan, both);
+            });
+            for (int i = 0; i < 15; i++) {
+                pump(r, 1, 0, 50);
+                SwingUtilities.invokeAndWait(r.pane::pollApply);
+            }
+            assertTrue(cleared.get());
+            r.rearTrim = r.frontTrim = 0;
+            pump(r, 20, 0, 50);
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(r.pane.restore.isEnabled());
+                r.pane.restoreStart(r.pane.previousRun, message -> message.contains("starting fuel"));
+            });
+            pump(r, 10, 0, 50);
+            assertEquals(54, Ride.ve(r.ram, 0, 2000, 50), .01);
+            assertEquals(64.8, Ride.ve(r.ram, 1, 2000, 50), .01);
+            assertEquals(0, r.burns);
+        } finally {
+            SwingUtilities.invokeAndWait(r.pane::pauseFeed);
+        }
+    }
+
+    @Test
     void stopKeepsDoneWithEightPercentLearnedTrim() throws Exception, IniParsingException {
         Ride r = trimmedRide(3, .08, .08);
         try {
