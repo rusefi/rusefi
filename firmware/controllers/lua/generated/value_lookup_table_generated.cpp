@@ -985,6 +985,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x6A186DE0, // malfunctionIndicatorKeyOnDisabled
 		[]() -> float { return engineConfiguration->malfunctionIndicatorKeyOnDisabled; },
 		[](float value) { engineConfiguration->malfunctionIndicatorKeyOnDisabled = value != 0; } },
+	{ 0x6CFB311C, // rpmSoftLimitRange
+		[]() -> float { return engineConfiguration->rpmSoftLimitRange; },
+		[](float value) { engineConfiguration->rpmSoftLimitRange = value; } },
 	{ 0x6D139D71, // ALSMaxDuration
 		[]() -> float { return engineConfiguration->ALSMaxDuration; },
 		[](float value) { engineConfiguration->ALSMaxDuration = static_cast<int16_t>(value); } },

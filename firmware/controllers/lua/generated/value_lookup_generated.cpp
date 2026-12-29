@@ -1750,6 +1750,9 @@ float getConfigValueByHash(const int hash) {
 // rpmHardLimitHyst
 		case 1756514810:
 			return engineConfiguration->rpmHardLimitHyst;
+// rpmSoftLimitRange
+		case 1828401436:
+			return engineConfiguration->rpmSoftLimitRange;
 // benchTestOffTime
 		case -1655178001:
 			return engineConfiguration->benchTestOffTime;
@@ -5424,6 +5427,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case 1756514810:
 	{
 		engineConfiguration->rpmHardLimitHyst = (int)value;
+		return 1;
+	}
+		case 1828401436:
+	{
+		engineConfiguration->rpmSoftLimitRange = (int)value;
 		return 1;
 	}
 		case -1655178001:

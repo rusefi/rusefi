@@ -5792,11 +5792,11 @@ struct engine_configuration_s {
 	 */
 	scaled_channel<uint8_t, 1, 10> rpmHardLimitHyst;
 	/**
-	 * need 4 byte alignment
-	 * units: units
+	 * How far below the RPM hard limit the soft limit timing retard and added fuel start. They reach their full value at the hard limit. 0 = start at the RPM where the hard limit cut releases, see RPM limit hysteresis.
+	 * units: RPM
 	 * offset 3075
 	 */
-	uint8_t alignmentFill_at_3075[1] = {};
+	scaled_channel<uint8_t, 1, 10> rpmSoftLimitRange;
 	/**
 	 * Time between bench test pulses
 	 * units: ms
