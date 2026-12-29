@@ -1346,7 +1346,7 @@ tps_limit_t tps2Max;Fully opened voltage for primary throttle position sensor
 	bit mc33810Gpgd1Mode,"yes","no"
 	bit mc33810Gpgd2Mode,"yes","no"
 	bit mc33810Gpgd3Mode,"yes","no"
-	bit enableExtendedCanBroadcast,"yes","no";Send out board statistics
+	bit enableExtendedCanBroadcast,"yes","no";Send out board verbose statistics. Base CANID 0x770000
 ! temporary for too much CAN RX processing kills Lua script #5841
 	bit luaCanRxWorkaround,"enable","disable";global_can_data performance hack
 	bit flexSensorInverted,"Inverted","Normal"
