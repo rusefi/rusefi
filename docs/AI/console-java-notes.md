@@ -853,6 +853,11 @@ tuning has moved VE far from the original table. The connection that started
 the recovery owns its result, even if the final poll sees another connection.
 A queued trim clear rechecks the working image and RAM at dispatch. On resume,
 require new LTFT proof even when the preview reuses collected VE evidence.
+A link replacement or structural tune change ends live authorization.
+When Start matches a recorded move, Restore needs fresh proof of cleared
+or returned trims. For returned trims remove their contribution from hand
+edits to avoid counting fuel twice. Block Restore on ambiguous proof.
+A failed recovery record save must leave the connection eligible to retry.
 
 A monitored bank keeps its Done cells in the cockpit totals. Its other cells
 are excluded from the live To Do counts. The session report includes only

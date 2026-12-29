@@ -44,10 +44,17 @@ jobs:
       - name: Print GCC version
         run: gcc -v
 
+      - name: Verify pinned VE autotune fixtures
+        run: python3 java_tools/autotune-replay/compare_reference.py --pinned
+
       - name: All Java Tests
         # at the moment 'jar' task does not depend on tests?! maybe because tests take some time?
         working-directory: .
         run: ./gradlew test
+
+      - name: Report VE autotune parity and replay results
+        if: always()
+        run: python3 java_tools/autotune-replay/parity_report.py >> "$GITHUB_STEP_SUMMARY"
 
       - name: MCP ECU Tests
         working-directory: .

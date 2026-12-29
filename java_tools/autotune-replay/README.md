@@ -65,8 +65,18 @@ the checked-in expectations without needing that branch. To deliberately update
 the Swing data, add `--update-endpoints` and review the resulting diff.
 
 At both 2% and 5%, the Swing tests compare all 40 VE cells for the walk, second
-Start, Restore, hand edit and alternate-load cases within one stored increment
-(0.1 VE). Restore compares the returned VE after an explicit Stop. For keep-armed,
-setting changes, trim-free Restore, changed trims and unread trims, only the
-initial grouped edit is compared exactly. Those checks do not establish parity
-for subsequent reconnects, trim handling, Burn timing or automatic restarts.
+Start, Restore, hand edit, alternate load, keep-armed and unread trim cases
+within one stored increment (0.1 VE). Restore compares the returned VE after
+an explicit Stop. Setting changes, trim-free Restore and changed trims compare
+only the initial grouped edit against the branch. Separate tests exercise
+the current reconnect, Restore and setting-change policies.
+
+Console CI checks the extracted fixtures in a shallow checkout with
+`python3 java_tools/autotune-replay/compare_reference.py --pinned`. To refresh
+the pin, first verify the fixtures against the intended Git revision with the
+full comparison above. Then update the revision comment and PIN using the
+digest printed by the pinned check. Review the fixture changes with the pin.
+
+After `bash gradlew test`, run `python3 java_tools/autotune-replay/parity_report.py`
+to summarize the six required suites. Only the three replay cases that depend
+on external HD81 files may be skipped.

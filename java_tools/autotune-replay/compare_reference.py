@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import ast
+import hashlib
 import re
 import struct
 import subprocess
@@ -11,6 +12,20 @@ ROOT = Path(__file__).resolve().parents[2]
 UI = Path("java_console/ui/src/test/resources/com/rusefi/ui/widgets/tune")
 MODEL = Path("java_console/models/src/test/resources/com/rusefi/autotune")
 ENDPOINTS = ROOT / UI / "pane-ve.properties"
+
+
+# Extracted from 144259ed99fa560ee138d9ce013854b602566c6a. CI has a shallow checkout.
+PIN = "96282cb3d4800cbadba1d2c310e192ae7f8e9356547881312984938ba29726da"
+
+
+def pinned():
+    digest = hashlib.sha256()
+    files = sorted(p for p in (ROOT / MODEL).rglob("*") if p.is_file())
+    for path in files + [ENDPOINTS]:
+        digest.update(path.relative_to(ROOT).as_posix().encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    print(f"VE fixtures ({len(files)} model traces and pane expectations) SHA256 {digest.hexdigest()}")
+    return digest.hexdigest() != PIN
 
 
 def git(*args):
@@ -69,5 +84,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", nargs="?", default="ve-autotune")
     parser.add_argument("--update-endpoints", action="store_true", help="Replace the pane test data from Git")
+    parser.add_argument("--pinned", action="store_true", help="Verify the checked-in fixtures without Git history")
     args = parser.parse_args()
+    if args.pinned:
+        if args.update_endpoints:
+            parser.error("--pinned cannot update endpoints")
+        sys.exit(pinned())
     sys.exit(compare(args.ref, args.update_endpoints))
