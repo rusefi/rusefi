@@ -2308,7 +2308,7 @@ final class Autotune {
 
         /** [tag:ve_joint_table] The same breakpoints, in the same units, of the same RPM and load channels. */
         boolean sameCells(Grid other) {
-            return loadChannel != null && xChannel != null && Arrays.equals(x, other.x) && Arrays.equals(y, other.y) && yRatio == other.yRatio
+            return Arrays.equals(x, other.x) && Arrays.equals(y, other.y) && yRatio == other.yRatio
                 && xChannel.equals(other.xChannel) && loadChannel.equals(other.loadChannel);
         }
 

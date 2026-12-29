@@ -38,6 +38,16 @@ class MapChannelsTest {
     }
 
     @Test
+    void sharedAxesResolveASingleChannelExpressionButNeverChooseBetweenTwoInputs() throws IniParsingException {
+        IniFileModel model = ini(map("front", "display", "ego2"));
+        assertEquals("stftCorrection2", MapChannels.shownChannel(model, "ego2"));
+        assertEquals("display", MapChannels.shownChannel(model, "display"));
+        assertEquals("afr", MapChannels.shownChannel(model, "afr"));
+        assertFalse(new AutotuneSession(AutotuneTestModel.oneTableIni(), AutotuneTestModel.image(true))
+            .snapshot().sharedAxes);
+    }
+
+    @Test
     void displayExpressionResolvesTheRawWidebandAndTrimBank() throws IniParsingException {
         IniFileModel ini = ini(map("front", "display", "ego2"));
         MapChannels channels = new MapChannels(ini, ini.getVeAnalyzeMaps().get(0), "ve2Table");
