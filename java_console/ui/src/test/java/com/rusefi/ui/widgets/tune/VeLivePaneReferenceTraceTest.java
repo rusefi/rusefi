@@ -905,6 +905,7 @@ class VeLivePaneReferenceTraceTest {
         ride(r -> {
             r.invalidSensors = true;
             r.begin();
+            assertTrue(r.pane.detailsText().contains("Latest delayed sample · Wideband not ready"));
             assertEquals(0, r.editedAt);
             r.hold(0, 50, 2);
             r.hold(2000, 50, 2);

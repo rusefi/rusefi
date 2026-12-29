@@ -198,7 +198,7 @@ final class VeCellGrid extends AbstractTableModel {
             double original = proposal.oldVe;
             double proposed = cell.displayedVe();
             String reason = view.monitor ? "Monitoring only. This bank is excluded from live writes."
-                : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.reason(cell, view.live);
+                : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.guidance(cell, view.live);
             setToolTipText(String.format(Locale.ROOT,
                 "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %s<br>weight %.2f<br>%s"
                     + "<br>Target band ±%.1f%% · step limit %.1f%% · spread %s"

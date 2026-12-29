@@ -78,6 +78,7 @@ class VeCellExplanationTest {
         session.setLimits(session.withHighLoadStart(limits, 80), false);
         AutotuneSession.Cell blank = session.snapshot().tables.get(0).cell(3, 2);
         assertEquals("No accepted samples", VeCellExplanation.reason(blank));
+        assertTrue(VeCellExplanation.guidance(blank, false).contains("sample filters"));
         assertTrue(VeCellExplanation.evidence(blank).contains("Evidence 0%"));
         for (int i = 0; i < 250; i++) {
             session.add(i * .04, frame(true, 3000, 90, .88, 1.1), true);
@@ -85,6 +86,7 @@ class VeCellExplanationTest {
         AutotuneSession.Cell rich = session.snapshot().tables.get(0).cell(3, 2);
         assertTrue(rich.proposal.needPercent < 0);
         assertEquals("High-load limit prevents fuel removal", VeCellExplanation.reason(rich));
+        assertTrue(VeCellExplanation.guidance(rich, true).contains("More samples alone"));
         assertEquals(VeCellExplanation.reason(rich), VeCellExplanation.detail(rich));
         assertEquals(VeCellNeed.STILL_OFF, VeCellNeed.of(rich, false, false, true));
         assertFalse(VeCellExplanation.blocked(session.snapshot().tables.get(1).cell(3, 2)));

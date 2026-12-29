@@ -129,6 +129,41 @@ final class VeCellExplanation {
         }
     }
 
+    /** Cell evidence and the latest delayed sample can refer to different positions. */
+    static String guidance(Cell cell, boolean live) {
+        String why = reason(cell, live);
+        if (Double.isFinite(cell.pendingVe)) {
+            return why;
+        }
+        if (cell.locked || cell.lugOnly || VeCellNeed.atLimit(cell.proposal)) {
+            return why;
+        }
+        if (cell.removalStop != null || noRemoval(cell)) {
+            return why + ". More samples alone cannot remove this restriction.";
+        }
+        switch (cell.proposal.trimHold) {
+            case MISMATCH:
+                return why + ". Check the bank assignment and LTFT table axes.";
+            case UNREAD:
+                return why + ". Check the connection and trim page status in Details.";
+            case NONE:
+                break;
+            default:
+                return why;
+        }
+        if (cell.checking) {
+            return why + ". Only fresh samples count toward the next correction.";
+        }
+        switch (cell.proposal.status) {
+            case NO_DATA:
+                return why + ". Check the sample filters and rejected time for this bank.";
+            case LOW_DATA:
+                return why + ". Only accepted readings near this RPM and load add weight.";
+            default:
+                return why;
+        }
+    }
+
     static int percent(double share) {
         return share >= 1 ? 100 : (int) Math.min(99, Math.floor(100 * share + 1e-9));
     }

@@ -637,6 +637,9 @@ public final class VeAutotunePane extends JPanel {
             AutotuneSession.Table table = grid.tune;
             text.append("\n\n").append(table.title).append(" · ").append(grid.view.line.text)
                 .append("\n").append(grid.view.results.getText());
+            if (fresh && table.rejection != null) {
+                text.append("\nLatest delayed sample · ").append(table.rejection.text);
+            }
             if (fresh && !grid.view.reading.origin.isEmpty()) {
                 text.append("\n").append(grid.view.reading.text()).append(" · ").append(grid.view.reading.origin);
             }
@@ -653,7 +656,7 @@ public final class VeAutotunePane extends JPanel {
             }
             if (fresh && table.liveRow >= 0 && table.liveColumn >= 0) {
                 AutotuneSession.Cell cell = grid.view.displayed(table.cell(table.liveRow, table.liveColumn));
-                text.append("\n").append(grid.view.monitor ? "Monitor only" : VeCellExplanation.reason(cell, grid.view.live))
+                text.append("\n").append(grid.view.monitor ? "Monitor only" : VeCellExplanation.guidance(cell, grid.view.live))
                     .append("\n").append(VeCellExplanation.measurement(cell))
                     .append("\n").append(VeCellExplanation.evidence(cell));
             }
