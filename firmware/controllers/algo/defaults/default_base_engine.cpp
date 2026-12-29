@@ -407,6 +407,13 @@ void setDefaultBaseEngine() {
   engineConfiguration->magicNumberAvailableForDevTricks = 1;
 
   engineConfiguration->acrRevolutions = 5;
+
+	// Starting values for an average 2.0 L four-cylinder engine.
+	copyArray(config->torqueLossRpmBins, { 800, 1500, 2500, 3500, 4500, 5500, 6500, 7500 });
+	copyArray(config->torqueLossValues, { 25, 30, 36, 44, 53, 64, 76, 90 });
+	copyArray(config->coldFrictionCltBins, { -40, -30, -20, -10, 0, 20, 40, 80 });
+	copyArray(config->coldFrictionLossAdder, { 65, 48, 35, 28, 22, 12, 5, 0 });
+
 	config->brakePressure.hwChannel = EFI_ADC_NONE;
 	config->brakePressure.v1 = 0.5f;
 	config->brakePressure.value1 = 0;

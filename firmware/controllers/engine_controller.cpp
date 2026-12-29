@@ -717,6 +717,8 @@ static bool validateConfig(const engine_configuration_s* previousConfiguration, 
 
 	axes.checkOrDefault("Map estimate TPS", config->mapEstimateTpsBins);
 	axes.checkOrDefault("Map estimate RPM", config->mapEstimateRpmBins);
+	axes.checkOrDefault("Torque loss RPM", config->torqueLossRpmBins);
+	axes.checkOrDefault("Cold friction CLT", config->coldFrictionCltBins);
 #endif // EFI_ENGINE_CONTROL
 
 	axes.checkOrDefault("Script Curve 1", config->scriptCurve1Bins);
