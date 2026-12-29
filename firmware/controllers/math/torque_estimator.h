@@ -12,5 +12,8 @@ float getIndicatedTorque(float map, float rpm);
 // Zero if the engine is stopped, a sensor is unavailable or the table has no torque.
 float getCurrentIndicatedTorque();
 
+// Total mechanical torque loss in Nm at the given RPM and coolant temperature (degrees C).
+float getTorqueLoss(float rpm, float clt);
+
 // Inverse of the target spark efficiency curve, as a fraction of indicated torque.
 float getSparkEfficiencyForRetard(float retard);

@@ -28,6 +28,12 @@ float getCurrentIndicatedTorque() {
   return getIndicatedTorque(map.Value, rpm.Value);
 }
 
+float getTorqueLoss(float rpm, float clt) {
+  const float warmLoss = interpolate2d(rpm, config->torqueLossRpmBins, config->torqueLossValues);
+  const float coldAdder = interpolate2d(clt, config->coldFrictionCltBins, config->coldFrictionLossAdder);
+  return warmLoss + coldAdder;
+}
+
 float getSparkEfficiencyForRetard(float retard) {
   const auto& degrees = config->targetSparkEfficiencyRetard;
   const auto& percent = config->targetSparkEfficiencyBins;
