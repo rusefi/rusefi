@@ -2579,7 +2579,9 @@ int16_t[TORQUE_TABLE_X_SIZE] torqueReductionTimeXBins;;"", 1, 0, -30000, 30000, 
 int8_t[TORQUE_TABLE_Y_SIZE] torqueReductionTimeGearBins ;;"gear N°", 1, 0, 0, 20, 0
 
 gppwm_channel_e torqueReductionIgnitionRetardXaxis;Selects the X axis to use for the table.;
-float[TORQUE_TABLE_Y_SIZE x TORQUE_TABLE_X_SIZE] torqueReductionIgnitionRetardTable;How many degrees of timing advance will be reduced during the Torque Reduction Time;"deg", 1, 0, -180, 180, 2
+custom TorqueReductionIgnitionMode 1 bits, U08, @OFFSET@, [0:1], "Fixed Advance", "Retard", "Target Spark Efficiency"
+TorqueReductionIgnitionMode torqueReductionIgnitionMode;Fixed Advance and Retard share a table in degrees. Target Spark Efficiency uses a separate 0 to 1 table with the same axes.
+float[TORQUE_TABLE_Y_SIZE x TORQUE_TABLE_X_SIZE] torqueReductionIgnitionRetardTable;Fixed advance in degrees BTDC or retard from base advance in degrees.;"deg", 1, 0, {torqueReductionIgnitionMode == 0 ? -180 : 0}, 180, 2
 int16_t[TORQUE_TABLE_X_SIZE] torqueReductionIgnitionRetardXBins;;"", 1, 0, -30000, 30000, 0
 int8_t[TORQUE_TABLE_Y_SIZE] torqueReductionIgnitionRetardGearBins ;;"gear N°", 1, 0, 0, 20, 0
 
@@ -2624,6 +2626,15 @@ include_file controllers/actuators/vvt_advanced_tables.txt
 
     uint16_t[DWELL_CURVE_SIZE] dwellMapBins;;"kPa", 1, 0, 0, 1000, 0
     uint8_t[DWELL_CURVE_SIZE] autoscale dwellMapValues;Percentage of voltage-corrected dwell in 5% steps;"%", 5, 0, 5, 1275, 0
+
+#define SPARK_EFFICIENCY_CURVE_SIZE 7
+    uint8_t[TORQUE_TABLE_Y_SIZE x TORQUE_TABLE_X_SIZE] autoscale torqueReductionTargetEfficiencyTable;Target spark efficiency during a shift, converted to retard by the Target Spark Efficiency curve.;"ratio", 0.01, 0, 0, 1, 2
+    uint8_t[SPARK_EFFICIENCY_CURVE_SIZE] autoscale targetSparkEfficiencyBins;;"ratio", 0.01, 0, 0, 1, 2
+    uint16_t[SPARK_EFFICIENCY_CURVE_SIZE] autoscale targetSparkEfficiencyRetard;Retard from base ignition advance for each target spark efficiency.;"deg", 0.1, 0, 0, 180, 1
+
+#define SHIFT_MIN_ADVANCE_CURVE_SIZE 4
+    uint16_t[SHIFT_MIN_ADVANCE_CURVE_SIZE] shiftMinAdvanceRpmBins;;"RPM", 1, 0, 0, 20000, 0
+    int16_t[SHIFT_MIN_ADVANCE_CURVE_SIZE] autoscale shiftMinAdvance;Minimum advance during shifts in Target Spark Efficiency mode, applied after timing corrections.;"deg", 0.1, 0, -180, 180, 1
 end_struct
 
 #define PPS_OK_INDICATOR "Pedal OK"

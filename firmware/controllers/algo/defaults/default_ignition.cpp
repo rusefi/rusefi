@@ -8,6 +8,17 @@ void setDefaultDwellMapAdjustment() {
 	setArrayValues(config->dwellMapValues, 100);
 }
 
+void setDefaultTargetSparkEfficiency() {
+	setTable(config->torqueReductionTargetEfficiencyTable, 1.0f);
+	copyArray(config->targetSparkEfficiencyBins, { 0.60f, 0.70f, 0.80f, 0.90f, 0.95f, 0.98f, 1.0f });
+	copyArray(config->targetSparkEfficiencyRetard, { 33, 27, 21, 14, 9, 5, 0 });
+}
+
+void setDefaultShiftMinAdvance() {
+	copyArray(config->shiftMinAdvanceRpmBins, { 1000, 2000, 3000, 4500 });
+	copyArray(config->shiftMinAdvance, { 0, -5, -10, -15 });
+}
+
 #if EFI_ENGINE_CONTROL
 static void setDefaultMultisparkParameters() {
 	// 1ms spark + 2ms dwell
@@ -109,6 +120,10 @@ void setDefaultIgnition() {
 
 	engineConfiguration->timingMode = TM_DYNAMIC;
 	engineConfiguration->fixedModeTiming = 50;
+
+	config->torqueReductionIgnitionMode = TorqueReductionIgnitionMode::FixedAdvance;
+	setDefaultTargetSparkEfficiency();
+	setDefaultShiftMinAdvance();
 
 	engineConfiguration->minimumIgnitionTiming = -10;
 	engineConfiguration->maximumIgnitionTiming = 60;

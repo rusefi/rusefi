@@ -8,7 +8,7 @@ public:
 	void updateAdvanceCorrections(float engineLoad);
 
   floatms_t getDwell() const;
-  angle_t getWrappedAdvance(const float rpm, const float engineLoad);
+  angle_t getWrappedAdvance(float rpm, float engineLoad, angle_t* tableAdvance = nullptr);
   angle_t getTrailingSparkAngle(const float rpm, const float engineLoad);
 	angle_t getSparkHardwareLatencyCorrection();
 
@@ -16,6 +16,6 @@ public:
 	static angle_t getInterpolatedIgnitionTrim(size_t cylinderNumber, float rpm, float ignitionLoad);
 
 private:
-  angle_t getAdvance(float rpm, float engineLoad);
+  angle_t getAdvance(float rpm, float engineLoad, angle_t* tableAdvance);
 	floatms_t getSparkDwell(float rpm, bool isCranking);
 };

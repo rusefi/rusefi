@@ -12,7 +12,8 @@ public:
 
 	float getSparkSkipRatio();
 
-	float getTorqueReductionIgnitionRetard();
+	// Returns the final advance angle, including any shift retard.
+	angle_t getTorqueReductionIgnitionRetard(angle_t baseAdvance, angle_t correctedAdvance);
 
 private:
 	void updateTriggerPinState();
