@@ -300,6 +300,30 @@ PUBLIC_API_WEAK float boardAdjustEtbTarget(float currentEtbTarget) {
   return currentEtbTarget;
 }
 
+// Tolerates a stray speed pulse caused by cranking vibration
+static constexpr float CRANKING_TARGET_MAX_KPH = 2;
+
+static bool isStandingStillForCranking() {
+	auto speed = Sensor::get(SensorType::VehicleSpeed);
+	if (speed) {
+		return speed.Value < CRANKING_TARGET_MAX_KPH;
+	}
+
+	// A wired sensor sends no pulses and times out at standstill, so a dead one cannot be told apart.
+	// Any other source, like CAN, reports zero at standstill: invalid means failed or missing.
+	return isBrainPinValid(engineConfiguration->vehicleSpeedSensorInputPin) && !engineConfiguration->enableCanVss;
+}
+
+static percent_t getCrankingThrottleTarget() {
+	if (engineConfiguration->etbCrankingTarget == 0
+		|| !engine->rpmCalculator.isCranking()
+		|| !isStandingStillForCranking()) {
+		return 0;
+	}
+
+	return engineConfiguration->etbCrankingTarget;
+}
+
 expected<percent_t> EtbController::getSetpointEtb() {
 	// Autotune runs with 50% target position
 	if (m_isAutotune) {
@@ -354,6 +378,9 @@ expected<percent_t> EtbController::getSetpointEtb() {
 	// Clamped to +-10 to prevent anything too wild
 	trim = clampF(-10, getThrottleTrim(rpm, targetPosition), 10);
 	targetPosition += trim + tcEtbDrop;
+
+	// Only ever opens the throttle further, the limits below still apply
+	targetPosition = std::max(targetPosition, getCrankingThrottleTarget());
 
 	// Clamp before rev limiter to avoid ineffective rev limit due to crazy out of range position target
 	targetPosition = clampPercentValue(targetPosition);

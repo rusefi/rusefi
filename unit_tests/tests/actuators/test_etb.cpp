@@ -408,6 +408,103 @@ TEST(etb, setpointIdle) {
 	EXPECT_FLOAT_EQ(55, etb.getSetpoint().value_or(-1));
 }
 
+TEST(etb, setpointCrankingTarget) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cranking.rpm = 500;
+
+	// Must have TPS & PPS initialized for ETB setup
+	Sensor::setMockValue(SensorType::Tps1Primary, 0);
+	Sensor::setMockValue(SensorType::Tps1, 0.0f, true);
+	Sensor::setMockValue(SensorType::AcceleratorPedal, 0.0f, true);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
+
+	EtbController1 etb;
+	float pedalTarget = 10;
+	StrictMock<MockVp3d> pedalMap;
+	EXPECT_CALL(pedalMap, getValue(_, _))
+		.WillRepeatedly([&](float, float) {
+			return pedalTarget;
+		});
+	etb.init(DC_Throttle1, nullptr, nullptr, &pedalMap);
+	auto setpoint = [&] { return etb.getSetpoint().value_or(-1); };
+	auto setRpm = [](float rpm) {
+		Sensor::setMockValue(SensorType::Rpm, rpm);
+		engine->rpmCalculator.setRpmValue(rpm);
+	};
+
+	// off by default
+	EXPECT_EQ(0, engineConfiguration->etbCrankingTarget);
+	setRpm(200);
+	ASSERT_TRUE(engine->rpmCalculator.isCranking());
+	EXPECT_NEAR(10, setpoint(), EPS4D);
+
+	engineConfiguration->etbCrankingTarget = 50;
+	EXPECT_NEAR(50, setpoint(), EPS4D);
+
+	// the pedal can ask for more
+	pedalTarget = 80;
+	EXPECT_NEAR(80, setpoint(), EPS4D);
+	pedalTarget = 10;
+
+	// maximum position applies
+	engineConfiguration->etbCrankingTarget = 100;
+	engineConfiguration->etbMaximumPosition = 90;
+	EXPECT_NEAR(90, setpoint(), EPS4D);
+	engineConfiguration->etbCrankingTarget = 50;
+
+	// stopped or running: normal target
+	setRpm(0);
+	EXPECT_NEAR(10, setpoint(), EPS4D);
+	setRpm(800);
+	ASSERT_TRUE(engine->rpmCalculator.isRunning());
+	EXPECT_NEAR(10, setpoint(), EPS4D);
+}
+
+TEST(etb, setpointCrankingTargetVehicleSpeed) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cranking.rpm = 500;
+	engineConfiguration->etbCrankingTarget = 50;
+	engineConfiguration->vehicleSpeedSensorInputPin = Gpio::Unassigned;
+	engineConfiguration->enableCanVss = false;
+
+	Sensor::setMockValue(SensorType::Tps1Primary, 0);
+	Sensor::setMockValue(SensorType::Tps1, 0.0f, true);
+	Sensor::setMockValue(SensorType::AcceleratorPedal, 0.0f, true);
+	Sensor::setMockValue(SensorType::Rpm, 200);
+	engine->rpmCalculator.setRpmValue(200);
+	ASSERT_TRUE(engine->rpmCalculator.isCranking());
+
+	EtbController1 etb;
+	StrictMock<MockVp3d> pedalMap;
+	EXPECT_CALL(pedalMap, getValue(_, _))
+		.WillRepeatedly([](float, float) {
+			return 10;
+		});
+	etb.init(DC_Throttle1, nullptr, nullptr, &pedalMap);
+	auto setpoint = [&] { return etb.getSetpoint().value_or(-1); };
+
+	// no speed sensor at all
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	EXPECT_NEAR(10, setpoint(), EPS4D);
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 1);
+	EXPECT_NEAR(50, setpoint(), EPS4D);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 5);
+	EXPECT_NEAR(10, setpoint(), EPS4D);
+
+	// CAN speed is configured but missing
+	engineConfiguration->enableCanVss = true;
+	Sensor::setInvalidMockValue(SensorType::VehicleSpeed);
+	EXPECT_NEAR(10, setpoint(), EPS4D);
+
+	// a wired sensor has no pulses at standstill
+	engineConfiguration->enableCanVss = false;
+	engineConfiguration->vehicleSpeedSensorInputPin = Gpio::A0;
+	EXPECT_NEAR(50, setpoint(), EPS4D);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 5);
+	EXPECT_NEAR(10, setpoint(), EPS4D);
+}
+
 TEST(etb, setpointRevLimit) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 

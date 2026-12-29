@@ -1706,6 +1706,7 @@ pwm_freq_t tcu_32_solenoid_freq
 output_pin_e acrPin2;
 
 uint8_t autoscale etbMinimumPosition;Set a minimum allowed target position to avoid slamming/driving against the hard mechanical stop in the throttle.;"%", 0.1, 0, 0, 10, 1
+uint8_t etbCrankingTarget;Minimum electronic throttle opening while cranking, for more air and a faster start. The pedal can still open the throttle further, and the maximum ETB position applies. Not used while the vehicle is moving, without a vehicle speed sensor, or when the CAN vehicle speed is missing. A wired speed sensor with no pulses counts as standing still. 0 = off.;"%", 1, 0, 0, 100, 0
 
 uint16_t tuneHidingKey;;"", 1, 0, 0, 20000, 0
 

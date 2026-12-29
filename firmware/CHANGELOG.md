@@ -53,6 +53,7 @@ Release template (copy/paste this for new release):
  - Cooling-fan A/C pressure mode with configurable PWM off/full duty and demand soft-start.. kudos AlphaX!
  - Speedometer output bench test (100 Hz for three seconds).
  - h-bridge as one GPIO #9673
+ - Electronic throttle can open to a configured position while cranking
  - updater: keyboard table operation
  - Option to keep the check engine light off with the key on and the engine stopped
  - 36-2-2 Suzuki trigger
