@@ -48,6 +48,22 @@ class ApplyPlanTest {
     }
 
     @Test
+    void restoreAfterResetCountsStartingTrimAndExcludesClearedNegativeTrim() throws IniParsingException {
+        ConfigurationImage start = AutotuneTestModel.shapedVe(AutotuneTestModel.image(true));
+        List<Autotune> tables = tunes(AutotuneTestModel.ini(), start);
+        double[][][] initial = {trims(.08), trims(-.04)};
+        double[][][] last = {trims(.03), trims(-.04)};
+        last[1][1][1] = 0;
+        ApplyReview move = ApplyReview.plan(start, tables, last);
+        assertNull(move.refusal);
+        ConfigurationImage restored = StartFuel.cleared(start, tables, initial, move);
+        assertEquals(54, tables.get(0).readVe(restored, 1, 1), .01);
+        assertEquals(50, tables.get(0).readVe(start, 1, 1), .01);
+        assertEquals(60, tables.get(1).readVe(restored, 1, 1), .01);
+        assertEquals(tables.get(1).readVe(start, 0, 0) * .96, tables.get(1).readVe(restored, 0, 0), .051);
+    }
+
+    @Test
     void trimsMoveIntoEveryCellOfBothTables() throws IniParsingException {
         IniFileModel ini = AutotuneTestModel.ini();
         ConfigurationImage image = AutotuneTestModel.ltftCorrecting(AutotuneTestModel.image(METRIC));

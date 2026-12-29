@@ -183,6 +183,11 @@ final class ApplyPlan {
         return highLoad && trim <= -large + 1e-6;
     }
 
+    /** The cell's large negative high-load trim is cleared without being folded in ([tag:ve_trim_left_out]). */
+    boolean leavesOut(int table, int row, int col) {
+        return tables.get(table).leftOutCells[row][col];
+    }
+
     /** Cells whose large negative high-load trim is cleared without being folded in ([tag:ve_trim_left_out]). */
     int leftOutCells() {
         int count = 0;
@@ -400,6 +405,8 @@ final class ApplyPlan {
          */
         final int leftOut;
         final double leftOutGain;
+        /** The cells left out of the fold. */
+        private final boolean[][] leftOutCells;
         /** The first and last row and column holding a left-out cell. */
         final int[] leftRows = {-1, -1};
         final int[] leftCols = {-1, -1};
@@ -427,6 +434,7 @@ final class ApplyPlan {
             int rows = tune.ve.y.length;
             int cols = tune.ve.x.length;
             cells = new CellProposal[rows][cols];
+            leftOutCells = new boolean[rows][cols];
             newValues = new double[rows][cols];
             ConfigurationImage image = baseline.clone();
             ConfigurationImage bridge = baseline.clone();
@@ -461,6 +469,7 @@ final class ApplyPlan {
                             keptOld = true;
                         }
                         left++;
+                        leftOutCells[row][col] = true;
                         double cellGain = (value / (cell.oldVe * (1 + trim)) - 1) * 100;
                         gain = Math.max(gain, cellGain);
                         leftRows[0] = leftRows[0] < 0 ? row : Math.min(leftRows[0], row);

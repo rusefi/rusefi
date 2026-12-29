@@ -2052,7 +2052,7 @@ final class Autotune {
     }
 
     /** A VE on the table's grid and inside its bounds, which a cell outside them widens to itself. */
-    private double inBounds(double value, double old) {
+    double inBounds(double value, double old) {
         return Math.max(Math.min(min, old), Math.min(Math.max(max, old), onGrid(value)));
     }
 
