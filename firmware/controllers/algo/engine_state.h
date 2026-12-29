@@ -20,6 +20,7 @@ public:
 	void updateTChargeK(float rpm, float tps);
 
 	void updateSparkSkip();
+	void updateBrakePressure();
 
 	/**
 	 * it's important for wrapAngle() that engineCycle field never has zero

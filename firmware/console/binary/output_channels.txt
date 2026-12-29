@@ -493,6 +493,7 @@ set_prefix "RAW"
 set_prefix ""
 	int16_t autoscale cpuLoad;CPU load;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 1
 	int16_t autoscale irqLoad;IRQ load;"%",{1/@@PACK_MULT_PERCENT@@}, 0, 0, 100, 1
+	int16_t autoscale rawBrakePressure;Brake pressure voltage;"V",{1/@@PACK_MULT_VOLTAGE@@}, 0, 0, 5, 3
 
 ! [tag:sensor_gauge_validity] Name bits <output channel>Valid; preserve their order/offsets.
 set_prefix "Valid"

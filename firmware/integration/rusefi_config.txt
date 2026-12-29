@@ -2636,6 +2636,11 @@ include_file controllers/actuators/vvt_advanced_tables.txt
 #define SHIFT_MIN_ADVANCE_CURVE_SIZE 4
     uint16_t[SHIFT_MIN_ADVANCE_CURVE_SIZE] shiftMinAdvanceRpmBins;;"RPM", 1, 0, 0, 20000, 0
     int16_t[SHIFT_MIN_ADVANCE_CURVE_SIZE] autoscale shiftMinAdvance;Minimum advance during shifts in Target Spark Efficiency mode, applied after timing corrections.;"deg", 0.1, 0, -180, 180, 1
+
+#define BRAKE_TORQUE_CURVE_SIZE 4
+    linear_sensor_s brakePressure
+    uint16_t[BRAKE_TORQUE_CURVE_SIZE] brakePressureBins;Brake line pressure in ascending order.;"kPa", 1, 0, 0, 65535, 0
+    uint16_t[BRAKE_TORQUE_CURVE_SIZE] autoscale requestedBrakeTorque;Positive magnitude of the requested braking torque for the rusEFI CAN broadcast.;"Nm", 0.1, 0, 0, 6553.5, 1
 end_struct
 
 #define PPS_OK_INDICATOR "Pedal OK"

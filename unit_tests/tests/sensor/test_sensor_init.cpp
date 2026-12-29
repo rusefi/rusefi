@@ -294,6 +294,88 @@ TEST(SensorInit, OilPressure) {
 	EXPECT_POINT_INVALID(s, 5.0f);
 }
 
+TEST(SensorInit, OptionalBrakePressure) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	constexpr auto type = SensorType::BrakePressure;
+	auto& brake = config->brakePressure;
+	EXPECT_EQ(EFI_ADC_NONE, brake.hwChannel);
+	initFluidPressure();
+	EXPECT_FALSE(Sensor::hasSensor(type));
+
+	engineConfiguration->analogInputDividerCoefficient = 2;
+	brake.hwChannel = EFI_ADC_4;
+	initFluidPressure();
+	ASSERT_TRUE(Sensor::hasSensor(type));
+	EXPECT_FALSE(Sensor::get(type));
+	setMockAdcVoltage(EFI_ADC_4, 1.25f);
+	AdcSubscription::UpdateSubscribers(getTimeNowNt());
+	EXPECT_NEAR(2.5f, Sensor::getRaw(type), 0.01f);
+	EXPECT_NEAR(10000, Sensor::get(type).value_or(-1), 5);
+	eth.moveTimeForwardMs(51);
+	EXPECT_FALSE(Sensor::get(type));
+
+	// Reversed calibration and a channel change require a fresh reading.
+	brake.hwChannel = EFI_ADC_5;
+	brake.value1 = 12000;
+	brake.value2 = 0;
+	deinitFluidPressure();
+	EXPECT_FALSE(Sensor::hasSensor(type));
+	initFluidPressure();
+	ASSERT_TRUE(Sensor::hasSensor(type));
+	EXPECT_FALSE(Sensor::get(type));
+	EXPECT_NEAR(9000, convertRaw(type, 1.5f).value_or(-1), EPS2D);
+	EXPECT_FALSE(convertRaw(type, 5));
+
+	brake.v2 = brake.v1;
+	deinitFluidPressure();
+	initFluidPressure();
+	EXPECT_FALSE(Sensor::hasSensor(type));
+	brake.v2 = 4.5f;
+	initFluidPressure();
+	ASSERT_TRUE(Sensor::hasSensor(type));
+	brake.hwChannel = EFI_ADC_NONE;
+	deinitFluidPressure();
+	initFluidPressure();
+	EXPECT_FALSE(Sensor::hasSensor(type));
+}
+
+TEST(SensorInit, BrakeLiveDataWithoutCanTx) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->canWriteEnabled = false;
+	engineConfiguration->enableVerboseCanTx = false;
+	engine->allowCanTx = false;
+	config->brakePressure.hwChannel = EFI_ADC_4;
+	copyArray(config->requestedBrakeTorque, { 0, 100, 400, 900 });
+	initFluidPressure();
+
+	auto& state = engine->engineState;
+	// Default scaling gives 7500 kPa at 2 V, halfway between 100 and 400 Nm.
+	ASSERT_TRUE(convertRaw(SensorType::BrakePressure, 2));
+	state.periodicFastCallback();
+	EXPECT_TRUE(state.brakePressureValid);
+	EXPECT_EQ(7500, state.brakePressure);
+	EXPECT_TRUE(state.brakeTorqueRequestValid);
+	EXPECT_FLOAT_EQ(250, state.brakeTorqueRequest);
+
+	// A broken curve must not hide a valid pressure reading.
+	config->brakePressureBins[2] = config->brakePressureBins[1];
+	state.periodicFastCallback();
+	EXPECT_TRUE(state.brakePressureValid);
+	EXPECT_EQ(7500, state.brakePressure);
+	EXPECT_FALSE(state.brakeTorqueRequestValid);
+	EXPECT_FLOAT_EQ(0, state.brakeTorqueRequest);
+
+	config->brakePressureBins[2] = 10000;
+	state.periodicFastCallback();
+	EXPECT_TRUE(state.brakeTorqueRequestValid);
+	eth.moveTimeForwardMs(51);
+	state.periodicFastCallback();
+	EXPECT_FALSE(state.brakePressureValid);
+	EXPECT_EQ(0, state.brakePressure);
+	EXPECT_FALSE(state.brakeTorqueRequestValid);
+	EXPECT_FLOAT_EQ(0, state.brakeTorqueRequest);
+}
+
 TEST(SensorInit, AcPressureChannelChange) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->acPressure.hwChannel = EFI_ADC_0;
