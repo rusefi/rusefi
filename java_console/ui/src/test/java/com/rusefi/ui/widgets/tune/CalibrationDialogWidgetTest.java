@@ -43,6 +43,39 @@ import static org.mockito.Mockito.*;
 
 public class CalibrationDialogWidgetTest {
 
+    @Test
+    void torqueLossCurveRequiresBothArraysInTheLoadedPage() throws Throwable {
+        String text = "[Constants]\npage = 1\n"
+            + "rpm = array, U16, 4, [8], \"RPM\", 1, 0, 0, 20000, 0\n"
+            + "loss = array, U16, 20, [8], \"Nm\", 0.1, 0, 0, 6553.5, 1\n"
+            + "[CurveEditor]\ncurve = torqueLossCurve, \"Torque loss vs RPM\"\n"
+            + "columnLabel = \"RPM\", \"Torque loss (Nm)\"\n"
+            + "xAxis = 0, 8000, 9\nyAxis = 0, 120, 7\nxBins = rpm\nyBins = loss\n"
+            + "[UserDefined]\ndialog = torqueLossDialog, \"Torque losses\", yAxis\npanel = torqueLossCurve\n";
+        IniFileModel ini = IniFileReaderUtil.readIniFile(IniFileReaderUtil.read(
+            new ByteArrayInputStream(text.getBytes(StandardCharsets.US_ASCII))), "loss.ini", mock(IniFileMetaInfo.class));
+        SwingUtilities.invokeAndWait(() -> {
+            CalibrationDialogWidget widget = new CalibrationDialogWidget(new UIContext(), new Node());
+            try {
+                for (int size : new int[]{4, 35}) {
+                    widget.update("torqueLossDialog", ini, ConfigurationImageTestHelper.newLittleEndian(size));
+                    assertNull(findTable(widget.getContentPane()));
+                    assertNotNull(findLabel(widget.getContentPane(),
+                        "Curve data is outside the loaded tune. Check the INI and reconnect."));
+                }
+
+                ConfigurationImage full = ConfigurationImageTestHelper.newLittleEndian(36);
+                full.getByteBuffer(34, 2).putShort((short) 900);
+                widget.update("torqueLossDialog", ini, full);
+                JTable table = findTable(widget.getContentPane());
+                assertEquals("90.0", table.getValueAt(7, 1));
+                assertTrue(table.isCellEditable(7, 1));
+            } finally {
+                widget.destroy();
+            }
+        });
+    }
+
     // The target table can have a load override on the same page as its pressure axis.
     @Test
     void changingLoadSourceRefreshesTheOpenTable() throws Throwable {

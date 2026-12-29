@@ -190,6 +190,16 @@ splash/frame/transport lifecycle. `LinkManager.restart()` calls
 `close()` and can clear stale status if it runs; these tests therefore do not
 establish an indefinitely stuck console or explain why restarting was necessary.
 
+## Cached tune size after a firmware update
+
+The ECU computes a CRC over the requested byte range. When a firmware update
+appends settings, a cached page can match the CRC of the unchanged prefix and
+still omit the new settings. `BinaryProtocolLocalCache` checks the image length
+against the connected INI's page size before requesting a CRC. A mismatch
+triggers a full ECU read. `BinaryProtocolConnectionStatusTest` covers the size
+check. `CalibrationDialogWidgetTest` covers missing and truncated curve arrays
+and a final editable point ending exactly at the page boundary.
+
 ## Test backlog
 
 Ordered by production-refactoring cost. Tier 1 items are pure additions; write

@@ -95,6 +95,20 @@ class BinaryProtocolConnectionStatusTest {
     }
 
     @Test
+    void matchingCrcOnlyValidatesACacheOfTheCurrentPageSize() {
+        byte[] prefix = {1, 2};
+        ConfigurationImageWithMeta cached = new ConfigurationImageWithMeta(
+            new ConfigurationImageMetaVersion0_0(prefix.length, "test"), prefix, ByteOrder.LITTLE_ENDIAN);
+        doReturn(IoHelper.getCrc32(prefix)).when(protocol).getValidatedCrcFromController(prefix.length);
+
+        // A firmware update appended new settings without changing the existing bytes.
+        assertFalse(BinaryProtocolLocalCache.isValid(protocol, cached, 4));
+        assertFalse(BinaryProtocolLocalCache.isValid(protocol, cached, 1));
+        verify(protocol, never()).getValidatedCrcFromController(anyInt());
+        assertTrue(BinaryProtocolLocalCache.isValid(protocol, cached, prefix.length));
+    }
+
+    @Test
     void completeImageMovesThroughLoadingToConnected() {
         doReturn(new byte[]{Integration.TS_RESPONSE_OK, 1, 2}, new byte[]{Integration.TS_RESPONSE_OK, 3, 4})
             .when(protocol).executeCommand(eq(Integration.TS_READ_COMMAND), any(byte[].class), anyString());

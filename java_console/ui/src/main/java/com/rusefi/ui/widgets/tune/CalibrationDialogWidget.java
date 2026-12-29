@@ -442,9 +442,20 @@ public class CalibrationDialogWidget {
     private JComponent createCurveView(IniFileModel ini, CurveModel curve, Runnable notifyEdit, boolean titleInHeader) {
         IniField xField = ini.findIniField(curve.getxBins()).orElse(null);
         IniField yField = ini.findIniField(curve.getyBins()).orElse(null);
+        if (xField == null || yField == null) {
+            return new JLabel("Curve bins are missing from the INI");
+        }
+        if (xField.getPageIndex() != yField.getPageIndex()) {
+            return new JLabel("Curve bins are on different ECU pages");
+        }
+        int pageIndex = xField.getPageIndex();
+        ConfigurationImage values = pageIndex == 0 ? workingImage : uiContext.getWorkingSecondaryTunePages().get(pageIndex);
+        if (values != null && (!TuningBins.fitsIn(xField, values) || !TuningBins.fitsIn(yField, values))) {
+            return new JLabel("Curve data is outside the loaded tune. Check the INI and reconnect.");
+        }
         watchUnits(xField);
         watchUnits(yField);
-        if (xField == null || yField == null || xField.getPageIndex() == 0 && yField.getPageIndex() == 0) {
+        if (pageIndex == 0) {
             CurveWidget widget = new CurveWidget(curve, ini, workingImage);
             // [tag:unburned_marks]
             widget.setUnburnedWording(this::unburnedWording);
@@ -462,14 +473,9 @@ public class CalibrationDialogWidget {
             curveTitle = widget.getTitle();
             return widget.getContentPane();
         }
-        if (xField.getPageIndex() != yField.getPageIndex()) {
-            return new JLabel("Curve bins are on different ECU pages");
-        }
 
-        ConfigurationImage secondaryImage =
-            uiContext.getWorkingSecondaryTunePages().get(xField.getPageIndex());
-        if (secondaryImage != null) {
-            CurveWidget widget = new CurveWidget(curve, ini, secondaryImage, workingImage, true);
+        if (values != null) {
+            CurveWidget widget = new CurveWidget(curve, ini, values, workingImage, true);
             widget.setTitleShown(!titleInHeader);
             curveTitle = widget.getTitle();
             return widget.getContentPane();
@@ -481,7 +487,7 @@ public class CalibrationDialogWidget {
             xField.getUnits(), yField.getUnits())) {
             for (String variable : ExpressionEvaluator.extractVariables(label)) {
                 IniField labelField = ini.findIniField(variable).orElse(null);
-                if (labelField != null && labelField.getPageIndex() == xField.getPageIndex()) {
+                if (labelField != null && labelField.getPageIndex() == pageIndex) {
                     offset = Math.min(offset, labelField.getOffset());
                     end = Math.max(end, labelField.getOffset() + Math.max(4, labelField.getSize()));
                 }
@@ -493,7 +499,7 @@ public class CalibrationDialogWidget {
         JLabel status = new JLabel("Reading from ECU...");
         panel.add(status, BorderLayout.NORTH);
         ConfigurationImage configImage = workingImage;
-        pageReader.read(xField.getPageIndex(), readOffset, readEnd - readOffset, data -> {
+        pageReader.read(pageIndex, readOffset, readEnd - readOffset, data -> {
             if (data == null || data.length != readEnd - readOffset) {
                 status.setText("Connect to the ECU to view this curve");
                 return;

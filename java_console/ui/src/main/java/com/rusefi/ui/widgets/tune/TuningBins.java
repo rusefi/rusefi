@@ -58,6 +58,11 @@ final class TuningBins {
         return (raw + translate) * scale;
     }
 
+    static boolean fitsIn(IniField field, ConfigurationImage image) {
+        return field instanceof PcVariableArrayIniField
+            || field.getOffset() >= 0 && field.getOffset() <= image.getSize() - field.getSize();
+    }
+
     double readCell(ConfigurationImage image, int row, int col) {
         return display(field.getType().readRawValue(image.getByteBuffer(field.getOffset(row, col),
             field.getType().getStorageSize())));
