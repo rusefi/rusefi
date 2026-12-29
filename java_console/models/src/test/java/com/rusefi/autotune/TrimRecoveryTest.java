@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
@@ -69,8 +70,9 @@ class TrimRecoveryTest {
     }
 
     @Test
-    void burnAfterLargeConfirmedLiveChangesStillSavesClearedTrims(@TempDir Path path)
+    void failedCheckpointAndSaveCanRetryAfterLargeLiveChanges(@TempDir Path root)
             throws IniParsingException, IOException {
+        Path path = root.resolve("records");
         ConfigurationImage image = ltftCorrecting(image(true));
         AutotuneSession session = new AutotuneSession(ini(), image);
         verified(session);
@@ -84,6 +86,16 @@ class TrimRecoveryTest {
             bytes.putShort(offset, (short) 1000);
         }
         move.confirmedWrite(ecu.ram, changed);
+        Path backup = root.resolve("backup");
+        Files.move(path, backup);
+        Files.createFile(path);
+        assertThrows(IOException.class, move::checkpoint);
+        Files.delete(path);
+        Files.move(backup, path);
+        // A crashed console may leave an incomplete temporary file beside the last durable record.
+        Files.write(path.resolve("ltft-abandoned.tmp"), new byte[]{1});
+        AutotuneSession restart = new AutotuneSession(ini(), ecu.ram);
+        assertEquals(TrimRecovery.Action.UNKNOWN, restart.recovery(path, "A").inspect(verified(restart), ecu.ram));
         move.checkpoint();
         TrimRecovery reopened = session.recovery(path, "A");
         assertFalse(reopened.burned(changed, new Object()));
@@ -91,6 +103,12 @@ class TrimRecoveryTest {
         assertEquals(TrimRecovery.Action.CLEAR, reopened.inspect(verified(afterBurn), changed));
         assertTrue(move.burned(changed, ecu.connection()));
         move.saved(new Object());
+        assertTrue(move.burned(changed, ecu.connection()));
+        Files.move(path, backup);
+        Files.createFile(path);
+        assertThrows(IOException.class, () -> move.saved(ecu.connection()));
+        Files.delete(path);
+        Files.move(backup, path);
         assertTrue(move.burned(changed, ecu.connection()));
         move.saved(ecu.connection());
         assertFalse(move.burned(changed, ecu.connection()));

@@ -151,8 +151,14 @@ public final class TrimRecovery {
 
     public void saved(Object connection) throws IOException {
         if (connection != null && connection == clearedOn && record != null) {
+            boolean previous = record.saved;
             record.saved = true;
-            store.save(record);
+            try {
+                store.save(record);
+            } catch (IOException failure) {
+                record.saved = previous;
+                throw failure;
+            }
         }
     }
 
