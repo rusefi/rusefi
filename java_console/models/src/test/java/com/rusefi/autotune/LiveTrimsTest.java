@@ -1,5 +1,6 @@
 package com.rusefi.autotune;
 
+import com.opensr5.ConfigurationImage;
 import com.rusefi.ini.reader.IniParsingException;
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +28,56 @@ class LiveTrimsTest {
 
     private double grid() {
         return session.snapshot().tables.get(0).cell(0, 0).proposal.newVe;
+    }
+
+    @Test
+    void confirmedMoveRequiresFreshZerosBeforeRestoringStartingFuel() throws IniParsingException {
+        poll(1, 20, 0);
+        live.complete(live.request(1000), ltftPage(trims(.08), trims(.08)), 1001);
+        ConfigurationImage start = ltftCorrecting(shapedVe(image(true)));
+        AutotuneSession run = new AutotuneSession(ini(), start);
+        LiveTuning tuning = run.beginLive(new boolean[]{true, true});
+        tuning.captureStartTrims(live.atStart(1002));
+        ApplySequenceTest.FakeEcu ecu = new ApplySequenceTest.FakeEcu(start, live.verified());
+        tuning.start(ecu, 1.01);
+        for (int n = 0; n < 180; n++) {
+            run.add(1.1 + n * .04, frame(true, 2000, 50, 1.14, 1.1), true);
+        }
+        tuning.tick(8.4, true, null);
+        tuning.tick(8.5, false, null);
+        tuning.stop("Stop");
+        ConfigurationImage before = ecu.ram.clone();
+        assertTrue(tuning.canRestore(before));
+        AutotuneSession preview = new AutotuneSession(ini(), before);
+        LiveTrims current = preview.enableLiveTrims();
+        Map<String, Double> values = frame(true, 2000, 50, 1, 1);
+        values.put(LtftTrims.LOAD_PENDING, 0.0);
+        values.put(LtftTrims.LOAD_ERROR, 0.0);
+        values.put(LtftTrims.UPTIME, 30.0);
+        preview.add(9, values, false);
+        current.complete(current.request(9000), ltftPage(trims(.08), trims(.08)), 9001);
+        ApplyReview plan = current.review();
+        assertNull(plan.refusal);
+        ApplySequence sequence = new ApplySequence(plan.plan.movePlan(plan.trims), 0, false, false, ecu);
+        sequence.start(9.1);
+        for (int n = 1; n <= 10 && sequence.busy(); n++) {
+            sequence.tick(9.1 + n * .1);
+        }
+        assertTrue(sequence.appliedToRam(), sequence.message());
+        ConfigurationImage different = ecu.ram.clone();
+        different.getContent()[0]++;
+        assertFalse(tuning.followMove(before, different, plan, sequence));
+        assertTrue(tuning.followMove(before, ecu.ram, plan, sequence));
+        assertFalse(tuning.restore(10.2));
+        assertEquals(LiveTuning.RestoreMode.BLOCKED, tuning.restoreMode(current, 9200));
+        current.readBack(new double[][][]{trims(0), trims(0)}, 10.3);
+        assertEquals(LiveTuning.RestoreMode.START_FUEL, tuning.restoreMode(current, 10301));
+        assertFalse(tuning.restore(10302, ecu.ram, current, LiveTuning.RestoreMode.START));
+        current.readBack(new double[][][]{trims(.01), trims(0)}, 10.31);
+        assertFalse(tuning.restore(10311, ecu.ram, current, LiveTuning.RestoreMode.START_FUEL));
+        current.readBack(new double[][][]{trims(0), trims(0)}, 10.32);
+        assertTrue(tuning.restore(10321, ecu.ram, current, LiveTuning.RestoreMode.START_FUEL));
+        assertEquals(540, java.nio.ByteBuffer.wrap(ecu.ram.getContent()).order(java.nio.ByteOrder.LITTLE_ENDIAN).getShort(30));
     }
 
     @Test

@@ -154,6 +154,19 @@ public final class LiveTrims {
         }
     }
 
+    /** Immutable page reference that survives disposal of the preview feed at Start. */
+    public static final class AtStart {
+        final double[][][] page;
+
+        private AtStart(double[][][] page) {
+            this.page = page;
+        }
+    }
+
+    public AtStart atStart(long nowMillis) {
+        return readyToClear(nowMillis) ? new AtStart(verified) : null;
+    }
+
     public boolean supportsClear() {
         return unsupported == null;
     }

@@ -204,6 +204,42 @@ public final class LiveTuning {
     }
 
     private TrimDebt startMove;
+    private double[][][] initialTrims;
+    private byte[][] movedVe;
+    private byte[][] startingFuel;
+
+    /** Keep the first verified page for this run. A new session owns each subsequent Apply. */
+    public void captureStartTrims(LiveTrims.AtStart trims) {
+        if (writer == null && sameLoad && trims != null) {
+            initialTrims = trims.page;
+        }
+    }
+
+    /** Follow one confirmed move only. Arbitrary edits and ambiguous trim histories invalidate Restore. */
+    public boolean followMove(ConfigurationImage before, ConfigurationImage ram, ApplyReview review,
+                              ApplySequence sequence) {
+        if (initialTrims == null || startMove != null || movedVe != null || clear != null
+                || !review.usesTrimPage || !sequence.movesTrims() || !sequence.appliedToRam()
+                || !sequence.wrote(ram) || !canRestore(before)
+                || !Arrays.deepEquals(session.veBytes(before), review.plan.oldBytes())) {
+            return false;
+        }
+        ConfigurationImage expected = before.clone();
+        review.plan.write(expected);
+        if (!Arrays.equals(expected.getContent(), ram.getContent())) {
+            return false;
+        }
+        ConfigurationImage start = before.clone();
+        session.restore(start);
+        ConfigurationImage target = StartFuel.cleared(start, session.tunes, initialTrims, review);
+        byte[][] bytes = session.veBytes(target);
+        if (Arrays.deepEquals(bytes, review.plan.oldBytes()) || Arrays.deepEquals(bytes, review.plan.newBytes())) {
+            return false;
+        }
+        startingFuel = bytes;
+        movedVe = session.veBytes(ram);
+        return true;
+    }
 
     public void rememberMove(TrimRecovery recovery, ConfigurationImage start) {
         if (writer != null) {
@@ -212,9 +248,13 @@ public final class LiveTuning {
         startMove = recovery.moveAtStart(start);
     }
 
-    public enum RestoreMode { START, WITHOUT_TRIMS, BLOCKED }
+    public enum RestoreMode { START, WITHOUT_TRIMS, START_FUEL, BLOCKED }
 
     public RestoreMode restoreMode(LiveTrims trims, long nowMillis) {
+        if (movedVe != null) {
+            return trims != null && trims.readyToClear(nowMillis) && TrimMove.within(trims.verified(), 0)
+                ? RestoreMode.START_FUEL : RestoreMode.BLOCKED;
+        }
         if (startMove == null) {
             return RestoreMode.START;
         }
@@ -256,7 +296,9 @@ public final class LiveTuning {
     }
 
     public boolean canRestore(ConfigurationImage image) {
-        return !writer.active() && !writer.inFlight() && writer.holdsLastWrite(image) && !session.holdsStart(image);
+        return !writer.active() && !writer.inFlight() && (movedVe == null
+            ? writer.holdsLastWrite(image) && !session.holdsStart(image)
+            : Arrays.deepEquals(movedVe, session.veBytes(image)));
     }
 
     public static final class RestoreCut {
@@ -271,12 +313,14 @@ public final class LiveTuning {
 
     /** Compare with the actual restore bytes, including any accepted hand edits. */
     public RestoreCut restoreCut(ConfigurationImage now) {
-        return restoreCut(now, RestoreMode.START);
+        return restoreCut(now, movedVe == null ? RestoreMode.START : RestoreMode.START_FUEL);
     }
 
     public RestoreCut restoreCut(ConfigurationImage now, RestoreMode mode) {
         ConfigurationImage restored = now.clone();
-        if (mode == RestoreMode.WITHOUT_TRIMS) {
+        if (mode == RestoreMode.START_FUEL) {
+            session.restore(restored, startingFuel);
+        } else if (mode == RestoreMode.WITHOUT_TRIMS) {
             session.restore(restored, withoutTrims(now));
         } else if (mode == RestoreMode.START) {
             session.restore(restored);
@@ -304,12 +348,15 @@ public final class LiveTuning {
         if (reviewed == RestoreMode.BLOCKED || reviewed != restoreMode(trims, nowMillis) || !canRestore(current)) {
             return false;
         }
+        if (reviewed == RestoreMode.START_FUEL) {
+            return writer.restore(nowMillis / 1000.0, startingFuel, "Restored starting fuel with cleared LTFT.");
+        }
         return reviewed == RestoreMode.START ? writer.restore(nowMillis / 1000.0)
             : writer.restore(nowMillis / 1000.0, withoutTrims(current), "Restored VE without the returned trims.");
     }
 
     public boolean restore(double now) {
-        return startMove == null && writer != null && !writer.active() && !writer.inFlight() && writer.restore(now);
+        return movedVe == null && startMove == null && writer != null && !writer.active() && !writer.inFlight() && writer.restore(now);
     }
 
     public boolean active() {
