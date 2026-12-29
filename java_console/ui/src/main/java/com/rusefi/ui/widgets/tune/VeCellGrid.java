@@ -19,7 +19,6 @@ final class VeCellGrid extends AbstractTableModel {
     final VeTableView view;
     double lastReading = Double.NaN;
     final VeReadoutSmoother readout = new VeReadoutSmoother(VeReadoutSmoother.Mode.NORMAL);
-    VeCellMemory memory;
     private final VeReadoutSmoother calm = new VeReadoutSmoother(VeReadoutSmoother.Mode.NORMAL);
     private VeStatus.OnTarget onTarget = new VeStatus.OnTarget();
     private double sampleTime;
@@ -252,7 +251,7 @@ final class VeCellGrid extends AbstractTableModel {
             }
             AutotuneSession.Cell cell = view.displayed(tune.cell(y, x));
             double change = changes[y][x];
-            VeCellMemory.Mark touched = memory == null ? null : memory.at(tune.name, y, x, cell.proposal.oldVe);
+            VeCellMemory.Mark touched = view.touched(cell);
             VeTableCells.Mark badge = view.badge(cell, touched != null);
             setIcon(badge == null ? null : BADGES[badge.ordinal()]);
             hatch = view.mode == VeTableCells.View.TODO && view.look(cell) == VeCellNeed.Look.CANNOT;

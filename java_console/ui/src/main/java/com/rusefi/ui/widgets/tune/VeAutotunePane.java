@@ -1343,7 +1343,7 @@ public final class VeAutotunePane extends JPanel {
                 VeCellGrid grid = new VeCellGrid(table);
                 if (synced) {
                     bindMarks(table);
-                    grid.memory = memory;
+                    grid.view.memory = memory;
                 }
                 grid.readout.setMode((VeReadoutSmoother.Mode) smoothing.getSelectedItem());
                 int bank = previews.size();

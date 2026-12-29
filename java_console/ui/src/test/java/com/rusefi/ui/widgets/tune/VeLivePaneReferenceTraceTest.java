@@ -244,6 +244,10 @@ class VeLivePaneReferenceTraceTest {
             assertTrue(brushed.proposal.weight > 0);
             assertFalse(VeCellNeed.enough(brushed));
             assertEquals(VeCellNeed.NONE, VeCellNeed.of(brushed, false, false, false));
+            VeCellGrid grid = (VeCellGrid) VeAutotuneTest.grid(r.pane, 0).getModel();
+            assertEquals(VeCellNeed.Look.NO_DATA, grid.view.look(brushed));
+            r.pane.memory.wrote(grid.tune.name, 1, 1, brushed.proposal.oldVe, System.currentTimeMillis());
+            assertEquals(VeCellNeed.Look.RIDE_MORE, grid.view.look(brushed));
         });
     }
 

@@ -29,9 +29,12 @@ final class VeTableView {
     Enrichment enrichment = Enrichment.NONE;
     private boolean unavailable;
     private final boolean[][] listed;
+    VeCellMemory memory;
+    private final String field;
     VeTableCells.View mode = VeTableCells.View.VE;
 
     VeTableView(AutotuneSession.Table table, Runnable redraw) {
+        field = table.name;
         listed = new boolean[table.rows][table.columns];
         Double[] x = new Double[table.columns];
         Double[] y = new Double[table.rows];
@@ -98,7 +101,7 @@ final class VeTableView {
             }
         }
         double rejected = table.rejectedSeconds.values().stream().mapToDouble(Double::doubleValue).sum();
-        results.setText(VeCockpit.countsText(counts, empty) + String.format(Locale.ROOT, " · %.2f s rejected", rejected));
+        results.setText(String.format(Locale.ROOT, "%.2f s rejected", rejected));
         boolean aligned = fresh && Double.isFinite(table.judgedTime);
         line = !fresh ? new VeStatus.Line(VeStatus.Level.IDLE, "Waiting for live data")
             : table.stopMessage != null ? new VeStatus.Line(VeStatus.Level.DANGER, table.stopMessage)
@@ -168,12 +171,21 @@ final class VeTableView {
             enrichment.origin(original), enrichment.originShort(original));
     }
 
+    VeCellMemory.Mark touched(AutotuneSession.Cell cell) {
+        return memory == null ? null : memory.at(field, cell.row, cell.column, cell.proposal.oldVe);
+    }
+
+    private VeCellNeed need(AutotuneSession.Cell cell) {
+        return VeCellNeed.of(cell, unavailable, monitor, live,
+            listed[cell.row][cell.column] || touched(cell) != null);
+    }
+
     VeCellNeed.Look look(AutotuneSession.Cell cell) {
-        return VeCellNeed.of(cell, unavailable, monitor, live, listed[cell.row][cell.column]).look;
+        return need(cell).look;
     }
 
     String label(AutotuneSession.Cell cell) {
-        VeCellNeed need = VeCellNeed.of(cell, unavailable, monitor, live, listed[cell.row][cell.column]);
+        VeCellNeed need = need(cell);
         switch (need) {
             case MONITOR: return "Monitor";
             case UNAVAILABLE: return "Unavailable";
