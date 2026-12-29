@@ -30,6 +30,46 @@ class LiveTrimsTest {
     }
 
     @Test
+    void missingReplyDoesNotBlockLaterReads() {
+        poll(1, 20, 0);
+        LiveTrims.Request lost = live.request(1000);
+        assertNotNull(lost);
+        assertNull(live.request(5999));
+        LiveTrims.Request replacement = live.request(6000);
+        assertNotNull(replacement);
+        live.complete(lost, page, 6001);
+        assertNull(live.verified());
+        live.complete(replacement, page, 6002);
+        assertNotNull(live.verified());
+    }
+
+    @Test
+    void resumedEvidenceRequiresNewTrimProofAndIgnoresTheOldReply() {
+        double base = grid();
+        for (int n = 0; n < 150; n++) {
+            Map<String, Double> values = frame(true, 2000, 50, 1, 1);
+            values.put(LtftTrims.LOAD_PENDING, 0.0);
+            values.put(LtftTrims.LOAD_ERROR, 0.0);
+            session.add(n * .04, values, true);
+        }
+        live.complete(live.request(6000), page, 6100);
+        assertNotEquals(base, grid());
+        LiveTrims.Request old = live.request(8100);
+        assertNotNull(old);
+        assertTrue(session.resumePreview(ltftCorrecting(image(true)), true));
+        assertTrue(session.snapshot().tables.get(0).cell(1, 1).hits > 0);
+        assertEquals(base, grid());
+        assertNotNull(session.review(Collections.emptyMap()).refusal);
+        poll(9, 30, 0);
+        LiveTrims.Request fresh = live.request(9000);
+        assertNotNull(fresh);
+        live.complete(old, page, 9010);
+        assertEquals(base, grid());
+        live.complete(fresh, ltftPage(trims(-.04), trims(.08)), 9020);
+        assertEquals(base * .96, grid(), .01);
+    }
+
+    @Test
     void gridAndReviewShareOneReadAndExpireTogether() {
         double base = grid();
         assertNull(live.request(0));

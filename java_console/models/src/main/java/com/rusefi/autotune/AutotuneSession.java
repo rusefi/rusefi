@@ -229,6 +229,9 @@ public final class AutotuneSession {
         } else if (requireSameTune || !acceptEdit(baseline, image)) {
             return false;
         }
+        if (liveTrims != null) {
+            liveTrims.disconnect();
+        }
         latest = Collections.emptyMap();
         return true;
     }

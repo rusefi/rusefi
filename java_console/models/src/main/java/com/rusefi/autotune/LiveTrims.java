@@ -96,6 +96,9 @@ public final class LiveTrims {
 
     /** Monotonic milliseconds, including time queued behind other link operations. */
     public Request request(long now) {
+        if (pending != null && now - pending.started >= MAX_AGE_MS) {
+            invalidate("Live LTFT read timed out");
+        }
         if (verified != null && now >= expires) {
             invalidate("Live LTFT expired");
         }
