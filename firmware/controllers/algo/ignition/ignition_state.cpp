@@ -33,6 +33,36 @@ static Map3D<TRACTION_CONTROL_ETB_DROP_SLIP_SIZE, TRACTION_CONTROL_ETB_DROP_SPEE
 
 #if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
 
+#if EFI_IDLE_CONTROL
+static angle_t applyIdleAdvance(float rpm, float engineLoad, angle_t runningAdvance) {
+	auto& idle = engine->module<IdleController>();
+	const bool enabled = engineConfiguration->useSeparateAdvanceForIdle;
+	const bool idling = enabled && idle->isIdlingOrTaper();
+	const bool useIdleAdvance = enabled && (idling || idle->isCoastingAdvance());
+
+	// Coasting can use idle timing while the running table dot stays active (#8198).
+	auto& state = engine->ignitionState;
+	const auto rpmDot = static_cast<int16_t>(rpm);
+	state.rpmForIgnitionIdleTableDot = idling ? rpmDot : -1;
+	state.rpmForIgnitionTableDot = idling ? -1 : rpmDot;
+	state.loadForIgnitionTableDot = idling ? -1 : engineLoad;
+
+	if (!useIdleAdvance) {
+		return runningAdvance;
+	}
+
+	const auto tps = Sensor::get(SensorType::DriverThrottleIntent);
+	if (!tps) {
+		return runningAdvance;
+	}
+
+	// Blend from idle to running advance over the upper half of the TPS threshold.
+	const float threshold = engineConfiguration->idlePidDeactivationTpsThreshold;
+	const angle_t idleAdvance = interpolate2d(rpm, config->idleAdvanceBins, config->idleAdvance);
+	return interpolateClamped(threshold / 2, idleAdvance, threshold, runningAdvance, tps.Value);
+}
+#endif
+
 /**
  * @return ignition timing angle advance before TDC
  */
@@ -111,35 +141,8 @@ angle_t getRunningAdvance(float rpm, float engineLoad) {
 		advanceAngle += result.Value;
 	}
 
-	// get advance from the separate table for Idle
 #if EFI_IDLE_CONTROL
-	if (engineConfiguration->useSeparateAdvanceForIdle &&
-		(engine->module<IdleController>()->isIdlingOrTaper() || engine->module<IdleController>()->isCoastingAdvance())) {
-		float idleAdvance = interpolate2d(rpm, config->idleAdvanceBins, config->idleAdvance);
-
-		auto tps = Sensor::get(SensorType::DriverThrottleIntent);
-		if (tps) {
-			// interpolate between idle table and normal (running) table using TPS threshold
-			// 0 TPS -> idle table
-			// 1/2 threshold -> idle table
-			// idle threshold -> normal table
-			float idleThreshold = engineConfiguration->idlePidDeactivationTpsThreshold;
-			advanceAngle = interpolateClamped(idleThreshold / 2, idleAdvance, idleThreshold, advanceAngle, tps.Value);
-		}
-	}
-#endif
-
-#if EFI_IDLE_CONTROL
-	// reset ignition table dot, see #8198
-	if(engineConfiguration->useSeparateAdvanceForIdle && engine->module<IdleController>()->isIdlingOrTaper()){
-		engine->ignitionState.rpmForIgnitionIdleTableDot = static_cast<int16_t>(rpm);
-		engine->ignitionState.rpmForIgnitionTableDot = -1;
-		engine->ignitionState.loadForIgnitionTableDot = -1;
-	} else {
-		engine->ignitionState.rpmForIgnitionIdleTableDot = -1;
-		engine->ignitionState.rpmForIgnitionTableDot = static_cast<int16_t>(rpm);
-		engine->ignitionState.loadForIgnitionTableDot = engineLoad;
-	}
+	advanceAngle = applyIdleAdvance(rpm, engineLoad, advanceAngle);
 #endif
 
 #if EFI_LAUNCH_CONTROL
