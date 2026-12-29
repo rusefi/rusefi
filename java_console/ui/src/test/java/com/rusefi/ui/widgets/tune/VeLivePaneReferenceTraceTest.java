@@ -21,6 +21,31 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void demandFollowsIniAndExpiredPreviewCannotStart() throws Exception, IniParsingException {
+        for (IniFileModel model : new IniFileModel[]{tuningNowIni(), suspendSettingsIni()}) {
+            SwingUtilities.invokeAndWait(() -> {
+                Ride r = new Ride(model, image(true));
+                try {
+                    boolean declares = model.getAllOutputChannels().containsKey("isTuningNow");
+                    assertEquals(declares, com.rusefi.core.SensorCentral.getInstance()
+                        .getOutputChannelDemand().getChannels().contains("istuningnow"));
+                    assertEquals(declares, r.pane.detailsText().contains("isTuningNow"));
+                    r.pane.pending.offer(1000, System.nanoTime() - 4_000_000_000L, frame(true, 2000, 50, 1, 1));
+                    r.pane.refresh();
+                    assertFalse(r.pane.runLive.isEnabled());
+                    assertFalse(r.pane.collect.isEnabled());
+                    r.hold(2000, 50, 1);
+                    assertTrue(r.pane.collect.isEnabled());
+                } finally {
+                    r.pane.pauseFeed();
+                }
+                assertFalse(com.rusefi.core.SensorCentral.getInstance()
+                    .getOutputChannelDemand().getChannels().contains("istuningnow"));
+            });
+        }
+    }
+
+    @Test
     void lateRamAfterStopCannotAuthorizeRestoreOrBurn() throws Exception, IniParsingException {
         ride(r -> {
             r.pauseAtEdit = true;

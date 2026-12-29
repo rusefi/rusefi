@@ -134,12 +134,12 @@ public final class AutotuneTestModel {
      * (accelEnrichmentMode, bits 4 and 5) and trim learning (ltft_enabled, bit 3 of byte 139); all off and "MS Adder"
      * in {@link #image}, set with {@link #suspendSettings}.
      */
-    static IniFileModel suspendSettingsIni() throws IniParsingException {
+    public static IniFileModel suspendSettingsIni() throws IniParsingException {
         return ini(MASTER_SIGNATURE, true, "{ Gego }", "", mapsWithFilters(), SUSPEND_SETTINGS);
     }
 
     /** {@link #suspendSettingsIni()} whose ECU reports whether it suspends, as the hd81 INI declares the flag. */
-    static IniFileModel tuningNowIni() throws IniParsingException {
+    public static IniFileModel tuningNowIni() throws IniParsingException {
         return ini(MASTER_SIGNATURE, true, "{ Gego }", "isTuningNow = bits, U32, 0, [29:29]\n", mapsWithFilters(),
             SUSPEND_SETTINGS);
     }

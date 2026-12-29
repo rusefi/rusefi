@@ -84,6 +84,17 @@ public final class AutotuneSession {
         return Collections.unmodifiableSet(channels);
     }
 
+    /** The firmware updates this flag only while closed loop or coasting fuel cut is enabled. */
+    public Boolean tuningNow() {
+        Double closed = Autotune.setting(ini, baseline, "fuelClosedLoopCorrectionEnabled");
+        Double cut = Autotune.setting(ini, baseline, "coastingFuelCutEnabled");
+        double flag = AutotuneFrame.value(latest, "isTuningNow");
+        if (!Double.isFinite(flag) || !(closed != null && closed >= .5 || cut != null && cut >= .5)) {
+            return null;
+        }
+        return flag >= .5;
+    }
+
     /** Filter changes apply to subsequent samples. Already queued engine points keep their verdict. */
     public void setFilterLimit(String name, double value) {
         requireOpen();
@@ -299,6 +310,9 @@ public final class AutotuneSession {
         }
         live = new LiveTuning(engine, tables, selected, ini, baseline);
         live.channels(channels);
+        if (MapChannels.declared(ini, "isTuningNow") != null) {
+            channels.add("isTuningNow");
+        }
         return live;
     }
 

@@ -599,6 +599,10 @@ public final class VeAutotunePane extends JPanel {
         if (live != null) {
             text.append(session.displayEnrichment().details()).append("\n");
             text.append(live.diagnostics(trims));
+            Boolean tuning = fresh ? session.tuningNow() : null;
+            if (tuning != null) {
+                text.append("\nECU tuning detector ").append(tuning ? "active" : "inactive");
+            }
         } else {
             text.append(startText());
         }
@@ -627,7 +631,7 @@ public final class VeAutotunePane extends JPanel {
                     .append("\n").append(VeCellExplanation.evidence(cell));
             }
         }
-        return text.append("\n\nAnalysis channels\n").append(String.join(", ", session.channels())).toString();
+        return text.append("\n\nAnalysis channels\n").append(String.join(", ", subscribedChannels())).toString();
     }
 
     void startLive(AutotuneSession reviewed, boolean[] selected) {
@@ -1052,8 +1056,10 @@ public final class VeAutotunePane extends JPanel {
         if (listener == null) {
             subscribe();
         }
-        if (!drainAnalysis() && (fresh || collect.isEnabled())
-                && System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS) {
+        drainAnalysis();
+        long arrival = pending.lastArrival();
+        if ((fresh || collect.isEnabled()) && (arrival != 0 && (System.nanoTime() - arrival) / 1_000_000 > LiveChannelFeed.STALE_MILLIS
+                || System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS)) {
             fresh = false;
             frameRate.reset();
             if (trims != null) {
@@ -1177,13 +1183,20 @@ public final class VeAutotunePane extends JPanel {
         });
     }
 
-    private void subscribe() {
+    private Set<String> subscribedChannels() {
         Set<String> channels = new LinkedHashSet<>(session.channels());
         channels.add("seconds");
+        if (ini.getAllOutputChannels().containsKey("isTuningNow") || ini.getExpressionOutputChannel("isTuningNow") != null) {
+            channels.add("isTuningNow");
+        }
         if (trims != null) {
             trims.channels(channels);
         }
-        String[] names = channels.toArray(new String[0]);
+        return channels;
+    }
+
+    private void subscribe() {
+        String[] names = subscribedChannels().toArray(new String[0]);
         // Capture the queue, so an in-flight callback cannot reach a replacement tune or link.
         VeSampleQueue queue = new VeSampleQueue(names);
         pending = queue;

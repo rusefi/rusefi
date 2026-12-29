@@ -9,6 +9,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LiveTuningTest {
     @Test
+    void tuningFlagNeedsAnActiveFirmwareSourceAndCurrentReading() throws IniParsingException {
+        for (boolean closed : new boolean[]{false, true}) {
+            ConfigurationImage image = suspendSettings(image(true), true, closed, false, 0, false);
+            AutotuneSession session = new AutotuneSession(tuningNowIni(), image);
+            session.beginLive(new boolean[]{true, false});
+            java.util.Map<String, Double> values = frame(true, 2000, 50, 1, 1);
+            values.put("isTuningNow", 1.0);
+            session.add(1, values, false);
+            assertEquals(closed ? Boolean.TRUE : null, session.tuningNow());
+            values.remove("isTuningNow");
+            session.add(1.04, values, false);
+            assertNull(session.tuningNow());
+        }
+    }
+
+    @Test
     void cannotRestoreWhileStoppedWriterStillAwaitsTheFirstUpload() throws IniParsingException {
         ConfigurationImage image = image(true);
         AutotuneSession session = new AutotuneSession(ini(), image);
