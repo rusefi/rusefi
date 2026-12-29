@@ -68,6 +68,32 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void stopKeepsDoneWithEightPercentLearnedTrim() throws Exception, IniParsingException {
+        Ride r = trimmedRide(3, .08, .08);
+        try {
+            r.onTarget = true;
+            when(r.ecu.readFromPage(anyInt(), anyInt(), anyInt())).thenReturn(ltftPage(trims(.08), trims(.08)));
+            pump(r, 18, 2000, 50);
+            SwingUtilities.invokeAndWait(() -> r.pane.startLive(r.pane.session, new boolean[]{true, true}));
+            pump(r, 45, 2000, 50);
+            SwingUtilities.invokeAndWait(() -> {
+                VeCellGrid grid = (VeCellGrid) VeAutotuneTest.grid(r.pane, 0).getModel();
+                assertEquals(1, grid.view.counts[0]);
+                r.pane.runLive.doClick(0);
+            });
+            pump(r, 10, 2000, 50);
+            SwingUtilities.invokeAndWait(() -> {
+                VeCellGrid grid = (VeCellGrid) VeAutotuneTest.grid(r.pane, 0).getModel();
+                assertNotNull(grid.view.stopped);
+                assertEquals(1, grid.view.counts[0]);
+                assertEquals(0, grid.tune.cell(1, 1).hits);
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(r.pane::pauseFeed);
+        }
+    }
+
+    @Test
     void typedBackAfterStopUsesCurrentRamWithoutRevivingRestore() throws Exception, IniParsingException {
         ride(r -> {
             r.begin();
@@ -1474,7 +1500,7 @@ class VeLivePaneReferenceTraceTest {
                     (1.10 / (1 + (override ? .02 : rearTrim))) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
                     (.92 / (1 + (override ? -.03 : frontTrim))) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
                 if (onTarget) {
-                    values = frame(true, rpm, load, 1, 1);
+                    values = frame(true, rpm, load, 1 / (1 + rearTrim), 1 / (1 + frontTrim));
                 }
                 values.put("ltftLoadPending", 0.0);
                 values.put("ltftLoadError", 0.0);
