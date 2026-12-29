@@ -757,6 +757,8 @@ fresh JVM so earlier tests cannot hide lazy-loading failures.
 
 ### VE Autotune
 
+The [operator guide and bench checklist](../ve-autotune.md) cover preview, live writes and reports.
+
 See the [feature audit and replay checks](../../java_tools/autotune-replay/README.md#feature-audit-against-ve-autotune)
 for the reference coverage and the session boundaries that intentionally differ.
 
@@ -865,6 +867,10 @@ A failed recovery record save must leave the connection eligible to retry.
 A monitored bank keeps its Done cells in the cockpit totals. Its other cells
 are excluded from the live To Do counts. The session report includes only
 banks selected for writing.
+The CSV freezes start and confirmed stop RAM while the result card can
+refresh its counts. Keep the delayed sample verdict separate from the live
+position. Missing CAN wideband readiness bits block that bank during live
+tuning. Offline logs can omit the bits and analog widebands bypass this check.
 
 The Before you start tab and confirmation share the learner’s target values and
 wideband readiness checks. Start snapshots the main and working secondary pages

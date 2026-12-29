@@ -122,3 +122,47 @@ digest printed by the pinned check. Review the fixture changes with the pin.
 After `bash gradlew test`, run `python3 java_tools/autotune-replay/parity_report.py`
 to summarize the six required suites. Only the four replay cases that depend
 on external HD81 files may be skipped.
+
+## Simulator, convergence and polling checks
+
+See the [operator guide](../../docs/ve-autotune.md) for session exports and the
+separate physical ECU checklist.
+
+Build the default f407-discovery simulator with the firmware submodules
+initialized. Run it in a dedicated directory with port 29001 available.
+
+```sh
+make -C simulator -j12
+simulator/build/rusefi_simulator
+```
+
+From another terminal in the repository root, run the read-only protocol test.
+
+```sh
+bash gradlew :ui:test --tests '*VeSimulatorTest' -PveSimulatorIni=firmware/tunerstudio/generated/rusefi_f407-discovery.ini
+```
+
+The INI must match the running firmware signature. The test reads the main
+page over TCP, checks the cached page against the ECU and compares the preview
+to the stored table cells. It issues no edits or Burn. Stop the simulator
+afterward. Without the property the test is skipped.
+
+The feedback and polling tests use synthetic sensors and simulated RAM.
+They run without a TCP connection.
+
+```sh
+bash gradlew :models:test --tests '*LiveConvergenceTest' --tests '*LiveInputSafetyTest'
+bash gradlew :ui:veSoak
+```
+
+- The feedback test reverses the two banks' 12% errors, computes each new
+  lambda from acknowledged VE and checks the final 20 seconds for drift or
+  extra edits within the 2% band.
+- Input tests exercise missing readiness, invalid RPM and wideband values,
+  extreme finite readings and the live versus offline readiness policy.
+  The correction limits apply even when a reading is far outside the band.
+- The regular UI suite runs one simulated minute. `:ui:veSoak` runs five
+  simulated minutes (7,500 polls plus setup and shutdown) under a 128 MB heap.
+  The event queue must complete each five-refresh batch within ten seconds.
+  This detects stalls and gross memory exhaustion. It does not measure
+  interactive latency or establish a long-term memory growth rate.
