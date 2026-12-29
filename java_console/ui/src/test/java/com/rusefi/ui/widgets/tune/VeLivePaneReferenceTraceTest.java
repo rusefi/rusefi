@@ -46,6 +46,49 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void cappedCellsExplainOppositeResidualErrorsThroughStop() throws Exception, IniParsingException {
+        ride(r -> {
+            r.hold(2000, 50, 2);
+            r.pane.limits.fields.values().forEach(field -> field.setText("5"));
+            r.pane.limits.use.doClick(0);
+            r.pane.startLive(r.pane.session, new boolean[]{true, true});
+            r.hold(2000, 50, 30);
+            AutotuneSession.Result result = r.pane.session.snapshot();
+            for (int bank = 0; bank < 2; bank++) {
+                AutotuneSession.Cell cell = result.tables.get(bank).cell(1, 1);
+                String guidance = VeCellExplanation.reason(cell);
+                assertEquals(VeCellNeed.SESSION_LIMIT, VeCellNeed.of(cell, false, false, true), guidance);
+                assertFalse(VeCellExplanation.progresses(cell));
+                assertTrue(guidance.contains(bank == 0 ? "lean" : "rich"), guidance);
+                assertEquals(bank == 0, guidance.contains("exhaust leak"));
+                assertEquals(bank == 0 ? 5 : -5, cell.changePercent, .2);
+            }
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            String report = r.pane.report.textForUnitTest();
+            assertTrue(report.contains("still lean"), report);
+            assertTrue(report.contains("still rich"), report);
+        });
+    }
+
+    @Test
+    void highLoadRemovalBlockStillAllowsOtherBankToAddFuel() throws Exception, IniParsingException {
+        ride(r -> {
+            r.hold(2000, 50, 2);
+            r.pane.limits.leaner.setText("0");
+            r.pane.limits.load.setText("80");
+            r.pane.limits.use.doClick(0);
+            r.pane.startLive(r.pane.session, new boolean[]{true, true});
+            r.hold(3000, 90, 16);
+            assertTrue(Ride.ve(r.ram, 0, 3000, 90) > Ride.ve(r.start, 0, 3000, 90));
+            assertEquals(Ride.ve(r.start, 1, 3000, 90), Ride.ve(r.ram, 1, 3000, 90));
+            AutotuneSession.Cell held = r.pane.session.snapshot().tables.get(1).cell(3, 2);
+            assertFalse(VeCellExplanation.progresses(held));
+            assertTrue(VeCellExplanation.detail(held).contains("removal"), VeCellExplanation.detail(held));
+        });
+    }
+
+    @Test
     void liveWritesReachSerialRamAndOnlyExplicitBurnSurvivesReconnect() throws Exception, IniParsingException {
         ride(r -> {
             VeBurnWireTest.Wire first = new VeBurnWireTest.Wire();
