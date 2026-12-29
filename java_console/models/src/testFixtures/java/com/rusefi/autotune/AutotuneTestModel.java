@@ -145,7 +145,7 @@ public final class AutotuneTestModel {
     }
 
     /** For {@link #suspendSettingsIni()}: the detector, closed loop, overrun cut, accel enrichment mode and learning. */
-    static ConfigurationImage suspendSettings(ConfigurationImage image, boolean detector, boolean closedLoop,
+    public static ConfigurationImage suspendSettings(ConfigurationImage image, boolean detector, boolean closedLoop,
                                               boolean overrunCut, int accelMode, boolean learning) {
         ConfigurationImage copy = image.clone();
         byte[] content = copy.getContent();

@@ -847,6 +847,10 @@ Subscribe to isTuningNow only when declared in the INI. Treat it as diagnostic
 only while closed loop or coasting fuel cut updates the flag. Preview freshness
 uses poll arrival time because EDT processing can lag behind the link. A late
 final upload cannot enable Burn or Restore after the confirmation deadline.
+The trim recovery record follows RAM-confirmed VE edits in memory. Checkpoint
+it at Stop so subsequent Burn can recognize the moved trims even when live
+tuning has moved VE far from the original table. The connection that started
+the recovery owns its result, even if the final poll sees another connection.
 A queued trim clear rechecks the working image and RAM at dispatch. On resume,
 require new LTFT proof even when the preview reuses collected VE evidence.
 

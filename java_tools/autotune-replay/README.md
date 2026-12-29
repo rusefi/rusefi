@@ -49,3 +49,24 @@ Both recordings fail the simulator INI's 60 °C coolant threshold on every
 input row (4,467 free-rev and 4,711 July). July also has 403 rows below 12 V.
 These runs check that the gates prevent corrections on both banks. The
 simulator calibration is a substitute and some gate channels are missing.
+
+## Compare against VE Autotune reference traces
+
+Run these checks from the repository root with the local reference branch available.
+
+```sh
+python3 java_tools/autotune-replay/compare_reference.py ve-autotune
+bash gradlew :models:test --tests 'com.rusefi.autotune.*' :ui:test --tests '*VeLivePaneReferenceTraceTest'
+```
+
+The script checks the 87 model trace files byte for byte and verifies the
+extracted Swing expectations against the Git tree. The Java tests run against
+the checked-in expectations without needing that branch. To deliberately update
+the Swing data, add `--update-endpoints` and review the resulting diff.
+
+At both 2% and 5%, the Swing tests compare all 40 VE cells for the walk, second
+Start, Restore, hand edit and alternate-load cases within one stored increment
+(0.1 VE). Restore compares the returned VE after an explicit Stop. For keep-armed,
+setting changes, trim-free Restore, changed trims and unread trims, only the
+initial grouped edit is compared exactly. Those checks do not establish parity
+for subsequent reconnects, trim handling, Burn timing or automatic restarts.

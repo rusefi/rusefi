@@ -46,6 +46,102 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void secondStartWideBand() throws Exception, IniParsingException {
+        ride(r -> r.secondStart(5));
+    }
+
+    @Test
+    void alternateLoadEndpointsMatchBothReferenceBands() throws Exception, IniParsingException {
+        for (int band : new int[]{2, 5}) {
+            ConfigurationImage base = ltftCorrecting(shapedVe(image(true)));
+            base.getContent()[138] = 2;
+            ride(base, r -> {
+                r.override = true;
+                r.pane.limits.band.setText(Integer.toString(band));
+                r.pane.limits.use.doClick(0);
+                r.hold(2000, 50, 2);
+                r.pane.startLive(r.pane.session, new boolean[]{true, true});
+                r.hold(2000, 50, 6);
+                r.hold(3000, 70, 6);
+                r.pane.runLive.doClick(0);
+                r.hold(3000, 70, 1);
+                r.checkEndpoint("trims-other-load", band);
+                verify(r.ecu, never()).readFromPage(anyInt(), anyInt(), anyInt());
+            });
+        }
+    }
+
+    @Test
+    void handEditEndpointsMatchBothReferenceBands() throws Exception, IniParsingException {
+        for (int band : new int[]{2, 5}) {
+            ride(r -> {
+                r.pane.limits.band.setText(Integer.toString(band));
+                r.pane.limits.use.doClick(0);
+                r.begin();
+                r.hold(3000, 50, 5);
+                ConfigurationImage edited = r.ram.clone();
+                ByteBuffer bytes = ByteBuffer.wrap(edited.getContent()).order(ByteOrder.LITTLE_ENDIAN);
+                bytes.putShort(32, (short) (bytes.getShort(32) - 40));
+                bytes.putShort(84, (short) (bytes.getShort(84) + 40));
+                r.context.fireConfigImageChanged(edited);
+                r.editedAt = r.millis;
+                r.hold(3000, 50, 7);
+                r.hold(4000, 70, 5);
+                r.checkEndpoint("hand-edit", band);
+            });
+        }
+    }
+
+    @Test
+    void firstEditsMatchBeforeControllerAndTrimLifecycleDifferences() throws Exception, IniParsingException {
+        firstEdit("keep-armed", 0, 0);
+        firstEdit("setting-change", 0, 0);
+        firstEdit("restore-trim-free", .04, .02);
+        firstEdit("trims-changed", .02, .03);
+        firstEdit("trims-unread", .01, .02);
+    }
+
+    private void firstEdit(String scenario, double rear, double front) throws Exception, IniParsingException {
+        java.util.Properties references = new java.util.Properties();
+        try (java.io.InputStream in = getClass().getResourceAsStream("pane-ve.properties")) {
+            references.load(in);
+        }
+        boolean armed = scenario.equals("keep-armed");
+        IniFileModel model = armed ? suspendSettingsIni() : ini();
+        ConfigurationImage base = shapedVe(image(true));
+        ConfigurationImage start = armed ? suspendSettings(base, true, true, true, 0, false)
+            : rear != 0 ? ltftCorrecting(base) : base;
+        for (int band : new int[]{2, 5}) {
+            SwingUtilities.invokeAndWait(() -> {
+                Ride r = new Ride(model, start);
+                try {
+                    r.rearTrim = rear;
+                    r.frontTrim = front;
+                    r.pane.limits.band.setText(Integer.toString(band));
+                    r.pane.limits.use.doClick(0);
+                    r.hold(2000, 50, 2);
+                    r.pane.startLive(r.pane.session, new boolean[]{true, true});
+                    r.pauseAtEdit = true;
+                    r.hold(2000, scenario.equals("trims-unread") ? 70 : 50, 6);
+                    String key = "pane-" + scenario + "-band-" + band + "-first";
+                    assertTrue(r.editedAt > 0, key);
+                    ConfigurationImage expected = start.clone();
+                    ByteBuffer bytes = ByteBuffer.wrap(expected.getContent()).order(ByteOrder.LITTLE_ENDIAN);
+                    for (String edit : references.getProperty(key).split(",")) {
+                        String[] pair = edit.split(":");
+                        bytes.putShort(18 + 2 * Integer.parseInt(pair[0]), Short.parseShort(pair[1]));
+                    }
+                    assertArrayEquals(expected.getContent(), r.context.getCurrentConfigurationImage().getContent(), key);
+                    r.pauseAtEdit = false;
+                    r.hold(2000, 50, 1);
+                } finally {
+                    r.pane.pauseFeed();
+                }
+            });
+        }
+    }
+
+    @Test
     void cappedCellsExplainOppositeResidualErrorsThroughStop() throws Exception, IniParsingException {
         ride(r -> {
             r.hold(2000, 50, 2);
@@ -491,7 +587,7 @@ class VeLivePaneReferenceTraceTest {
 
     @Test
     void secondStart() throws Exception, IniParsingException {
-        ride(Ride::secondStart);
+        ride(r -> r.secondStart(2));
     }
 
     @Test
@@ -623,6 +719,8 @@ class VeLivePaneReferenceTraceTest {
         }
 
         boolean override;
+        double rearTrim;
+        double frontTrim;
         boolean leanPull;
         boolean onTarget;
         boolean pauseAtEdit;
@@ -634,7 +732,28 @@ class VeLivePaneReferenceTraceTest {
             hold(2000, 50, 5);
         }
 
-        void secondStart() {
+        void checkEndpoint(String scenario, int band) {
+            String key = "pane-" + scenario + "-band-" + band;
+            java.util.Properties references = new java.util.Properties();
+            try (java.io.InputStream in = getClass().getResourceAsStream("pane-ve.properties")) {
+                assertNotNull(in);
+                references.load(in);
+            } catch (java.io.IOException failure) {
+                throw new AssertionError(failure);
+            }
+            String[] expected = references.getProperty(key).split(",");
+            assertEquals(40, expected.length);
+            ByteBuffer data = ByteBuffer.wrap(ram.getContent()).order(ByteOrder.LITTLE_ENDIAN);
+            for (int cell = 0; cell < expected.length; cell++) {
+                // The pane samples on EDT ticks. Allow one stored increment of VE.
+                assertEquals(Integer.parseInt(expected[cell]), data.getShort(18 + 2 * cell), 1,
+                    key + " cell " + cell);
+            }
+        }
+
+        void secondStart(int band) {
+            pane.limits.band.setText(Integer.toString(band));
+            pane.limits.use.doClick(0);
             hold(2000, 50, 2);
             pane.startLive(pane.session, new boolean[]{true, true});
             hold(2000, 50, 5);
@@ -655,6 +774,7 @@ class VeLivePaneReferenceTraceTest {
             assertEquals(1, burns);
             pane.burn.confirm(ecu, ram);
             assertEquals(2, burns);
+            checkEndpoint("second-start", band);
             assertEquals(2, copies.size());
             assertArrayEquals(start.getContent(), copies.get(0).getContent());
             assertArrayEquals(first.getContent(), copies.get(1).getContent());
@@ -675,7 +795,7 @@ class VeLivePaneReferenceTraceTest {
             hold(3000, 90, 5);
             pane.runLive.doClick(0);
             hold(3000, 90, 1);
-            // Endpoints from ve-autotune's pane-start-stop-burn traces.
+            checkEndpoint("start-stop-burn", band);
             assertEquals(55, ve(ram, 0, 2000, 50), .11);
             String field = pane.session.snapshot().tables.get(0).name;
             double confirmed = ve(ram, 0, 2000, 50);
@@ -715,6 +835,7 @@ class VeLivePaneReferenceTraceTest {
             pane.restoreStart(pane.previousRun, message -> true);
             hold(3000, 90, 1);
             assertArrayEquals(start.getContent(), ram.getContent());
+            checkEndpoint("restore", band);
             assertNull(pane.memory.at(field, 1, 1, confirmed));
         }
 
@@ -726,17 +847,17 @@ class VeLivePaneReferenceTraceTest {
                     double rear = ve(ram, 0, rpm, load);
                     double front = ve(ram, 1, rpm, load);
                     Map<String, Double> values = frame(true, rpm, load, leanPull ? 1.25 :
-                        (override ? 1.10 / 1.02 : 1.10) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
-                        (override ? .92 / .97 : .92) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
+                        (1.10 / (1 + (override ? .02 : rearTrim))) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
+                        (.92 / (1 + (override ? -.03 : frontTrim))) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
                     if (onTarget) {
                         values = frame(true, rpm, load, 1, 1);
                     }
                     values.put("ltftLoadPending", 0.0);
                     values.put("ltftLoadError", 0.0);
-                    if (override) {
+                    if (override || rearTrim != 0 || frontTrim != 0) {
                         values.put("ltftCorrecting", 1.0);
-                        values.put("ltftCorrection1", 2.0);
-                        values.put("ltftCorrection2", -3.0);
+                        values.put("ltftCorrection1", override ? 2.0 : 100 * rearTrim);
+                        values.put("ltftCorrection2", override ? -3.0 : 100 * frontTrim);
                     }
                     if (invalidSensors) {
                         values.put("wb1isValid", 0.0);
