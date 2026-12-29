@@ -210,7 +210,16 @@ TEST(ignition_state, tsAdvanceIndicators) {
   EXPECT_EQ(-1, engine->ignitionState.loadForIgnitionTableDot);
   EXPECT_EQ(rpm, engine->ignitionState.rpmForIgnitionIdleTableDot);
 
+  // Coasting uses idle timing but keeps the running table indicator.
   idler.isIdling = false;
+  EXPECT_CALL(idler, isCoastingAdvance())
+    .WillOnce(testing::Return(true))
+    .WillOnce(testing::Return(false));
+  EXPECT_NEAR(5, getRunningAdvance(rpm, load), EPS2D);
+  EXPECT_EQ(rpm, engine->ignitionState.rpmForIgnitionTableDot);
+  EXPECT_EQ(load, engine->ignitionState.loadForIgnitionTableDot);
+  EXPECT_EQ(-1, engine->ignitionState.rpmForIgnitionIdleTableDot);
+
   // idle threshold -> normal table
   Sensor::setMockValue(SensorType::DriverThrottleIntent, 2);
   EXPECT_NEAR(10, getRunningAdvance(rpm, load), EPS2D);
