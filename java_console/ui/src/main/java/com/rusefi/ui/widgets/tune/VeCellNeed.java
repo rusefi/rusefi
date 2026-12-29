@@ -40,6 +40,14 @@ enum VeCellNeed {
 
     // A temporary write hold does not change how much work remains in the cell.
     static VeCellNeed of(Cell cell, boolean unavailable, boolean monitor, boolean live) {
+        return of(cell, unavailable, monitor, live, enough(cell));
+    }
+
+    static boolean enough(Cell cell) {
+        return (Double.isFinite(cell.dueShare) ? cell.dueShare : cell.confidence) >= 0.25;
+    }
+
+    static VeCellNeed of(Cell cell, boolean unavailable, boolean monitor, boolean live, boolean listed) {
         CellProposal p = cell.proposal;
         if (p.status == CellProposal.Status.WITHIN_DEADBAND) {
             return DONE;
@@ -59,6 +67,9 @@ enum VeCellNeed {
         if (p.status == CellProposal.Status.NO_DATA) {
             return cell.lugOnly ? LUGGING : NONE;
         }
-        return Math.abs(cell.errorPercent) >= cell.bandPercent ? STILL_OFF : RIDE_MORE;
+        if (Math.abs(cell.errorPercent) >= cell.bandPercent) {
+            return STILL_OFF;
+        }
+        return listed || cell.guarded || Math.abs(cell.changePercent) > 0 ? RIDE_MORE : NONE;
     }
 }

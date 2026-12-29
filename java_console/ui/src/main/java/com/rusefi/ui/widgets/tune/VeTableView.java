@@ -28,9 +28,11 @@ final class VeTableView {
     boolean live;
     Enrichment enrichment = Enrichment.NONE;
     private boolean unavailable;
+    private final boolean[][] listed;
     VeTableCells.View mode = VeTableCells.View.VE;
 
     VeTableView(AutotuneSession.Table table, Runnable redraw) {
+        listed = new boolean[table.rows][table.columns];
         Double[] x = new Double[table.columns];
         Double[] y = new Double[table.rows];
         for (AutotuneSession.Cell cell : table.cells) {
@@ -84,7 +86,10 @@ final class VeTableView {
         java.util.Arrays.fill(counts, 0);
         empty = 0;
         for (AutotuneSession.Cell cell : table.cells) {
-            switch (look(displayed(cell))) {
+            AutotuneSession.Cell shownCell = displayed(cell);
+            listed[cell.row][cell.column] = VeCellNeed.enough(shownCell)
+                || (shownCell.hits > 0 && listed[cell.row][cell.column]);
+            switch (look(shownCell)) {
                 case DONE: counts[0]++; break;
                 case STILL_OFF: counts[1]++; break;
                 case RIDE_MORE: counts[2]++; break;
@@ -93,8 +98,7 @@ final class VeTableView {
             }
         }
         double rejected = table.rejectedSeconds.values().stream().mapToDouble(Double::doubleValue).sum();
-        results.setText(String.format(Locale.ROOT, "%d of %d within target · %d outside target · %.2f s rejected",
-            counts[0], table.cells.size(), counts[1], rejected));
+        results.setText(VeCockpit.countsText(counts, empty) + String.format(Locale.ROOT, " · %.2f s rejected", rejected));
         boolean aligned = fresh && Double.isFinite(table.judgedTime);
         line = !fresh ? new VeStatus.Line(VeStatus.Level.IDLE, "Waiting for live data")
             : table.stopMessage != null ? new VeStatus.Line(VeStatus.Level.DANGER, table.stopMessage)
@@ -165,11 +169,11 @@ final class VeTableView {
     }
 
     VeCellNeed.Look look(AutotuneSession.Cell cell) {
-        return VeCellNeed.of(cell, unavailable, monitor, live).look;
+        return VeCellNeed.of(cell, unavailable, monitor, live, listed[cell.row][cell.column]).look;
     }
 
     String label(AutotuneSession.Cell cell) {
-        VeCellNeed need = VeCellNeed.of(cell, unavailable, monitor, live);
+        VeCellNeed need = VeCellNeed.of(cell, unavailable, monitor, live, listed[cell.row][cell.column]);
         switch (need) {
             case MONITOR: return "Monitor";
             case UNAVAILABLE: return "Unavailable";

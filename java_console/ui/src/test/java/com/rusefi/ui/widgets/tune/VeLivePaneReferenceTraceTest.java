@@ -68,6 +68,22 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void barelyBrushedCellIsNotARideMoreRequest() throws Exception, IniParsingException {
+        ride(r -> {
+            r.onTarget = true;
+            r.pane.collect.setSelected(true);
+            AutotuneSession.Cell brushed;
+            do {
+                r.tick(2000, 50);
+                brushed = r.pane.session.snapshot().tables.get(0).cell(1, 1);
+            } while (brushed.proposal.weight <= 0 && r.millis < 5000);
+            assertTrue(brushed.proposal.weight > 0);
+            assertFalse(VeCellNeed.enough(brushed));
+            assertEquals(VeCellNeed.NONE, VeCellNeed.of(brushed, false, false, false));
+        });
+    }
+
+    @Test
     void runningAxesClearOnStaleData() throws Exception, IniParsingException {
         ride(r -> {
             r.hold(2000, 50, 3);
