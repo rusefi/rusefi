@@ -82,6 +82,8 @@ class FlaggedFuelTest {
         assertEquals(10, before.snapshot().tables.get(0).cell(1, 1).flaggedFuelPercent, 1e-9);
         assertTrue(next.snapshot().tables.get(0).cell(1, 1).flaggedFuelPercent < 10);
         review.plan.write(image);
+        assertFalse(before.resumePreview(image, true));
+        assertTrue(before.resumePreview(AutotuneTestModel.image(true), true));
         AutotuneSession different = new AutotuneSession(ini, image);
         different.inheritFlaggedFuel(before, true);
         assertEquals(0, different.snapshot().tables.get(0).cell(1, 1).flaggedFuelPercent);

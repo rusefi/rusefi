@@ -187,6 +187,8 @@ public final class VeAutotunePane extends JPanel {
     private ConfigurationImage beforeApply;
     private ApplyReview pendingFuel;
     private AutotuneSession suspendedPreview;
+    private boolean tuneMissing;
+    private ConfigurationImage confirmedFuelImage;
     private AutotuneSession fuelSource;
     private AutotuneSession previousSession;
 
@@ -742,6 +744,7 @@ public final class VeAutotunePane extends JPanel {
         editDeadline = 0;
         boolean confirmed = !restarted && !live.inFlight() && liveEcu.connection() != null
             && matches(liveEcu.ram()) && matches(liveEcu.working());
+        confirmedFuelImage = confirmed ? baseline : null;
         if (confirmed && (restoring || live.canRestore(baseline))) {
             burn.bind(protocol, null, recovery);
             // Restoring an unburned run returns to the original flash state unless an earlier run was pending.
@@ -1018,11 +1021,14 @@ public final class VeAutotunePane extends JPanel {
         if (!configured || bp != protocol || ini != model || !matches(image) || synced != ready) {
             configured = true;
             unsubscribe();
+            tuneMissing |= image == null || bp == null || bp.isClosed();
             if (!ready && session != null && sequence == null && !applyTimer.isRunning()) {
                 suspendedPreview = session;
             }
             if (protocol != bp || ini != model) {
                 suspendedPreview = null;
+                tuneMissing = false;
+                confirmedFuelImage = null;
                 fuelSource = null;
                 session = null;
             }
@@ -1210,14 +1216,18 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         try {
-            boolean resume = synced && suspendedPreview != null && suspendedPreview.resumePreview(baseline);
+            boolean resume = synced && suspendedPreview != null && suspendedPreview.resumePreview(baseline, tuneMissing);
             AutotuneSession analysis = resume ? suspendedPreview : new AutotuneSession(ini, baseline);
             if (synced) {
                 if (!resume) {
-                    analysis.inheritFlaggedFuel(fuelSource, false);
+                    boolean knownWrite = confirmedFuelImage != null && matches(confirmedFuelImage)
+                        || sequence != null && sequence.wrote(baseline);
+                    analysis.inheritFlaggedFuel(fuelSource, tuneMissing || !knownWrite);
                     clock = new VeSampleQueue.FrameClock();
                 }
                 suspendedPreview = null;
+                tuneMissing = false;
+                confirmedFuelImage = null;
                 fuelSource = null;
                 session = analysis;
                 trims = analysis.enableLiveTrims();

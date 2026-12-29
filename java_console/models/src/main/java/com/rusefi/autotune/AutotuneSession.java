@@ -219,14 +219,14 @@ public final class AutotuneSession {
     }
 
     /** Keep collected preview readings across a temporary loss of RAM synchronization. */
-    public boolean resumePreview(ConfigurationImage image) {
+    public boolean resumePreview(ConfigurationImage image, boolean requireSameTune) {
         if (live != null || finished != null || image.getSize() != baseline.getSize()
                 || snapshot().tables.stream().noneMatch(table -> table.cells.stream().anyMatch(cell -> cell.hits > 0))) {
             return false;
         }
         if (matches(image)) {
             engine.beforeEdit();
-        } else if (!acceptEdit(baseline, image)) {
+        } else if (requireSameTune || !acceptEdit(baseline, image)) {
             return false;
         }
         latest = Collections.emptyMap();
