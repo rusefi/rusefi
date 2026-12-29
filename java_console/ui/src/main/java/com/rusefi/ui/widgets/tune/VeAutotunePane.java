@@ -1632,7 +1632,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private int selectedBank() {
-        return showingBoth() ? 0 : tables.getSelectedIndex();
+        return showingBoth() ? joint.targetBank() : tables.getSelectedIndex();
     }
 
     private void updateFooter() {
@@ -1677,7 +1677,7 @@ public final class VeAutotunePane extends JPanel {
             VeTableView view = previews.get(bank).view;
             VeStatus.Line warning = leanWarning(bank);
             cockpit.cylinders.show(bank, warning == null ? view.line : warning, view.reading);
-            if (previews.size() <= 2 || bank == selected) {
+            if (bank == selected || previews.size() <= 2 && !showingBoth()) {
                 targets.add(previews.size() == 2
                     ? VeBothCells.paired(view, previews.get(1 - bank).view, live != null && live.writing() && collect.isSelected())
                     : view.target);

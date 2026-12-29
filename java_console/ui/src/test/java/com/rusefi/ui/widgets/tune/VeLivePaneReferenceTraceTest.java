@@ -186,6 +186,15 @@ class VeLivePaneReferenceTraceTest {
             assertEquals(joint.getRowCount() * (joint.getColumnCount() - 1), java.util.Arrays.stream(joint.counts).sum());
             assertEquals("R F", joint.getValueAt(joint.getRowCount() - 2, 2));
             assertFalse(joint.grid.isCellEditable(0, 1));
+            assertEquals(0, joint.targetBank());
+            r.pane.session.setLocked(0, 1, 1, true);
+            r.hold(2000, 50, 2);
+            assertEquals("F", joint.getValueAt(joint.getRowCount() - 2, 2));
+            assertEquals(1, joint.targetBank());
+            int row = joint.getRowCount() - 2;
+            String name = joint.grid.prepareRenderer(joint.grid.getCellRenderer(row, 2), row, 2)
+                .getAccessibleContext().getAccessibleName();
+            assertTrue(name.contains("Front needs work"), name);
         });
     }
 

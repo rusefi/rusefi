@@ -17,6 +17,9 @@ final class VeJointGrid extends AbstractTableModel {
     final JPanel panel = new JPanel(new BorderLayout());
     final JTable grid;
     private boolean fresh;
+    private int shown = -1;
+    private int rowShown = -1;
+    private int columnShown = -1;
 
     VeJointGrid(VeCellGrid first, VeCellGrid second) {
         this.first = first;
@@ -27,6 +30,7 @@ final class VeJointGrid extends AbstractTableModel {
         grid = new JTable(this);
         grid.setRowHeight(first.grid.getRowHeight());
         grid.getTableHeader().setReorderingAllowed(false);
+        grid.getTableHeader().setDefaultRenderer(first.grid.getTableHeader().getDefaultRenderer());
         grid.setDefaultRenderer(Object.class, new Renderer());
         panel.add(new JLabel("To do · " + letters[1] + " = " + left + " · " + letters[2] + " = " + right), BorderLayout.NORTH);
         panel.add(new JScrollPane(grid));
@@ -41,7 +45,26 @@ final class VeJointGrid extends AbstractTableModel {
                 counts[need(row, col).look.ordinal()]++;
             }
         }
+        grid.getTableHeader().repaint();
         fireTableRowsUpdated(0, getRowCount() - 1);
+    }
+
+    /** Keep a stable target until the other cylinder is the only one still needing work. */
+    int targetBank() {
+        Cell a = first.view.current;
+        Cell b = second.view.current;
+        if (a == null || b == null || a.row != b.row || a.column != b.column) {
+            shown = -1;
+            return 0;
+        }
+        if (a.row != rowShown || a.column != columnShown) {
+            shown = -1;
+            rowShown = a.row;
+            columnShown = a.column;
+        }
+        int idle = (first.view.lastingBlock() ? 1 : 0) | (second.view.lastingBlock() ? 2 : 0);
+        shown = need(getRowCount() - 1 - a.row, a.column + 1).box(shown, idle);
+        return shown;
     }
 
     private Cell cell(VeCellGrid bank, int row, int col) {
@@ -81,9 +104,10 @@ final class VeJointGrid extends AbstractTableModel {
             super.getTableCellRendererComponent(table, value, false, focus, row, col);
             setHorizontalAlignment(CENTER);
             if (col == 0) {
-                setBackground(CalibrationColorPalette.axisBackground());
-                setForeground(CalibrationColorPalette.axisForeground());
-                getAccessibleContext().setAccessibleName("Load " + value);
+                boolean running = fresh && first.tune.liveRow == getRowCount() - 1 - row;
+                setBackground(running ? CalibrationColorPalette.selection() : CalibrationColorPalette.axisBackground());
+                setForeground(running ? CalibrationColorPalette.foreground(getBackground()) : CalibrationColorPalette.axisForeground());
+                getAccessibleContext().setAccessibleName("Load " + value + (running ? " current" : ""));
                 setToolTipText(null);
                 return this;
             }
