@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "can_purple_8hp.h"
+#include "can_rx.h"
 #include "init.h"
 #include "live_data.h"
 #include "tunerstudio.h"
@@ -38,7 +39,7 @@ struct Purple8hp : testing::Test {
 	}
 
 	void receive(CANRxFrame frame, size_t bus = 0) {
-		gateway.processFrame(bus, frame, getTimeNowNt());
+		serviceCanSubscribers(bus, frame, getTimeNowNt());
 	}
 };
 
@@ -154,6 +155,21 @@ TEST_F(Purple8hp, AddressFormatBusAndLength) {
 	EXPECT_EQ(1500, Sensor::get(SensorType::InputShaftSpeed).Value);
 }
 
+TEST_F(Purple8hp, ListenerFollowsSensorLifecycle) {
+	const auto frame = purpleFrame(0x720, {5, 5, 3, 0, 0, 0, 0, 0});
+	for (int i = 0; i < 2; i++) {
+		EXPECT_NE(nullptr, gateway.getNext());
+		receive(frame);
+		EXPECT_EQ(5, gateway.transmissionGear);
+
+		gateway.stopSensors();
+		EXPECT_EQ(nullptr, gateway.getNext());
+		receive(frame);
+		EXPECT_EQ(0, gateway.transmissionGear);
+		ASSERT_TRUE(gateway.startSensors());
+	}
+}
+
 TEST_F(Purple8hp, RequiresBroadcastAndCanRead) {
 	gateway.stopSensors();
 	engineConfiguration->enableVerboseCanTx = false;
@@ -195,7 +211,7 @@ TEST(Purple8hpConfig, ReconfigurePinsAndKeepGearSource) {
 	EXPECT_NE(outputPin, Sensor::getSensorOfType(SensorType::OutputShaftSpeed));
 	auto frame = purpleFrame(0x720, {5, 5, 3, 0, 0, 0, 0, 0});
 	auto& gateway = engine->module<Purple8hpGateway>().unmock();
-	gateway.processFrame(0, frame, getTimeNowNt());
+	serviceCanSubscribers(0, frame, getTimeNowNt());
 	EXPECT_EQ(5, gateway.transmissionGear);
 	EXPECT_EQ(&detector, Sensor::getSensorOfType(SensorType::DetectedGear));
 	EXPECT_TRUE(Sensor::hasSensor(SensorType::TransmissionOilTemperature));
@@ -204,7 +220,7 @@ TEST(Purple8hpConfig, ReconfigurePinsAndKeepGearSource) {
 	engineConfiguration->enableVerboseCanTx = false;
 	reconfigureSensors();
 	detector.onConfigurationChange(nullptr);
-	gateway.processFrame(0, frame, getTimeNowNt());
+	serviceCanSubscribers(0, frame, getTimeNowNt());
 	EXPECT_EQ(inputPin, Sensor::getSensorOfType(SensorType::InputShaftSpeed));
 	EXPECT_EQ(outputPin, Sensor::getSensorOfType(SensorType::OutputShaftSpeed));
 	EXPECT_EQ(&detector, Sensor::getSensorOfType(SensorType::DetectedGear));

@@ -3,12 +3,15 @@
 #include "purple_8hp_state_generated.h"
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
-#include "can.h"
+#include "can_listener.h"
 #include "stored_value_sensor.h"
 
-class Purple8hpGateway : public purple_8hp_state_s, public EngineModule {
+class Purple8hpGateway : public purple_8hp_state_s, public EngineModule, public CanListener {
 public:
 	using interface_t = Purple8hpGateway;
+
+	// Both IDs are configurable, so acceptFrame supplies the filter.
+	Purple8hpGateway() : CanListener(0) {}
 
 	void setDefaultConfiguration() override;
 	void onSlowCallback() override;
@@ -16,9 +19,10 @@ public:
 	// [tag:purple_8hp] Called during sensor reconfiguration, before the shaft pin providers start.
 	bool startSensors();
 	void stopSensors();
-	void processFrame(size_t busIndex, const CANRxFrame& frame, efitick_t nowNt);
 
 private:
+	bool acceptFrame(size_t busIndex, const CANRxFrame& frame) const override;
+	void decodeFrame(const CANRxFrame& frame, efitick_t nowNt) override;
 	void clearGear();
 	void clearTransmission();
 	void decodeGear(const CANRxFrame& frame);
