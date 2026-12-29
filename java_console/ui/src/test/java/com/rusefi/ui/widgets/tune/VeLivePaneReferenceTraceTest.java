@@ -68,6 +68,32 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void typedBackAfterStopUsesCurrentRamWithoutRevivingRestore() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            ConfigurationImage end = r.ram.clone();
+            double written = Ride.ve(end, 0, 2000, 50);
+            assertTrue(written > 50);
+            assertNotNull(r.pane.previousRun);
+            for (double edit : new double[]{60, written}) {
+                r.ram = end.clone();
+                ByteBuffer.wrap(r.ram.getContent()).order(ByteOrder.LITTLE_ENDIAN).putShort(30, (short) Math.round(10 * edit));
+                r.context.fireConfigImageChanged(r.ram);
+                r.hold(2000, 50, 1);
+                assertNull(r.pane.previousRun);
+                assertNull(r.pane.memory.at("veTable", 1, 1, edit));
+                assertEquals(edit, r.pane.session.snapshot().tables.get(0).cell(1, 1).proposal.oldVe, .01);
+            }
+            r.onTarget = true;
+            r.pane.startLive(r.pane.session, new boolean[]{true, true});
+            r.hold(2000, 50, 3);
+            assertEquals(written, Ride.ve(r.ram, 0, 2000, 50), .01);
+        });
+    }
+
+    @Test
     void bothShowsEachPositionOnceWithoutCreatingAWritableBank() throws Exception, IniParsingException {
         ride(r -> {
             r.pane.collect.setSelected(true);
