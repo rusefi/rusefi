@@ -20,6 +20,12 @@ class VeBurnWireTest {
         final IncomingDataBuffer buffer = createDataBuffer();
         final ExecutorService replies = Executors.newSingleThreadExecutor();
         DataListener listener;
+        int writes;
+        boolean rejectFirstWrite;
+        boolean disconnectOnRejection;
+        final java.util.concurrent.CountDownLatch awaitingAck = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch releaseAck = new java.util.concurrent.CountDownLatch(1);
+        boolean delayWrite;
         volatile int refused;
         volatile int packets;
         volatile int accepted;
@@ -54,11 +60,30 @@ class VeBurnWireTest {
                 byte[] response = new byte[write ? 1 : count + 1];
                 response[0] = (byte) Integration.TS_RESPONSE_OK;
                 if (write) {
-                    System.arraycopy(bytes, 9, ram, offset, count);
+                    writes++;
+                    if (rejectFirstWrite && writes == 1) {
+                        response[0] = (byte) Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND;
+                        if (disconnectOnRejection) {
+                            close();
+                        }
+                    } else {
+                        System.arraycopy(bytes, 9, ram, offset, count);
+                    }
                 } else {
                     System.arraycopy(ram, offset, response, 1, count);
                 }
-                replies.execute(() -> listener.onDataArrived(IoHelper.makeCrc32Packet(response)));
+                replies.execute(() -> {
+                    if (write && delayWrite && response[0] == Integration.TS_RESPONSE_OK) {
+                        awaitingAck.countDown();
+                        try {
+                            releaseAck.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
+                    listener.onDataArrived(IoHelper.makeCrc32Packet(response));
+                });
                 return;
             }
             assertEquals(Integration.TS_BURN_COMMAND, bytes[2]);

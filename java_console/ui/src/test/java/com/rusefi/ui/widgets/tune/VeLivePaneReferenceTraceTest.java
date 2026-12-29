@@ -68,6 +68,55 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void serialWriteNeedsAnAcknowledgementAndCannotSurviveDisconnect() throws Exception, IniParsingException {
+        for (boolean disconnect : new boolean[]{false, true}) {
+            ride(r -> {
+                VeBurnWireTest.Wire wire = new VeBurnWireTest.Wire();
+                try {
+                    wire.ram = r.start.getContent().clone();
+                    wire.flash = wire.ram.clone();
+                    wire.rejectFirstWrite = true;
+                    wire.disconnectOnRejection = disconnect;
+                    wire.delayWrite = !disconnect;
+                    BinaryProtocol link = connect(r, wire);
+                    ConfigurationImage next = r.ram.clone();
+                    next.getContent()[30]++;
+                    java.util.concurrent.Future<?> upload = r.context.getLinkManager().submit(
+                        () -> link.uploadChangesWithoutBurn(next));
+                    if (disconnect) {
+                        java.util.concurrent.ExecutionException failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                            () -> upload.get(5, java.util.concurrent.TimeUnit.SECONDS));
+                        assertTrue(failure.getCause() instanceof IllegalStateException, failure.toString());
+                        assertEquals(1, wire.writes);
+                        assertTrue(link.isClosed());
+                        assertArrayEquals(wire.flash, wire.ram);
+                        r.pane.refresh();
+                        assertFalse(r.pane.burn.button.isEnabled());
+                        assertNull(r.pane.previousRun);
+                    } else {
+                        assertTrue(wire.awaitingAck.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                        assertEquals(2, wire.writes);
+                        assertArrayEquals(next.getContent(), wire.ram);
+                        assertArrayEquals(wire.flash, link.getControllerConfiguration().getContent());
+                        assertFalse(upload.isDone());
+                        wire.releaseAck.countDown();
+                        upload.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                        assertArrayEquals(wire.ram, link.getControllerConfiguration().getContent());
+                    }
+                    assertArrayEquals(r.start.getContent(), wire.flash);
+                    assertEquals(0, wire.packets);
+                } catch (Exception failure) {
+                    throw new AssertionError(failure);
+                } finally {
+                    wire.releaseAck.countDown();
+                    wire.close();
+                    wire.replies.shutdownNow();
+                }
+            });
+        }
+    }
+
+    @Test
     void restoreConfirmationCannotOutliveRamOrEngineRestart() throws Exception, IniParsingException {
         for (boolean restart : new boolean[]{false, true}) {
             ride(r -> {
