@@ -68,6 +68,35 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void keyboardLockTracksTheSelectedStorageCellAcrossPolls() throws Exception, IniParsingException {
+        ride(r -> {
+            javax.swing.JTable grid = VeAutotuneTest.grid(r.pane, 0);
+            assertTrue(grid.isFocusable());
+            int row = grid.getRowCount() - 2;
+            grid.changeSelection(row, 2, false, false);
+            r.hold(3000, 70, 2);
+            assertEquals(row, grid.getSelectedRow());
+            assertEquals(2, grid.getSelectedColumn());
+            Object key = grid.getInputMap().get(javax.swing.KeyStroke.getKeyStroke("ctrl L"));
+            javax.swing.Action lock = grid.getActionMap().get(key);
+            assertNotNull(lock);
+            lock.actionPerformed(null);
+            assertTrue(r.pane.session.snapshot().tables.get(0).cell(1, 1).locked);
+            java.awt.Component renderer = grid.prepareRenderer(grid.getCellRenderer(row, 2), row, 2);
+            String description = renderer.getAccessibleContext().getAccessibleName();
+            assertTrue(description.contains("2000 RPM"), description);
+            assertTrue(description.contains("Locked"), description);
+            grid.changeSelection(row, 0, false, false);
+            lock.actionPerformed(null);
+            assertTrue(r.pane.session.snapshot().tables.get(0).cell(1, 1).locked);
+            grid.changeSelection(row, 2, false, false);
+            lock.actionPerformed(null);
+            assertFalse(r.pane.session.snapshot().tables.get(0).cell(1, 1).locked);
+            assertEquals(0, r.editedAt);
+        });
+    }
+
+    @Test
     void csvFreezesSelectedRamCellsAtStop(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder)
             throws Exception, IniParsingException {
         VeSessionCsv[] report = new VeSessionCsv[1];

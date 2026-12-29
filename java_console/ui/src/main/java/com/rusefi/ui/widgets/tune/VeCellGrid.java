@@ -21,12 +21,26 @@ final class VeCellGrid extends AbstractTableModel {
     final VeReadoutSmoother readout = new VeReadoutSmoother(VeReadoutSmoother.Mode.NORMAL);
     VeCellMemory memory;
     private boolean fresh;
+    private boolean locksEnabled;
     private final boolean[][] marked;
     private final double[][] changes;
     private static final Icon[] BADGES = java.util.Arrays.stream(VeTableCells.Mark.values())
         .map(VeCellMarks::icon).toArray(Icon[]::new);
 
     void enableLocks(java.util.function.Consumer<AutotuneSession.Cell> toggle) {
+        locksEnabled = true;
+        grid.getAccessibleContext().setAccessibleDescription("Use arrow keys to inspect cells and Ctrl+L to lock or unlock.");
+        grid.getInputMap().put(KeyStroke.getKeyStroke("ctrl L"), "toggleVeLock");
+        grid.getActionMap().put("toggleVeLock", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                int row = grid.getSelectedRow();
+                int column = grid.getSelectedColumn();
+                if (row >= 0 && column > 0) {
+                    toggle.accept(tune.cell(tune.rows - 1 - row, grid.convertColumnIndexToModel(column) - 1));
+                }
+            }
+        });
         grid.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mousePressed(java.awt.event.MouseEvent event) {
@@ -92,7 +106,7 @@ final class VeCellGrid extends AbstractTableModel {
         // created after tune is set: JTable asks the model for its columns straight away
         grid = new JTable(this);
         Color card = themed("Console.Card.background", Color.WHITE);
-        view = new VeTableView(tune, this::fireTableDataChanged);
+        view = new VeTableView(tune, this::refreshRows);
         panel.setBackground(card);
 
         JPanel top = new JPanel(new BorderLayout(16, 0));
@@ -103,9 +117,13 @@ final class VeCellGrid extends AbstractTableModel {
         panel.add(view.results, BorderLayout.SOUTH);
         panel.add(top, BorderLayout.NORTH);
 
-        grid.setCellSelectionEnabled(false);
-        grid.setRowSelectionAllowed(false);
-        grid.setFocusable(false);
+        grid.setCellSelectionEnabled(true);
+        grid.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        grid.getAccessibleContext().setAccessibleName(tune.title + " VE table");
+        grid.setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS,
+            java.util.Collections.singleton(KeyStroke.getKeyStroke("TAB")));
+        grid.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS,
+            java.util.Collections.singleton(KeyStroke.getKeyStroke("shift TAB")));
         grid.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         grid.setRowHeight(26);
         grid.setShowGrid(false);
@@ -142,7 +160,12 @@ final class VeCellGrid extends AbstractTableModel {
                 .append(String.format(Locale.ROOT, " %.2f s", entry.getValue()));
         }
         view.results.setToolTipText(tune.rejectedSeconds.isEmpty() ? null : reasons.append("</html>").toString());
-        fireTableDataChanged();
+        refreshRows();
+    }
+
+    private void refreshRows() {
+        // The grid is rebuilt on dimension changes. Regular refreshes must preserve keyboard position.
+        fireTableRowsUpdated(0, getRowCount() - 1);
     }
 
     private String reading(double value) {
@@ -179,6 +202,7 @@ final class VeCellGrid extends AbstractTableModel {
             progress = Double.NaN;
             if (x < 0) {
                 count = 0;
+                getAccessibleContext().setAccessibleName("Load " + value + " " + tune.loadUnit);
                 setToolTipText(null);
                 styleAxis(this, table, SwingConstants.LEFT);
                 setBorder(BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING));
@@ -199,13 +223,16 @@ final class VeCellGrid extends AbstractTableModel {
             double proposed = cell.displayedVe();
             String reason = view.monitor ? "Monitoring only. This bank is excluded from live writes."
                 : tune.stopMessage != null ? tune.stopMessage : VeCellExplanation.guidance(cell, view.live);
+            getAccessibleContext().setAccessibleName(String.format(Locale.ROOT,
+                "%.0f RPM, %.1f %s, %s %s, %s", cell.x, cell.y, tune.loadUnit, view.mode.label, value, reason));
+            String lockHint = locksEnabled ? "<br>Right-click or Ctrl+L to " + (cell.locked ? "unlock" : "lock") : "";
             setToolTipText(String.format(Locale.ROOT,
                 "<html>VE %.2f → %.2f (%+.2f%%)<br>%s<br>%d hits · %s<br>weight %.2f<br>%s"
                     + "<br>Target band ±%.1f%% · step limit %.1f%% · spread %s"
-                    + "<br>Confirmed since Start %+.2f%%%s<br>Right-click to %s</html>",
+                    + "<br>Confirmed since Start %+.2f%%%s%s</html>",
                 original, proposed, cell.displayedChangePercent(), reason, cell.hits, VeCellExplanation.measurement(cell), proposal.weight,
                 VeCellExplanation.evidence(cell), cell.bandPercent, cell.stepLimitPercent, reading(proposal.spread),
-                change, touched == null ? "" : "<br>Touched " + VeCellMemory.when(touched.writtenAt), cell.locked ? "unlock" : "lock"));
+                change, touched == null ? "" : "<br>Touched " + VeCellMemory.when(touched.writtenAt), lockHint));
             setHorizontalAlignment(SwingConstants.LEFT);
             Color background;
             if (view.mode != VeTableCells.View.VE) {
@@ -228,6 +255,9 @@ final class VeCellGrid extends AbstractTableModel {
                     BorderFactory.createLineBorder(CalibrationColorPalette.selection(), CalibrationColorPalette.SELECTION_EDGE),
                     BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING - CalibrationColorPalette.SELECTION_EDGE, 0, CELL_TEXT_PADDING - CalibrationColorPalette.SELECTION_EDGE))
                 : BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING));
+            if (focus) {
+                setBorder(BorderFactory.createCompoundBorder(BorderFactory.createDashedBorder(getForeground()), getBorder()));
+            }
             return this;
         }
 
