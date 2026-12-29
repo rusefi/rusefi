@@ -492,6 +492,20 @@ class VeLivePaneReferenceTraceTest {
         });
     }
 
+    private static void useSerialWrites(Ride r, BinaryProtocol link) {
+        r.context.setGroupedTuneEditor((edit, group) -> {
+            ConfigurationImage next = r.context.getCurrentConfigurationImage().clone();
+            edit.accept(next);
+            onLink(r.context, () -> link.uploadChangesWithoutBurn(next));
+            r.context.fireConfigImageChanged(next);
+            return true;
+        });
+        r.context.setTuneBurner(failed -> {
+            onLink(r.context, () -> TuningToolbarWidget.sendBurn(link, true, System::currentTimeMillis));
+            r.context.publishTuneBurn(link.getControllerConfiguration(), true);
+        }, () -> false, () -> true);
+    }
+
     @Test
     void liveWritesReachSerialRamAndOnlyExplicitBurnSurvivesReconnect() throws Exception, IniParsingException {
         ride(r -> {
@@ -501,17 +515,7 @@ class VeLivePaneReferenceTraceTest {
                 first.ram = r.start.getContent().clone();
                 first.flash = first.ram.clone();
                 BinaryProtocol link = connect(r, first);
-                r.context.setGroupedTuneEditor((edit, group) -> {
-                    ConfigurationImage next = r.context.getCurrentConfigurationImage().clone();
-                    edit.accept(next);
-                    onLink(r.context, () -> link.uploadChangesWithoutBurn(next));
-                    r.context.fireConfigImageChanged(next);
-                    return true;
-                });
-                r.context.setTuneBurner(failed -> {
-                    onLink(r.context, () -> TuningToolbarWidget.sendBurn(link, true, System::currentTimeMillis));
-                    r.context.publishTuneBurn(link.getControllerConfiguration(), true);
-                }, () -> false, () -> true);
+                useSerialWrites(r, link);
                 r.hold(2000, 50, 2);
                 r.pane.startLive(r.pane.session, new boolean[]{true, false});
                 r.hold(2000, 50, 6);
@@ -526,11 +530,29 @@ class VeLivePaneReferenceTraceTest {
                 assertArrayEquals(first.ram, first.flash);
                 first.close();
                 second.ram = first.flash.clone();
-                connect(r, second);
+                second.flash = first.flash.clone();
+                BinaryProtocol next = connect(r, second);
+                useSerialWrites(r, next);
                 assertArrayEquals(first.flash, r.ram.getContent());
                 assertNull(r.pane.previousRun);
                 assertFalse(r.pane.burn.liveDue());
                 assertEquals(0, second.packets);
+                r.hold(3000, 70, 2);
+                r.pane.startLive(r.pane.session, new boolean[]{false, true});
+                r.hold(3000, 70, 8);
+                r.pane.runLive.doClick(0);
+                r.hold(3000, 70, 1);
+                assertNotNull(r.pane.previousRun);
+                assertArrayEquals(first.flash, second.flash);
+                assertFalse(java.util.Arrays.equals(second.flash, second.ram));
+                assertArrayEquals(java.util.Arrays.copyOfRange(first.flash, 18, 58), r.ram.getRange(18, 40));
+                r.pane.restoreStart(r.pane.previousRun, message -> true);
+                r.hold(3000, 70, 1);
+                assertArrayEquals(first.flash, second.ram);
+                assertArrayEquals(first.flash, next.getControllerConfiguration().getContent());
+                assertArrayEquals(first.flash, r.context.getCurrentConfigurationImage().getContent());
+                assertEquals(0, second.packets);
+                assertFalse(r.pane.burn.liveDue());
             } finally {
                 first.close();
                 second.close();
