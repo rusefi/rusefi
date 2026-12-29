@@ -46,8 +46,18 @@ static_assert(sizeof(page4_container_s) <= MFS_CFG_MAX_RECORD_SIZE,
 
 static page4_container_s secondTablesContainer;
 
+void ensureTorqueTableAxes(page4_s& page) {
+	if (!ensureArrayIsAscending("Torque RPM", page.torqueRpmBins, /* reportError */ false)) {
+		setRpmTableBin(page.torqueRpmBins);
+	}
+	if (!ensureArrayIsAscending("Torque MAP", page.torqueLoadBins, /* reportError */ false)) {
+		setLinearCurve(page.torqueLoadBins, 0, 100, 1);
+	}
+}
+
 void secondTablesSetDefaults() {
 	ZERO_STRUCT(secondTablesContainer.data);
+	ensureTorqueTableAxes(secondTablesContainer.data);
 
 	// Start with the primary tables/bins as defaults
 	copyTable(secondTablesContainer.data.secondVeTable, config->veTable);

@@ -12,6 +12,7 @@
 #include "engine_test_helper.h"
 #include "second_tables.h"
 #include "bench_test.h"
+#include "gmock/gmock.h"
 #include "extra_flash_pages.h"
 #include <rusefi/crc.h>
 
@@ -47,15 +48,55 @@ TEST(SecondTables, DefaultsCopyPrimaryTables) {
 	EXPECT_NEAR(state->secondVeBlendValues[0], 0, EPS4D);
 }
 
+static constexpr uint16_t defaultTorqueRpmBins[] = { 650, 800, 2200, 3600, 5000, 7000 };
+static constexpr uint16_t defaultTorqueMapBins[] = { 0, 20, 40, 60, 80, 100 };
+
 TEST(SecondTables, TorqueTableGeneratorAfterReset) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	auto* page = secondTablesGetState();
 	setTable(config->veTable, 75);
 
-	EXPECT_EQ(0, page->torqueRpmBins[5]);
-	EXPECT_EQ(0, page->torqueLoadBins[5]);
+	EXPECT_THAT(page->torqueRpmBins, testing::ElementsAreArray(defaultTorqueRpmBins));
+	EXPECT_THAT(page->torqueLoadBins, testing::ElementsAreArray(defaultTorqueMapBins));
 	executeTSCommand(TS_X14, TS_ESTIMATE_TORQUE_TABLE);
-	EXPECT_FLOAT_EQ(0, page->torqueTable[5][5]);
+	EXPECT_FLOAT_EQ(250, page->torqueTable[5][5]);
+}
+
+TEST(SecondTables, TorqueGeneratorRestoresEmptyAxesBeforeCalculation) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto* page = secondTablesGetState();
+	setArrayValues(page->torqueRpmBins, 0);
+	setArrayValues(page->torqueLoadBins, 0);
+	setTable(config->veTable, 75);
+	page->secondVeTable[0][0] = 42;
+
+	executeTSCommand(TS_X14, TS_ESTIMATE_TORQUE_TABLE);
+
+	EXPECT_THAT(page->torqueRpmBins, testing::ElementsAreArray(defaultTorqueRpmBins));
+	EXPECT_THAT(page->torqueLoadBins, testing::ElementsAreArray(defaultTorqueMapBins));
+	EXPECT_FLOAT_EQ(100, page->torqueTable[2][3]);
+	EXPECT_FLOAT_EQ(250, page->torqueTable[5][5]);
+	EXPECT_FLOAT_EQ(42, page->secondVeTable[0][0]);
+}
+
+TEST(SecondTables, TorqueGeneratorRepairsOnlyInvalidAxis) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto* page = secondTablesGetState();
+	setTable(config->veTable, 75);
+	copyArray(page->torqueRpmBins, { 900, 1500, 2500, 2500, 4500, 6500 });
+	copyArray(page->torqueLoadBins, { 20, 40, 60, 100, 150, 200 });
+
+	executeTSCommand(TS_X14, TS_ESTIMATE_TORQUE_TABLE);
+	EXPECT_THAT(page->torqueRpmBins, testing::ElementsAreArray(defaultTorqueRpmBins));
+	EXPECT_THAT(page->torqueLoadBins, testing::ElementsAre(20, 40, 60, 100, 150, 200));
+	EXPECT_FLOAT_EQ(500, page->torqueTable[5][5]);
+
+	copyArray(page->torqueRpmBins, { 900, 1500, 2500, 3500, 4500, 6500 });
+	page->torqueLoadBins[4] = 90;
+	executeTSCommand(TS_X14, TS_ESTIMATE_TORQUE_TABLE);
+	EXPECT_THAT(page->torqueRpmBins, testing::ElementsAre(900, 1500, 2500, 3500, 4500, 6500));
+	EXPECT_THAT(page->torqueLoadBins, testing::ElementsAreArray(defaultTorqueMapBins));
+	EXPECT_FLOAT_EQ(250, page->torqueTable[5][5]);
 }
 
 // Verify that TunerStudio accessors return the raw page4_s data

@@ -3,7 +3,6 @@
 #include "board_overrides.h"
 #include "vr_pwm.h"
 #include "kline.h"
-#include "second_tables.h"
 #include "engine_configuration_defaults.h"
 #include <rusefi/manifest.h>
 #if HW_PROTEUS
@@ -438,10 +437,6 @@ void setDefaultBaseEngine() {
 	engineConfiguration->turbochargerFilter = 0.01f;
 
 	mc33810defaults();
-
- 	setRpmTableBin(secondTablesGetState()->torqueRpmBins);
- 	// here we assume load is TPS
- 	setLinearCurve(secondTablesGetState()->torqueLoadBins, 0, 100, 1);
 
 	engineConfiguration->fuelAlgorithm = engine_load_mode_e::LM_SPEED_DENSITY;
 	// let's have valid default while we still have the field
