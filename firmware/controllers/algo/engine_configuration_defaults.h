@@ -28,7 +28,7 @@ namespace engine_configuration_defaults {
     constexpr float TORQUE_REDUCTION_ARMING_RPM = 0.0f;
     constexpr float TORQUE_REDUCTION_ARMING_APP = 0.0f;
     constexpr torqueReductionCutTable TORQUE_REDUCTION_IGNITION_CUT = { { { 0, 0 } } };
-    constexpr float SHIFT_IGNITION_ADVANCE[TORQUE_TABLE_X_SIZE] = { 5, 6, 7, 8, 9, 10 };
+    constexpr float SHIFT_IGNITION_ADVANCE[] = { 5, 6, 7, 8, 9, 10 };
 
     /* Other Sensor Inputs: */
     constexpr switch_input_pin_e CLUTCH_DOWN_PIN = Gpio::Unassigned;

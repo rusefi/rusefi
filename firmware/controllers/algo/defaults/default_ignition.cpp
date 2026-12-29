@@ -124,10 +124,10 @@ void setDefaultIgnition() {
 
 	config->torqueReductionIgnitionMode = TorqueReductionIgnitionMode::FixedAdvance;
 	config->torqueReductionIgnitionRetardXaxis = GPPWM_Rpm;
-	copyArray(config->torqueReductionIgnitionRetardXBins, { 1000, 2000, 3000, 4000, 5000, 6000 });
-	copyArray(config->torqueReductionIgnitionRetardGearBins, { 1, 8 });
+	setLinearCurve(config->torqueReductionIgnitionRetardXBins, 1000, 6000, 1);
+	setLinearCurve(config->torqueReductionIgnitionRetardGearBins, 1, 8, 1);
 	for (auto& row : config->torqueReductionIgnitionRetardTable) {
-		copyArray(row, engine_configuration_defaults::SHIFT_IGNITION_ADVANCE);
+		copyArrayInterpolated(row, engine_configuration_defaults::SHIFT_IGNITION_ADVANCE);
 	}
 	setDefaultTargetSparkEfficiency();
 	setDefaultShiftMinAdvance();
