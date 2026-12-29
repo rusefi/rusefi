@@ -9,6 +9,27 @@ struct StartStopState {
 
   bool isFirstTime = true;
 
+  // Lua startDisabled(true). Expires unless the script keeps calling it, see isStartDisabledByLua()
+  bool startDisabledByLua = false;
+  Timer startDisabledByLuaTimer;
+
+  // A button press rejected only by Lua is remembered for a short time: permission
+  // from a CAN security module often arrives just after the press.
+  bool hasPendingStartRequest = false;
+  Timer pendingStartRequestTimer;
+
+  // The rejected press must not make the button ignore the next one
+  void dropPendingStartRequest() {
+    if (hasPendingStartRequest) {
+      hasPendingStartRequest = false;
+      startStopButtonDebounce.clearTimeout();
+    }
+  }
+
+  void resetLua() {
+    startDisabledByLua = false;
+    dropPendingStartRequest();
+  }
 };
 
 void doStartCranking();
@@ -18,4 +39,6 @@ void doStartCranking();
 bool doStopCranking();
 bool isStarterEngaged();
 void startStopButtonToggle();
+void setStartDisabledByLua(bool isDisabled);
+bool isStartDisabledByLua();
 void initStartStopButton();

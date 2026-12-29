@@ -15,7 +15,22 @@
 #include "ignition_controller.h"
 #include "board_overrides.h"
 
+// The block must be refreshed at least this often, so a dead script cannot prevent starting
+#define LUA_START_DISABLED_TIMEOUT_SEC 1.0f
+// How long a button press waits for Lua to allow the start
+#define START_REQUEST_LATCH_SEC 1.0f
+
 #if EFI_SHAFT_POSITION_INPUT
+void setStartDisabledByLua(bool isDisabled) {
+	engine->startStopState.startDisabledByLua = isDisabled;
+	engine->startStopState.startDisabledByLuaTimer.reset();
+}
+
+bool isStartDisabledByLua() {
+	return engine->startStopState.startDisabledByLua
+		&& !engine->startStopState.startDisabledByLuaTimer.hasElapsedSec(LUA_START_DISABLED_TIMEOUT_SEC);
+}
+
 void initStartStopButton() {
 	/* startCrankingDuration is efitimesec_t, so we need to multiply it by 1000 to get milliseconds*/
 	engine->startStopState.startStopButtonDebounce.init((engineConfiguration->startCrankingDuration*1000),
@@ -124,10 +139,26 @@ void slowStartStopButtonCallback() {
 
 	if (startStopState && !engine->engineState.startStopState) {
 		// we are here on transition from 0 to 1
-		startStopButtonToggle();
+		if (engine->rpmCalculator.isStopped() && isStartDisabledByLua()) {
+			engine->startStopState.hasPendingStartRequest = true;
+			engine->startStopState.pendingStartRequestTimer.reset();
+		} else {
+			startStopButtonToggle();
+		}
 	}
 	// todo: we shall extract start_stop.txt from engine_state.txt
 	engine->engineState.startStopState = startStopState;
 	engine->engineState.startStopPhysicalState = engine->startStopState.startStopButtonDebounce.getPhysicalState();
+
+	if (engine->startStopState.hasPendingStartRequest) {
+		if (!engine->rpmCalculator.isStopped()) {
+			engine->startStopState.hasPendingStartRequest = false;
+		} else if (engine->startStopState.pendingStartRequestTimer.hasElapsedSec(START_REQUEST_LATCH_SEC)) {
+			engine->startStopState.dropPendingStartRequest();
+		} else if (!isStartDisabledByLua()) {
+			engine->startStopState.hasPendingStartRequest = false;
+			doStartCranking();
+		}
+	}
 }
 #endif // EFI_SHAFT_POSITION_INPUT

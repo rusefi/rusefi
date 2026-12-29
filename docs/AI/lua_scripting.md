@@ -153,6 +153,7 @@ controllers (see [protection_system.md](protection_system.md)).
 | `stopEngine()` | `doScheduleStopEngine(StopRequestedReason::Lua)` |
 | `isEngineStopRequested()` | Queries LimpManager shutdown controller |
 | `startCrankingEngine()` | Start-stop starter engagement (`doStartCranking`): clears the previous stop window on a new engagement and sets starterControlPin high, released by slow callback on running RPM or after `startCrankingDuration` seconds (default 3). Repeated calls while engaged neither extend the timeout nor clear a newer stop request; other protection cuts remain active. |
+| `startDisabled(bool)` | Blocks a start button press on a stopped engine. Expires one second after the last call and clears on Lua restart. A press rejected by it still starts the engine if permission arrives within one second. Does not affect stopping or `startCrankingEngine()`. |
 | `restartEtb()` | Re-runs ETB init - workaround for LuaSensor acting as PPS (marked "todo: smarter implementation") |
 | `mcu_standby()` | STM32 standby/low-power (opt-in `LUA_STM32_STANDBY` boards; criticalError if called in the first 3s after boot) |
 
