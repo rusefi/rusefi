@@ -17,6 +17,7 @@
 #include "can.h"
 #include "fuel_math.h"
 #include "spark_logic.h"
+#include "torque_estimator.h"
 
 #ifdef HW_HELLEN
 #include "hellen_meta.h"
@@ -71,11 +72,30 @@ void populateFrame(Status& msg) {
 }
 
 struct Status11 {
-  uint8_t brakePedal : 1;
+	uint8_t brakePedal : 1;
+	uint8_t : 7;
+	uint8_t indicatedTorqueValid : 1;
+	uint8_t adjustedTorqueValid : 1;
+	uint8_t : 6;
+	scaled_channel<uint16_t, 10> indicatedTorque;
+	scaled_channel<uint16_t, 10> adjustedTorque;
+	uint16_t reserved;
 };
 
+static_assert(sizeof(Status11) == 8);
+
 void populateFrame(Status11& msg) {
-  msg.brakePedal = engine->engineState.brakePedalState;
+	msg.brakePedal = engine->engineState.brakePedalState;
+	const float indicatedTorque = getCurrentIndicatedTorque();
+	if (indicatedTorque > 0) {
+		msg.indicatedTorque = indicatedTorque;
+		msg.indicatedTorqueValid = true;
+		const float efficiency = engine->engineState.sparkEfficiency;
+		if (efficiency >= 0 && efficiency <= 1) {
+			msg.adjustedTorque = indicatedTorque * efficiency;
+			msg.adjustedTorqueValid = true;
+		}
+	}
 }
 
 struct Speeds {

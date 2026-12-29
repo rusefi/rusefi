@@ -128,7 +128,11 @@ BO_ 522 BASE10: 8 Vector__XXX
  SG_ knock7 : 56|8@1- (1,0) [-60|10] "db" Vector__XXX
 
 BO_ 523 BASE11: 8 Vector__XXX
- SG_ BrakePedal : 0|1@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ BrakePedal : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ IndicatedTorqueValid : 8|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ AdjustedTorqueValid : 9|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ IndicatedTorque : 16|16@1+ (0.1,0) [0|2550] "Nm" Vector__XXX
+ SG_ AdjustedTorque : 32|16@1+ (0.1,0) [0|2550] "Nm" Vector__XXX
 
 
 CM_ SG_ 512 WarningCounter "Total warnings since ECU start time";
@@ -183,4 +187,5 @@ CM_ SG_ 520 Cam2I "Cam bank 2 intake actual";
 CM_ SG_ 520 Cam2Itar "Cam bank 2 intake target";
 CM_ SG_ 520 Cam2E "Cam bank 2 exhaust actual";
 CM_ SG_ 520 Cam2Etar "Cam bank 2 exhaust target";
-
+CM_ SG_ 523 IndicatedTorque "Estimated torque from the MAP and RPM table. Check IndicatedTorqueValid.";
+CM_ SG_ 523 AdjustedTorque "Indicated torque scaled by mean spark efficiency after ignition corrections. Check AdjustedTorqueValid.";

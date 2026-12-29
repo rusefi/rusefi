@@ -12,6 +12,7 @@
 
 #include "speed_density.h"
 #include "fuel_math.h"
+#include "torque_estimator.h"
 #include "advance_map.h"
 #include "aux_valves.h"
 #include "closed_loop_fuel.h"
@@ -116,9 +117,9 @@ void EngineState::periodicFastCallback() {
 
 	float l_ignitionLoad = getIgnitionLoad();
 	engine->ignitionState.updateAdvanceCorrections(l_ignitionLoad);
-	// Fixed timing, cranking and launch overrides have no running-table reference.
-	angle_t tableAdvance = NAN;
-	float baseAdvance = engine->ignitionState.getWrappedAdvance(rpm, l_ignitionLoad, &tableAdvance);
+	IgnitionReference reference;
+	float baseAdvance = engine->ignitionState.getWrappedAdvance(rpm, l_ignitionLoad, &reference);
+	const angle_t tableAdvance = reference.tableAdvance;
 	float corrections = engineConfiguration->timingMode == TM_DYNAMIC ?
 			// Pull any extra timing for knock retard
 			- engine->module<KnockController>()->getKnockRetard()
@@ -127,7 +128,7 @@ void EngineState::periodicFastCallback() {
 			0;
 	float correctedIgnitionAdvance = baseAdvance + corrections;
 #if EFI_LAUNCH_CONTROL
-	if (std::isfinite(tableAdvance)) {
+	if (reference.allowShiftRetard && std::isfinite(tableAdvance)) {
 		// Compare signed degrees BTDC before the per-cylinder trims and final wrapping.
 		correctedIgnitionAdvance = engine->shiftTorqueReductionController.getTorqueReductionIgnitionRetard(
 			tableAdvance, MAKE_HUMAN_READABLE_ADVANCE(correctedIgnitionAdvance));
@@ -141,6 +142,11 @@ void EngineState::periodicFastCallback() {
 	for (size_t bankIndex = 0; bankIndex < FT_BANK_COUNT; bankIndex++) {
 		engine->engineState.stftCorrection[bankIndex] = clResult.banks[bankIndex];
 	}
+
+	const bool estimateEfficiency = engineConfiguration->enableVerboseCanTx && std::isfinite(tableAdvance);
+	float efficiencySum = 0;
+	angle_t previousAdvance = NAN;
+	float efficiency = NAN;
 
 	// Now apply that to per-cylinder fueling and timing
 	for (size_t cylinderIndex = 0; cylinderIndex < engineConfiguration->cylindersCount; cylinderIndex++) {
@@ -159,14 +165,25 @@ void EngineState::periodicFastCallback() {
 		engine->engineState.injectionMass[cylinderIndex] = untrimmedInjectionMass * bankTrim * cylinderTrim * knockTrim;
 
 		angle_t cylinderIgnitionAdvance = correctedIgnitionAdvance
-									+ getCylinderIgnitionTrim(cylinderIndex, rpm, l_ignitionLoad)
-									// spark hardware latency correction, for implementation details see:
-									// https://github.com/rusefi/rusefi/issues/6832:
-									+ engine->ignitionState.getSparkHardwareLatencyCorrection();
+									+ getCylinderIgnitionTrim(cylinderIndex, rpm, l_ignitionLoad);
+		// Latency compensates the hardware delay and does not change combustion timing.
+		if (estimateEfficiency) {
+			if (previousAdvance != cylinderIgnitionAdvance) {
+				previousAdvance = cylinderIgnitionAdvance;
+				efficiency = getSparkEfficiencyForRetard(tableAdvance - MAKE_HUMAN_READABLE_ADVANCE(cylinderIgnitionAdvance));
+			}
+			efficiencySum += efficiency;
+		}
+
+		// https://github.com/rusefi/rusefi/issues/6832
+		cylinderIgnitionAdvance += engine->ignitionState.getSparkHardwareLatencyCorrection();
 		wrapAngle(cylinderIgnitionAdvance, "EngineState::periodicFastCallback", ObdCode::CUSTOM_ERR_ADCANCE_CALC_ANGLE);
 		// todo: is it OK to apply cylinder trim with FIXED timing?
 		timingAdvance[cylinderIndex] = cylinderIgnitionAdvance;
 	}
+
+	sparkEfficiency = estimateEfficiency && engineConfiguration->cylindersCount
+		? efficiencySum / engineConfiguration->cylindersCount : NAN;
 
 	shouldUpdateInjectionTiming = getInjectorDutyCycle(rpm) < 90;
 

@@ -113,6 +113,21 @@ TEST_F(Purple8hp, AutomaticShiftUsesTorqueRequestAndCurves) {
 	EXPECT_FLOAT_EQ(25, shift.getTorqueReductionIgnitionRetard(30, 25));
 }
 
+TEST_F(Purple8hp, ReportedEfficiencyReflectsMinimumAdvanceAndCylinderTrims) {
+	enableAutomaticShift();
+	setTable(config->ignitionTable, 11);
+	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 150, 0}));
+	// 75% requested, but the -10 degree floor limits retard to 21 degrees.
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(-10, engine->ignitionState.correctedIgnitionAdvance);
+	EXPECT_FLOAT_EQ(0.8f, engine->engineState.sparkEfficiency);
+
+	// One cylinder at 14 degrees of retard makes 90% instead of 80%.
+	setTable(config->ignTrims[0].table, 7);
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(0.8f + 0.1f / engineConfiguration->cylindersCount, engine->engineState.sparkEfficiency);
+}
+
 TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
 	enableAutomaticShift();
 	auto& shift = engine->shiftTorqueReductionController;

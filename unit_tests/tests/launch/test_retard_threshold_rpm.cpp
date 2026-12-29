@@ -56,3 +56,20 @@ TEST(rpmCondition, retardThresholdRpmWithEnabledLaunchRetard) {
 
     testRetardThresholdRpm();
 }
+
+TEST(rpmCondition, launchRetardContributesToSparkEfficiency) {
+    EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+    setUpTestParameters();
+    engineConfiguration->enableLaunchRetard = true;
+    engineConfiguration->launchTimingRetard = 6;
+    engineConfiguration->enableVerboseCanTx = true;
+    setTable(config->ignitionTable, 20);
+    updateRpm(TEST_LAUNCH_RPM + 1);
+    engine->engineState.periodicFastCallback();
+    EXPECT_FLOAT_EQ(6, engine->ignitionState.correctedIgnitionAdvance);
+    EXPECT_FLOAT_EQ(0.9f, engine->engineState.sparkEfficiency);
+
+    IgnitionReference reference;
+    engine->ignitionState.getWrappedAdvance(TEST_LAUNCH_RPM + 1, 100, &reference);
+    EXPECT_FALSE(reference.allowShiftRetard);
+}
