@@ -1169,7 +1169,7 @@ See Over/Undervoltage Shutdown/Retry bit in documentation
 
 
 ### enableExtendedCanBroadcast
-Send out board statistics
+Send out board verbose statistics. Base CANID 0x770000
 
 ### luaCanRxWorkaround
 global_can_data performance hack
@@ -1981,6 +1981,9 @@ Compare the selected Slip RPM Source with expected RPM for the detected gear. Re
 ### transmissionSlipRpmSourceIsInputShaftSpeed
 Input Shaft Speed measures internal gearbox slip. Engine RPM also includes clutch or torque-converter slip. Accurate gear ratios are required.
 
+### purple8hpEnabled
+Use the Purple 8HP gateway on the rusEFI CAN data bus. Requires rusEFI CAN broadcast and CAN read. Replaces both local shaft speed inputs.
+
 ### nitrousLuaGaugeArmingValue
 
 
@@ -2136,6 +2139,9 @@ Dwell Duty Mode: when enabled, ignores the RPM/voltage dwell tables and computes
 
 ### dwellDutyPercent
 Dwell Duty Mode: percentage of the inter-spark interval used as coil dwell time. 50 = half the interval between pulses (standard TFI target).
+
+### purple8hpBaseAddress
+Match Purple's rusEfiOutputBaseAddress. The next ID carries shaft speeds, oil temperature and converter status. IDs above 2047 use extended frames.
 
 ### idleParkNeutralOffset
 Signed idle position offset when Lua reports Park or Neutral via setParkNeutral(boolean). Negative values reduce opening, positive values increase it. Added to running open-loop idle, not target RPM. Zero disables the correction.

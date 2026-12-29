@@ -1,6 +1,6 @@
 #include "global.h"
 #include "engine_types.h"
-// was generated automatically by rusEFI tool  from engine_types.h // by enum_to_string.jar tool on Sat Dec 26 20:40:26 UTC 2026
+// was generated automatically by rusEFI tool  from engine_types.h // by enum_to_string.jar tool on Tue Dec 29 11:34:45 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -590,6 +590,8 @@ const char *getTs_command_e(ts_command_e value) {
 			return "TS_SOLENOID_CATEGORY";
 		case TS_STOP_ENGINE:
 			return "TS_STOP_ENGINE";
+		case TS_TRAILING_IGNITION_CATEGORY:
+			return "TS_TRAILING_IGNITION_CATEGORY";
 		case TS_UNUSED_0:
 			return "TS_UNUSED_0";
 		case TS_UNUSED_23:

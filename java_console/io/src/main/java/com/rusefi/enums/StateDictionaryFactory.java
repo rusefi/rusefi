@@ -1,5 +1,5 @@
 package com.rusefi.enums;
-//was generated automatically by rusEFI tool config_definition_base-all.jar based on StateDictionaryGenerator integration/LiveData.yaml on Thu Dec 17 18:48:39 UTC 2026
+//was generated automatically by rusEFI tool config_definition_base-all.jar based on StateDictionaryGenerator integration/LiveData.yaml on Tue Dec 29 11:34:44 UTC 2026
 
 import com.rusefi.config.generated.*;
 import com.rusefi.ldmp.StateDictionary;
@@ -59,5 +59,6 @@ public class StateDictionaryFactory {
         stateDictionary.register(live_data_e.LDS_ghost_cam_state, "ghost_cam_state");
         stateDictionary.register(live_data_e.LDS_engine_state_machine_state, "engine_state_machine_state");
         stateDictionary.register(live_data_e.LDS_wot_enrichment_state, "wot_enrichment_state");
+        stateDictionary.register(live_data_e.LDS_purple_8hp_state, "purple_8hp_state");
     }
 }

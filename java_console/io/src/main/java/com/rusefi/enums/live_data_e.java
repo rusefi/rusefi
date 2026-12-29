@@ -58,4 +58,5 @@ public enum live_data_e {
 	LDS_ghost_cam_state,
 	LDS_engine_state_machine_state,
 	LDS_wot_enrichment_state,
+	LDS_purple_8hp_state,
 }

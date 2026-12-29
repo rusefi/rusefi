@@ -1987,6 +1987,9 @@ float getConfigValueByHash(const int hash) {
 // transmissionSlipRpmSourceIsInputShaftSpeed
 		case -1388601766:
 			return engineConfiguration->transmissionSlipRpmSourceIsInputShaftSpeed;
+// purple8hpEnabled
+		case 221055640:
+			return engineConfiguration->purple8hpEnabled;
 // nitrousLuaGaugeArmingValue
 		case -1760115393:
 			return engineConfiguration->nitrousLuaGaugeArmingValue;
@@ -2143,6 +2146,9 @@ float getConfigValueByHash(const int hash) {
 // dwellDutyPercent
 		case -238882060:
 			return engineConfiguration->dwellDutyPercent;
+// purple8hpBaseAddress
+		case 2071004174:
+			return engineConfiguration->purple8hpBaseAddress;
 // idleParkNeutralOffset
 		case 1550171219:
 			return engineConfiguration->idleParkNeutralOffset;
@@ -5800,6 +5806,11 @@ bool setConfigValueByName(const char *name, float value) {
 		engineConfiguration->transmissionSlipRpmSourceIsInputShaftSpeed = (int)value;
 		return 1;
 	}
+		case 221055640:
+	{
+		engineConfiguration->purple8hpEnabled = (int)value;
+		return 1;
+	}
 		case -1760115393:
 	{
 		engineConfiguration->nitrousLuaGaugeArmingValue = value;
@@ -6058,6 +6069,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case -238882060:
 	{
 		engineConfiguration->dwellDutyPercent = (int)value;
+		return 1;
+	}
+		case 2071004174:
+	{
+		engineConfiguration->purple8hpBaseAddress = (int)value;
 		return 1;
 	}
 		case 1550171219:

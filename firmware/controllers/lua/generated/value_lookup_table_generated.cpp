@@ -160,6 +160,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x0D2787B8, // dynoCarGearFinalDrive
 		[]() -> float { return config->dynoCarGearFinalDrive; },
 		[](float value) { config->dynoCarGearFinalDrive = value; } },
+	{ 0x0D2D0A98, // purple8hpEnabled
+		[]() -> float { return engineConfiguration->purple8hpEnabled; },
+		[](float value) { engineConfiguration->purple8hpEnabled = value != 0; } },
 	{ 0x0D58D771, // launchCorrectionsEndRpm
 		[]() -> float { return engineConfiguration->launchCorrectionsEndRpm; },
 		[](float value) { engineConfiguration->launchCorrectionsEndRpm = static_cast<uint16_t>(value); } },
@@ -1105,6 +1108,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x7B6CCD27, // airByRpmTaper
 		[]() -> float { return engineConfiguration->airByRpmTaper; },
 		[](float value) { engineConfiguration->airByRpmTaper = value; } },
+	{ 0x7B71040E, // purple8hpBaseAddress
+		[]() -> float { return engineConfiguration->purple8hpBaseAddress; },
+		[](float value) { engineConfiguration->purple8hpBaseAddress = static_cast<uint16_t>(value); } },
 	{ 0x7B719661, // crankingTimingAngle
 		[]() -> float { return engineConfiguration->crankingTimingAngle; },
 		[](float value) { engineConfiguration->crankingTimingAngle = value; } },

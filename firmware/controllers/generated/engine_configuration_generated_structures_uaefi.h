@@ -4365,7 +4365,7 @@ struct engine_configuration_s {
 	offset 1572 bit 4 */
 	bool mc33810Gpgd3Mode : 1 {};
 	/**
-	 * Send out board statistics
+	 * Send out board verbose statistics. Base CANID 0x770000
 	offset 1572 bit 5 */
 	bool enableExtendedCanBroadcast : 1 {};
 	/**
@@ -6443,8 +6443,9 @@ struct engine_configuration_s {
 	offset 3628 bit 22 */
 	bool transmissionSlipRpmSourceIsInputShaftSpeed : 1 {};
 	/**
+	 * Use the Purple 8HP gateway on the rusEFI CAN data bus. Requires rusEFI CAN broadcast and CAN read. Replaces both local shaft speed inputs.
 	offset 3628 bit 23 */
-	bool unusedBit_Fancy24 : 1 {};
+	bool purple8hpEnabled : 1 {};
 	/**
 	offset 3628 bit 24 */
 	bool unusedBit_Fancy25 : 1 {};
@@ -7017,7 +7018,12 @@ struct engine_configuration_s {
 	 * units: units
 	 * offset 3945
 	 */
-	uint8_t alignmentFill_at_3945[3] = {};
+	uint8_t alignmentFill_at_3945[1] = {};
+	/**
+	 * Match Purple's rusEfiOutputBaseAddress. The next ID carries shaft speeds, oil temperature and converter status. IDs above 2047 use extended frames.
+	 * offset 3946
+	 */
+	uint16_t purple8hpBaseAddress;
 	/**
 	 * Signed idle position offset when Lua reports Park or Neutral via setParkNeutral(boolean). Negative values reduce opening, positive values increase it. Added to running open-loop idle, not target RPM. Zero disables the correction.
 	 * units: %
@@ -7064,97 +7070,97 @@ struct engine_configuration_s {
 	bool rollingLaunchEnabled : 1 {};
 	/**
 	offset 3960 bit 1 */
-	bool unusedBit_1213_1 : 1 {};
+	bool unusedBit_1214_1 : 1 {};
 	/**
 	offset 3960 bit 2 */
-	bool unusedBit_1213_2 : 1 {};
+	bool unusedBit_1214_2 : 1 {};
 	/**
 	offset 3960 bit 3 */
-	bool unusedBit_1213_3 : 1 {};
+	bool unusedBit_1214_3 : 1 {};
 	/**
 	offset 3960 bit 4 */
-	bool unusedBit_1213_4 : 1 {};
+	bool unusedBit_1214_4 : 1 {};
 	/**
 	offset 3960 bit 5 */
-	bool unusedBit_1213_5 : 1 {};
+	bool unusedBit_1214_5 : 1 {};
 	/**
 	offset 3960 bit 6 */
-	bool unusedBit_1213_6 : 1 {};
+	bool unusedBit_1214_6 : 1 {};
 	/**
 	offset 3960 bit 7 */
-	bool unusedBit_1213_7 : 1 {};
+	bool unusedBit_1214_7 : 1 {};
 	/**
 	offset 3960 bit 8 */
-	bool unusedBit_1213_8 : 1 {};
+	bool unusedBit_1214_8 : 1 {};
 	/**
 	offset 3960 bit 9 */
-	bool unusedBit_1213_9 : 1 {};
+	bool unusedBit_1214_9 : 1 {};
 	/**
 	offset 3960 bit 10 */
-	bool unusedBit_1213_10 : 1 {};
+	bool unusedBit_1214_10 : 1 {};
 	/**
 	offset 3960 bit 11 */
-	bool unusedBit_1213_11 : 1 {};
+	bool unusedBit_1214_11 : 1 {};
 	/**
 	offset 3960 bit 12 */
-	bool unusedBit_1213_12 : 1 {};
+	bool unusedBit_1214_12 : 1 {};
 	/**
 	offset 3960 bit 13 */
-	bool unusedBit_1213_13 : 1 {};
+	bool unusedBit_1214_13 : 1 {};
 	/**
 	offset 3960 bit 14 */
-	bool unusedBit_1213_14 : 1 {};
+	bool unusedBit_1214_14 : 1 {};
 	/**
 	offset 3960 bit 15 */
-	bool unusedBit_1213_15 : 1 {};
+	bool unusedBit_1214_15 : 1 {};
 	/**
 	offset 3960 bit 16 */
-	bool unusedBit_1213_16 : 1 {};
+	bool unusedBit_1214_16 : 1 {};
 	/**
 	offset 3960 bit 17 */
-	bool unusedBit_1213_17 : 1 {};
+	bool unusedBit_1214_17 : 1 {};
 	/**
 	offset 3960 bit 18 */
-	bool unusedBit_1213_18 : 1 {};
+	bool unusedBit_1214_18 : 1 {};
 	/**
 	offset 3960 bit 19 */
-	bool unusedBit_1213_19 : 1 {};
+	bool unusedBit_1214_19 : 1 {};
 	/**
 	offset 3960 bit 20 */
-	bool unusedBit_1213_20 : 1 {};
+	bool unusedBit_1214_20 : 1 {};
 	/**
 	offset 3960 bit 21 */
-	bool unusedBit_1213_21 : 1 {};
+	bool unusedBit_1214_21 : 1 {};
 	/**
 	offset 3960 bit 22 */
-	bool unusedBit_1213_22 : 1 {};
+	bool unusedBit_1214_22 : 1 {};
 	/**
 	offset 3960 bit 23 */
-	bool unusedBit_1213_23 : 1 {};
+	bool unusedBit_1214_23 : 1 {};
 	/**
 	offset 3960 bit 24 */
-	bool unusedBit_1213_24 : 1 {};
+	bool unusedBit_1214_24 : 1 {};
 	/**
 	offset 3960 bit 25 */
-	bool unusedBit_1213_25 : 1 {};
+	bool unusedBit_1214_25 : 1 {};
 	/**
 	offset 3960 bit 26 */
-	bool unusedBit_1213_26 : 1 {};
+	bool unusedBit_1214_26 : 1 {};
 	/**
 	offset 3960 bit 27 */
-	bool unusedBit_1213_27 : 1 {};
+	bool unusedBit_1214_27 : 1 {};
 	/**
 	offset 3960 bit 28 */
-	bool unusedBit_1213_28 : 1 {};
+	bool unusedBit_1214_28 : 1 {};
 	/**
 	offset 3960 bit 29 */
-	bool unusedBit_1213_29 : 1 {};
+	bool unusedBit_1214_29 : 1 {};
 	/**
 	offset 3960 bit 30 */
-	bool unusedBit_1213_30 : 1 {};
+	bool unusedBit_1214_30 : 1 {};
 	/**
 	offset 3960 bit 31 */
-	bool unusedBit_1213_31 : 1 {};
+	bool unusedBit_1214_31 : 1 {};
 	/**
 	 * Hardware activation switch, OR-ed with setRollingLaunchTrigger(1). Unassigned allows Lua-only activation.
 	 * offset 3964
@@ -7236,97 +7242,97 @@ struct engine_configuration_s {
 	bool burstKnockEnabled : 1 {};
 	/**
 	offset 3992 bit 1 */
-	bool unusedBit_1258_1 : 1 {};
+	bool unusedBit_1259_1 : 1 {};
 	/**
 	offset 3992 bit 2 */
-	bool unusedBit_1258_2 : 1 {};
+	bool unusedBit_1259_2 : 1 {};
 	/**
 	offset 3992 bit 3 */
-	bool unusedBit_1258_3 : 1 {};
+	bool unusedBit_1259_3 : 1 {};
 	/**
 	offset 3992 bit 4 */
-	bool unusedBit_1258_4 : 1 {};
+	bool unusedBit_1259_4 : 1 {};
 	/**
 	offset 3992 bit 5 */
-	bool unusedBit_1258_5 : 1 {};
+	bool unusedBit_1259_5 : 1 {};
 	/**
 	offset 3992 bit 6 */
-	bool unusedBit_1258_6 : 1 {};
+	bool unusedBit_1259_6 : 1 {};
 	/**
 	offset 3992 bit 7 */
-	bool unusedBit_1258_7 : 1 {};
+	bool unusedBit_1259_7 : 1 {};
 	/**
 	offset 3992 bit 8 */
-	bool unusedBit_1258_8 : 1 {};
+	bool unusedBit_1259_8 : 1 {};
 	/**
 	offset 3992 bit 9 */
-	bool unusedBit_1258_9 : 1 {};
+	bool unusedBit_1259_9 : 1 {};
 	/**
 	offset 3992 bit 10 */
-	bool unusedBit_1258_10 : 1 {};
+	bool unusedBit_1259_10 : 1 {};
 	/**
 	offset 3992 bit 11 */
-	bool unusedBit_1258_11 : 1 {};
+	bool unusedBit_1259_11 : 1 {};
 	/**
 	offset 3992 bit 12 */
-	bool unusedBit_1258_12 : 1 {};
+	bool unusedBit_1259_12 : 1 {};
 	/**
 	offset 3992 bit 13 */
-	bool unusedBit_1258_13 : 1 {};
+	bool unusedBit_1259_13 : 1 {};
 	/**
 	offset 3992 bit 14 */
-	bool unusedBit_1258_14 : 1 {};
+	bool unusedBit_1259_14 : 1 {};
 	/**
 	offset 3992 bit 15 */
-	bool unusedBit_1258_15 : 1 {};
+	bool unusedBit_1259_15 : 1 {};
 	/**
 	offset 3992 bit 16 */
-	bool unusedBit_1258_16 : 1 {};
+	bool unusedBit_1259_16 : 1 {};
 	/**
 	offset 3992 bit 17 */
-	bool unusedBit_1258_17 : 1 {};
+	bool unusedBit_1259_17 : 1 {};
 	/**
 	offset 3992 bit 18 */
-	bool unusedBit_1258_18 : 1 {};
+	bool unusedBit_1259_18 : 1 {};
 	/**
 	offset 3992 bit 19 */
-	bool unusedBit_1258_19 : 1 {};
+	bool unusedBit_1259_19 : 1 {};
 	/**
 	offset 3992 bit 20 */
-	bool unusedBit_1258_20 : 1 {};
+	bool unusedBit_1259_20 : 1 {};
 	/**
 	offset 3992 bit 21 */
-	bool unusedBit_1258_21 : 1 {};
+	bool unusedBit_1259_21 : 1 {};
 	/**
 	offset 3992 bit 22 */
-	bool unusedBit_1258_22 : 1 {};
+	bool unusedBit_1259_22 : 1 {};
 	/**
 	offset 3992 bit 23 */
-	bool unusedBit_1258_23 : 1 {};
+	bool unusedBit_1259_23 : 1 {};
 	/**
 	offset 3992 bit 24 */
-	bool unusedBit_1258_24 : 1 {};
+	bool unusedBit_1259_24 : 1 {};
 	/**
 	offset 3992 bit 25 */
-	bool unusedBit_1258_25 : 1 {};
+	bool unusedBit_1259_25 : 1 {};
 	/**
 	offset 3992 bit 26 */
-	bool unusedBit_1258_26 : 1 {};
+	bool unusedBit_1259_26 : 1 {};
 	/**
 	offset 3992 bit 27 */
-	bool unusedBit_1258_27 : 1 {};
+	bool unusedBit_1259_27 : 1 {};
 	/**
 	offset 3992 bit 28 */
-	bool unusedBit_1258_28 : 1 {};
+	bool unusedBit_1259_28 : 1 {};
 	/**
 	offset 3992 bit 29 */
-	bool unusedBit_1258_29 : 1 {};
+	bool unusedBit_1259_29 : 1 {};
 	/**
 	offset 3992 bit 30 */
-	bool unusedBit_1258_30 : 1 {};
+	bool unusedBit_1259_30 : 1 {};
 	/**
 	offset 3992 bit 31 */
-	bool unusedBit_1258_31 : 1 {};
+	bool unusedBit_1259_31 : 1 {};
 	/**
 	 * Linear decay time measured from the last above-threshold TPS sample. Zero removes retard as soon as the transient ends.
 	 * units: s
@@ -7345,97 +7351,97 @@ struct engine_configuration_s {
 	bool ghostCamEnabled : 1 {};
 	/**
 	offset 4000 bit 1 */
-	bool unusedBit_1292_1 : 1 {};
+	bool unusedBit_1293_1 : 1 {};
 	/**
 	offset 4000 bit 2 */
-	bool unusedBit_1292_2 : 1 {};
+	bool unusedBit_1293_2 : 1 {};
 	/**
 	offset 4000 bit 3 */
-	bool unusedBit_1292_3 : 1 {};
+	bool unusedBit_1293_3 : 1 {};
 	/**
 	offset 4000 bit 4 */
-	bool unusedBit_1292_4 : 1 {};
+	bool unusedBit_1293_4 : 1 {};
 	/**
 	offset 4000 bit 5 */
-	bool unusedBit_1292_5 : 1 {};
+	bool unusedBit_1293_5 : 1 {};
 	/**
 	offset 4000 bit 6 */
-	bool unusedBit_1292_6 : 1 {};
+	bool unusedBit_1293_6 : 1 {};
 	/**
 	offset 4000 bit 7 */
-	bool unusedBit_1292_7 : 1 {};
+	bool unusedBit_1293_7 : 1 {};
 	/**
 	offset 4000 bit 8 */
-	bool unusedBit_1292_8 : 1 {};
+	bool unusedBit_1293_8 : 1 {};
 	/**
 	offset 4000 bit 9 */
-	bool unusedBit_1292_9 : 1 {};
+	bool unusedBit_1293_9 : 1 {};
 	/**
 	offset 4000 bit 10 */
-	bool unusedBit_1292_10 : 1 {};
+	bool unusedBit_1293_10 : 1 {};
 	/**
 	offset 4000 bit 11 */
-	bool unusedBit_1292_11 : 1 {};
+	bool unusedBit_1293_11 : 1 {};
 	/**
 	offset 4000 bit 12 */
-	bool unusedBit_1292_12 : 1 {};
+	bool unusedBit_1293_12 : 1 {};
 	/**
 	offset 4000 bit 13 */
-	bool unusedBit_1292_13 : 1 {};
+	bool unusedBit_1293_13 : 1 {};
 	/**
 	offset 4000 bit 14 */
-	bool unusedBit_1292_14 : 1 {};
+	bool unusedBit_1293_14 : 1 {};
 	/**
 	offset 4000 bit 15 */
-	bool unusedBit_1292_15 : 1 {};
+	bool unusedBit_1293_15 : 1 {};
 	/**
 	offset 4000 bit 16 */
-	bool unusedBit_1292_16 : 1 {};
+	bool unusedBit_1293_16 : 1 {};
 	/**
 	offset 4000 bit 17 */
-	bool unusedBit_1292_17 : 1 {};
+	bool unusedBit_1293_17 : 1 {};
 	/**
 	offset 4000 bit 18 */
-	bool unusedBit_1292_18 : 1 {};
+	bool unusedBit_1293_18 : 1 {};
 	/**
 	offset 4000 bit 19 */
-	bool unusedBit_1292_19 : 1 {};
+	bool unusedBit_1293_19 : 1 {};
 	/**
 	offset 4000 bit 20 */
-	bool unusedBit_1292_20 : 1 {};
+	bool unusedBit_1293_20 : 1 {};
 	/**
 	offset 4000 bit 21 */
-	bool unusedBit_1292_21 : 1 {};
+	bool unusedBit_1293_21 : 1 {};
 	/**
 	offset 4000 bit 22 */
-	bool unusedBit_1292_22 : 1 {};
+	bool unusedBit_1293_22 : 1 {};
 	/**
 	offset 4000 bit 23 */
-	bool unusedBit_1292_23 : 1 {};
+	bool unusedBit_1293_23 : 1 {};
 	/**
 	offset 4000 bit 24 */
-	bool unusedBit_1292_24 : 1 {};
+	bool unusedBit_1293_24 : 1 {};
 	/**
 	offset 4000 bit 25 */
-	bool unusedBit_1292_25 : 1 {};
+	bool unusedBit_1293_25 : 1 {};
 	/**
 	offset 4000 bit 26 */
-	bool unusedBit_1292_26 : 1 {};
+	bool unusedBit_1293_26 : 1 {};
 	/**
 	offset 4000 bit 27 */
-	bool unusedBit_1292_27 : 1 {};
+	bool unusedBit_1293_27 : 1 {};
 	/**
 	offset 4000 bit 28 */
-	bool unusedBit_1292_28 : 1 {};
+	bool unusedBit_1293_28 : 1 {};
 	/**
 	offset 4000 bit 29 */
-	bool unusedBit_1292_29 : 1 {};
+	bool unusedBit_1293_29 : 1 {};
 	/**
 	offset 4000 bit 30 */
-	bool unusedBit_1292_30 : 1 {};
+	bool unusedBit_1293_30 : 1 {};
 	/**
 	offset 4000 bit 31 */
-	bool unusedBit_1292_31 : 1 {};
+	bool unusedBit_1293_31 : 1 {};
 	/**
 	 * Ghost Cam: hardware activation switch, OR-ed with setGhostCamTrigger(1). Asserting either while the engine is idling engages Ghost Cam. Unassigned allows Lua-only activation.
 	 * offset 4004
@@ -7518,91 +7524,91 @@ struct engine_configuration_s {
 	bool smRelatchOnClutchDown : 1 {};
 	/**
 	offset 4048 bit 3 */
-	bool unusedBit_1338_3 : 1 {};
+	bool unusedBit_1339_3 : 1 {};
 	/**
 	offset 4048 bit 4 */
-	bool unusedBit_1338_4 : 1 {};
+	bool unusedBit_1339_4 : 1 {};
 	/**
 	offset 4048 bit 5 */
-	bool unusedBit_1338_5 : 1 {};
+	bool unusedBit_1339_5 : 1 {};
 	/**
 	offset 4048 bit 6 */
-	bool unusedBit_1338_6 : 1 {};
+	bool unusedBit_1339_6 : 1 {};
 	/**
 	offset 4048 bit 7 */
-	bool unusedBit_1338_7 : 1 {};
+	bool unusedBit_1339_7 : 1 {};
 	/**
 	offset 4048 bit 8 */
-	bool unusedBit_1338_8 : 1 {};
+	bool unusedBit_1339_8 : 1 {};
 	/**
 	offset 4048 bit 9 */
-	bool unusedBit_1338_9 : 1 {};
+	bool unusedBit_1339_9 : 1 {};
 	/**
 	offset 4048 bit 10 */
-	bool unusedBit_1338_10 : 1 {};
+	bool unusedBit_1339_10 : 1 {};
 	/**
 	offset 4048 bit 11 */
-	bool unusedBit_1338_11 : 1 {};
+	bool unusedBit_1339_11 : 1 {};
 	/**
 	offset 4048 bit 12 */
-	bool unusedBit_1338_12 : 1 {};
+	bool unusedBit_1339_12 : 1 {};
 	/**
 	offset 4048 bit 13 */
-	bool unusedBit_1338_13 : 1 {};
+	bool unusedBit_1339_13 : 1 {};
 	/**
 	offset 4048 bit 14 */
-	bool unusedBit_1338_14 : 1 {};
+	bool unusedBit_1339_14 : 1 {};
 	/**
 	offset 4048 bit 15 */
-	bool unusedBit_1338_15 : 1 {};
+	bool unusedBit_1339_15 : 1 {};
 	/**
 	offset 4048 bit 16 */
-	bool unusedBit_1338_16 : 1 {};
+	bool unusedBit_1339_16 : 1 {};
 	/**
 	offset 4048 bit 17 */
-	bool unusedBit_1338_17 : 1 {};
+	bool unusedBit_1339_17 : 1 {};
 	/**
 	offset 4048 bit 18 */
-	bool unusedBit_1338_18 : 1 {};
+	bool unusedBit_1339_18 : 1 {};
 	/**
 	offset 4048 bit 19 */
-	bool unusedBit_1338_19 : 1 {};
+	bool unusedBit_1339_19 : 1 {};
 	/**
 	offset 4048 bit 20 */
-	bool unusedBit_1338_20 : 1 {};
+	bool unusedBit_1339_20 : 1 {};
 	/**
 	offset 4048 bit 21 */
-	bool unusedBit_1338_21 : 1 {};
+	bool unusedBit_1339_21 : 1 {};
 	/**
 	offset 4048 bit 22 */
-	bool unusedBit_1338_22 : 1 {};
+	bool unusedBit_1339_22 : 1 {};
 	/**
 	offset 4048 bit 23 */
-	bool unusedBit_1338_23 : 1 {};
+	bool unusedBit_1339_23 : 1 {};
 	/**
 	offset 4048 bit 24 */
-	bool unusedBit_1338_24 : 1 {};
+	bool unusedBit_1339_24 : 1 {};
 	/**
 	offset 4048 bit 25 */
-	bool unusedBit_1338_25 : 1 {};
+	bool unusedBit_1339_25 : 1 {};
 	/**
 	offset 4048 bit 26 */
-	bool unusedBit_1338_26 : 1 {};
+	bool unusedBit_1339_26 : 1 {};
 	/**
 	offset 4048 bit 27 */
-	bool unusedBit_1338_27 : 1 {};
+	bool unusedBit_1339_27 : 1 {};
 	/**
 	offset 4048 bit 28 */
-	bool unusedBit_1338_28 : 1 {};
+	bool unusedBit_1339_28 : 1 {};
 	/**
 	offset 4048 bit 29 */
-	bool unusedBit_1338_29 : 1 {};
+	bool unusedBit_1339_29 : 1 {};
 	/**
 	offset 4048 bit 30 */
-	bool unusedBit_1338_30 : 1 {};
+	bool unusedBit_1339_30 : 1 {};
 	/**
 	offset 4048 bit 31 */
-	bool unusedBit_1338_31 : 1 {};
+	bool unusedBit_1339_31 : 1 {};
 	/**
 	 * Engine SM: Clutch switch that signals an upshift. 'Clutch Up' opens the shift window when the pedal leaves rest (falling edge, drivetrain still locked) and closes it when the pedal returns to rest
 	 * units: 'Clutch Down' opens the window on full press and closes it on release. Flat-shift torque reduction always overrides this.
@@ -7719,97 +7725,97 @@ struct engine_configuration_s {
 	bool wotEnrichmentEnabled : 1 {};
 	/**
 	offset 4088 bit 1 */
-	bool unusedBit_1387_1 : 1 {};
+	bool unusedBit_1388_1 : 1 {};
 	/**
 	offset 4088 bit 2 */
-	bool unusedBit_1387_2 : 1 {};
+	bool unusedBit_1388_2 : 1 {};
 	/**
 	offset 4088 bit 3 */
-	bool unusedBit_1387_3 : 1 {};
+	bool unusedBit_1388_3 : 1 {};
 	/**
 	offset 4088 bit 4 */
-	bool unusedBit_1387_4 : 1 {};
+	bool unusedBit_1388_4 : 1 {};
 	/**
 	offset 4088 bit 5 */
-	bool unusedBit_1387_5 : 1 {};
+	bool unusedBit_1388_5 : 1 {};
 	/**
 	offset 4088 bit 6 */
-	bool unusedBit_1387_6 : 1 {};
+	bool unusedBit_1388_6 : 1 {};
 	/**
 	offset 4088 bit 7 */
-	bool unusedBit_1387_7 : 1 {};
+	bool unusedBit_1388_7 : 1 {};
 	/**
 	offset 4088 bit 8 */
-	bool unusedBit_1387_8 : 1 {};
+	bool unusedBit_1388_8 : 1 {};
 	/**
 	offset 4088 bit 9 */
-	bool unusedBit_1387_9 : 1 {};
+	bool unusedBit_1388_9 : 1 {};
 	/**
 	offset 4088 bit 10 */
-	bool unusedBit_1387_10 : 1 {};
+	bool unusedBit_1388_10 : 1 {};
 	/**
 	offset 4088 bit 11 */
-	bool unusedBit_1387_11 : 1 {};
+	bool unusedBit_1388_11 : 1 {};
 	/**
 	offset 4088 bit 12 */
-	bool unusedBit_1387_12 : 1 {};
+	bool unusedBit_1388_12 : 1 {};
 	/**
 	offset 4088 bit 13 */
-	bool unusedBit_1387_13 : 1 {};
+	bool unusedBit_1388_13 : 1 {};
 	/**
 	offset 4088 bit 14 */
-	bool unusedBit_1387_14 : 1 {};
+	bool unusedBit_1388_14 : 1 {};
 	/**
 	offset 4088 bit 15 */
-	bool unusedBit_1387_15 : 1 {};
+	bool unusedBit_1388_15 : 1 {};
 	/**
 	offset 4088 bit 16 */
-	bool unusedBit_1387_16 : 1 {};
+	bool unusedBit_1388_16 : 1 {};
 	/**
 	offset 4088 bit 17 */
-	bool unusedBit_1387_17 : 1 {};
+	bool unusedBit_1388_17 : 1 {};
 	/**
 	offset 4088 bit 18 */
-	bool unusedBit_1387_18 : 1 {};
+	bool unusedBit_1388_18 : 1 {};
 	/**
 	offset 4088 bit 19 */
-	bool unusedBit_1387_19 : 1 {};
+	bool unusedBit_1388_19 : 1 {};
 	/**
 	offset 4088 bit 20 */
-	bool unusedBit_1387_20 : 1 {};
+	bool unusedBit_1388_20 : 1 {};
 	/**
 	offset 4088 bit 21 */
-	bool unusedBit_1387_21 : 1 {};
+	bool unusedBit_1388_21 : 1 {};
 	/**
 	offset 4088 bit 22 */
-	bool unusedBit_1387_22 : 1 {};
+	bool unusedBit_1388_22 : 1 {};
 	/**
 	offset 4088 bit 23 */
-	bool unusedBit_1387_23 : 1 {};
+	bool unusedBit_1388_23 : 1 {};
 	/**
 	offset 4088 bit 24 */
-	bool unusedBit_1387_24 : 1 {};
+	bool unusedBit_1388_24 : 1 {};
 	/**
 	offset 4088 bit 25 */
-	bool unusedBit_1387_25 : 1 {};
+	bool unusedBit_1388_25 : 1 {};
 	/**
 	offset 4088 bit 26 */
-	bool unusedBit_1387_26 : 1 {};
+	bool unusedBit_1388_26 : 1 {};
 	/**
 	offset 4088 bit 27 */
-	bool unusedBit_1387_27 : 1 {};
+	bool unusedBit_1388_27 : 1 {};
 	/**
 	offset 4088 bit 28 */
-	bool unusedBit_1387_28 : 1 {};
+	bool unusedBit_1388_28 : 1 {};
 	/**
 	offset 4088 bit 29 */
-	bool unusedBit_1387_29 : 1 {};
+	bool unusedBit_1388_29 : 1 {};
 	/**
 	offset 4088 bit 30 */
-	bool unusedBit_1387_30 : 1 {};
+	bool unusedBit_1388_30 : 1 {};
 	/**
 	offset 4088 bit 31 */
-	bool unusedBit_1387_31 : 1 {};
+	bool unusedBit_1388_31 : 1 {};
 	/**
 	 * Continuous time in WOT, capped at 30 seconds.
 	 * units: s
@@ -7828,97 +7834,97 @@ struct engine_configuration_s {
 	bool vvtAdvancedModeEnabled : 1 {};
 	/**
 	offset 4156 bit 1 */
-	bool unusedBit_1421_1 : 1 {};
+	bool unusedBit_1422_1 : 1 {};
 	/**
 	offset 4156 bit 2 */
-	bool unusedBit_1421_2 : 1 {};
+	bool unusedBit_1422_2 : 1 {};
 	/**
 	offset 4156 bit 3 */
-	bool unusedBit_1421_3 : 1 {};
+	bool unusedBit_1422_3 : 1 {};
 	/**
 	offset 4156 bit 4 */
-	bool unusedBit_1421_4 : 1 {};
+	bool unusedBit_1422_4 : 1 {};
 	/**
 	offset 4156 bit 5 */
-	bool unusedBit_1421_5 : 1 {};
+	bool unusedBit_1422_5 : 1 {};
 	/**
 	offset 4156 bit 6 */
-	bool unusedBit_1421_6 : 1 {};
+	bool unusedBit_1422_6 : 1 {};
 	/**
 	offset 4156 bit 7 */
-	bool unusedBit_1421_7 : 1 {};
+	bool unusedBit_1422_7 : 1 {};
 	/**
 	offset 4156 bit 8 */
-	bool unusedBit_1421_8 : 1 {};
+	bool unusedBit_1422_8 : 1 {};
 	/**
 	offset 4156 bit 9 */
-	bool unusedBit_1421_9 : 1 {};
+	bool unusedBit_1422_9 : 1 {};
 	/**
 	offset 4156 bit 10 */
-	bool unusedBit_1421_10 : 1 {};
+	bool unusedBit_1422_10 : 1 {};
 	/**
 	offset 4156 bit 11 */
-	bool unusedBit_1421_11 : 1 {};
+	bool unusedBit_1422_11 : 1 {};
 	/**
 	offset 4156 bit 12 */
-	bool unusedBit_1421_12 : 1 {};
+	bool unusedBit_1422_12 : 1 {};
 	/**
 	offset 4156 bit 13 */
-	bool unusedBit_1421_13 : 1 {};
+	bool unusedBit_1422_13 : 1 {};
 	/**
 	offset 4156 bit 14 */
-	bool unusedBit_1421_14 : 1 {};
+	bool unusedBit_1422_14 : 1 {};
 	/**
 	offset 4156 bit 15 */
-	bool unusedBit_1421_15 : 1 {};
+	bool unusedBit_1422_15 : 1 {};
 	/**
 	offset 4156 bit 16 */
-	bool unusedBit_1421_16 : 1 {};
+	bool unusedBit_1422_16 : 1 {};
 	/**
 	offset 4156 bit 17 */
-	bool unusedBit_1421_17 : 1 {};
+	bool unusedBit_1422_17 : 1 {};
 	/**
 	offset 4156 bit 18 */
-	bool unusedBit_1421_18 : 1 {};
+	bool unusedBit_1422_18 : 1 {};
 	/**
 	offset 4156 bit 19 */
-	bool unusedBit_1421_19 : 1 {};
+	bool unusedBit_1422_19 : 1 {};
 	/**
 	offset 4156 bit 20 */
-	bool unusedBit_1421_20 : 1 {};
+	bool unusedBit_1422_20 : 1 {};
 	/**
 	offset 4156 bit 21 */
-	bool unusedBit_1421_21 : 1 {};
+	bool unusedBit_1422_21 : 1 {};
 	/**
 	offset 4156 bit 22 */
-	bool unusedBit_1421_22 : 1 {};
+	bool unusedBit_1422_22 : 1 {};
 	/**
 	offset 4156 bit 23 */
-	bool unusedBit_1421_23 : 1 {};
+	bool unusedBit_1422_23 : 1 {};
 	/**
 	offset 4156 bit 24 */
-	bool unusedBit_1421_24 : 1 {};
+	bool unusedBit_1422_24 : 1 {};
 	/**
 	offset 4156 bit 25 */
-	bool unusedBit_1421_25 : 1 {};
+	bool unusedBit_1422_25 : 1 {};
 	/**
 	offset 4156 bit 26 */
-	bool unusedBit_1421_26 : 1 {};
+	bool unusedBit_1422_26 : 1 {};
 	/**
 	offset 4156 bit 27 */
-	bool unusedBit_1421_27 : 1 {};
+	bool unusedBit_1422_27 : 1 {};
 	/**
 	offset 4156 bit 28 */
-	bool unusedBit_1421_28 : 1 {};
+	bool unusedBit_1422_28 : 1 {};
 	/**
 	offset 4156 bit 29 */
-	bool unusedBit_1421_29 : 1 {};
+	bool unusedBit_1422_29 : 1 {};
 	/**
 	offset 4156 bit 30 */
-	bool unusedBit_1421_30 : 1 {};
+	bool unusedBit_1422_30 : 1 {};
 	/**
 	offset 4156 bit 31 */
-	bool unusedBit_1421_31 : 1 {};
+	bool unusedBit_1422_31 : 1 {};
 	/**
 	 * Intake VVT integral minimum. Applies in both basic and advanced modes.
 	 * units: %
@@ -7960,97 +7966,97 @@ struct engine_configuration_s {
 	bool coastingFuelCutRequiresGear : 1 {};
 	/**
 	offset 4172 bit 1 */
-	bool unusedBit_1459_1 : 1 {};
+	bool unusedBit_1460_1 : 1 {};
 	/**
 	offset 4172 bit 2 */
-	bool unusedBit_1459_2 : 1 {};
+	bool unusedBit_1460_2 : 1 {};
 	/**
 	offset 4172 bit 3 */
-	bool unusedBit_1459_3 : 1 {};
+	bool unusedBit_1460_3 : 1 {};
 	/**
 	offset 4172 bit 4 */
-	bool unusedBit_1459_4 : 1 {};
+	bool unusedBit_1460_4 : 1 {};
 	/**
 	offset 4172 bit 5 */
-	bool unusedBit_1459_5 : 1 {};
+	bool unusedBit_1460_5 : 1 {};
 	/**
 	offset 4172 bit 6 */
-	bool unusedBit_1459_6 : 1 {};
+	bool unusedBit_1460_6 : 1 {};
 	/**
 	offset 4172 bit 7 */
-	bool unusedBit_1459_7 : 1 {};
+	bool unusedBit_1460_7 : 1 {};
 	/**
 	offset 4172 bit 8 */
-	bool unusedBit_1459_8 : 1 {};
+	bool unusedBit_1460_8 : 1 {};
 	/**
 	offset 4172 bit 9 */
-	bool unusedBit_1459_9 : 1 {};
+	bool unusedBit_1460_9 : 1 {};
 	/**
 	offset 4172 bit 10 */
-	bool unusedBit_1459_10 : 1 {};
+	bool unusedBit_1460_10 : 1 {};
 	/**
 	offset 4172 bit 11 */
-	bool unusedBit_1459_11 : 1 {};
+	bool unusedBit_1460_11 : 1 {};
 	/**
 	offset 4172 bit 12 */
-	bool unusedBit_1459_12 : 1 {};
+	bool unusedBit_1460_12 : 1 {};
 	/**
 	offset 4172 bit 13 */
-	bool unusedBit_1459_13 : 1 {};
+	bool unusedBit_1460_13 : 1 {};
 	/**
 	offset 4172 bit 14 */
-	bool unusedBit_1459_14 : 1 {};
+	bool unusedBit_1460_14 : 1 {};
 	/**
 	offset 4172 bit 15 */
-	bool unusedBit_1459_15 : 1 {};
+	bool unusedBit_1460_15 : 1 {};
 	/**
 	offset 4172 bit 16 */
-	bool unusedBit_1459_16 : 1 {};
+	bool unusedBit_1460_16 : 1 {};
 	/**
 	offset 4172 bit 17 */
-	bool unusedBit_1459_17 : 1 {};
+	bool unusedBit_1460_17 : 1 {};
 	/**
 	offset 4172 bit 18 */
-	bool unusedBit_1459_18 : 1 {};
+	bool unusedBit_1460_18 : 1 {};
 	/**
 	offset 4172 bit 19 */
-	bool unusedBit_1459_19 : 1 {};
+	bool unusedBit_1460_19 : 1 {};
 	/**
 	offset 4172 bit 20 */
-	bool unusedBit_1459_20 : 1 {};
+	bool unusedBit_1460_20 : 1 {};
 	/**
 	offset 4172 bit 21 */
-	bool unusedBit_1459_21 : 1 {};
+	bool unusedBit_1460_21 : 1 {};
 	/**
 	offset 4172 bit 22 */
-	bool unusedBit_1459_22 : 1 {};
+	bool unusedBit_1460_22 : 1 {};
 	/**
 	offset 4172 bit 23 */
-	bool unusedBit_1459_23 : 1 {};
+	bool unusedBit_1460_23 : 1 {};
 	/**
 	offset 4172 bit 24 */
-	bool unusedBit_1459_24 : 1 {};
+	bool unusedBit_1460_24 : 1 {};
 	/**
 	offset 4172 bit 25 */
-	bool unusedBit_1459_25 : 1 {};
+	bool unusedBit_1460_25 : 1 {};
 	/**
 	offset 4172 bit 26 */
-	bool unusedBit_1459_26 : 1 {};
+	bool unusedBit_1460_26 : 1 {};
 	/**
 	offset 4172 bit 27 */
-	bool unusedBit_1459_27 : 1 {};
+	bool unusedBit_1460_27 : 1 {};
 	/**
 	offset 4172 bit 28 */
-	bool unusedBit_1459_28 : 1 {};
+	bool unusedBit_1460_28 : 1 {};
 	/**
 	offset 4172 bit 29 */
-	bool unusedBit_1459_29 : 1 {};
+	bool unusedBit_1460_29 : 1 {};
 	/**
 	offset 4172 bit 30 */
-	bool unusedBit_1459_30 : 1 {};
+	bool unusedBit_1460_30 : 1 {};
 	/**
 	offset 4172 bit 31 */
-	bool unusedBit_1459_31 : 1 {};
+	bool unusedBit_1460_31 : 1 {};
 	/**
 	 * Single relay preserves normal priming and engine-motion control. Dual stages a second relay. PWM regulates low fuel pressure. Burn changes to mode, pins or PWM frequency before use.
 	 * offset 4176
@@ -8155,97 +8161,97 @@ struct engine_configuration_s {
 	bool fuelPumpAggressiveRelief : 1 {};
 	/**
 	offset 4220 bit 1 */
-	bool unusedBit_1508_1 : 1 {};
+	bool unusedBit_1509_1 : 1 {};
 	/**
 	offset 4220 bit 2 */
-	bool unusedBit_1508_2 : 1 {};
+	bool unusedBit_1509_2 : 1 {};
 	/**
 	offset 4220 bit 3 */
-	bool unusedBit_1508_3 : 1 {};
+	bool unusedBit_1509_3 : 1 {};
 	/**
 	offset 4220 bit 4 */
-	bool unusedBit_1508_4 : 1 {};
+	bool unusedBit_1509_4 : 1 {};
 	/**
 	offset 4220 bit 5 */
-	bool unusedBit_1508_5 : 1 {};
+	bool unusedBit_1509_5 : 1 {};
 	/**
 	offset 4220 bit 6 */
-	bool unusedBit_1508_6 : 1 {};
+	bool unusedBit_1509_6 : 1 {};
 	/**
 	offset 4220 bit 7 */
-	bool unusedBit_1508_7 : 1 {};
+	bool unusedBit_1509_7 : 1 {};
 	/**
 	offset 4220 bit 8 */
-	bool unusedBit_1508_8 : 1 {};
+	bool unusedBit_1509_8 : 1 {};
 	/**
 	offset 4220 bit 9 */
-	bool unusedBit_1508_9 : 1 {};
+	bool unusedBit_1509_9 : 1 {};
 	/**
 	offset 4220 bit 10 */
-	bool unusedBit_1508_10 : 1 {};
+	bool unusedBit_1509_10 : 1 {};
 	/**
 	offset 4220 bit 11 */
-	bool unusedBit_1508_11 : 1 {};
+	bool unusedBit_1509_11 : 1 {};
 	/**
 	offset 4220 bit 12 */
-	bool unusedBit_1508_12 : 1 {};
+	bool unusedBit_1509_12 : 1 {};
 	/**
 	offset 4220 bit 13 */
-	bool unusedBit_1508_13 : 1 {};
+	bool unusedBit_1509_13 : 1 {};
 	/**
 	offset 4220 bit 14 */
-	bool unusedBit_1508_14 : 1 {};
+	bool unusedBit_1509_14 : 1 {};
 	/**
 	offset 4220 bit 15 */
-	bool unusedBit_1508_15 : 1 {};
+	bool unusedBit_1509_15 : 1 {};
 	/**
 	offset 4220 bit 16 */
-	bool unusedBit_1508_16 : 1 {};
+	bool unusedBit_1509_16 : 1 {};
 	/**
 	offset 4220 bit 17 */
-	bool unusedBit_1508_17 : 1 {};
+	bool unusedBit_1509_17 : 1 {};
 	/**
 	offset 4220 bit 18 */
-	bool unusedBit_1508_18 : 1 {};
+	bool unusedBit_1509_18 : 1 {};
 	/**
 	offset 4220 bit 19 */
-	bool unusedBit_1508_19 : 1 {};
+	bool unusedBit_1509_19 : 1 {};
 	/**
 	offset 4220 bit 20 */
-	bool unusedBit_1508_20 : 1 {};
+	bool unusedBit_1509_20 : 1 {};
 	/**
 	offset 4220 bit 21 */
-	bool unusedBit_1508_21 : 1 {};
+	bool unusedBit_1509_21 : 1 {};
 	/**
 	offset 4220 bit 22 */
-	bool unusedBit_1508_22 : 1 {};
+	bool unusedBit_1509_22 : 1 {};
 	/**
 	offset 4220 bit 23 */
-	bool unusedBit_1508_23 : 1 {};
+	bool unusedBit_1509_23 : 1 {};
 	/**
 	offset 4220 bit 24 */
-	bool unusedBit_1508_24 : 1 {};
+	bool unusedBit_1509_24 : 1 {};
 	/**
 	offset 4220 bit 25 */
-	bool unusedBit_1508_25 : 1 {};
+	bool unusedBit_1509_25 : 1 {};
 	/**
 	offset 4220 bit 26 */
-	bool unusedBit_1508_26 : 1 {};
+	bool unusedBit_1509_26 : 1 {};
 	/**
 	offset 4220 bit 27 */
-	bool unusedBit_1508_27 : 1 {};
+	bool unusedBit_1509_27 : 1 {};
 	/**
 	offset 4220 bit 28 */
-	bool unusedBit_1508_28 : 1 {};
+	bool unusedBit_1509_28 : 1 {};
 	/**
 	offset 4220 bit 29 */
-	bool unusedBit_1508_29 : 1 {};
+	bool unusedBit_1509_29 : 1 {};
 	/**
 	offset 4220 bit 30 */
-	bool unusedBit_1508_30 : 1 {};
+	bool unusedBit_1509_30 : 1 {};
 	/**
 	offset 4220 bit 31 */
-	bool unusedBit_1508_31 : 1 {};
+	bool unusedBit_1509_31 : 1 {};
 	/**
 	 * Relief is eligible below this injected mass per cycle.
 	 * units: mg

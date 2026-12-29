@@ -1674,6 +1674,44 @@ float getOutputValueByHash(const int hash) {
 		case 868280388:
 			return static_cast<antilag_system_state_s&>(engine->antilagController).timingALSSkip;
 #endif
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+// transmissionTorqueRequest
+		case 514060248:
+			return engine->module<Purple8hpGateway>()->transmissionTorqueRequest;
+// transmissionGear
+		case 184992942:
+			return engine->module<Purple8hpGateway>()->transmissionGear;
+// transmissionTargetGear
+		case 1482393621:
+			return engine->module<Purple8hpGateway>()->transmissionTargetGear;
+// transmissionSelector
+		case 824257616:
+			return engine->module<Purple8hpGateway>()->transmissionSelector;
+// transmissionShiftActive
+		case 1278182761:
+			return engine->module<Purple8hpGateway>()->transmissionShiftActive;
+// transmissionShiftDirection
+		case 492855950:
+			return engine->module<Purple8hpGateway>()->transmissionShiftDirection;
+// transmissionTorqueMode
+		case -583621292:
+			return engine->module<Purple8hpGateway>()->transmissionTorqueMode;
+// transmissionInputRpm
+		case -1243974930:
+			return engine->module<Purple8hpGateway>()->transmissionInputRpm;
+// transmissionOutputRpm
+		case -902649009:
+			return engine->module<Purple8hpGateway>()->transmissionOutputRpm;
+// transmissionOilTemperature
+		case -458043839:
+			return engine->module<Purple8hpGateway>()->transmissionOilTemperature;
+// transmissionConverterLock
+		case 698931536:
+			return engine->module<Purple8hpGateway>()->transmissionConverterLock;
+// transmissionFanRequest
+		case -1118681299:
+			return engine->module<Purple8hpGateway>()->transmissionFanRequest;
+#endif
 #if EFI_ENGINE_CONTROL
 // totalFuelCorrection
 		case -1779658835:

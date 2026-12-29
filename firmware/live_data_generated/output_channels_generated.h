@@ -867,7 +867,7 @@ struct output_channels_s {
 	 * units: RPM
 	 * offset 500
 	 */
-	uint16_t ISSValue = (uint16_t)0;
+	int16_t ISSValue = (int16_t)0;
 	/**
 	 * GPPWM Output
 	 * units: %

@@ -757,6 +757,20 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<antilag_system_state_s&>(engine->antilagController).timingALSCorrection), "ALS: timingALSCorrection", "deg", 2},
 	{MLG_SOURCE(static_cast<antilag_system_state_s&>(engine->antilagController).timingALSSkip), "ALS: timingALSSkip", "deg", 2},
 #endif
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionTorqueRequest), "Purple 8HP: Torque request", "Nm", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionGear), "Purple 8HP: Current gear", "", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionTargetGear), "Purple 8HP: Target gear", "", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionSelector), "Purple 8HP: Selector", "", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionShiftActive), "Purple 8HP: Shift active", "", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionShiftDirection), "Purple 8HP: Shift direction", "", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionTorqueMode), "Purple 8HP: Torque mode", "", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionInputRpm), "Purple 8HP: Input shaft speed", "RPM", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionOutputRpm), "Purple 8HP: Output shaft speed", "RPM", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionOilTemperature), "Purple 8HP: Oil temperature", "deg C", 1},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionConverterLock), "Purple 8HP: Converter lock state", "", 0},
+	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionFanRequest), "Purple 8HP: Fan request", "", 0},
+#endif
 #if EFI_ENGINE_CONTROL
 	{MLG_SOURCE(engine->fuelComputer.totalFuelCorrection), "Fuel: Total correction", "mult", 2, "Fuel: math"},
 	{MLG_SOURCE(engine->fuelComputer.running.postCrankingFuelCorrection), "Fuel: Post cranking mult", "", 0},
@@ -1125,8 +1139,8 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<live_data_rotational_idle_s&>(engine->rotationalIdleController)), 0, 5, "Rot Idle: tps too high", ""},
 #endif
 };
-static_assert(1076 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
-static constexpr uint32_t sdLoggingSchemaId = 1022855630;
+static_assert(1088 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
+static constexpr uint32_t sdLoggingSchemaId = 1903210330;
 static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
 {0, 32},
 {UINT16_MAX, 1},
@@ -1137,6 +1151,9 @@ static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
 {1046, 30},
 #if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
 {636, 14},
+#endif
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+{1076, 12},
 #endif
 #if EFI_ENGINE_CONTROL
 {516, 16},

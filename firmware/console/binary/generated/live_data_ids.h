@@ -56,6 +56,7 @@ LDS_burst_knock_state,
 LDS_ghost_cam_state,
 LDS_engine_state_machine_state,
 LDS_wot_enrichment_state,
+LDS_purple_8hp_state,
 } live_data_e;
 #define OUTPUT_CHANNELS_BASE_ADDRESS 0
 #define FUEL_COMPUTER_BASE_ADDRESS 928
@@ -103,3 +104,4 @@ LDS_wot_enrichment_state,
 #define GHOST_CAM_STATE_BASE_ADDRESS 2232
 #define ENGINE_STATE_MACHINE_STATE_BASE_ADDRESS 2236
 #define WOT_ENRICHMENT_STATE_BASE_ADDRESS 2252
+#define PURPLE_8HP_STATE_BASE_ADDRESS 2264

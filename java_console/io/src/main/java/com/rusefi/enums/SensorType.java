@@ -100,5 +100,6 @@ public enum SensorType {
 	OutputShaftSpeed,
 	Tps1Unfiltered,
 	Tps2Unfiltered,
+	TransmissionOilTemperature,
 	PlaceholderLast,
 }
