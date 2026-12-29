@@ -20,6 +20,9 @@ final class VeSessionResult {
         + "exhaust leak, injectors at full duty, low fuel pressure, or the wideband itself.";
     static final String CHECK_ENGINE_AND_WIDEBAND = "Check the engine and the wideband reading first.";
 
+    /** The cells that have data and need more: what {@link Line#MORE_TIME} outlines and the next step names. */
+    private static final VeCellNeed.Look[] MORE_TIME = {VeCellNeed.Look.STILL_OFF, VeCellNeed.Look.RIDE_MORE};
+
     static final String BLIND = "By these readings only. The tab cannot see an exhaust leak, engine knock, a wrong "
         + "wideband or a wrong target table.";
 
@@ -70,7 +73,8 @@ final class VeSessionResult {
         this.atLimit = atLimit;
         this.stillOff = stillOff;
         looks = new VeCellNeed.Look[names.length][0][0];
-        learnable = new boolean[names.length];
+        // Until the first update: a table that live tuning wrote was one it could learn.
+        learnable = chosen.clone();
     }
 
     /** Counts again. @param connected the ECU is connected and runs this tune */
@@ -127,14 +131,12 @@ final class VeSessionResult {
 
     @Nullable
     String restText() {
-        int[] more = count(VeCellNeed.Look.STILL_OFF, VeCellNeed.Look.RIDE_MORE);
-        int[] blank = count(VeCellNeed.Look.NO_DATA);
         List<String> parts = new ArrayList<>();
-        if (sum(more) > 0) {
-            parts.add("Need more time: " + numbers(more, true) + ".");
-        }
-        if (sum(blank) > 0) {
-            parts.add("No data yet: " + numbers(blank, true) + ".");
+        for (VeCellNeed.Look look : VeCellNeed.COUNTED) {
+            int[] cells = count(look);
+            if (look != VeCellNeed.Look.DONE && sum(cells) > 0) {
+                parts.add(look.label + ": " + numbers(cells, true) + ".");
+            }
         }
         return parts.isEmpty() ? null : String.join(" ", parts);
     }
@@ -177,13 +179,19 @@ final class VeSessionResult {
         if (lookText() != null) {
             return "Next: check those things before the next Start.";
         }
-        int more = sum(count(VeCellNeed.Look.STILL_OFF, VeCellNeed.Look.RIDE_MORE));
+        List<String> more = new ArrayList<>();
+        for (VeCellNeed.Look look : MORE_TIME) {
+            if (sum(count(look)) > 0) {
+                more.add('"' + look.label + '"');
+            }
+        }
         boolean blank = sum(count(VeCellNeed.Look.NO_DATA)) > 0;
-        if (blank && more == 0 && sum(count(VeCellNeed.Look.DONE)) == 0) {
+        if (blank && more.isEmpty() && sum(count(VeCellNeed.Look.DONE)) == 0) {
             return "Next: press Start and hold one point steady until the box says to move on.";
         }
-        if (more > 0) {
-            return "Next: press Start and hold the cells that need more time. The To do view shows them.";
+        if (!more.isEmpty()) {
+            return "Next: press Start and hold the cells under " + String.join(" and ", more)
+                + ". The To do view shows them.";
         }
         List<String> counted = new ArrayList<>();
         for (int t = 0; t < names.length && !allCounted(); t++) {
@@ -192,12 +200,13 @@ final class VeSessionResult {
             }
         }
         return "Next: no " + (counted.isEmpty() ? "" : String.join(" or ", counted) + " ")
-            + "cell with data needs more time, by these readings."
-            + (blank ? " Cells with no data yet are still open." : "");
+            + "cell is left under \"" + VeCellNeed.Look.STILL_OFF.label + "\" or \"" + VeCellNeed.Look.RIDE_MORE.label
+            + "\", by these readings."
+            + (blank ? " Cells with little or no data are still open." : "");
     }
 
     /**
-     * Stored {row, col} of the line's cells in this table, for {@link Line#MORE_TIME} only those that need more time:
+     * Stored {row, col} of the line's cells in this table, for {@link Line#MORE_TIME} only those of {@link #MORE_TIME}:
      * the cells with no data yet are most of the table, and outlining them would hide the few to go to. Empty for a
      * table that is left out.
      */
@@ -209,7 +218,7 @@ final class VeSessionResult {
         if (line == Line.DONE) {
             add(cells, table, VeCellNeed.Look.DONE);
         } else if (line == Line.MORE_TIME) {
-            add(cells, table, VeCellNeed.Look.STILL_OFF, VeCellNeed.Look.RIDE_MORE);
+            add(cells, table, MORE_TIME);
         } else {
             for (int row = 0; row < atLimit[table].length; row++) {
                 for (int col = 0; col < atLimit[table][row].length; col++) {

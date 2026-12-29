@@ -95,12 +95,13 @@ class VeSessionResultTest {
             looks(DONE, 1, NO_DATA, 2));
         assertTrue(result.shows());
         assertEquals("Done: Rear 2, Front 1.", result.doneText());
-        assertEquals("Need more time: Rear 2, Front 0. No data yet: Rear 3, Front 2.", result.restText());
+        assertEquals("Still off: Rear 1, Front 0. Ride more: Rear 1, Front 0. No data yet: Rear 3, Front 2.", result.restText());
     }
 
     @Test
     void partsThatAreAllZeroAreLeftOut() {
-        assertEquals("Need more time: Rear 1, Front 0.", result(looks(RIDE_MORE, 1), looks(DONE, 1)).restText());
+        assertEquals("Ride more: Rear 1, Front 0.", result(looks(RIDE_MORE, 1), looks(DONE, 1)).restText());
+        assertEquals("Still off: Rear 0, Front 2.", result(looks(DONE, 1), looks(STILL_OFF, 2)).restText());
         assertEquals("No data yet: Rear 0, Front 4.", result(looks(DONE, 1), looks(NO_DATA, 4)).restText());
         assertNull(result(looks(DONE, 1), looks(CANNOT, 1)).restText());
         assertEquals("Done: none yet.", result(looks(NO_DATA, 1), looks(STILL_OFF, 1)).doneText());
@@ -112,9 +113,9 @@ class VeSessionResultTest {
         assertEquals("Done: 36 cells.", result(looks(DONE, 36)).doneText());
         assertEquals("Done: 1 cell.", result(looks(DONE, 1)).doneText());
         assertEquals("Done: none yet.", result(looks(NO_DATA, 1)).doneText());
-        assertEquals("Need more time: 12 cells. No data yet: 224 cells.",
+        assertEquals("Still off: 5 cells. Ride more: 7 cells. No data yet: 224 cells.",
             result(looks(STILL_OFF, 5, RIDE_MORE, 7, NO_DATA, 224)).restText());
-        assertEquals("Need more time: 1 cell. No data yet: 1 cell.", result(looks(STILL_OFF, 1, NO_DATA, 1)).restText());
+        assertEquals("Still off: 1 cell. No data yet: 1 cell.", result(looks(STILL_OFF, 1, NO_DATA, 1)).restText());
         VeCellNeed.Look[][] looks = looks(STILL_OFF, 3);
         assertEquals("Look at these first: 3 cells at the session limit at Stop, still lean. " + LEAN_CHECKS,
             result(ONE, new Limits(1).cells(0, LEAN, 3), new VeCellNeed.Look[][][]{looks}).lookText());
@@ -122,7 +123,8 @@ class VeSessionResultTest {
             result(ONE, new Limits(1).cells(0, RICH, 2), new VeCellNeed.Look[][][]{looks}).lookText());
         assertEquals("Look at these first: 1 cell at the session limit at Stop. " + GENERAL_CHECKS,
             result(ONE, new Limits(1).cells(0, NO_NUMBER, 1), new VeCellNeed.Look[][][]{looks}).lookText());
-        assertEquals("Next: no cell with data needs more time, by these readings.", result(looks(DONE, 1)).nextText());
+        assertEquals("Next: no cell is left under \"Still off\" or \"Ride more\", by these readings.",
+            result(looks(DONE, 1)).nextText());
     }
 
     @Test
@@ -145,11 +147,12 @@ class VeSessionResultTest {
             looks[REAR] = looks(DONE, 1, NO_DATA, 2);
             result.update(looks, learnable, true);
             assertEquals("Done: Rear 1.", result.doneText());
-            assertEquals("Next: no Rear cell with data needs more time, by these readings. Cells with no data yet are "
-                + "still open.", result.nextText());
+            assertEquals("Next: no Rear cell is left under \"Still off\" or \"Ride more\", by these readings. Cells with "
+                + "little or no data are still open.", result.nextText());
             looks[REAR] = looks(DONE, 1);
             result.update(looks, learnable, true);
-            assertEquals("Next: no Rear cell with data needs more time, by these readings.", result.nextText());
+            assertEquals("Next: no Rear cell is left under \"Still off\" or \"Ride more\", by these readings.",
+                result.nextText());
         }
         VeSessionResult none = new VeSessionResult(TWO, new boolean[]{true, false}, new Limits(2).at, new Limits(2).off);
         none.update(new VeCellNeed.Look[][][]{looks(DONE, 1), looks(DONE, 1)}, new boolean[]{false, true}, true);
@@ -200,14 +203,18 @@ class VeSessionResultTest {
         assertEquals(checkFirst, result(TWO, limit, looks(NO_DATA, 2), looks(NO_DATA, 1)).nextText());
         assertEquals("Next: press Start and hold one point steady until the box says to move on.",
             result(looks(NO_DATA, 2), looks(CANNOT, 1)).nextText());
-        String more = "Next: press Start and hold the cells that need more time. The To do view shows them.";
-        assertEquals(more, result(looks(DONE, 1, STILL_OFF, 1, NO_DATA, 5), looks(NO_DATA, 1)).nextText());
-        assertEquals(more, result(looks(NO_DATA, 1), looks(RIDE_MORE, 1)).nextText());
-        assertEquals("Next: no cell with data needs more time, by these readings.",
+        // It names the kinds that have cells, in the words of the line above it.
+        String more = "Next: press Start and hold the cells under %s. The To do view shows them.";
+        assertEquals(String.format(more, "\"Still off\""),
+            result(looks(DONE, 1, STILL_OFF, 1, NO_DATA, 5), looks(NO_DATA, 1)).nextText());
+        assertEquals(String.format(more, "\"Ride more\""), result(looks(NO_DATA, 1), looks(RIDE_MORE, 1)).nextText());
+        assertEquals(String.format(more, "\"Still off\" and \"Ride more\""),
+            result(looks(RIDE_MORE, 1), looks(STILL_OFF, 1)).nextText());
+        assertEquals("Next: no cell is left under \"Still off\" or \"Ride more\", by these readings.",
             result(looks(DONE, 1), looks(CANNOT, 1)).nextText());
-        assertEquals("Next: no cell with data needs more time, by these readings. Cells with no data yet are still "
-            + "open.", result(looks(DONE, 1), looks(NO_DATA, 1)).nextText());
-        assertEquals("Next: no cell with data needs more time, by these readings.",
+        assertEquals("Next: no cell is left under \"Still off\" or \"Ride more\", by these readings. Cells with little "
+            + "or no data are still open.", result(looks(DONE, 1), looks(NO_DATA, 1)).nextText());
+        assertEquals("Next: no cell is left under \"Still off\" or \"Ride more\", by these readings.",
             result(looks(CANNOT, 1), looks(CANNOT, 1)).nextText());
     }
 
