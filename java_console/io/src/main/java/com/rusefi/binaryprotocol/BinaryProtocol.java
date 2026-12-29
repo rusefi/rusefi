@@ -826,7 +826,7 @@ public class BinaryProtocol {
         }
         ConfigurationImage loadedImage = null;
         if (arguments.needImage) {
-            ConfigurationImageWithMeta image = BinaryProtocolLocalCache.getAndValidateLocallyCached(this);
+            ConfigurationImageWithMeta image = BinaryProtocolLocalCache.getAndValidateLocallyCached(this, meta.getImageSize());
 
             if (image.isEmpty()) {
                 // Drop any stale bytes (e.g. a duplicate error code left in the buffer by a prior failed CRC-check command)

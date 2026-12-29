@@ -2825,12 +2825,7 @@ public class TuningTableView {
     }
 
     private Double[] extractAxisBins(TuningBins bins, ConfigurationImage image) {
-        if (image == null || bins == null) {
-            return null;
-        }
-        ArrayIniField field = bins.field;
-        if (!(field instanceof PcVariableArrayIniField)
-                && (field.getOffset() < 0 || field.getOffset() + field.getSize() > image.getSize())) {
+        if (image == null || bins == null || !TuningBins.fitsIn(bins.field, image)) {
             return null;
         }
         Double[][] values = bins.readTable(image);

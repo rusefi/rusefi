@@ -1,6 +1,7 @@
 package com.rusefi.binaryprotocol;
 
 import com.devexperts.logging.Logging;
+import com.opensr5.ConfigurationImage;
 import com.opensr5.ConfigurationImageWithMeta;
 import com.opensr5.io.ConfigurationImageFile;
 import org.jetbrains.annotations.NotNull;
@@ -24,7 +25,7 @@ public class BinaryProtocolLocalCache {
     }
 
     @NotNull
-    static ConfigurationImageWithMeta getAndValidateLocallyCached(BinaryProtocol binaryProtocol) {
+    static ConfigurationImageWithMeta getAndValidateLocallyCached(BinaryProtocol binaryProtocol, int pageSize) {
         if (DISABLE_LOCAL_CONFIGURATION_CACHE)
             return ConfigurationImageWithMeta.VOID;
         ConfigurationImageWithMeta localCached;
@@ -35,19 +36,18 @@ public class BinaryProtocolLocalCache {
             return ConfigurationImageWithMeta.VOID;
         }
 
-        if (!localCached.isEmpty()) {
-            int crcOfLocallyCachedConfiguration = IoHelper.getCrc32(localCached.getConfigurationImage().getContent());
-            log.info(String.format(CONFIGURATION_RUSEFI_BINARY + " Local cache CRC %x\n", crcOfLocallyCachedConfiguration));
+        return isValid(binaryProtocol, localCached, pageSize) ? localCached : ConfigurationImageWithMeta.VOID;
+    }
 
-            // there is a local file! let's request CRC from controller so that we can compare it to local file (validate)
-            Integer crcFromController = binaryProtocol.getValidatedCrcFromController(
-                localCached.getConfigurationImage().getSize());
-
-            if (crcFromController != null && crcOfLocallyCachedConfiguration == crcFromController) {
-                return localCached;
-            }
-
+    static boolean isValid(BinaryProtocol binaryProtocol, ConfigurationImageWithMeta cached, int pageSize) {
+        // The ECU checks only the requested range. After a page grows, the old prefix can still match.
+        ConfigurationImage image = cached.getConfigurationImage();
+        if (image == null || image.getSize() != pageSize) {
+            return false;
         }
-        return ConfigurationImageWithMeta.VOID;
+        int localCrc = IoHelper.getCrc32(image.getContent());
+        log.info(String.format(CONFIGURATION_RUSEFI_BINARY + " Local cache CRC %x", localCrc));
+        Integer controllerCrc = binaryProtocol.getValidatedCrcFromController(pageSize);
+        return controllerCrc != null && localCrc == controllerCrc;
     }
 }
