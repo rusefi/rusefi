@@ -68,6 +68,24 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void runningAxesClearOnStaleData() throws Exception, IniParsingException {
+        ride(r -> {
+            r.hold(2000, 50, 3);
+            javax.swing.JTable grid = VeAutotuneTest.grid(r.pane, 0);
+            VeCellGrid model = (VeCellGrid) grid.getModel();
+            int row = grid.getRowCount() - 2;
+            javax.swing.table.TableCellRenderer header = grid.getTableHeader().getDefaultRenderer();
+            for (boolean fresh : new boolean[]{true, false}) {
+                model.update(model.tune, fresh);
+                assertEquals(fresh, grid.prepareRenderer(grid.getCellRenderer(row, 0), row, 0)
+                    .getAccessibleContext().getAccessibleName().contains("current"));
+                assertEquals(fresh, header.getTableCellRendererComponent(grid, "2000", false, false, -1, 2)
+                    .getAccessibleContext().getAccessibleName().contains("current"));
+            }
+        });
+    }
+
+    @Test
     void lockedFitIsAdviceOnly() throws Exception, IniParsingException {
         ride(r -> {
             r.pane.collect.setSelected(true);

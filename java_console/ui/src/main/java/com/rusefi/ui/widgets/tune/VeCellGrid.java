@@ -202,6 +202,7 @@ final class VeCellGrid extends AbstractTableModel {
     private void refreshRows() {
         // The grid is rebuilt on dimension changes. Regular refreshes must preserve keyboard position.
         fireTableRowsUpdated(0, getRowCount() - 1);
+        grid.getTableHeader().repaint();
     }
 
     private String reading(double value) {
@@ -213,7 +214,10 @@ final class VeCellGrid extends AbstractTableModel {
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
                                                        boolean focus, int row, int column) {
             super.getTableCellRendererComponent(table, value, false, false, row, column);
+            boolean running = fresh && column > 0 && column - 1 == tune.liveColumn;
+            getAccessibleContext().setAccessibleName(value + (running ? " current RPM" : ""));
             styleAxis(this, table, column == 0 ? SwingConstants.LEFT : SwingConstants.RIGHT);
+            highlightAxis(this, running);
             setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, CELL_GAP, column == table.getColumnCount() - 1 ? 0 : CELL_GAP, table.getBackground()),
                 BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING)));
@@ -238,9 +242,11 @@ final class VeCellGrid extends AbstractTableModel {
             progress = Double.NaN;
             if (x < 0) {
                 count = 0;
-                getAccessibleContext().setAccessibleName("Load " + value + " " + tune.loadUnit);
+                boolean running = fresh && y == tune.liveRow;
+                getAccessibleContext().setAccessibleName("Load " + value + " " + tune.loadUnit + (running ? " current" : ""));
                 setToolTipText(null);
                 styleAxis(this, table, SwingConstants.LEFT);
+                highlightAxis(this, running);
                 setBorder(BorderFactory.createEmptyBorder(0, CELL_TEXT_PADDING, 0, CELL_TEXT_PADDING));
                 return this;
             }
@@ -251,7 +257,7 @@ final class VeCellGrid extends AbstractTableModel {
             setIcon(badge == null ? null : BADGES[badge.ordinal()]);
             hatch = view.mode == VeTableCells.View.TODO && view.look(cell) == VeCellNeed.Look.CANNOT;
             count = view.mode == VeTableCells.View.VE ? cell.hits : 0;
-            if (view.mode == VeTableCells.View.VE && VeCellExplanation.progresses(cell)) {
+            if (badge == null && view.mode == VeTableCells.View.VE && VeCellExplanation.progresses(cell)) {
                 progress = (VeCellExplanation.percent(cell.dueShare) / 25) * .25;
             }
             CellProposal proposal = cell.proposal;
@@ -364,6 +370,13 @@ final class VeCellGrid extends AbstractTableModel {
     /** Space between tiles, as in Tuning tables. */
     private static final int CELL_GAP = 2;
     private static final int CELL_TEXT_PADDING = 8;
+
+    private static void highlightAxis(JLabel label, boolean running) {
+        if (running) {
+            label.setBackground(CalibrationColorPalette.selection());
+            label.setForeground(CalibrationColorPalette.foreground(label.getBackground()));
+        }
+    }
 
     private static void styleAxis(JLabel label, JTable table, int alignment) {
         label.setBackground(CalibrationColorPalette.axisBackground());
