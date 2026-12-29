@@ -765,6 +765,14 @@ for the reference coverage and the session boundaries that intentionally differ.
 Keep reusable analysis in `com.rusefi.autotune` in `:models`. Its tests run with
 `bash gradlew :models:test --tests 'com.rusefi.autotune.*'` without the Swing console
 or a connected ECU. Replay and the Swing tab share `AutotuneSession`. Replay remains read-only.
+[Build 16](https://github.com/benassi124/rusefi/pull/1) was adapted from
+`54574b5b1b08`. Keep the existing replay fixtures pinned. The read-only
+Both tab combines two compatible snapshots through VeJointNeed. It has no
+bank index in the writer. VeStatus.OnTarget times the cylinder colour
+independently of the Done classification. Locked fits use the verified trim
+and never enter proposals. A retained fit survives a hand edit as display
+evidence only and is discarded on unlock.
+
 The grid reads proposals and hit counts from immutable snapshots, with rows reversed
 only for display. The grid marker follows the newest poll. The cockpit crosshair
 uses VeSteadyAim on each poll to damp jitter near bin boundaries and resets when
@@ -862,6 +870,14 @@ A link replacement or structural tune change ends live authorization.
 When Start matches a recorded move, Restore needs fresh proof of cleared
 or returned trims. For returned trims remove their contribution from hand
 edits to avoid counting fuel twice. Block Restore on ambiguous proof.
+For a move after Stop, capture the verified trim page before unsubscribing
+the preview at Start. LiveTuning.followMove accepts one successful Apply
+whose full result matches the plan on the original link. StartFuel folds
+the original trims into the hand-edit-aware baseline. Require fresh zero
+trims at confirmation and submission. A different image, a second move,
+lean rescue or a previous move at Start invalidates this path. These
+restrictions keep the existing trim recovery record unambiguous. See
+VeLivePaneReferenceTraceTest.restoreFuelAfterConfirmedApply.
 A failed recovery record save must leave the connection eligible to retry.
 
 A monitored bank keeps its Done cells in the cockpit totals. Its other cells

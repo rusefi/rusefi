@@ -18,6 +18,11 @@ same session together for [offline replay](../java_tools/autotune-replay/README.
   fuel trim (LTFT) cells and save the trim page independently of VE Burn.
   Restoring VE cannot undo saved trim changes.
 
+The checklist folds after two seconds of readiness. A green cylinder card
+requires sustained readings within the target band. An off-target card shows
+the rich or lean error. The current RPM and load headings follow the live
+cursor. Space cannot trigger a toolbar action. Use Enter on a focused button.
+
 ## Inspect a cell
 
 Use the arrow keys in the table. Right-click a cell for lock options, or use
@@ -25,7 +30,16 @@ Use the arrow keys in the table. Right-click a cell for lock options, or use
 A locked cell is excluded from automatic corrections. The first column is
 the load axis. **Tab** and **Shift+Tab** leave the table.
 
+When two tables share axes and have distinct initials, **Both** shows
+one read-only **To do** grid. Each position counts once. R and F indicate
+which cylinder still needs work. Select a bank tab to inspect or change locks.
+**Ride more** normally requires at least a quarter of the required sample
+weight. Previously changed cells and guarded rows can appear sooner.
+
 Hover over a cell for its VE, evidence, limits and reason for waiting.
+A locked cell may show the VE that fits its readings. This is an estimate.
+A fit labelled **before edit** uses earlier readings. When LTFT is required,
+the estimate waits for a verified trim page.
 **Details…** lists rejection times by bank. The latest judged sample follows
 the wideband delay and can belong to an earlier RPM and load than the cursor.
 
@@ -53,7 +67,16 @@ The CSV is a report. Keep an MSQ for tune recovery.
 **Restore starting VE** previews reductions and returns the session baseline
 to RAM while accounting for accepted hand edits. If previously moved trims
 have returned, review the trim-free Restore prompt. Unverified trim state can
-block Restore. **Burn to ECU** saves the working tune, including other pending
+block Restore.
+
+If Apply moves learned trims after Stop, Restore can offer **starting fuel**
+for one confirmed move on the same connection. It includes the trims verified
+at Start and requires a fresh read showing zero trims after Apply. Negative
+trims excluded from the move stay excluded. An intervening hand edit, a second
+move, a run with lean rescue enabled or missing proof can make this unavailable.
+Undo in Tuning restores VE alone and cannot undo the LTFT reset.
+
+**Burn to ECU** saves the working tune, including other pending
 changes. Check the full tune before confirming.
 
 ## Physical ECU bench checklist
