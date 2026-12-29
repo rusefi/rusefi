@@ -97,7 +97,8 @@ expected<float> readGppwmChannel(gppwm_channel_e channel) {
 		return 0;
 #endif // EFI_ENGINE_CONTROL
 	case GPPWM_BoostTarget:
-		// Only available to the boost open loop table, see BoostController::getOpenLoop()
+		// [tag:boost_target_axis] Not a global channel: only the open loop boost table can use it,
+		// BoostController::getOpenLoop() handles it without calling this function and explains why.
 		return unexpected;
 	}
 	return unexpected;

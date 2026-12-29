@@ -98,6 +98,7 @@ TEST(BoostControl, OpenLoop) {
 	EXPECT_FLOAT_EQ(bc.getOpenLoop(0).value_or(-1), 47.0f);
 }
 
+// [tag:boost_target_axis] see BoostController::getOpenLoop()
 TEST(BoostControl, BoostTargetAsOpenLoopAxis) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	Sensor::setMockValue(SensorType::DriverThrottleIntent, 50);
