@@ -504,6 +504,7 @@ public final class AutotuneSession {
         public final int liveColumn;
         /** Readings and verdict of the most recently judged point in the INI display units. */
         public final double judgedTime;
+        public final double effectiveTarget, leanBand, richBand;
         public final double measured;
         public final double target;
         public final double ego;
@@ -537,6 +538,9 @@ public final class AutotuneSession {
             rows = source.ve.y.length;
             columns = source.ve.x.length;
             liveRow = nearest(source.ve.y, load);
+            effectiveTarget = source.enrichment.effective(source.desired);
+            leanBand = liveRow < 0 ? Double.NaN : source.doneWithin(liveRow, 1, source.limits());
+            richBand = liveRow < 0 ? Double.NaN : source.doneWithin(liveRow, -1, source.limits());
             liveColumn = nearest(source.ve.x, rpm);
             judgedTime = time;
             measured = Double.isFinite(time) ? source.measured : Double.NaN;

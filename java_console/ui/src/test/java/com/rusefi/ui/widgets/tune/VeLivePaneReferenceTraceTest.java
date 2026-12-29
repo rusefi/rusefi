@@ -68,6 +68,25 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void greenRequiresSustainedOnTargetReadings() throws Exception, IniParsingException {
+        ride(r -> {
+            r.hold(2000, 50, 5);
+            VeCellGrid rear = (VeCellGrid) VeAutotuneTest.grid(r.pane, 0).getModel();
+            VeCellGrid front = (VeCellGrid) VeAutotuneTest.grid(r.pane, 1).getModel();
+            assertEquals(VeStatus.Level.OFF_TARGET, rear.view.line.level);
+            assertTrue(rear.view.line.text.contains("lean"), rear.view.line.text);
+            assertTrue(front.view.line.text.contains("rich"), front.view.line.text);
+            r.onTarget = true;
+            r.hold(2000, 50, 5);
+            assertEquals(VeStatus.Level.WORKING, rear.view.line.level);
+            assertTrue(rear.view.line.text.contains("on target"));
+            r.onTarget = false;
+            r.hold(2000, 50, 3);
+            assertEquals(VeStatus.Level.OFF_TARGET, rear.view.line.level);
+        });
+    }
+
+    @Test
     void spaceDoesNotTriggerToolbarActionsButEnterRemainsAvailable() throws Exception, IniParsingException {
         ride(r -> {
             for (javax.swing.AbstractButton button : new javax.swing.AbstractButton[]{

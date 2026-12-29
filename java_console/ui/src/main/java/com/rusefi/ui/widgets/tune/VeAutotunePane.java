@@ -1039,7 +1039,7 @@ public final class VeAutotunePane extends JPanel {
         cockpit.target.show(Collections.emptyList());
         for (VeCellGrid grid : previews) {
             grid.view.clearAim();
-            grid.readout.reset();
+            grid.resetReadings();
         }
         if (trims != null) {
             trims.disconnect();
@@ -1191,7 +1191,7 @@ public final class VeAutotunePane extends JPanel {
                 VeCellGrid grid = previews.get(bank);
                 grid.view.sample(time, session.rpm(bank), session.load(bank));
                 grid.lastReading = session.readout(bank);
-                grid.readout.add(time, grid.lastReading);
+                grid.addReading(time);
             }
         });
         if (restarted) {

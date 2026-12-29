@@ -101,7 +101,7 @@ final class VeTableView {
             : monitor ? new VeStatus.Line(VeStatus.Level.IDLE, "Monitor only")
             : !aligned ? new VeStatus.Line(VeStatus.Level.WAITING, "Waiting for readings")
             : table.rejection != null ? new VeStatus.Line(VeStatus.Level.WAITING, table.rejection.text)
-            : new VeStatus.Line(VeStatus.Level.WORKING, "Readings aligned");
+            : new VeStatus.Line(VeStatus.Level.WORKING, live ? "learning" : "preview");
         reading = aligned ? reading(shown, table.target, enrichment) : VeStatusStrip.Reading.NONE;
         if (!fresh) {
             clearAim();

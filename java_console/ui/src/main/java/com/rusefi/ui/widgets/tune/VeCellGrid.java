@@ -20,7 +20,38 @@ final class VeCellGrid extends AbstractTableModel {
     double lastReading = Double.NaN;
     final VeReadoutSmoother readout = new VeReadoutSmoother(VeReadoutSmoother.Mode.NORMAL);
     VeCellMemory memory;
+    private final VeReadoutSmoother calm = new VeReadoutSmoother(VeReadoutSmoother.Mode.NORMAL);
+    private VeStatus.OnTarget onTarget = new VeStatus.OnTarget();
+    private double sampleTime;
     private boolean fresh;
+
+    void resetReadings() {
+        readout.reset();
+        calm.reset();
+        onTarget = new VeStatus.OnTarget();
+    }
+
+    void addReading(double time) {
+        sampleTime = time;
+        readout.add(time, lastReading);
+        calm.add(time, lastReading);
+    }
+
+    private void updateTarget(AutotuneSession.Table table) {
+        VeReadoutSmoother source = readout.mode() == VeReadoutSmoother.Mode.OFF ? calm : readout;
+        double measured = source.calmed(table.measured);
+        if ((measured > 3) != (table.measured > 3)) {
+            measured = table.measured;
+        }
+        double off = VeTableView.reading(source.shown(lastReading), table.target, view.enrichment).off();
+        double exact = measured / table.effectiveTarget - 1;
+        double beyond = VeStatus.OnTarget.beyond(exact, off, need -> need > 0 ? table.leanBand : table.richBand);
+        if (view.line.level == VeStatus.Level.WORKING && (!Double.isFinite(beyond) || !Double.isFinite(off))) {
+            view.line = new VeStatus.Line(VeStatus.Level.WAITING, "Waiting for target and wideband");
+        }
+        view.line = onTarget.update(view.line, off, beyond, sampleTime);
+    }
+
     private boolean locksEnabled;
     private final boolean[][] marked;
     private final double[][] changes;
@@ -147,6 +178,11 @@ final class VeCellGrid extends AbstractTableModel {
     void update(AutotuneSession.Table next, boolean fresh) {
         this.fresh = fresh;
         view.update(next, fresh, readout.shown(lastReading));
+        if (fresh) {
+            updateTarget(next);
+        } else {
+            onTarget = new VeStatus.OnTarget();
+        }
         tune = next;
         if (!fresh || !Double.isFinite(tune.judgedTime)) {
             readings.setText("Waiting for delayed readings");

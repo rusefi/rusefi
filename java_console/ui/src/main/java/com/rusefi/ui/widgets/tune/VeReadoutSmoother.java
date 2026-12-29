@@ -85,6 +85,8 @@ final class VeReadoutSmoother {
     private final double[] window = new double[MOST_READINGS];
     private final double[] pairs = new double[MOST_READINGS * (MOST_READINGS + 1) / 2];
     private boolean afr;
+    /** The middle itself, neither rounded nor held; NaN with nothing to show yet. */
+    private double middle = Double.NaN;
     private double shown = Double.NaN;
     private double shownAt = Double.NaN;
     /** The first reading after a fresh start: until the window has filled once the number follows the middle. */
@@ -114,6 +116,7 @@ final class VeReadoutSmoother {
     void reset() {
         first = 0;
         count = 0;
+        middle = Double.NaN;
         shown = Double.NaN;
         shownAt = Double.NaN;
         startedAt = Double.NaN;
@@ -164,7 +167,7 @@ final class VeReadoutSmoother {
             first = (first + 1) % MOST_READINGS;
             count--;
         }
-        double middle = middle();
+        middle = middle();
         double next = rounded(middle);
         double digit = afr ? 0.1 : 0.01;
         if (Double.isNaN(shown) || time - startedAt < mode.windowSeconds - 1e-9) {
@@ -190,6 +193,11 @@ final class VeReadoutSmoother {
     /** The number to show: the calmed one, or the raw reading when Off or with nothing to show yet. */
     double shown(double raw) {
         return mode == Mode.OFF || Double.isNaN(shown) ? raw : shown;
+    }
+
+    /** The calmed reading before it is rounded and held, or the raw one when Off or with nothing to show yet. */
+    double calmed(double raw) {
+        return Double.isNaN(middle) ? raw : middle;
     }
 
     /** The median of the pairwise means (each reading with itself too) of the kept readings. */
