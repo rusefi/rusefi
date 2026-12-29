@@ -232,6 +232,9 @@ public final class LiveTuning {
         ConfigurationImage start = before.clone();
         session.restore(start);
         ConfigurationImage target = StartFuel.cleared(start, session.tunes, initialTrims, review);
+        if (target == null) {
+            return false;
+        }
         byte[][] bytes = session.veBytes(target);
         if (Arrays.deepEquals(bytes, review.plan.oldBytes()) || Arrays.deepEquals(bytes, review.plan.newBytes())) {
             return false;

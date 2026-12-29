@@ -48,6 +48,17 @@ class ApplyPlanTest {
     }
 
     @Test
+    void restoreDeclinesAnUnrepresentableStartingFuel() throws IniParsingException {
+        ConfigurationImage start = AutotuneTestModel.shapedVe(AutotuneTestModel.image(true));
+        List<Autotune> tables = tunes(AutotuneTestModel.ini(), start);
+        double[][][] initial = {trims(.08), trims(.08)};
+        ApplyReview move = ApplyReview.plan(start, tables, initial);
+        assertNull(move.refusal);
+        tables.get(0).writeVe(start, 1, 1, 990);
+        assertNull(StartFuel.cleared(start, tables, initial, move));
+    }
+
+    @Test
     void restoreAfterResetCountsStartingTrimAndExcludesClearedNegativeTrim() throws IniParsingException {
         ConfigurationImage start = AutotuneTestModel.shapedVe(AutotuneTestModel.image(true));
         List<Autotune> tables = tunes(AutotuneTestModel.ini(), start);

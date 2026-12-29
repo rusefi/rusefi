@@ -1,6 +1,7 @@
 package com.rusefi.autotune;
 
 import com.opensr5.ConfigurationImage;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -11,6 +12,8 @@ final class StartFuel {
     private StartFuel() {
     }
 
+    /** Return null if the field cannot represent the requested fuel within one rounding step. */
+    @Nullable
     static ConfigurationImage cleared(ConfigurationImage start, List<Autotune> tables,
                                       double[][][] initial, ApplyReview move) {
         ConfigurationImage result = start.clone();
@@ -26,7 +29,12 @@ final class StartFuel {
                     }
                     double ve = tune.readVe(start, row, col);
                     if (Math.abs(trim) > ApplyPlan.NO_TRIM) {
-                        tune.writeVe(result, row, col, tune.inBounds(ve * (1 + trim), ve));
+                        double wanted = ve * (1 + trim);
+                        tune.writeVe(result, row, col, tune.inBounds(wanted, ve));
+                        double rounding = Math.max(tune.grid() / 2, Math.ulp((float) wanted));
+                        if (!(Math.abs(tune.readVe(result, row, col) - wanted) <= rounding + 1e-9)) {
+                            return null;
+                        }
                     }
                 }
             }
