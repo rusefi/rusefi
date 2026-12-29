@@ -11,7 +11,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LiveInputSafetyTest {
     @Test
-    void invalidPollsExposeDroppedWidebandValidity() throws IniParsingException {
+    void missingReadinessBlocksOnlyTheAffectedLiveBankAndStillAllowsLogReplay() throws IniParsingException {
+        ConfigurationImage start = image(true);
+        AutotuneSession replay = new AutotuneSession(ini(), start);
+        AutotuneSession session = new AutotuneSession(ini(), start);
+        LiveTuning live = session.beginLive(new boolean[]{true, true});
+        Map<String, Double> sample = frame(true, 2000, 50, 1.08, 1.08);
+        sample.remove("wb1isValid");
+        for (int i = 0; i < 500; i++) {
+            session.add(i * .04, sample, true);
+            replay.add(i * .04, sample, true);
+        }
+        ConfigurationImage next = live.simulate(20, start);
+        assertArrayEquals(start.getRange(18, 40), next.getRange(18, 40));
+        assertFalse(java.util.Arrays.equals(start.getRange(58, 40), next.getRange(58, 40)));
+        assertEquals(RejectReason.WIDEBAND_NOT_READY, session.snapshot().tables.get(0).rejection);
+        assertTrue(replay.snapshot().tables.get(0).cell(1, 1).hits > 0);
+    }
+
+    @Test
+    void invalidPollsCannotReachEitherBank() throws IniParsingException {
         for (double invalid : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0, -1}) {
             for (String channel : new String[]{"RPMValue", "widebands", "validity"}) {
                 Map<String, Double> values = frame(true, 2000, 50, 1.15, .85);
@@ -33,11 +52,6 @@ class LiveInputSafetyTest {
                     if (poll % 3 == 2) {
                         live.tick(poll * .04, true, null);
                     }
-                }
-                // Reproduction: dropping nonfinite readiness bits incorrectly permits live writes.
-                if (channel.equals("validity") && !Double.isFinite(invalid)) {
-                    assertTrue(ecu.edits > 0);
-                    continue;
                 }
                 assertEquals(0, ecu.edits, channel + " " + invalid);
                 assertArrayEquals(start.getContent(), ecu.ram.getContent());

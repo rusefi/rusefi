@@ -309,6 +309,7 @@ public final class AutotuneSession {
             throw new IllegalStateException("Live tuning already started");
         }
         live = new LiveTuning(engine, tables, selected, ini, baseline);
+        engine.requireWidebandValidity = true;
         live.channels(channels);
         if (MapChannels.declared(ini, "isTuningNow") != null) {
             channels.add("isTuningNow");

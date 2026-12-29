@@ -140,6 +140,7 @@ final class AutotuneEngine {
      * A plain test of each frame as it comes, with the value the setting has then; nothing is held off after it ends.
      */
     boolean waitForWarm = true;
+    boolean requireWidebandValidity;
     @Nullable
     private Consumer<Judged> listener;
 
@@ -279,7 +280,7 @@ final class AutotuneEngine {
         point.warmUp = waitForWarm && gates.warmUp(frame);
         point.lastCut = lastActive[CUT];
         for (int c = 0; c < widebands.length; c++) {
-            widebands[c].read(frame, point, c);
+            widebands[c].read(frame, point, c, requireWidebandValidity);
         }
         if (reversion != null) {
             for (int c = 0; c < reversion.length; c++) {
@@ -1054,12 +1055,12 @@ final class AutotuneEngine {
             }
         }
 
-        void read(AutotuneFrame frame, Point point, int c) {
+        void read(AutotuneFrame frame, Point point, int c, boolean requireValidity) {
             point.shown[c] = frame.get(shown);
             point.raw[c] = raw == null ? point.shown[c] : frame.get(raw);
-            // A frame without the flag (a log that lacks it) skips the check, as an INI without it does.
+            // Logs can omit readiness. Live CAN widebands need an explicit valid bit on each poll.
             double flag = frame.get(valid);
-            boolean validNow = Double.isNaN(flag) || flag >= 0.5;
+            boolean validNow = valid == null || (requireValidity ? flag == 1 : Double.isNaN(flag) || flag >= 0.5);
             if (!validNow) {
                 validSince = Double.NaN;
             } else if (Double.isNaN(validSince)) {
