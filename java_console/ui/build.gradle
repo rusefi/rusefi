@@ -235,3 +235,15 @@ if (project.hasProperty('veSimulatorIni')) {
         outputs.upToDateWhen { false }
     }
 }
+
+// Five minutes of simulated polling under a fixed heap, separate from the normal one-minute smoke test.
+tasks.register('veSoak', Test) {
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    filter { includeTestsMatching '*VeLivePaneReferenceTraceTest.sustainedPollingKeepsThePaneResponsive' }
+    maxHeapSize = '128m'
+    systemProperty 'veSoakMinutes', '5'
+    systemProperty 'rusefi.restore_points.dir', layout.buildDirectory.dir('soak-restore-points').get().asFile.absolutePath
+    systemProperty 'rusefi.ts.ecudef.dir', layout.buildDirectory.dir('soak-ts-ecudef').get().asFile.absolutePath
+}

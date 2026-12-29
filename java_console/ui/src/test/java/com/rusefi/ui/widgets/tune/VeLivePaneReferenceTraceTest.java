@@ -68,6 +68,51 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void sustainedPollingKeepsThePaneResponsive() throws Exception, IniParsingException {
+        int minutes = Integer.getInteger("veSoakMinutes", 1);
+        assertTrue(minutes > 0);
+        IniFileModel model = ini();
+        Ride[] holder = new Ride[1];
+        SwingUtilities.invokeAndWait(() -> {
+            holder[0] = new Ride(model, shapedVe(image(true)));
+            holder[0].begin();
+        });
+        Ride r = holder[0];
+        long started = r.millis;
+        try {
+            // 25 polls/s, three polls per refresh. Let other EDT work run between bursts.
+            for (int burst = 0; burst < minutes * 100; burst++) {
+                int rpm = 2000 + (burst / 20 % 3) * 1000;
+                int load = burst / 60 % 2 == 0 ? 50 : 70;
+                java.util.concurrent.FutureTask<Void> refresh = new java.util.concurrent.FutureTask<>(() -> {
+                    for (int tick = 0; tick < 5; tick++) {
+                        r.tick(rpm, load);
+                    }
+                    assertEquals("Stop live tuning", r.pane.runLive.getText());
+                    assertNotNull(r.pane.pending);
+                    return null;
+                });
+                SwingUtilities.invokeLater(refresh);
+                refresh.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                if (burst % 100 == 99) {
+                    // Mockito retains invocation arguments independently of the application.
+                    clearInvocations(r.ecu);
+                }
+            }
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(minutes * 60_000L, r.millis - started);
+                assertTrue(r.editedAt > started);
+                r.pane.runLive.doClick(0);
+                r.hold(2000, 50, 1);
+                assertNotNull(r.pane.previousRun);
+                assertEquals(0, r.burns);
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(r.pane::pauseFeed);
+        }
+    }
+
+    @Test
     void serialWriteNeedsAnAcknowledgementAndCannotSurviveDisconnect() throws Exception, IniParsingException {
         for (boolean disconnect : new boolean[]{false, true}) {
             ride(r -> {
