@@ -1963,6 +1963,9 @@ Include CAN bus in trace using Elmue SLCAN prefixes (CAN1: none, CAN2: &, CAN3: 
 ### useCustomSdLoggingProfile
 
 
+### stepperFlipDirection
+Stepper idle: which end of travel the valve parks at. Normal: step 0 (the parking end) is 0% idle position. Flipped: step 0 is 100% idle position, so the valve parks fully open. Set the direction pin mode so that parking moves toward the end that is safe to push against.
+
 ### malfunctionIndicatorKeyOnDisabled
 Check engine light with the key on and the engine stopped. On: lit, to show that the light works. Off: stays dark. Active error codes are shown either way.
 

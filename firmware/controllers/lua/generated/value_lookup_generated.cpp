@@ -1969,6 +1969,9 @@ float getConfigValueByHash(const int hash) {
 // useCustomSdLoggingProfile
 		case -451785476:
 			return engineConfiguration->useCustomSdLoggingProfile;
+// stepperFlipDirection
+		case 831059732:
+			return engineConfiguration->stepperFlipDirection;
 // malfunctionIndicatorKeyOnDisabled
 		case 1779985888:
 			return engineConfiguration->malfunctionIndicatorKeyOnDisabled;
@@ -5765,6 +5768,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case -451785476:
 	{
 		engineConfiguration->useCustomSdLoggingProfile = (int)value;
+		return 1;
+	}
+		case 831059732:
+	{
+		engineConfiguration->stepperFlipDirection = (int)value;
 		return 1;
 	}
 		case 1779985888:

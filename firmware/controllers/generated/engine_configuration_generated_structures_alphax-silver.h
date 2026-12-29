@@ -6359,8 +6359,9 @@ struct engine_configuration_s {
 	offset 3620 bit 4 */
 	bool useCustomSdLoggingProfile : 1 {};
 	/**
+	 * Stepper idle: which end of travel the valve parks at. Normal: step 0 (the parking end) is 0% idle position. Flipped: step 0 is 100% idle position, so the valve parks fully open. Set the direction pin mode so that parking moves toward the end that is safe to push against.
 	offset 3620 bit 5 */
-	bool unusedBit_Fancy6 : 1 {};
+	bool stepperFlipDirection : 1 {};
 	/**
 	offset 3620 bit 6 */
 	bool unusedBit_Fancy7 : 1 {};

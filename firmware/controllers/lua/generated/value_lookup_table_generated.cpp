@@ -448,6 +448,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x2FABF3C7, // alternatorPwmFrequency
 		[]() -> float { return engineConfiguration->alternatorPwmFrequency; },
 		[](float value) { engineConfiguration->alternatorPwmFrequency = static_cast<int>(value); } },
+	{ 0x3188F714, // stepperFlipDirection
+		[]() -> float { return engineConfiguration->stepperFlipDirection; },
+		[](float value) { engineConfiguration->stepperFlipDirection = value != 0; } },
 	{ 0x32098D0B, // useRawOutputToDriveIdleStepper
 		[]() -> float { return engineConfiguration->useRawOutputToDriveIdleStepper; },
 		[](float value) { engineConfiguration->useRawOutputToDriveIdleStepper = value != 0; } },
