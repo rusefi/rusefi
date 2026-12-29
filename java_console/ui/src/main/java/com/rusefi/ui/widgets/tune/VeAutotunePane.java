@@ -480,6 +480,7 @@ public final class VeAutotunePane extends JPanel {
         }
         clearReport();
         restoring = true;
+        beforeLiveWrite = baseline;
         live = previousRun;
         fuelSource = previousSession;
         liveEcu = previousEcu;
@@ -751,6 +752,13 @@ public final class VeAutotunePane extends JPanel {
         boolean confirmed = !restarted && !live.inFlight() && liveEcu.connection() != null
             && matches(liveEcu.ram()) && matches(liveEcu.working());
         confirmedFuelImage = confirmed ? baseline : null;
+        if (recovery != null) {
+            try {
+                recovery.checkpoint();
+            } catch (java.io.IOException failure) {
+                reason += " Could not save trim recovery state. Verify LTFT before switching off.";
+            }
+        }
         if (confirmed && (restoring || live.canRestore(baseline))) {
             burn.bind(protocol, null, recovery);
             // Restoring an unburned run returns to the original flash state unless an earlier run was pending.
@@ -853,8 +861,11 @@ public final class VeAutotunePane extends JPanel {
     private ConfigurationImage beforeLiveWrite;
 
     private void recordLiveWrite() {
-        if (!restoring && beforeLiveWrite != null && live.inFlight() && matches(liveEcu.ram())) {
+        if (beforeLiveWrite != null && live.inFlight() && matches(liveEcu.ram())) {
             recordWrite(beforeLiveWrite, baseline);
+            if (recovery != null && recoveryLink == protocol) {
+                recovery.confirmedWrite(beforeLiveWrite, baseline);
+            }
             beforeLiveWrite = null;
         }
     }

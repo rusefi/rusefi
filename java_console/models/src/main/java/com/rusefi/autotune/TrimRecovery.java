@@ -107,6 +107,28 @@ public final class TrimRecovery {
         return null;
     }
 
+    private boolean dirty;
+
+    /** Follow RAM-confirmed edits in memory. Avoid a synchronous disk write on every live tick. */
+    public void confirmedWrite(ConfigurationImage before, ConfigurationImage after) {
+        if (record == null || !loaded) {
+            return;
+        }
+        byte[][] from = ve(before);
+        byte[][] to = ve(after);
+        if (from != null && to != null && !java.util.Arrays.deepEquals(from, to)) {
+            record.wrote(from, to);
+            dirty = true;
+        }
+    }
+
+    public void checkpoint() throws IOException {
+        if (dirty) {
+            store.save(record);
+            dirty = false;
+        }
+    }
+
     /** Record only an acknowledged main page. Saving cleared trims is valid on the original connection. */
     public boolean burned(ConfigurationImage image, Object connection) throws IOException {
         if (load() == null || connection == null) {
@@ -161,6 +183,7 @@ public final class TrimRecovery {
         move.tick(now);
         if (!move.sequence.busy()) {
             loaded = false;
+            load();
             if (move.sequence.appliedToRam() && connection == operationLink) {
                 clearedOn = connection;
             }

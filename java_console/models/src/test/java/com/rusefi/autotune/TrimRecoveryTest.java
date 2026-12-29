@@ -28,6 +28,36 @@ class TrimRecoveryTest {
     }
 
     @Test
+    void burnAfterLargeConfirmedLiveChangesStillSavesClearedTrims(@TempDir Path path)
+            throws IniParsingException, IOException {
+        ConfigurationImage image = ltftCorrecting(image(true));
+        AutotuneSession session = new AutotuneSession(ini(), image);
+        verified(session);
+        FakeEcu ecu = new FakeEcu(image, FakeEcu.copy(OLD));
+        TrimRecovery move = session.recovery(path, "A");
+        move.start(session.review(Collections.emptyMap()), ecu, 0);
+        move.tick(1, ecu.connection());
+        ConfigurationImage changed = ecu.ram.clone();
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(changed.getContent()).order(image.getByteOrder());
+        for (int offset = 18; offset < 98; offset += 2) {
+            bytes.putShort(offset, (short) 1000);
+        }
+        move.confirmedWrite(ecu.ram, changed);
+        move.checkpoint();
+        TrimRecovery reopened = session.recovery(path, "A");
+        assertFalse(reopened.burned(changed, new Object()));
+        AutotuneSession afterBurn = new AutotuneSession(ini(), changed);
+        assertEquals(TrimRecovery.Action.CLEAR, reopened.inspect(verified(afterBurn), changed));
+        assertTrue(move.burned(changed, ecu.connection()));
+        move.saved(new Object());
+        assertTrue(move.burned(changed, ecu.connection()));
+        move.saved(ecu.connection());
+        assertFalse(move.burned(changed, ecu.connection()));
+        AutotuneSession reboot = new AutotuneSession(ini(), changed);
+        assertEquals(TrimRecovery.Action.CLEAR, reboot.recovery(path, "A").inspect(verified(reboot), changed));
+    }
+
+    @Test
     void powerCycleDuringRecoveryRequiresAnotherConfirmation(@TempDir Path path)
             throws IniParsingException, IOException {
         ConfigurationImage image = ltftCorrecting(image(true));
