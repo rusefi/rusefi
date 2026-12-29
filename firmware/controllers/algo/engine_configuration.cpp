@@ -618,6 +618,9 @@ static void setDefaultEngineConfiguration() {
     engineConfiguration->maxAcPressure = engine_configuration_defaults::MAX_AC_PRESSURE;
 	engineConfiguration->acPressureEnableHyst = engine_configuration_defaults::AC_PRESSURE_ENABLE_HYST;
 	engineConfiguration->acIdleExtraOffset = 15;
+	// flat curve equal to the fixed adder, so selecting it changes nothing until tuned
+	setLinearCurve(config->acIdlePressureBins, 0, 2800, 1);
+	setArrayValues(config->acIdlePressureAdder, 15);
 
     engineConfiguration->nitrousMinimumTps = engine_configuration_defaults::NITROUS_MINIMUM_TPS;
     engineConfiguration->nitrousMinimumClt = engine_configuration_defaults::NITROUS_MINIMUM_CLT;

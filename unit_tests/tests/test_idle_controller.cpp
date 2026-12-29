@@ -292,6 +292,47 @@ TEST(idle_v2, runningFanAcBump) {
 	EXPECT_FLOAT_EQ(50 + 9 + 7 + 3, dut.getRunningOpenLoop(IIdleController::Phase::Idling, 0, 10, 0));
 }
 
+TEST(idle_v2, acIdlePressureCurve) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	IdleController dut;
+	setTable(config->cltIdleCorrTable, 50.0f);
+	engineConfiguration->acIdleExtraOffset = 9;
+	engine->module<AcController>()->acButtonState = true;
+	Sensor::setMockValue(SensorType::AcPressure, 2000);
+	auto idle = [&] { return dut.getRunningOpenLoop(IIdleController::Phase::Idling, 0, 10, 0); };
+
+	// fixed adder by default
+	EXPECT_FALSE(engineConfiguration->useAcIdlePressureCurve);
+	EXPECT_NEAR(50 + 9, idle(), EPS4D);
+
+	// default curve is flat, and replaces the fixed adder
+	engineConfiguration->useAcIdlePressureCurve = true;
+	EXPECT_NEAR(50 + 15, idle(), EPS4D);
+
+	setLinearCurve(config->acIdlePressureBins, 0, 2800, 1);
+	setLinearCurve(config->acIdlePressureAdder, 4, 18, 0.5);
+	EXPECT_NEAR(50 + 14, idle(), EPS4D);
+	Sensor::setMockValue(SensorType::AcPressure, 1000);
+	EXPECT_NEAR(50 + 9, idle(), EPS4D);
+	Sensor::setMockValue(SensorType::AcPressure, 4000);
+	EXPECT_NEAR(50 + 18, idle(), EPS4D);
+
+	// failed or missing sensor: first value
+	Sensor::setInvalidMockValue(SensorType::AcPressure);
+	EXPECT_NEAR(50 + 4, idle(), EPS4D);
+	Sensor::resetMockValue(SensorType::AcPressure);
+	EXPECT_NEAR(50 + 4, idle(), EPS4D);
+
+	// same adder on the coasting table
+	engineConfiguration->useIacTableForCoasting = true;
+	setArrayValues(config->iacCoasting, 20);
+	Sensor::setMockValue(SensorType::AcPressure, 2000);
+	EXPECT_NEAR(20 + 14, dut.getOpenLoop(IIdleController::Phase::Coasting, 2000, 10, 0, 1), EPS4D);
+
+	engine->module<AcController>()->acButtonState = false;
+	EXPECT_NEAR(50, idle(), EPS4D);
+}
+
 // Issue #10310: unassigned fan outputs must not add idle air.
 TEST(idle_v2, unassignedFanOutputDoesNotAddIdleAir) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
