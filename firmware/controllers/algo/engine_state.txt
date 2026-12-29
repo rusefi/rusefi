@@ -60,6 +60,8 @@ struct_no_prefix engine_state_s
 	bit luaDigitalState2
 	bit luaDigitalState3
 	bit clutchDownState;@@INDICATOR_NAME_CLUTCH_DOWN@@
+	bit brakePressureValid;Brake pressure valid
+	bit brakeTorqueRequestValid;Brake torque request valid
 	uint32_t startStopStateToggleCounter
 
 	float currentVe;@@GAUGE_NAME_FUEL_VE@@;"%", 1, 0, 0, 120, 1
@@ -85,6 +87,9 @@ struct_no_prefix engine_state_s
 
 	! todo: extract to injection.txt?
 	float[FT_BANK_COUNT iterate] stftCorrection;STFT: Bank; "%", 100, -1.0, -50, 50, 1
+
+	uint16_t brakePressure;Brake pressure;"kPa", 1, 0, 0, 65535, 0
+	uint16_t autoscale brakeTorqueRequest;Requested brake torque;"Nm", 0.1, 0, 0, 6553.5, 1
 
 ! engine_state_s
 end_struct

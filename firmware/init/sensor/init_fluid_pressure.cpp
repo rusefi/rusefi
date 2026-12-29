@@ -18,6 +18,9 @@ static FunctionalSensor fuelPressureSensorHigh(SensorType::FuelPressureHigh, /* 
 
 static ProxySensor injectorPressure(SensorType::FuelPressureInjector);
 
+static LinearFunc brakePressureFunc;
+static FunctionalSensor brakePressureSensor(SensorType::BrakePressure, MS2NT(50));
+
 static LinearFunc acPressureFunc;
 static FunctionalSensor acPressureSensor(SensorType::AcPressure, /* timeout = */ MS2NT(50));
 
@@ -102,6 +105,14 @@ void initFluidPressure() {
 	{
 		initFluidPressure(fuelPressureFuncHigh, fuelPressureSensorHigh, engineConfiguration->highPressureFuel, 100);
 	}
+	// Require a fresh sample after changing the input or its calibration.
+	brakePressureSensor.invalidate();
+	const auto& brake = config->brakePressure;
+	if (brake.v1 != brake.v2 && brake.value1 != brake.value2) {
+		initFluidPressure(brakePressureFunc, brakePressureSensor, brake, 10);
+	} else {
+		AdcSubscription::UnsubscribeSensor(brakePressureSensor);
+	}
 	initFluidPressure(acPressureFunc, acPressureSensor, engineConfiguration->acPressure, 10);
 	initFluidPressure(auxLinear1Func, auxLinear1Sensor, engineConfiguration->auxLinear1, 10);
 	initFluidPressure(auxLinear2Func, auxLinear2Sensor, engineConfiguration->auxLinear2, 10);
@@ -119,6 +130,7 @@ void deinitFluidPressure() {
 	AdcSubscription::UnsubscribeSensor(oilpSensor, engineConfiguration->oilPressure.hwChannel);
 	AdcSubscription::UnsubscribeSensor(fuelPressureSensorLow, engineConfiguration->lowPressureFuel.hwChannel);
 	AdcSubscription::UnsubscribeSensor(fuelPressureSensorHigh, engineConfiguration->highPressureFuel.hwChannel);
+	AdcSubscription::UnsubscribeSensor(brakePressureSensor, config->brakePressure.hwChannel);
 	AdcSubscription::UnsubscribeSensor(acPressureSensor, engineConfiguration->acPressure.hwChannel);
 	AdcSubscription::UnsubscribeSensor(auxLinear1Sensor, engineConfiguration->auxLinear1.hwChannel);
 	AdcSubscription::UnsubscribeSensor(auxLinear2Sensor, engineConfiguration->auxLinear2.hwChannel);

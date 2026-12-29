@@ -408,6 +408,15 @@ void setDefaultBaseEngine() {
   engineConfiguration->magicNumberAvailableForDevTricks = 1;
 
   engineConfiguration->acrRevolutions = 5;
+	config->brakePressure.hwChannel = EFI_ADC_NONE;
+	config->brakePressure.v1 = 0.5f;
+	config->brakePressure.value1 = 0;
+	config->brakePressure.v2 = 4.5f;
+	config->brakePressure.value2 = 20000;
+	copyArray(config->brakePressureBins, { 0, 5000, 10000, 20000 });
+	// Pressure to torque depends on the vehicle's brakes.
+	copyArray(config->requestedBrakeTorque, { 0, 0, 0, 0 });
+
 	engineConfiguration->acPressure.v2 = 5;
 	engineConfiguration->acPressure.value2 = 100;
 

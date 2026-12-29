@@ -76,10 +76,11 @@ struct Status11 {
 	uint8_t : 7;
 	uint8_t indicatedTorqueValid : 1;
 	uint8_t adjustedTorqueValid : 1;
-	uint8_t : 6;
+	uint8_t requestedBrakeTorqueValid : 1;
+	uint8_t : 5;
 	scaled_channel<uint16_t, 10> indicatedTorque;
 	scaled_channel<uint16_t, 10> adjustedTorque;
-	uint16_t reserved;
+	scaled_channel<uint16_t, 10> requestedBrakeTorque;
 };
 
 static_assert(sizeof(Status11) == 8);
@@ -96,6 +97,9 @@ void populateFrame(Status11& msg) {
 			msg.adjustedTorqueValid = true;
 		}
 	}
+
+	msg.requestedBrakeTorque = engine->engineState.brakeTorqueRequest;
+	msg.requestedBrakeTorqueValid = engine->engineState.brakeTorqueRequestValid;
 }
 
 struct Speeds {

@@ -175,6 +175,7 @@ enum class SensorType : unsigned char {
 
 	// [tag:purple_8hp] Transmission oil and engine oil have independent sources.
 	TransmissionOilTemperature,
+	BrakePressure, // kPa
 
 	// Preserve existing numeric sensor IDs: append new types above PlaceholderLast.
 

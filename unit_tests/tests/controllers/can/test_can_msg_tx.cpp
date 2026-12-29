@@ -397,6 +397,15 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndSparkAdjustedT
 	broadcast();
 	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 3, 0xd0, 7, 0xdc, 5, 0, 0));
 
+	// The brake request occupies the last two bytes even with both engine torques present.
+	copyArray(config->brakePressureBins, { 0, 1000, 3000, 6000 });
+	copyArray(config->requestedBrakeTorque, { 0, 100, 400, 900 });
+	Sensor::setMockValue(SensorType::BrakePressure, 2000);
+	engine->engineState.periodicFastCallback();
+	broadcast();
+	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 7, 0xd0, 7, 0xdc, 5, 0xc4, 9));
+	Sensor::setInvalidMockValue(SensorType::BrakePressure);
+
 	// Without a running timing reference only indicated torque is available.
 	engineConfiguration->timingMode = TM_FIXED;
 	engine->engineState.periodicFastCallback();
@@ -406,6 +415,37 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndSparkAdjustedT
 	Sensor::setInvalidMockValue(SensorType::Map);
 	broadcast();
 	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 0, 0, 0, 0, 0, 0, 0));
+}
+
+TEST_F(DualCanWithDisconnectedSecondaryTest, BrakeTorqueWithoutEngineTorqueOrSwitch) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->verboseCanBaseAddress = 0x200;
+	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
+	engineConfiguration->rusefiVerbose29b = false;
+	engine->allowCanTx = true;
+	engine->engineState.brakePedalState = false;
+	Sensor::setInvalidMockValue(SensorType::Map);
+	void sendCanVerbose();
+	auto checkBrakeRequest = [](float kPa, int flags, int low, int high) {
+		Sensor::setMockValue(SensorType::BrakePressure, kPa);
+		engine->engineState.updateBrakePressure();
+		sendCanVerbose();
+		while (CanTxMessage::serviceOne(0)) {}
+		EXPECT_EQ(0x20bu, CAN_ID(lastPrimaryFrame));
+		EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(0, flags, 0, 0, 0, 0, low, high));
+	};
+
+	// Pressure is valid, but the default calibration requests no braking torque.
+	checkBrakeRequest(10000, 4, 0, 0);
+	copyArray(config->requestedBrakeTorque, { 0, 50, 200, 400 });
+	checkBrakeRequest(7500, 4, 0xe2, 4); // 125 Nm
+	checkBrakeRequest(30000, 4, 0xa0, 15); // clamp to 400 Nm
+	checkBrakeRequest(NAN, 0, 0, 0);
+
+	config->brakePressureBins[2] = config->brakePressureBins[1];
+	checkBrakeRequest(7500, 0, 0, 0);
+	config->brakePressureBins[2] = config->brakePressureBins[1] - 1;
+	checkBrakeRequest(7500, 0, 0, 0);
 }
 
 TEST(TorqueEstimator, InverseUsesCalibratedSparkEfficiencyCurve) {

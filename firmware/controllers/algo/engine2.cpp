@@ -44,10 +44,28 @@ void EngineState::updateSparkSkip() {
 #endif // EFI_LAUNCH_CONTROL
 }
 
+void EngineState::updateBrakePressure() {
+	const auto pressure = Sensor::get(SensorType::BrakePressure);
+	brakePressureValid = pressure && std::isfinite(pressure.Value);
+	brakePressure = brakePressureValid ? static_cast<uint16_t>(clampF(0, pressure.Value, 65535)) : 0;
+
+	// An invalid torque curve leaves the pressure reading available for calibration.
+	const auto& bins = config->brakePressureBins;
+	if (brakePressureValid && ensureArrayIsAscending("Brake pressure", bins, /* reportError */ false)) {
+		brakeTorqueRequest = interpolate2d(pressure.Value, bins, config->requestedBrakeTorque);
+		brakeTorqueRequestValid = true;
+	} else {
+		brakeTorqueRequestValid = false;
+		brakeTorqueRequest = 0;
+	}
+}
+
 #define MAKE_HUMAN_READABLE_ADVANCE(advance) (advance > getEngineState()->engineCycle / 2 ? advance - getEngineState()->engineCycle : advance)
 
 void EngineState::periodicFastCallback() {
 	ScopePerf perf(PE::EngineStatePeriodicFastCallback);
+
+	updateBrakePressure();
 
 #if EFI_SHAFT_POSITION_INPUT && EFI_ENGINE_CONTROL
 	if (!engine->slowCallBackWasInvoked) {
