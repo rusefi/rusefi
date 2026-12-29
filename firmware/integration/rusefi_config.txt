@@ -1146,6 +1146,7 @@ include_file controllers/algo/accel_enrichment.engineConfiguration.txt
 
 	uint8_t autoscale noFuelTrimAfterDfcoTime;Pause closed loop fueling after deceleration fuel cut occurs. Set this to a little longer than however long is required for normal fueling behavior to resume after fuel cut.;"sec", 0.1, 0, 0, 10, 1
 	uint8_t autoscale noFuelTrimAfterAccelTime;Pause closed loop fueling after acceleration fuel occurs. Set this to a little longer than however long is required for normal fueling behavior to resume after fuel accel.;"sec", 0.1, 0, 0, 10, 1
+	uint8_t primingTriggerTeeth;Fire the priming pulse after this many primary trigger teeth since ignition on, instead of after the priming delay. Trigger synchronization is not required. If the engine is already turning with known RPM before the count is reached, the pulse fires right then. 0 = use the priming delay.;"teeth", 1, 0, 0, 250, 0
 
     int launchSpeedThreshold;Launch disabled above this speed if setting is above zero;{bitStringValue(velocityUnitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 1 : @@UNITS_KMH_TO_MPH@@}, 0, {useMetricOnInterface ? 0 : 0}, {useMetricOnInterface ? 300 : 186}, 0
     int launchRpmWindow;The RPM window before the Launch RPM where launch control strategies (like retard/cut) begin to activate. For example, if Launch RPM is 4000 and Window is 500, activation starts at 3500 RPM.;"RPM", 1, 0, 0, 8000, 0

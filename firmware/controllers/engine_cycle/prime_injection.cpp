@@ -41,6 +41,10 @@ floatms_t PrimeController::getPrimeDuration() const {
 	return engine->module<InjectorModelPrimary>()->getInjectionDuration(primeMass);
 }
 
+static bool isCylinderCleanupActive() {
+	return engineConfiguration->isCylinderCleanupEnabled && (Sensor::getOrZero(SensorType::Tps1) > CLEANUP_MODE_TPS);
+}
+
 // Check if the engine is not stopped or cylinder cleanup is activated
 static bool isPrimeInjectionPulseSkipped() {
 	// Skip if the engine is already spinning
@@ -48,13 +52,19 @@ static bool isPrimeInjectionPulseSkipped() {
 		return true;
 	}
 
-	// Skip if cylinder cleanup is active
-	return engineConfiguration->isCylinderCleanupEnabled && (Sensor::getOrZero(SensorType::Tps1) > CLEANUP_MODE_TPS);
+	return isCylinderCleanupActive();
 }
 
 void PrimeController::onIgnitionStateChanged(bool ignitionOn) {
 	if (!ignitionOn) {
 		// don't prime on ignition-off
+		m_teethUntilPrime = 0;
+		return;
+	}
+
+	if (engineConfiguration->primingTriggerTeeth != 0) {
+		// Nothing is injected until the engine turns, so repeated key cycles need no protection here.
+		m_teethUntilPrime = getEngineRotationState()->isStopped() ? engineConfiguration->primingTriggerTeeth : 0;
 		return;
 	}
 
@@ -106,9 +116,35 @@ uint32_t PrimeController::getKeyCycleCounter() const {
 }
 
 void PrimeController::onPrimeStart() {
+	// A delayed pulse must use the current start conditions.
+	if (!isPrimeInjectionPulseSkipped()) {
+		firePrimePulse();
+	}
+}
+
+void PrimeController::onTriggerTooth() {
+	if (m_teethUntilPrime == 0) {
+		return;
+	}
+
+	m_teethUntilPrime--;
+
+	// RPM can be known before a high tooth count is reached: prime now rather than never.
+	if (m_teethUntilPrime != 0 && getEngineRotationState()->isStopped()) {
+		return;
+	}
+
+	m_teethUntilPrime = 0;
+
+	if (!isCylinderCleanupActive()) {
+		firePrimePulse();
+	}
+}
+
+void PrimeController::firePrimePulse() {
 #if EFI_ENGINE_CONTROL
-	// A delayed pulse must use the current start and fuel-cut conditions.
-	if (isPrimeInjectionPulseSkipped() || !engineConfiguration->isInjectionEnabled || !getLimpManager()->allowInjection()) {
+	// Use the current fuel-cut conditions.
+	if (!engineConfiguration->isInjectionEnabled || !getLimpManager()->allowInjection()) {
 		return;
 	}
 
