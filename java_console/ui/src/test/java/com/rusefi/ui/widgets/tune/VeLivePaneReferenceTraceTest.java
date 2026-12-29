@@ -45,6 +45,67 @@ class VeLivePaneReferenceTraceTest {
         return link;
     }
 
+    private static void pump(Ride ride, int ticks, double rpm, double load) throws Exception {
+        for (int i = 0; i < ticks; i++) {
+            SwingUtilities.invokeAndWait(() -> ride.tick(rpm, load));
+            onLink(ride.context, () -> {});
+        }
+        SwingUtilities.invokeAndWait(() -> {});
+    }
+
+    private static Ride trimmedRide(int band, double rear, double front) throws Exception, IniParsingException {
+        Ride[] holder = new Ride[1];
+        IniFileModel model = ini();
+        SwingUtilities.invokeAndWait(() -> {
+            Ride r = new Ride(model, ltftCorrecting(shapedVe(image(true))));
+            holder[0] = r;
+            r.rearTrim = rear;
+            r.frontTrim = front;
+            r.pane.limits.band.setText(Integer.toString(band));
+            r.pane.limits.use.doClick(0);
+        });
+        return holder[0];
+    }
+
+    @Test
+    void changedTrimsOnReplacementLinkRequireFreshConsentAndFreshProof() throws Exception, IniParsingException {
+        for (int band : new int[]{2, 5}) {
+            Ride r = trimmedRide(band, .02, .03);
+            try {
+                when(r.ecu.readFromPage(anyInt(), anyInt(), anyInt())).thenReturn(ltftPage(trims(.02), trims(.03)));
+                pump(r, 17, 2000, 50);
+                SwingUtilities.invokeAndWait(() -> r.pane.startLive(r.pane.session, new boolean[]{true, true}));
+                pump(r, 50, 2000, 50);
+                pump(r, 50, 3000, 50);
+                assertTrue(Ride.ve(r.ram, 1, 3000, 50) < Ride.ve(r.start, 1, 3000, 50));
+                ConfigurationImage before = r.ram.clone();
+                BinaryProtocol replacement = mock(BinaryProtocol.class);
+                when(replacement.getControllerConfiguration()).thenAnswer(call -> r.ram);
+                when(replacement.readFromPage(anyInt(), anyInt(), anyInt())).thenReturn(ltftPage(trims(-.04), trims(.09)));
+                SwingUtilities.invokeAndWait(() -> {
+                    r.rearTrim = -.04;
+                    r.frontTrim = .09;
+                    r.context.getLinkManager().setBinaryProtocolForTests(replacement);
+                    r.pane.refresh();
+                });
+                pump(r, 30, 3000, 70);
+                assertArrayEquals(before.getContent(), r.ram.getContent());
+                verify(replacement, atLeastOnce()).readFromPage(anyInt(), anyInt(), anyInt());
+                SwingUtilities.invokeAndWait(() -> {
+                    assertNull(r.pane.previousRun);
+                    assertFalse(r.pane.collect.isSelected());
+                    // After a new Start the preview page alone cannot authorize a removal.
+                    r.pane.startLive(r.pane.session, new boolean[]{true, true});
+                    r.hold(3000, 70, 6);
+                    assertTrue(Ride.ve(r.ram, 0, 3000, 70) > Ride.ve(before, 0, 3000, 70));
+                    assertArrayEquals(before.getRange(58, 40), r.ram.getRange(58, 40));
+                });
+            } finally {
+                SwingUtilities.invokeAndWait(r.pane::pauseFeed);
+            }
+        }
+    }
+
     @Test
     void structuralEditEndsConsentEvenDuringUpload() throws Exception, IniParsingException {
         for (int band : new int[]{2, 5}) {
