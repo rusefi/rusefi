@@ -1,6 +1,6 @@
 #include "global.h"
 #include "rusefi_enums.h"
-// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Mon Dec 28 19:00:28 UTC 2026
+// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Tue Dec 29 13:07:49 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -172,6 +172,17 @@ const char *getSentInput(SentInput value) {
 			return "INPUT7";
 		case SentInput::NONE:
 			return "NONE";
+	}
+	return NULL;
+}
+const char *getTorqueReductionIgnitionMode(TorqueReductionIgnitionMode value) {
+	switch (value) {
+		case TorqueReductionIgnitionMode::FixedAdvance:
+			return "FixedAdvance";
+		case TorqueReductionIgnitionMode::Retard:
+			return "Retard";
+		case TorqueReductionIgnitionMode::TargetSparkEfficiency:
+			return "TargetSparkEfficiency";
 	}
 	return NULL;
 }

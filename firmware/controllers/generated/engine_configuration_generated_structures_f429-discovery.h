@@ -9798,13 +9798,12 @@ struct persistent_config_s {
 	 */
 	gppwm_channel_e torqueReductionIgnitionRetardXaxis;
 	/**
-	 * need 4 byte alignment
-	 * units: units
+	 * Fixed Advance and Retard share a table in degrees. Target Spark Efficiency uses a separate 0 to 1 table with the same axes.
 	 * offset 16115
 	 */
-	uint8_t alignmentFill_at_16115[1] = {};
+	TorqueReductionIgnitionMode torqueReductionIgnitionMode;
 	/**
-	 * How many degrees of timing advance will be reduced during the Torque Reduction Time
+	 * Fixed advance in degrees BTDC or retard from base advance in degrees.
 	 * units: deg
 	 * offset 16116
 	 */
@@ -10067,8 +10066,48 @@ struct persistent_config_s {
 	 * offset 18164
 	 */
 	scaled_channel<uint8_t, 1, 5> dwellMapValues[DWELL_CURVE_SIZE] = {};
+	/**
+	 * Target spark efficiency during a shift, converted to retard by the Target Spark Efficiency curve.
+	 * units: ratio
+	 * offset 18172
+	 */
+	scaled_channel<uint8_t, 100, 1> torqueReductionTargetEfficiencyTable[TORQUE_TABLE_Y_SIZE][TORQUE_TABLE_X_SIZE] = {};
+	/**
+	 * units: ratio
+	 * offset 18244
+	 */
+	scaled_channel<uint8_t, 100, 1> targetSparkEfficiencyBins[SPARK_EFFICIENCY_CURVE_SIZE] = {};
+	/**
+	 * need 4 byte alignment
+	 * units: units
+	 * offset 18251
+	 */
+	uint8_t alignmentFill_at_18251[1] = {};
+	/**
+	 * Retard from base ignition advance for each target spark efficiency.
+	 * units: deg
+	 * offset 18252
+	 */
+	scaled_channel<uint16_t, 10, 1> targetSparkEfficiencyRetard[SPARK_EFFICIENCY_CURVE_SIZE] = {};
+	/**
+	 * units: RPM
+	 * offset 18266
+	 */
+	uint16_t shiftMinAdvanceRpmBins[SHIFT_MIN_ADVANCE_CURVE_SIZE] = {};
+	/**
+	 * Minimum advance during shifts in Target Spark Efficiency mode, applied after timing corrections.
+	 * units: deg
+	 * offset 18274
+	 */
+	scaled_channel<int16_t, 10, 1> shiftMinAdvance[SHIFT_MIN_ADVANCE_CURVE_SIZE] = {};
+	/**
+	 * need 4 byte alignment
+	 * units: units
+	 * offset 18282
+	 */
+	uint8_t alignmentFill_at_18282[2] = {};
 };
-static_assert(sizeof(persistent_config_s) == 18172);
+static_assert(sizeof(persistent_config_s) == 18284);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition-all.jar based on (unknown script) integration/rusefi_config.txt

@@ -1,4 +1,4 @@
-// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Sun Oct 18 13:08:52 UTC 2026
+// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Tue Dec 29 13:07:49 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -38,6 +38,9 @@ const char *getSentFuelHighPressureType(SentFuelHighPressureType value);
 #endif //__cplusplus
 #if __cplusplus
 const char *getSentInput(SentInput value);
+#endif //__cplusplus
+#if __cplusplus
+const char *getTorqueReductionIgnitionMode(TorqueReductionIgnitionMode value);
 #endif //__cplusplus
 #if __cplusplus
 const char *getTransmissionControllerMode(TransmissionControllerMode value);
