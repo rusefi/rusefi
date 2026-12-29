@@ -70,14 +70,19 @@ final class VeLiveEcu implements ApplySequence.Ecu {
 
     @Override
     public void zeroTrimCell(LtftTrims.ZeroCell cell, BooleanSupplier wanted, Consumer<Boolean> result) {
-        if (!clearAllowed() || cell == null) {
+        ConfigurationImage image = working();
+        if (!clearAllowed() || cell == null || image == null) {
             result.accept(false);
             return;
         }
+        byte[] reviewed = image.getContent().clone();
         context.getLinkManager().submit(() -> {
             Boolean answer;
             try {
-                if (!clearAllowed() || !wanted.getAsBoolean()) {
+                ConfigurationImage current = working();
+                ConfigurationImage ram = link.getControllerConfiguration();
+                if (!clearAllowed() || !wanted.getAsBoolean() || current == null || ram == null
+                        || !Arrays.equals(reviewed, current.getContent()) || !Arrays.equals(reviewed, ram.getContent())) {
                     answer = null;
                 } else {
                     byte[] bytes = cell.bytes();

@@ -254,7 +254,7 @@ class VeKeepArmedLinkTest {
     @Test
     void newerPollOrTuneReviewCancelsRescueBeforeSerialDispatch() throws Exception, IniParsingException {
         com.rusefi.autotune.LtftTrims.ZeroCell cell = consentToClear();
-        for (String reason : new String[]{"stop", "expired", "review", "reload", "error"}) {
+        for (String reason : new String[]{"stop", "expired", "review", "reload", "error", "manual", "working", "ram"}) {
             VeSampleQueue queue = new VeSampleQueue(new String[]{"RPMValue", "ltftLoadPending", "ltftLoadError"});
             queue.offer(1, System.nanoTime(), java.util.Map.of("RPMValue", 2000.0));
             assertTrue(queue.runningOnLink());
@@ -264,6 +264,15 @@ class VeKeepArmedLinkTest {
             try {
                 live.zeroTrimCell(cell, queue::runningOnLink, answer::complete);
                 context.setTuneReviewInProgress(reason.equals("review"));
+                context.tuneWriteSettings.setManual(reason.equals("manual"));
+                if (reason.equals("working")) {
+                    ConfigurationImage edited = ram.clone();
+                    edited.getContent()[4]++;
+                    context.fireConfigImageChanged(edited);
+                } else if (reason.equals("ram")) {
+                    ram.getContent()[4]++;
+                    context.fireConfigImageChanged(ram.clone());
+                }
                 queue.offer(2, reason.equals("expired") ? 0 : System.nanoTime(), java.util.Map.of(
                     "RPMValue", reason.equals("stop") ? 0.0 : 2000.0,
                     "ltftLoadPending", reason.equals("reload") ? 1.0 : 0.0,
@@ -274,6 +283,8 @@ class VeKeepArmedLinkTest {
             assertNull(answer.get(5, TimeUnit.SECONDS), reason);
             assertTrue(stream.requests.isEmpty(), reason);
             context.setTuneReviewInProgress(false);
+            context.tuneWriteSettings.setManual(false);
+            context.fireConfigImageChanged(ram.clone());
         }
     }
 
