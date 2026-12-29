@@ -56,6 +56,8 @@ final class VeResultCard extends JPanel {
     }
 
     final JButton ok = new JButton("OK");
+    final JButton save = new JButton("Save CSV");
+    VeSessionCsv export;
     final Map<VeSessionResult.Line, JButton> showButtons = new EnumMap<>(VeSessionResult.Line.class);
     private final JLabel title = new JLabel(TITLE);
     private final JPanel header = new JPanel(new BorderLayout(UIScale.scale(GAP), 0));
@@ -78,7 +80,17 @@ final class VeResultCard extends JPanel {
         setLayout(new Card());
         header.setOpaque(false);
         header.add(title, BorderLayout.WEST);
-        header.add(ok, BorderLayout.EAST);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UIScale.scale(SMALL), 0));
+        actions.setOpaque(false);
+        save.setVisible(false);
+        save.addActionListener(e -> {
+            if (export != null) {
+                export.saveAs(this);
+            }
+        });
+        actions.add(save);
+        actions.add(ok);
+        header.add(actions, BorderLayout.EAST);
         ok.putClientProperty(FlatClientProperties.STYLE_CLASS, "veAction");
         ok.addActionListener(e -> closed.run());
         add(header);

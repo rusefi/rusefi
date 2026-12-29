@@ -80,6 +80,7 @@ public final class VeAutotunePane extends JPanel {
     private boolean reviewingStop;
     private AutotuneSession.Result stopped;
     private ConfigurationImage stoppedImage;
+    private ConfigurationImage sessionStart;
 
     private void closeReport() {
         highlighted = null;
@@ -96,6 +97,8 @@ public final class VeAutotunePane extends JPanel {
         stoppedImage = null;
         result = null;
         settings.remove(report);
+        report.export = null;
+        report.save.setVisible(false);
         for (VeCellGrid grid : previews) {
             grid.mark(Collections.emptyList());
             grid.view.stopped = null;
@@ -688,6 +691,7 @@ public final class VeAutotunePane extends JPanel {
         if (recovery != null && recoveryLink == protocol) {
             live.rememberMove(recovery, baseline);
         }
+        sessionStart = baseline.clone();
         live.start(liveEcu, monotonicMillis() / 1000.0);
         if (startCopy != null) {
             long number = ++copyNumber;
@@ -796,6 +800,8 @@ public final class VeAutotunePane extends JPanel {
             reviewingStop = true;
             stoppedImage = baseline.clone();
             result = VeSessionResult.atStop(stopped, live);
+            report.export = new VeSessionCsv(ini, sessionStart, stoppedImage, stopped, live);
+            report.save.setVisible(true);
             report.setResult(result);
             settings.addTab(VeResultCard.TITLE, report);
             settings.setSelectedComponent(report);

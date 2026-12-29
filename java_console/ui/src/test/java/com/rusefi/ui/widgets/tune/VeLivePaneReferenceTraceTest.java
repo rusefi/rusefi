@@ -68,6 +68,41 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void csvFreezesSelectedRamCellsAtStop(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder)
+            throws Exception, IniParsingException {
+        VeSessionCsv[] report = new VeSessionCsv[1];
+        double[] confirmed = new double[1];
+        ride(r -> {
+            assertFalse(r.pane.report.save.isVisible());
+            r.hold(2000, 50, 2);
+            r.pane.startLive(r.pane.session, new boolean[]{true, false});
+            r.hold(2000, 50, 6);
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            assertTrue(r.pane.report.save.isVisible());
+            report[0] = r.pane.report.export;
+            confirmed[0] = Ride.ve(r.ram, 0, 2000, 50);
+            assertTrue(confirmed[0] > 50);
+            r.pane.restoreStart(r.pane.previousRun, message -> true);
+            r.hold(2000, 50, 1);
+            assertNull(r.pane.report.export);
+            assertEquals(50, Ride.ve(r.ram, 0, 2000, 50), .01);
+            assertEquals(0, r.burns);
+        });
+        java.nio.file.Path file = folder.resolve("run.csv");
+        report[0].write(file);
+        assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> report[0].write(file));
+        java.util.List<String> lines = java.nio.file.Files.readAllLines(file);
+        assertEquals(21, lines.size());
+        assertTrue(lines.stream().skip(1).allMatch(line -> line.startsWith("veTable,")));
+        String[] row = lines.get(7).split(",", -1);
+        assertEquals(11, row.length);
+        assertEquals(50, Double.parseDouble(row[5]), .01);
+        assertEquals(confirmed[0], Double.parseDouble(row[6]), .01);
+        assertEquals(2 * (confirmed[0] - 50), Double.parseDouble(row[7]), .001);
+    }
+
+    @Test
     void sustainedPollingKeepsThePaneResponsive() throws Exception, IniParsingException {
         int minutes = Integer.getInteger("veSoakMinutes", 1);
         assertTrue(minutes > 0);
