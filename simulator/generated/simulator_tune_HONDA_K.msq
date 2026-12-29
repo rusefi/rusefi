@@ -591,7 +591,7 @@
          1050
 </constant>
         <constant digits="0" name="byFirmwareVersion" units="index">0</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261228</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20261229</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -3106,6 +3106,7 @@
         <constant digits="0" name="mainRelayDisableTime" units="s">1</constant>
         <constant name="mainRelayPin">"NONE"</constant>
         <constant name="mainRelayPinMode">"default"</constant>
+        <constant name="malfunctionIndicatorKeyOnDisabled">"On"</constant>
         <constant name="malfunctionIndicatorPin">"NONE"</constant>
         <constant name="malfunctionIndicatorPinMode">"default"</constant>
         <constant cols="1" digits="2" name="map_samplingAngle" rows="8" units="deg">
@@ -5814,8 +5815,8 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261227" nPages="1" signature="rusEFI master.2026.12.28.f407-discovery.1982766251" version="5.0"/>
-    <bibliography author="rusEFI 20261227" writeDate="date"/>
+    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.29.f407-discovery.2347883098" version="5.0"/>
+    <bibliography author="rusEFI 20261228" writeDate="date"/>
     <settings/>
     <userComments/>
 </msq>
