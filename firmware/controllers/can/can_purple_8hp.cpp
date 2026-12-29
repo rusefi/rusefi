@@ -33,7 +33,8 @@ void Purple8hpGateway::clearTransmission() {
 bool Purple8hpGateway::startSensors() {
 	clearGear();
 	clearTransmission();
-	if (!engineConfiguration->purple8hpEnabled || !engineConfiguration->enableVerboseCanTx
+	if (!engineConfiguration->purple8hpEnabled
+		|| !engineConfiguration->enableVerboseCanTx /* because RusEFI CAN broadcast depend on this */
 		|| !engineConfiguration->canReadEnabled || engineConfiguration->canBroadcastUseChannel >= EFI_CAN_BUS_COUNT) {
 		return false;
 	}
