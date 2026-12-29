@@ -15,6 +15,7 @@
 #include "efi_scaled_channel.h"
 #include "can_msg_tx.h"
 #include "can.h"
+#include "can_purple_8hp.h"
 #include "fuel_math.h"
 #include "spark_logic.h"
 #include "torque_estimator.h"
@@ -276,12 +277,25 @@ void populateFrame(Egts& msg) {
 	// DBC Defines signals Egt3 through Egt8 but we do not have the code
 }
 
-void sendCanVerbose() {
+static bool boardAllowsVerboseCan() {
 #if HW_HELLEN && EFI_PROD_CODE
-        if (!getHellenBoardEnabled()) {
-            return;
-        }
-#endif // HW_HELLEN
+	return getHellenBoardEnabled();
+#else
+	return true;
+#endif
+}
+
+void sendCanVerboseStatus11() {
+	if (boardAllowsVerboseCan()) {
+		transmitStruct<Status11>(CanCategory::VERBOSE, engineConfiguration->verboseCanBaseAddress + 11,
+			engineConfiguration->rusefiVerbose29b, (int)engineConfiguration->canBroadcastUseChannel);
+	}
+}
+
+void sendCanVerbose() {
+	if (!boardAllowsVerboseCan()) {
+		return;
+	}
 	auto base = engineConfiguration->verboseCanBaseAddress;
 	auto isExt = engineConfiguration->rusefiVerbose29b;
 	auto canChannel = (int)engineConfiguration->canBroadcastUseChannel;
@@ -298,7 +312,10 @@ void sendCanVerbose() {
 
 	transmitStruct<Egts>	(CanCategory::VERBOSE, base + 9, isExt, canChannel);
 	transmitStruct<PerCylinderKnock>	(CanCategory::VERBOSE, base + 10, isExt, canChannel);
-	transmitStruct<Status11>	(CanCategory::VERBOSE, base + 11, isExt, canChannel);
+	// An active Purple listener owns BASE11 even on ticks shared with the verbose burst.
+	if (!engine->module<Purple8hpGateway>()->sendsTorque()) {
+		sendCanVerboseStatus11();
+	}
 }
 
 #endif // EFI_CAN_SUPPORT || EFI_UNIT_TEST

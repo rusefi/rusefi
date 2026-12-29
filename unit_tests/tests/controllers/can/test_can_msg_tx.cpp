@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "can_msg_tx.h"
+#include "can_purple_8hp.h"
 #include "can_startup.h"
 #include "gmock/gmock.h"
 #include "isotp.h"
@@ -362,6 +363,63 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, FullQueueDropsNewestAndResetDiscard
 	CanTxMessage::stopBus(1);
 	EXPECT_FALSE(CanTxMessage::serviceOne(1));
 	EXPECT_EQ(0u, secondaryTransmitCount);
+}
+
+TEST_F(DualCanWithDisconnectedSecondaryTest, PurpleTorqueRunsEvery10msDuringDiagnosticPolls) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->verboseCanBaseAddress = 0x300;
+	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
+	engineConfiguration->rusefiVerbose29b = true;
+	engineConfiguration->enableVerboseCanTx = true;
+	engineConfiguration->canReadEnabled = true;
+	engineConfiguration->purple8hpEnabled = true;
+	engine->allowCanTx = true;
+	auto& gateway = engine->module<Purple8hpGateway>().unmock();
+	ASSERT_TRUE(gateway.startSensors());
+
+	struct Poll final : CanListener {
+		Poll() : CanListener(0) {}
+		void decodeFrame(const CANRxFrame&, efitick_t) override {}
+		uint32_t requestDelayMs() const override { return 300; }
+		CanListener* request(CanCycle cycle) override {
+			++count;
+			return CanListener::request(cycle);
+		}
+		int count = 0;
+	} first, second;
+	first.setNext(&second);
+	second.setNext(&gateway);
+	CanRequestScheduler scheduler;
+	for (unsigned tick = 0; tick <= 120; tick++) {
+		CanCycle cycle(tick);
+		primaryFrameIds.clear();
+		if (cycle.isInterval(CI::_50ms)) {
+			sendCanVerbose();
+		}
+		scheduler.dispatch(&first, cycle, tick * 5);
+		while (CanTxMessage::serviceOne(0)) {}
+		EXPECT_EQ(tick % 10 == 0 ? 11u : 0u,
+			std::count_if(primaryFrameIds.begin(), primaryFrameIds.end(), [](auto id) { return id != 0x30b; }));
+		EXPECT_EQ(tick % 2 == 0 ? 1 : 0, std::count(primaryFrameIds.begin(), primaryFrameIds.end(), 0x30bu));
+		if (tick % 2 == 0) {
+			EXPECT_EQ(CAN_IDE_EXT, lastPrimaryFrame.IDE);
+		}
+		EXPECT_EQ(tick < 120 ? 1 : 2, first.count);
+		EXPECT_EQ(tick < 60 ? 0 : 1, second.count);
+	}
+
+	engineConfiguration->enableVerboseCanTx = false;
+	gateway.request(CanCycle(0));
+	EXPECT_FALSE(CanTxMessage::serviceOne(0));
+	gateway.stopSensors();
+	engineConfiguration->enableVerboseCanTx = true;
+	gateway.request(CanCycle(0));
+	EXPECT_FALSE(CanTxMessage::serviceOne(0));
+	primaryFrameIds.clear();
+	sendCanVerbose();
+	while (CanTxMessage::serviceOne(0)) {}
+	EXPECT_EQ(12u, primaryFrameIds.size());
+	EXPECT_EQ(0x30bu, primaryFrameIds.back());
 }
 
 TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndSparkAdjustedTorque) {

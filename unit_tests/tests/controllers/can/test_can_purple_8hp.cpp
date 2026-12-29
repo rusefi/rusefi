@@ -148,12 +148,20 @@ TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
 	receive(decrease);
 	shift.update();
 	ASSERT_TRUE(shift.isFlatShiftConditionSatisfied);
-	eth.moveTimeForwardMs(200);
+	eth.moveTimeForwardMs(49);
 	receive(purpleFrame(0x721, {}));
-	eth.moveTimeForwardMs(101);
+	shift.update();
+	EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
+	eth.moveTimeForwardMs(1);
 	expectInactive(); // Check the deadline without waiting for the slow callback.
+	gateway.onSlowCallback();
+	EXPECT_EQ(-1, gateway.transmissionTorqueMode);
+	EXPECT_EQ(0, gateway.transmissionTorqueRequest);
+	EXPECT_EQ(3, gateway.transmissionGear);
 
 	receive(decrease);
+	shift.update();
+	EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
 	Sensor::setInvalidMockValue(SensorType::Map);
 	expectInactive();
 	Sensor::setMockValue(SensorType::Map, 100);

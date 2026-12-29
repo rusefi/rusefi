@@ -17,6 +17,11 @@ void Purple8hpGateway::clearGear() {
 	transmissionSelector = -1;
 	transmissionShiftActive = -1;
 	transmissionShiftDirection = -2;
+	clearTorque();
+}
+
+void Purple8hpGateway::clearTorque() {
+	m_torqueDeadline = 0;
 	transmissionTorqueMode = -1;
 	transmissionTorqueRequest = 0;
 }
@@ -67,6 +72,18 @@ void Purple8hpGateway::stopSensors() {
 	}
 }
 
+bool Purple8hpGateway::sendsTorque() const {
+	return m_active && engineConfiguration->purple8hpEnabled
+		&& engineConfiguration->enableVerboseCanTx && engineConfiguration->canReadEnabled;
+}
+
+CanListener* Purple8hpGateway::request(CanCycle cycle) {
+	if (cycle.isInterval(CI::_10ms) && sendsTorque()) {
+		sendCanVerboseStatus11();
+	}
+	return CanListener::request(cycle);
+}
+
 void Purple8hpGateway::onSlowCallback() {
 	if (!m_active) {
 		return;
@@ -77,6 +94,8 @@ void Purple8hpGateway::onSlowCallback() {
 	const auto nowNt = getTimeNowNt();
 	if (m_gearDeadline && nowNt > m_gearDeadline) {
 		clearGear();
+	} else if (m_torqueDeadline && nowNt >= m_torqueDeadline) {
+		clearTorque();
 	}
 	if (m_transmissionDeadline && nowNt > m_transmissionDeadline) {
 		clearTransmission();
@@ -89,9 +108,8 @@ expected<float> Purple8hpGateway::getTargetSparkEfficiency() const {
 		// Read the request and its deadline from the same CAN frame.
 		chibios_rt::CriticalSectionLocker lock;
 		constexpr int8_t decreaseFast = 2;
-		if (!m_active || !engineConfiguration->purple8hpEnabled || !engineConfiguration->enableVerboseCanTx
-			|| !engineConfiguration->canReadEnabled || transmissionTorqueMode != decreaseFast
-			|| !m_gearDeadline || getTimeNowNt() > m_gearDeadline) {
+		if (!sendsTorque() || transmissionTorqueMode != decreaseFast
+			|| !m_torqueDeadline || getTimeNowNt() >= m_torqueDeadline) {
 			return unexpected;
 		}
 		requestedTorque = transmissionTorqueRequest;
@@ -168,6 +186,7 @@ void Purple8hpGateway::decodeFrame(const CANRxFrame& frame, efitick_t nowNt) {
 	if (id == baseId) {
 		decodeGear(frame);
 		m_gearDeadline = nowNt + Timeout;
+		m_torqueDeadline = nowNt + TorqueTimeout;
 	} else if (id == baseId + 1) {
 		decodeTransmission(frame, nowNt);
 		m_transmissionDeadline = nowNt + Timeout;

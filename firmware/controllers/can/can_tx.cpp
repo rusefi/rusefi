@@ -12,6 +12,7 @@
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 #include "can.h"
 #include "can_dash.h"
+#include "can_listener.h"
 #endif
 
 #if EFI_CAN_SUPPORT
@@ -101,24 +102,7 @@ void CanWrite::PeriodicTask(efitick_t) {
 		}
 	}
 
-	const auto requestTime = getTimeNowMs();
-	if (requestTime - m_lastRequestTime >= m_requestDelay) {
-		CanListener* current = m_pendingRequest ? m_pendingRequest : canListeners_head;
-		m_pendingRequest = nullptr;
-		m_requestDelay = 0;
-		while (current) {
-			const auto delay = current->requestDelayMs();
-			current = current->request(cycle);
-			if (delay) {
-				// Leave the response window open without sleeping in the TX
-				// worker: other buses and broadcasts can continue meanwhile.
-				m_pendingRequest = current;
-				m_lastRequestTime = requestTime;
-				m_requestDelay = delay;
-				break;
-			}
-		}
-	}
+	m_requests.dispatch(canListeners_head, cycle, getTimeNowMs());
 
 	if (cycle.isInterval(CI::_MAX_Cycle)) {
 		//we now reset cycleCount since we reached max cycle count
@@ -165,6 +149,31 @@ void CanWrite::PeriodicTask(efitick_t) {
 #endif
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+
+void CanRequestScheduler::dispatch(CanListener* current, CanCycle cycle, efitimems_t nowMs) {
+	// Resume at the next delayed poll, but always visit the whole list for periodic traffic.
+	// Compare against the live list so a removed listener is never dereferenced.
+	auto* resume = m_nextPoll;
+	m_nextPoll = nullptr;
+	while (current) {
+		const auto delay = current->requestDelayMs();
+		if (delay) {
+			if (current == resume) {
+				resume = nullptr;
+			}
+			if (resume || nowMs - m_lastPollTime < m_pollDelay) {
+				if (!resume && !m_nextPoll) {
+					m_nextPoll = current;
+				}
+				current = current->getNext();
+				continue;
+			}
+			m_lastPollTime = nowMs;
+			m_pollDelay = delay;
+		}
+		current = current->request(cycle);
+	}
+}
 
 CanInterval CanCycle::computeFlags(uint32_t cycleCount) {
 	CanInterval cycleMask = CanInterval::_5ms;
