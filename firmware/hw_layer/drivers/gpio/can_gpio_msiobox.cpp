@@ -192,7 +192,7 @@ public:
 	  efiPrintf("pwmBaseFreq: %d", (int)pwmBaseFreq);
 	}
 
-	CanListener* request() override;
+	CanListener* request(CanCycle cycle) override;
 	bool acceptFrame(const size_t busIndex, const CANRxFrame& frame) const override;
 
 	int init() override;
@@ -580,11 +580,11 @@ void MsIoBox::checkState(void)
 
 /* Called by the CAN framework to fetch the next listener; we piggy-back on
  * it to advance our own state machine on every poll. */
-CanListener* MsIoBox::request(void) {
+CanListener* MsIoBox::request(CanCycle cycle) {
 	checkState();
 
 	/* return next */
-	return CanListener::request();
+	return CanListener::request(cycle);
 }
 
 static MsIoBox instance[BOARD_CAN_GPIO_COUNT];
