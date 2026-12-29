@@ -1225,7 +1225,7 @@ public class CalibrationDialogWidget {
                         ConfigurationImageGetterSetter.getStringValue(
                             CalibrationFieldFactory.displayField(iniField.get(), iniFileModel, ci), ci);
                     width = Math.max(width,
-                        CalibrationFieldFactory.getFieldEditorPreferredWidth(iniField.get(), currentValue));
+                        CalibrationFieldFactory.getFieldEditorPreferredWidth(field, iniField.get(), currentValue));
                 } catch (OrdinalOutOfRangeException e) {
                     // The corresponding field row will render as a label instead of an editor.
                 }
@@ -1322,7 +1322,7 @@ public class CalibrationDialogWidget {
 
         if (iniField.isPresent()) {
             UnburnedRowMark mark = UnburnedRowMark.install(row, iniField.get(), iniFileModel,
-                () -> workingImage, () -> burnedImage.get(), onChange);
+                SettingValueFormat.forField(field, iniField.get()), () -> workingImage, () -> burnedImage.get(), onChange);
             if (mark != null) {
                 unburnedMarks.add(mark);
             }

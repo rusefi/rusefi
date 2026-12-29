@@ -85,7 +85,8 @@ final class SettingsSummaryLine {
                 }
                 String value;
                 try {
-                    value = displayValue(ConfigurationImageGetterSetter.getStringValue(iniField.get(), image));
+                    String stored = ConfigurationImageGetterSetter.getStringValue(iniField.get(), image);
+                    value = displayValue(SettingValueFormat.forField(field, iniField.get()).display(stored));
                 } catch (RuntimeException e) {
                     continue;
                 }

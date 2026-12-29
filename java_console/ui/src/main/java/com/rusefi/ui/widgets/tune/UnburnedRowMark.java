@@ -43,12 +43,15 @@ final class UnburnedRowMark {
     @Nullable
     private final IniFileModel ini;
     private final JPanel slot;
+    private final SettingValueFormat format;
     private final JButton revertButton = new JButton(TuneControlIcons.revert(16));
     private boolean changed;
     /** [tag:ram_write_mode] ECU RAM does not have this setting's value yet: outlined. */
     private boolean unwritten;
 
-    private UnburnedRowMark(JComponent row, IniField field, @Nullable IniFileModel ini, JPanel slot) {
+    private UnburnedRowMark(JComponent row, IniField field, @Nullable IniFileModel ini, JPanel slot,
+                            SettingValueFormat format) {
+        this.format = format;
         this.row = row;
         this.field = field;
         this.ini = ini;
@@ -90,13 +93,13 @@ final class UnburnedRowMark {
      */
     @Nullable
     static UnburnedRowMark install(JComponent row, IniField field, @Nullable IniFileModel ini,
-                                   Supplier<ConfigurationImage> workingImage,
+                                   SettingValueFormat format, Supplier<ConfigurationImage> workingImage,
                                    Supplier<ConfigurationImage> burned, Runnable onReverted) {
         Object slot = row.getClientProperty(SLOT);
         if (!(slot instanceof JPanel)) {
             return null;
         }
-        UnburnedRowMark mark = new UnburnedRowMark(row, field, ini, (JPanel) slot);
+        UnburnedRowMark mark = new UnburnedRowMark(row, field, ini, (JPanel) slot, format);
         mark.build(workingImage, burned, onReverted);
         row.setBorder(mark.new Mark(row.getBorder()));
         return mark;
@@ -143,7 +146,7 @@ final class UnburnedRowMark {
         }
         boolean nowChanged = burned != null && changes.isChanged(field);
         if (nowChanged) {
-            String reference = wording.reference + ": " + burnedText(field, ini, burned);
+            String reference = wording.reference + ": " + burnedText(burned);
             revertButton.setToolTipText("<html>" + escape(reference) + "<br>" + escape(wording.revertTooltip) + "</html>");
             revertButton.getAccessibleContext().setAccessibleName("Revert to " + reference);
             revertButton.getAccessibleContext().setAccessibleDescription(reference);
@@ -203,8 +206,9 @@ final class UnburnedRowMark {
      * The burned value as the row shows values: units for numbers, On/Off for check boxes. Units given by
      * an expression are resolved against the burned tune, so they match the burned value.
      */
-    static String burnedText(IniField field, @Nullable IniFileModel ini, ConfigurationImage burned) {
-        String raw = ConfigurationImageGetterSetter.getStringValue(CalibrationFieldFactory.displayField(field, ini, burned), burned);
+    private String burnedText(ConfigurationImage burned) {
+        IniField displayField = CalibrationFieldFactory.displayField(field, ini, burned);
+        String raw = format.display(ConfigurationImageGetterSetter.getStringValue(displayField, burned));
         if (field instanceof EnumIniField) {
             EnumIniField enumField = (EnumIniField) field;
             if (CalibrationFieldFactory.isCheckboxEnum(enumField)) {
