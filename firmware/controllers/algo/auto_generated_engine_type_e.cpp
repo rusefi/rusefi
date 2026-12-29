@@ -1,6 +1,6 @@
 #include "global.h"
 #include "engine_type_e.h"
-// was generated automatically by rusEFI tool  from engine_type_e.h // by enum_to_string.jar tool on Sun Dec 27 12:09:32 UTC 2026
+// was generated automatically by rusEFI tool  from engine_type_e.h // by enum_to_string.jar tool on Tue Dec 29 11:17:11 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -33,8 +33,6 @@ const char *getEngine_type_e(engine_type_e value) {
 			return "ET_DODGE_NEON_2003";
 		case engine_type_e::ET_TEST_WITH_BOSCH_QUICK_START:
 			return "ET_TEST_WITH_BOSCH_QUICK_START";
-		case engine_type_e::FORD_ASPIRE_1996:
-			return "FORD_ASPIRE_1996";
 		case engine_type_e::FORD_COYOTE:
 			return "FORD_COYOTE";
 		case engine_type_e::FORD_ECOBOOST:
@@ -203,6 +201,8 @@ const char *getEngine_type_e(engine_type_e value) {
 			return "UNUSED102";
 		case engine_type_e::UNUSED13:
 			return "UNUSED13";
+		case engine_type_e::UNUSED3:
+			return "UNUSED3";
 		case engine_type_e::UNUSED31:
 			return "UNUSED31";
 		case engine_type_e::UNUSED42:
