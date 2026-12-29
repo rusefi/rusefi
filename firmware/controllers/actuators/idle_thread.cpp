@@ -163,6 +163,18 @@ float IdleController::getCrankingOpenLoop(float clt) const {
 	return interpolate2d(clt, config->cltCrankingCorrBins, config->cltCrankingCorr);
 }
 
+static percent_t getAcIdleAdder() {
+	if (!engineConfiguration->useAcIdlePressureCurve) {
+		return engineConfiguration->acIdleExtraOffset;
+	}
+
+	auto pressure = Sensor::get(SensorType::AcPressure);
+	if (!pressure) {
+		return config->acIdlePressureAdder[0];
+	}
+	return interpolate2d(pressure.Value, config->acIdlePressureBins, config->acIdlePressureAdder);
+}
+
 /**
  * Computes the running (non-cranking) open-loop IAC position.
  * Starts from the CLT/RPM correction table and adds bumps for:
@@ -184,7 +196,7 @@ percent_t IdleController::getRunningOpenLoop(IIdleController::Phase phase, float
 
 	// Now we bump it by the AC/fan amount if necessary
     if (engine->module<AcController>().unmock().acButtonState && (phase == Phase::Idling || phase == Phase::CrankToIdleTaper)) {
-    	running += engineConfiguration->acIdleExtraOffset;
+    	running += getAcIdleAdder();
     }
 
 	if (isBrainPinValid(engineConfiguration->fanPin) && enginePins.fanRelay.getLogicValue()) {
@@ -264,7 +276,7 @@ percent_t IdleController::getOpenLoop(Phase phase, float rpm, float clt, SensorR
 
 		// Add A/C offset if the A/C is on during coasting
 		if (engine->module<AcController>().unmock().acButtonState) {
-			coastingPosition += engineConfiguration->acIdleExtraOffset;
+			coastingPosition += getAcIdleAdder();
 		}
 
 		// We return here, bypassing the final interpolation, so we should clamp the value

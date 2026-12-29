@@ -60,6 +60,7 @@ Release template (copy/paste this for new release):
  - better MLVLG v2 support: logs have embedded tune
  - Nissan VK56DE (36-1-1) crank and PHASE cam triggers
  - 1-8-3-6-4-5-2-7 firing order for newer Ferrari flat-plane crank V8
+ - Idle air added for the A/C can follow a curve by A/C pressure
  - 1-8-7-6-5-4-3-10-9-2 XR10 firing order is selectable in TunerStudio
 
 ### Fixed
