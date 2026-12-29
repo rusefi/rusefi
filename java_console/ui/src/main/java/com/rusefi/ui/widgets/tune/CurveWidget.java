@@ -74,6 +74,7 @@ public class CurveWidget {
     private AxisModel xAxis;
     private AxisModel yAxis;
     private AxisModel configuredXAxis;
+    private boolean descendingX;
     private AxisModel configuredYAxis;
     private double xMin;
     private double xMax;
@@ -298,7 +299,12 @@ public class CurveWidget {
                         ConfigurationImage configImage) {
         this.curveModel = Objects.requireNonNull(curveModel);
         this.imageTarget = valuesImage;
-        this.configuredXAxis = curveModel.getxAxis().resolve(iniFile, configImage);
+        // The INI gives the left and right ends. Keep bounds and stored bins in numeric order.
+        AxisModel horizontal = curveModel.getxAxis().resolve(iniFile, configImage);
+        descendingX = horizontal.getMin() > horizontal.getMax();
+        configuredXAxis = descendingX
+            ? new AxisModel(horizontal.getMax(), horizontal.getMin(), horizontal.getStep())
+            : horizontal;
         this.configuredYAxis = curveModel.getyAxis().resolve(iniFile, configImage);
         IniField xField = iniFile.findIniField(curveModel.getxBins()).get();
         this.curveTitle = resolveCurveLabel(curveModel.getTitle(), iniFile, valuesImage, configImage, xField.getPageIndex());
@@ -863,7 +869,7 @@ public class CurveWidget {
             // labels that would overlap their neighbour (the grid lines themselves are always drawn).
             int lastXLabelRight = Integer.MIN_VALUE;
             for (int i = 0; i < xAxis.getStep(); i++) {
-                double val = xAxis.getMin() + (xAxis.getMax() - xAxis.getMin()) * i / (xAxis.getStep() - 1);
+                double val = leftX() + (rightX() - leftX()) * i / (xAxis.getStep() - 1);
                 Point p1 = worldToCanvas(val, yAxis.getMin());
                 Point p2 = worldToCanvas(val, yAxis.getMax());
 
@@ -884,8 +890,8 @@ public class CurveWidget {
             // Draw horizontal grid lines
             for (int i = 0; i < yAxis.getStep(); i++) {
                 double val = yAxis.getMin() + (yAxis.getMax() - yAxis.getMin()) * i / (yAxis.getStep() - 1);
-                Point p1 = worldToCanvas(xAxis.getMin(), val);
-                Point p2 = worldToCanvas(xAxis.getMax(), val);
+                Point p1 = worldToCanvas(leftX(), val);
+                Point p2 = worldToCanvas(rightX(), val);
 
                 g2.setColor(gridColor);
                 g2.drawLine(p1.x, p1.y, p2.x, p2.y);
@@ -964,15 +970,23 @@ public class CurveWidget {
             return new Rectangle(50, 20, Math.max(1, getWidth() - 70), Math.max(1, getHeight() - 60));
         }
 
+        private double leftX() {
+            return descendingX ? xAxis.getMax() : xAxis.getMin();
+        }
+
+        private double rightX() {
+            return descendingX ? xAxis.getMin() : xAxis.getMax();
+        }
+
         // Package-private for rendering and mouse-interaction tests.
         Point worldToCanvas(double wx, double wy) {
-            double xMin = xAxis.getMin();
-            double xMax = xAxis.getMax();
+            double left = leftX();
+            double right = rightX();
             double yMin = yAxis.getMin();
             double yMax = yAxis.getMax();
 
             Rectangle plot = getPlotBounds();
-            int cx = plot.x + (int) ((wx - xMin) / (xMax - xMin) * plot.width);
+            int cx = plot.x + (int) ((wx - left) / (right - left) * plot.width);
             // y axis is displayed in descending order
             int cy = plot.y + plot.height - (int) ((wy - yMin) / (yMax - yMin) * plot.height);
 
@@ -980,13 +994,13 @@ public class CurveWidget {
         }
 
         private Point2D canvasToWorld(Point p) {
-            double xMin = xAxis.getMin();
-            double xMax = xAxis.getMax();
+            double left = leftX();
+            double right = rightX();
             double yMin = yAxis.getMin();
             double yMax = yAxis.getMax();
 
             Rectangle plot = getPlotBounds();
-            double wx = xMin + (double) (p.x - plot.x) / plot.width * (xMax - xMin);
+            double wx = left + (double) (p.x - plot.x) / plot.width * (right - left);
             double wy = yMin + (double) (plot.y + plot.height - p.y) / plot.height * (yMax - yMin);
 
             return new Point2D(wx, wy);
