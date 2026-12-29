@@ -46,6 +46,37 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void structuralEditEndsConsentEvenDuringUpload() throws Exception, IniParsingException {
+        for (int band : new int[]{2, 5}) {
+            for (boolean awaitingRam : new boolean[]{false, true}) {
+                ride(r -> {
+                    r.pane.limits.band.setText(Integer.toString(band));
+                    r.pane.limits.use.doClick(0);
+                    r.pauseAtEdit = awaitingRam;
+                    r.begin();
+                    assertTrue(r.editedAt > 0);
+                    long lastWrite = r.editedAt;
+                    ConfigurationImage edited = r.context.getCurrentConfigurationImage().clone();
+                    edited.getContent()[139] ^= 1;
+                    r.context.fireConfigImageChanged(edited);
+                    if (!awaitingRam) {
+                        r.ram = edited;
+                    }
+                    r.pane.refresh();
+                    r.pauseAtEdit = false;
+                    r.hold(4000, 70, 6);
+                    assertEquals(lastWrite, r.editedAt);
+                    assertEquals("Live tuning…", r.pane.runLive.getText());
+                    assertFalse(r.pane.collect.isSelected());
+                    assertNull(r.pane.previousRun);
+                    assertEquals(0, r.burns);
+                    assertArrayEquals(edited.getContent(), r.ram.getContent());
+                });
+            }
+        }
+    }
+
+    @Test
     void detectorStaysArmedForTheWholeHoldAndStopsWithTheRun() throws Exception, IniParsingException {
         IniFileModel model = tuningNowIni();
         for (int band : new int[]{2, 5}) {
