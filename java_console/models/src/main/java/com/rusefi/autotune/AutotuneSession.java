@@ -151,6 +151,40 @@ public final class AutotuneSession {
         return table.highLoadRowsText(table.limits());
     }
 
+    /** Keep only the reversion fuel ledger across a rebuild on the same ECU and firmware. */
+    public void inheritFlaggedFuel(AutotuneSession previous, boolean requireSameVe) {
+        if (previous == null || !java.util.Objects.equals(ini.getSignature(), previous.ini.getSignature())) {
+            return;
+        }
+        for (Autotune source : previous.tables) {
+            Autotune target = matchingTable(source);
+            if (target != null && (!requireSameVe || java.util.Arrays.deepEquals(source.ve.values, target.ve.values))) {
+                target.restoreFlaggedFuel(source.flaggedFuel());
+            }
+        }
+    }
+
+    private Autotune matchingTable(Autotune source) {
+        for (Autotune target : tables) {
+            if (target.ve.field.getName().equals(source.ve.field.getName())
+                    && java.util.Arrays.equals(target.ve.x, source.ve.x)
+                    && java.util.Arrays.equals(target.ve.y, source.ve.y)) {
+                return target;
+            }
+        }
+        return null;
+    }
+
+    /** Called once after RAM confirmation for both plain Apply and trim moves. */
+    public void recordAppliedFuel(ApplyReview review) {
+        for (ApplyPlan.Table table : review.plan.tables) {
+            Autotune target = matchingTable(table.tune);
+            if (target != null) {
+                table.recordFlaggedFuel(target);
+            }
+        }
+    }
+
     /** Both images are from the same INI and connection. Only accept edits already confirmed in RAM. */
     public boolean acceptEdit(ConfigurationImage before, ConfigurationImage image) {
         requireOpen();

@@ -62,6 +62,32 @@ class FlaggedFuelTest {
     }
 
     @Test
+    void rebuildKeepsOnlyFlaggedFuelAndApplyRecordsItsRemoval() throws IniParsingException {
+        IniFileModel ini = AutotuneTestModel.ini();
+        ConfigurationImage image = AutotuneTestModel.image(true);
+        AutotuneSession before = new AutotuneSession(ini, image);
+        Autotune rear = before.selectedReview(new boolean[]{true, true}).plan.tables.get(0).tune;
+        rear.flaggedFuelSent(1, 1, 50, 55, Double.NaN);
+        cell(rear, 1, 1, .9);
+        ApplyReview review = before.selectedReview(new boolean[]{true, true});
+        CellProposal removal = review.plan.tables.get(0).cells[1][1];
+        assertTrue(removal.takesOut());
+        AutotuneSession next = new AutotuneSession(ini, image);
+        next.inheritFlaggedFuel(before, true);
+        AutotuneSession.Result result = next.snapshot();
+        assertEquals(10, result.tables.get(0).cell(1, 1).flaggedFuelPercent, 1e-9);
+        assertEquals(0, result.tables.get(1).cell(1, 1).flaggedFuelPercent);
+        assertEquals(0, result.tables.get(0).cell(1, 1).hits);
+        next.recordAppliedFuel(review);
+        assertEquals(10, before.snapshot().tables.get(0).cell(1, 1).flaggedFuelPercent, 1e-9);
+        assertTrue(next.snapshot().tables.get(0).cell(1, 1).flaggedFuelPercent < 10);
+        review.plan.write(image);
+        AutotuneSession different = new AutotuneSession(ini, image);
+        different.inheritFlaggedFuel(before, true);
+        assertEquals(0, different.snapshot().tables.get(0).cell(1, 1).flaggedFuelPercent);
+    }
+
+    @Test
     void aStepOnlyOneGridStepLargerStillLetsFuelOutLessByWhatItExplains() throws IniParsingException {
         // The flagged readings made the corner's step one grid step larger than its clean data asked for. Its
         // neighbours take out less by what that explains; the corner's own rich reading takes out as it reads.

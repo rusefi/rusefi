@@ -185,6 +185,9 @@ public final class VeAutotunePane extends JPanel {
     final VeCellMemory memory;
     private final Runnable savePreferences;
     private ConfigurationImage beforeApply;
+    private ApplyReview pendingFuel;
+    private AutotuneSession fuelSource;
+    private AutotuneSession previousSession;
 
     public VeAutotunePane(UIContext context) {
         this(context, new Node(), () -> {});
@@ -419,6 +422,7 @@ public final class VeAutotunePane extends JPanel {
         if (previousEcu != null) {
             previousEcu.close();
         }
+        previousSession = null;
         previousRun = null;
         previousEcu = null;
         previousImage = null;
@@ -474,6 +478,7 @@ public final class VeAutotunePane extends JPanel {
         clearReport();
         restoring = true;
         live = previousRun;
+        fuelSource = previousSession;
         liveEcu = previousEcu;
         previousEcu = null;
         forgetRun();
@@ -753,6 +758,7 @@ public final class VeAutotunePane extends JPanel {
         }
         restoring = false;
         if (confirmed && live.canRestore(baseline)) {
+            previousSession = session;
             previousRun = live;
             previousEcu = liveEcu;
             previousImage = baseline.clone();
@@ -998,6 +1004,10 @@ public final class VeAutotunePane extends JPanel {
         if (!configured || bp != protocol || ini != model || !matches(image) || synced != ready) {
             configured = true;
             unsubscribe();
+            if (protocol != bp || ini != model) {
+                fuelSource = null;
+                session = null;
+            }
             protocol = bp;
             if (ini != model) {
                 filterLimits.clear();
@@ -1162,6 +1172,9 @@ public final class VeAutotunePane extends JPanel {
         tables.removeAll();
         checks.clear();
         previews.clear();
+        if (session != null && fuelSource == null) {
+            fuelSource = session;
+        }
         session = null;
         trims = null;
         footer.setText("VE preview");
@@ -1176,6 +1189,8 @@ public final class VeAutotunePane extends JPanel {
         try {
             AutotuneSession analysis = new AutotuneSession(ini, baseline);
             if (synced) {
+                analysis.inheritFlaggedFuel(fuelSource, false);
+                fuelSource = null;
                 session = analysis;
                 trims = analysis.enableLiveTrims();
                 updateFooter();
@@ -1309,6 +1324,7 @@ public final class VeAutotunePane extends JPanel {
             }
             beforeApply = baseline.clone();
             sequence = owner.apply(shown, selected, applying, monotonicMillis() / 1000.0, recovery);
+            pendingFuel = shown;
             burn.bind(protocol, sequence, recovery);
             burn.update(false);
             pollApply();
@@ -1358,9 +1374,16 @@ public final class VeAutotunePane extends JPanel {
             applyTimer.stop();
             if (beforeApply != null && sequence.appliedToRam() && applying.connection() != null
                     && sequence.wrote(applying.ram()) && protocol == recoveryLink) {
+                if (pendingFuel != null) {
+                    AutotuneSession target = session == null ? fuelSource : session;
+                    if (target != null) {
+                        target.recordAppliedFuel(pendingFuel);
+                    }
+                }
                 recordWrite(beforeApply, applying.ram());
                 saveMarks(true);
             }
+            pendingFuel = null;
             beforeApply = null;
             applying.close();
         }
@@ -1431,6 +1454,7 @@ public final class VeAutotunePane extends JPanel {
         try {
             applying.watchEngine();
             recovery.reconcile(shown, trims, applying, monotonicMillis() / 1000.0);
+            pendingFuel = null;
             beforeApply = null;
             reconciling = true;
             applyTimer.start();
