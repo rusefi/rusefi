@@ -50,6 +50,25 @@ input row (4,467 free-rev and 4,711 July). July also has 403 rows below 12 V.
 These runs check that the gates prevent corrections on both banks. The
 simulator calibration is a substitute and some gate channels are missing.
 
+## Positive correction check for a matched ride
+
+Use an externally supplied directory containing the ride's actual
+`firmware.ini`, `tune.msq` and `ride.mlg`. Add `labels.properties` if the
+default HD81 binary labels differ. Choose a warm recording with supported
+positive adjustments on both banks.
+
+```sh
+bash gradlew :autotune-replay:test -Phd81Ride=/path/to/capture --tests '*OfflineReplayTest.warmHd81Ride'
+```
+
+The replay checks INI and MSQ signatures. The test rejects reported unit
+or ECU VE mismatches and requires accepted samples and a positive, time-supported
+VE change on each bank. These checks cannot prove the tune came from the ride.
+Keep the original log and calibration together. The available MSL with the
+simulator calibration yields decreases on both banks (56.4 to 42.9 and
+56.9 to 42.2) and reports mismatches. Neither it nor the cold MLGs validates
+positive corrections from a matched capture.
+
 ## Compare against VE Autotune reference traces
 
 Run these checks from the repository root with the local reference branch available.
@@ -78,5 +97,5 @@ full comparison above. Then update the revision comment and PIN using the
 digest printed by the pinned check. Review the fixture changes with the pin.
 
 After `bash gradlew test`, run `python3 java_tools/autotune-replay/parity_report.py`
-to summarize the six required suites. Only the three replay cases that depend
+to summarize the six required suites. Only the four replay cases that depend
 on external HD81 files may be skipped.

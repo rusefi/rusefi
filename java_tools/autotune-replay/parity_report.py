@@ -26,7 +26,7 @@ for module, suites in SUITES.items():
         errors = sum(case.find("error") is not None or case.find("failure") is not None for case in cases)
         passed = len(cases) - len(skipped) - errors
         print(f"| {name} | {passed} | {len(skipped)} | {errors} |")
-        optional = {"twoBankHd81Replay()", "freeRevRecordingFailsCoolantGate()",
+        optional = {"warmHd81Ride()", "twoBankHd81Replay()", "freeRevRecordingFailsCoolantGate()",
                     "julyRecordingFailsCoolantGateAndIncludesLowVoltage()"} if name == "OfflineReplayTest" else set()
         if errors or not passed or set(skipped) - optional:
             failed = True

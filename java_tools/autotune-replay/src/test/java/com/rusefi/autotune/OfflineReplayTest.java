@@ -63,6 +63,7 @@ class OfflineReplayTest {
         assertEquals(1, cells.stream().filter(line -> line.contains(",UPDATED,")).count());
         String[] cell = cells.stream().filter(line -> line.startsWith("veTable,4,5,")).findFirst().get().split(",");
         assertEquals(78.3, Double.parseDouble(cell[5]), 1e-6);
+        requirePositiveCorrection("veTable");
         assertEquals(84.6, Double.parseDouble(cell[6]), 1e-6);
         assertEquals(28.85, Double.parseDouble(cell[9]), 0.001);
         assertTrue(report("rejections").get(1).contains(",DATA_GAP,"));
@@ -103,6 +104,35 @@ class OfflineReplayTest {
     }
 
     /** A substitute simulator calibration pins the software output only. It was not the tune on this ride. */
+    private void requirePositiveCorrection(String bank) throws Exception {
+        assertTrue(report("samples").stream().anyMatch(row -> row.contains("," + bank + ",")
+            && row.contains(",PASSED,")), bank + " has no accepted samples");
+        assertTrue(report("cells").stream().skip(1).map(row -> row.split(",")).anyMatch(cell ->
+            bank.equals(cell[0]) && "UPDATED".equals(cell[7]) && Double.parseDouble(cell[6]) > Double.parseDouble(cell[5])
+                && Double.parseDouble(cell[9]) > 0 && Double.parseDouble(cell[13]) > 0),
+            bank + " has no supported positive VE correction");
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "hd81Ride", matches = ".+")
+    void warmHd81Ride() throws Exception, IniParsingException {
+        Path capture = Paths.get(System.getProperty("hd81Ride"));
+        Path tune = capture.resolve("tune.msq");
+        Path log = capture.resolve("ride.mlg");
+        byte[] before = Files.readAllBytes(tune);
+        Path labels = capture.resolve("labels.properties");
+        OfflineReplay.main(new String[]{capture.resolve("firmware.ini").toString(), tune.toString(),
+            log.toString(), temp.resolve("report").toString(),
+            (Files.exists(labels) ? labels : resource("hd81-binary-labels.properties")).toString()});
+        assertArrayEquals(before, Files.readAllBytes(tune));
+        for (String row : report("samples")) {
+            assertFalse(row.contains(",UNITS_MISMATCH,") || row.contains(",ECU_VE_MISMATCH,"), row);
+        }
+        for (String bank : new String[]{"veTable", "ve2Table"}) {
+            requirePositiveCorrection(bank);
+        }
+    }
+
     @Test
     @EnabledIfSystemProperty(named = "hd81Generated", matches = ".+")
     void twoBankHd81Replay() throws Exception, IniParsingException {
@@ -121,7 +151,11 @@ class OfflineReplayTest {
             assertEquals(2.718, rejectedSeconds(table, "ECU_VE_MISMATCH"), 1e-6);
             String[] cell = cells.stream().filter(line -> line.startsWith(table + ",0,17,")).findFirst().get().split(",");
             assertEquals("UPDATED", cell[7]);
-            assertEquals("veTable".equals(table) ? 42.9 : 42.2, Double.parseDouble(cell[6]), 1e-6);
+            boolean rear = "veTable".equals(table);
+            assertEquals(rear ? 56.4 : 56.9, Double.parseDouble(cell[5]), 1e-6);
+            assertEquals(rear ? -23.936 : -25.835, Double.parseDouble(cell[13]), .001);
+            assertEquals(123, Integer.parseInt(cell[8]));
+            assertEquals(rear ? 42.9 : 42.2, Double.parseDouble(cell[6]), 1e-6);
         }
     }
 

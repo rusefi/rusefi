@@ -37,3 +37,12 @@ if (project.hasProperty('hd81Recordings')) {
         systemProperty 'hd81Recordings', recordings.absolutePath
     }
 }
+
+// A user-supplied capture with its actual calibration, independent of generated simulator tunes.
+if (project.hasProperty('hd81Ride')) {
+    def capture = rootProject.file(project.property('hd81Ride'))
+    test {
+        inputs.dir(capture)
+        systemProperty 'hd81Ride', capture.absolutePath
+    }
+}
