@@ -757,6 +757,9 @@ fresh JVM so earlier tests cannot hide lazy-loading failures.
 
 ### VE Autotune
 
+See the [feature audit and replay checks](../../java_tools/autotune-replay/README.md#feature-audit-against-ve-autotune)
+for the reference coverage and the session boundaries that intentionally differ.
+
 Keep reusable analysis in `com.rusefi.autotune` in `:models`. Its tests run with
 `bash gradlew :models:test --tests 'com.rusefi.autotune.*'` without the Swing console
 or a connected ECU. Replay and the Swing tab share `AutotuneSession`. Replay remains read-only.

@@ -83,12 +83,35 @@ extracted Swing expectations against the Git tree. The Java tests run against
 the checked-in expectations without needing that branch. To deliberately update
 the Swing data, add `--update-endpoints` and review the resulting diff.
 
-At both 2% and 5%, the Swing tests compare all 40 VE cells for the walk, second
-Start, Restore, hand edit, alternate load, keep-armed and unread trim cases
-within one stored increment (0.1 VE). Restore compares the returned VE after
-an explicit Stop. Setting changes, trim-free Restore and changed trims compare
-only the initial grouped edit against the branch. Separate tests exercise
-the current reconnect, Restore and setting-change policies.
+### Feature audit against `ve-autotune`
+
+The reference data covers 87 model traces and 20 Swing scenarios including
+both 2% and 5% deadbands. Sixteen scenarios compare all 40 final RAM cells
+within one stored increment (0.1 VE). These are the walk, second Start, hand
+edit, alternate load, keep-armed, unread trims, Restore and trim-free Restore.
+Only the initial grouped edit is compared for the other four scenarios.
+End values alone do not establish identical timing or intermediate writes.
+
+| Feature | Current behavior and evidence | Comparison limits |
+| --- | --- | --- |
+| Acquisition and display | `VeAutotuneTest` covers per-poll collection, pause, stale feeds, layout and readout smoothing. `VeFrameRateTest` covers rate feedback. | The pane stops tuning on hide. The reference can continue polling while hidden. No pixel comparison. |
+| Filtering and delay | `DelayParityTest`, `DelayPerTableTest`, `ReversionGateTest` and `LugFilterTest` exercise delayed attribution, table selection and rejection rules. | Recorded channel availability and units still matter. |
+| Cell estimates and limits | `CellStatisticsTest`, `LeaveAloneBandTest`, `HighLoadAdditionPaceTest` and `VeLimitsPanelTest` cover weighting, deadbands, high load and editable limits. | Only the listed reference scenarios compare final pane tables. |
+| Preview and Apply | `ApplyReviewTest`, `ApplySequenceTest` and `VeAutotuneTest` cover selected tables, grouped edits, RAM confirmation and trim clear. | Apply requires confirmation. No physical ECU verification. |
+| Live writes | `LiveReferenceTraceTest`, `LiveWriterTest` and `VeLivePaneReferenceTraceTest` cover periodic edits, pending writes and RAM timeouts. | The operator selects banks explicitly. The reference can start all learnable tables in one press. |
+| Detector and rescue | `KeepArmedDynoTest`, `VeKeepArmedLinkTest` and `LeanRescueDynoTest` cover detector traffic, late replies, cancellation and rescue. | Rescue requires separate consent. Serial tests use simulated replies. |
+| Setting change | A structural edit ends authorization even during upload. Restart selects banks again and Restore returns to the reloaded image. | Reference keeps the writer active and restores an earlier baseline. First edit only. |
+| Changed LTFT on reconnect | Link replacement drops the previous run. A new Start can add fuel while waiting for proof. A subsequent run with fresh pages can remove fuel. | Reference continues the old session with removals blocked. First edit only. |
+| Restore and hand edits | Both Restore comparisons use explicit Stop. The trim-free case reads a persisted transfer, preserves hand-edited fuel and waits for verified returned trims. | The confirmation tests also reject expired proof, changed RAM and restarts. No physical power cycle. |
+| Burn and recovery | `VeBurnWireTest`, `VeLivePaneReferenceTraceTest` and `TrimRecoveryTest` cover refused commands, acknowledged flash, reconnect, record reload and failed saves. | Stop leaves edits in RAM. Burn requires a separate decision. Simulated storage faults do not prove power-loss durability. |
+| Offline replay | `LiveOfflineParityTest` compares successive fixed-tune reports to one live run at four RPM/load points. `OfflineReplayTest` exercises real and synthetic logs. | A warm matched two-bank ride with positive corrections remains unverified. |
+
+The outstanding validation is a matched capture, then a controlled ECU bench
+check of RAM readback, explicit Burn, power cycle and LTFT persistence. The
+reference comparisons cannot establish hardware behavior or cover every
+combination of tune settings.
+
+### Console CI
 
 Console CI checks the extracted fixtures in a shallow checkout with
 `python3 java_tools/autotune-replay/compare_reference.py --pinned`. To refresh
