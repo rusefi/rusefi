@@ -824,10 +824,22 @@ until collection starts. Current locks take precedence. The result card and
 highlights follow the displayed categories for banks selected in the run.
 Session-limit membership and residual error stay fixed at Stop. The overlay
 must never supply evidence to Apply or the next live session.
+Flagged fuel tracks additions already in VE across compatible table rebuilds.
+Account for Apply and trim moves only after RAM confirmation. A suspended preview
+can reuse collected readings on the same link and INI after RAM matches again.
+Pass hand edits through TuneChange first. A new subscription starts paused and
+must ignore late trim reads from the previous subscription. Check queued polls
+for ECU restarts even when hiding the tab to invalidate stale Burn and Restore.
+An edit confirmed after its live upload deadline requires another Start.
 Outside live tuning the grid uses Autotune.shownProposal so it agrees with Apply
 when retained data suggests a removal before fresh readings confirm it.
 Keep done-cell hysteresis disabled in production. DoneHoldTest demonstrates
 that retaining the old data can delay an addition when a rich cell turns lean.
+
+DelayParityTest compares simulated live writes, timing, statuses and cell
+statistics against the ve-autotune traces in the models test resources under
+`com/rusefi/autotune/delay-parity`. Keep these inputs independent of the engine
+under test. The one-millisecond perturbation test checks trace sensitivity.
 
 Details reports feed rate from poll timestamps and resets it on resubscription.
 Only a full sensor log warrants the warning about polling every channel.

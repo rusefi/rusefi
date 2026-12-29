@@ -1,0 +1,335 @@
+s 0.10000000000000007 DATA_GAP 0 false [WIDEBAND_NOT_READY, WIDEBAND_NOT_READY] | false false false | false false false |
+h 1.0 1ad870c13cb47ef4
+s 1.1000000000000008 null 0 false [null, null] | false false false | false false false |
+h 2.0 36f466dc007cbe35
+h 3.0 c3bda05d9a3dd9ec
+h 4.0 84285fd66a1cc54b
+s 4.205999999999759 TRANSIENT 0 false [null, null] | false false false | false false false |
+s 4.613999999999714 null 0 false [null, null] | false false false | false false false |
+h 5.0 3afbfca3f878c0a0
+h 6.0 c7b44c518e308d6e
+w 6.003999999999561 1 3 0 74.0 79.60000000000001
+sent 6.10599999999955 [1 3 0 74.0 79.60000000000001 1.0758049338354156]
+s 6.10599999999955 null 0 false [null, null] | UPLOADING Live tuning: 0 cells changed in 0 writes. | null null false false false false | null null false false false false |
+h 7.0 906c1e51e5101ef0
+w 7.533999999999392 0 3 0 64.0 62.800000000000004
+sent 7.635999999999381 [0 3 0 64.0 62.800000000000004 0.9745968990751819]
+s 7.635999999999381 null 0 false [null, null] | UPLOADING Live tuning: 1 cell changed in 1 write. | null null false false false false | null null false false false false |
+h 8.0 49f720945c509e3d
+h 9.0 c52e05fd51228d2d
+s 9.141999999999722 null 0 false [null, null] | RUNNING Live tuning: 2 cells changed in 2 writes. | null null false false false false | null null false false false false |
+w 9.841999999999956 0 3 0 62.800000000000004 62.400000000000006
+sent 9.94199999999999 [0 3 0 62.800000000000004 62.400000000000006 0.993933196578362]
+s 9.94199999999999 null 0 false [null, null] | UPLOADING Live tuning: 2 cells changed in 2 writes. | null null false false false false | null null false false false false |
+h 10.0 b042406804897f5c
+h 11.0 acf3a426eef6a0ee
+w 11.342000000000457 0 3 0 62.400000000000006 66.0
+sent 11.44200000000049 flaggedOnly [0 3 0 62.400000000000006 66.0 1.0573616939739454 F L NaN]
+s 11.44200000000049 null 0 false [null, null] | UPLOADING Live tuning: 2 cells changed in 3 writes. | null null false false false false | null null false false false false |
+q 11.542000000000524 [0 1 3 54.0 56.7 1.0803099322224075][1 1 3 64.0 67.2 1.0794395601282962]
+h 12.0 1681215c7e78710e
+w 12.842000000000958 0 1 3 54.0 56.7
+w 12.842000000000958 1 1 3 64.0 67.2
+sent 12.942000000000991 [0 1 3 54.0 56.7 1.0803099322224075][1 1 3 64.0 67.2 1.0794395601282962]
+q 12.942000000000991 none
+s 12.942000000000991 null 0 false [null, null] | UPLOADING Live tuning: 2 cells changed in 4 writes. | null null false false false false | null null false false false false |
+h 13.0 f6c7bfb4e5ebca1c
+h 14.0 e4bd611f9d905bbe
+w 14.342000000001459 0 1 3 56.7 58.300000000000004
+w 14.342000000001459 0 3 0 66.0 70.7
+w 14.342000000001459 1 1 3 67.2 69.10000000000001
+sent 14.442000000001492 [0 1 3 56.7 58.300000000000004 1.0288666021165784][0 3 0 66.0 70.7 1.0726216850201395][1 1 3 67.2 69.10000000000001 1.0280376763126633]
+s 14.442000000001492 null 0 false [null, null] | UPLOADING Live tuning: 4 cells changed in 5 writes. | null null false false false false | null null false false false false |
+h 15.0 e22e3a63cb1163a0
+s 15.942000000001993 null 0 false [null, null] | RUNNING Live tuning: 4 cells changed in 6 writes. | null null false false false false | null null false false false false |
+h 16.0 f3a24aa0146f1fbd
+w 16.656000000001647 0 3 0 70.7 69.3
+sent 16.75800000000159 [0 3 0 70.7 69.3 0.9415601709559421]
+s 16.75800000000159 null 0 false [null, null] | UPLOADING Live tuning: 4 cells changed in 6 writes. | null null false false false false | null null false false false false |
+h 17.0 1516a3022b72b4aa
+h 18.0 53275cce1487e11
+w 18.1860000000008 0 3 0 69.3 70.3
+sent 18.288000000000743 [0 3 0 69.3 70.3 1.0153358894295323]
+s 18.288000000000743 null 0 false [null, null] | UPLOADING Live tuning: 4 cells changed in 7 writes. | null null false false false false | null null false false false false |
+h 19.0 2b0e29fd7acb333c
+s 19.64799999999999 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 4 cells changed in 7 writes. | null null false false false false | null null false false false false |
+s 19.749999999999932 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 4 cells changed in 8 writes. | null null false false false false | null null false false false false |
+h 20.0 452fe70963eb92a1
+s 20.157999999999706 null 0 false [null, null] | RUNNING Live tuning: 4 cells changed in 8 writes. | null null false false false false | null null false false false false |
+h 21.0 e318ca9f7ba4bd63
+h 22.0 77f79ba533450e36
+w 22.163999999998595 0 1 0 48.0 50.400000000000006
+w 22.163999999998595 1 1 0 58.0 60.900000000000006
+sent 22.197999999998576 [0 1 0 48.0 50.400000000000006 1.0798686542734415][1 1 0 58.0 60.900000000000006 1.0780928199402307]
+s 22.197999999998576 null 0 false [null, null] | UPLOADING Live tuning: 4 cells changed in 8 writes. | null null false false false false | null null false false false false |
+h 23.0 e93c7769d2df833b
+s 23.547999999997828 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 4 cells changed in 8 writes. | null null false false false false | null null false false false false |
+w 23.693999999997747 0 1 0 50.400000000000006 51.5
+w 23.693999999997747 1 1 0 60.900000000000006 62.2
+sent 23.751999999997714 [0 1 0 50.400000000000006 51.5 1.0285291931134706][1 1 0 60.900000000000006 62.2 1.0280954518869918]
+s 23.751999999997714 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 6 cells changed in 9 writes. | null null false false false false | null null false false false false |
+h 24.0 bee6176467a7f16f
+s 24.15999999999749 null 0 false [null, null] | UPLOADING Live tuning: 6 cells changed in 9 writes. | null null false false false false | null null false false false false |
+h 25.0 2ca6067dcedc0e23
+s 25.281999999996867 null 0 false [null, null] | RUNNING Live tuning: 6 cells changed in 10 writes. | null null false false false false | null null false false false false |
+w 26.039999999996446 1 2 0 66.0 69.2
+sent 26.097999999996414 [1 2 0 66.0 69.2 1.0490564740137338]
+s 26.097999999996414 null 0 false [null, null] | UPLOADING Live tuning: 6 cells changed in 10 writes. | null null false false false false | null null false false false false |
+h 26.0 d02e36c615ad78e6
+h 27.0 4ddbcb15fa74d3b2
+s 27.627999999995566 null 0 false [null, null] | RUNNING Live tuning: 7 cells changed in 11 writes. | null null false false false false | null null false false false false |
+h 28.0 8cc9a7d99d1884d7
+h 29.0 67ff3a6180fc960b
+s 29.651999999994445 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 7 cells changed in 11 writes. | null null false false false false | null null false false false false |
+s 30.05999999999422 null 0 false [null, null] | RUNNING Live tuning: 7 cells changed in 11 writes. | null null false false false false | null null false false false false |
+h 30.0 eb017dccf50c3179
+w 31.037999999993676 0 3 1 66.0 72.4
+w 31.037999999993676 1 3 1 76.0 80.2
+sent 31.079999999993653 [0 3 1 66.0 72.4 1.0971580615462107][1 3 1 76.0 80.2 1.0556176825655204]
+s 31.079999999993653 null 0 false [null, null] | UPLOADING Live tuning: 7 cells changed in 11 writes. | null null false false false false | null null false false false false |
+h 31.0 a9eb3c574aca1729
+h 32.0 296c5e1c999bae8f
+s 32.597999999993874 null 0 false [null, null] | RUNNING Live tuning: 9 cells changed in 12 writes. | null null false false false false | null null false false false false |
+h 33.0 34adb6f62bf3d162
+h 34.0 9ad6eb1f1e0c2baa
+w 34.65599999999639 0 3 1 72.4 71.5
+sent 34.69799999999644 [0 3 1 72.4 71.5 0.9522011811518714]
+s 34.69799999999644 null 0 false [null, null] | UPLOADING Live tuning: 9 cells changed in 12 writes. | null null false false false false | null null false false false false |
+h 35.0 7094fa4b38d4241
+h 36.0 c1eddf9b9955ec12
+s 36.197999999998274 null 0 false [null, null] | RUNNING Live tuning: 9 cells changed in 13 writes. | null null false false false false | null null false false false false |
+w 36.9559999999992 0 3 1 71.5 70.5
+sent 36.99799999999925 [0 3 1 71.5 70.5 0.9511429633200722]
+s 36.99799999999925 null 0 false [null, null] | UPLOADING Live tuning: 9 cells changed in 13 writes. | null null false false false false | null null false false false false |
+h 37.0 12abc962db70df1a
+s 37.648000000000046 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 9 cells changed in 13 writes. | null null false false false false | null null false false false false |
+s 38.048000000000535 null 0 false [null, null] | UPLOADING Live tuning: 9 cells changed in 13 writes. | null null false false false false | null null false false false false |
+h 38.0 8d469f888a64be5f
+s 38.548000000001146 null 0 false [null, null] | RUNNING Live tuning: 9 cells changed in 14 writes. | null null false false false false | null null false false false false |
+h 39.0 ecfa2baa96907fd
+w 39.25600000000201 0 1 1 50.0 52.5
+w 39.25600000000201 1 1 1 60.0 63.0
+sent 39.34800000000212 [0 1 1 50.0 52.5 1.0803578797772493][1 1 1 60.0 63.0 1.081676435607935]
+s 39.34800000000212 null 0 false [null, null] | UPLOADING Live tuning: 9 cells changed in 14 writes. | null null false false false false | null null false false false false |
+h 40.0 d0c368121ae0d333
+w 40.756000000003844 0 1 1 52.5 53.7
+w 40.756000000003844 1 1 1 63.0 64.5
+sent 40.84800000000396 [0 1 1 52.5 53.7 1.0294539211289286][1 1 1 63.0 64.5 1.0295370642538113]
+s 40.84800000000396 null 0 false [null, null] | UPLOADING Live tuning: 11 cells changed in 15 writes. | null null false false false false | null null false false false false |
+h 41.0 8c96d6e2f17bc232
+s 41.648000000004934 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 11 cells changed in 15 writes. | null null false false false false | null null false false false false |
+h 42.0 3bce69b8fa1c7744
+s 42.148000000005545 null 0 false [null, null] | UPLOADING Live tuning: 11 cells changed in 15 writes. | null null false false false false | null null false false false false |
+s 42.34800000000579 null 0 false [null, null] | RUNNING Live tuning: 11 cells changed in 16 writes. | null null false false false false | null null false false false false |
+h 43.0 4cfcee7f9538cad6
+h 44.0 7567b125ea08684d
+w 44.156000000008 0 2 1 58.0 59.2
+w 44.156000000008 1 2 1 68.0 70.0
+sent 44.24800000000811 [0 2 1 58.0 59.2 1.0206555924331862][1 2 1 68.0 70.0 1.0297275818136975]
+s 44.24800000000811 null 0 false [null, null] | UPLOADING Live tuning: 11 cells changed in 16 writes. | null null false false false false | null null false false false false |
+h 45.0 55aa337e87192910
+s 45.748000000009945 null 0 false [null, null] | RUNNING Live tuning: 13 cells changed in 17 writes. | null null false false false false | null null false false false false |
+h 46.0 723576610afa6973
+h 47.0 af06e0c64929b39f
+s 47.64800000001227 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 13 cells changed in 17 writes. | null null false false false false | null null false false false false |
+h 48.0 1ad2868b71663297
+s 48.14800000001288 null 0 false [null, null] | RUNNING Live tuning: 13 cells changed in 17 writes. | null null false false false false | null null false false false false |
+h 49.0 f197ba0599fea389
+w 49.15600000001411 0 3 2 68.0 74.8
+sent 49.24800000001422 [0 3 2 68.0 74.8 1.0999124784527698]
+s 49.24800000001422 null 0 false [null, null] | UPLOADING Live tuning: 13 cells changed in 17 writes. | null null false false false false | null null false false false false |
+h 50.0 bd42990b7d52e6a2
+w 50.65600000001594 1 3 2 78.0 79.2
+sent 50.748000000016056 [1 3 2 78.0 79.2 1.015254606370782]
+s 50.748000000016056 null 0 false [null, null] | UPLOADING Live tuning: 14 cells changed in 18 writes. | null null false false false false | null null false false false false |
+h 51.0 69de8a44c856e0e7
+h 52.0 d7edf1b863226aa
+s 52.24800000001789 null 0 false [null, null] | RUNNING Live tuning: 15 cells changed in 19 writes. | null null false false false false | null null false false false false |
+w 52.556000000018265 0 3 2 74.8 73.4
+sent 52.64800000001838 [0 3 2 74.8 73.39999999999999 0.9444163532110053]
+s 52.64800000001838 null 0 false [null, null] | UPLOADING Live tuning: 15 cells changed in 19 writes. | null null false false false false | null null false false false false |
+h 53.0 93255d0f3ca22811
+h 54.0 9b681346314c0cca
+s 54.14800000002021 null 0 false [null, null] | RUNNING Live tuning: 15 cells changed in 20 writes. | null null false false false false | null null false false false false |
+w 54.65600000002083 0 3 2 73.4 74.5
+sent 54.748000000020944 [0 3 2 73.4 74.5 1.0150882146266058]
+s 54.748000000020944 null 0 false [null, null] | UPLOADING Live tuning: 15 cells changed in 20 writes. | null null false false false false | null null false false false false |
+h 55.0 229faaf0be50f662
+s 55.648000000022044 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 15 cells changed in 20 writes. | null null false false false false | null null false false false false |
+s 56.04800000002253 null 0 false [null, null] | UPLOADING Live tuning: 15 cells changed in 20 writes. | null null false false false false | null null false false false false |
+h 56.0 79a4d45a89e8fc37
+s 56.24800000002278 null 0 false [null, null] | RUNNING Live tuning: 15 cells changed in 21 writes. | null null false false false false | null null false false false false |
+w 56.95600000002364 0 1 2 52.0 54.6
+w 56.95600000002364 1 1 2 62.0 65.10000000000001
+sent 57.048000000023755 [0 1 2 52.0 54.6 1.0815137527482912][1 1 2 62.0 65.10000000000001 1.0809152084938427]
+s 57.048000000023755 null 0 false [null, null] | UPLOADING Live tuning: 15 cells changed in 21 writes. | null null false false false false | null null false false false false |
+h 57.0 7db3c5491942ff19
+h 58.0 d78ad5912eefbcac
+w 58.456000000025476 0 1 2 54.6 55.800000000000004
+w 58.456000000025476 1 1 2 65.10000000000001 66.60000000000001
+sent 58.54800000002559 [0 1 2 54.6 55.800000000000004 1.0284533982043937][1 1 2 65.10000000000001 66.60000000000001 1.0289714017862235]
+s 58.54800000002559 null 0 false [null, null] | UPLOADING Live tuning: 17 cells changed in 22 writes. | null null false false false false | null null false false false false |
+h 59.0 c0d39bd8182e89b5
+s 59.64800000002693 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 17 cells changed in 22 writes. | null null false false false false | null null false false false false |
+s 60.04800000002742 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 17 cells changed in 23 writes. | null null false false false false | null null false false false false |
+h 60.0 d8f9fab25dccc303
+s 60.148000000027544 null 0 false [null, null] | RUNNING Live tuning: 17 cells changed in 23 writes. | null null false false false false | null null false false false false |
+h 61.0 55ff4217d03635aa
+w 61.85600000002963 0 2 2 60.0 60.7
+w 61.85600000002963 1 2 2 70.0 69.4
+sent 61.948000000029744 [0 2 2 60.0 60.7 1.01204523436534][1 2 2 70.0 69.4 0.9918023513839275]
+s 61.948000000029744 null 0 false [null, null] | UPLOADING Live tuning: 17 cells changed in 23 writes. | null null false false false false | null null false false false false |
+h 62.0 d21d3f1a55be4b70
+h 63.0 433a97a22b114e68
+s 63.44800000003158 null 0 false [null, null] | RUNNING Live tuning: 19 cells changed in 24 writes. | null null false false false false | null null false false false false |
+h 64.0 2219de37c1378a03
+h 65.0 60f92fa0790c6e39
+s 65.6520000000284 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 19 cells changed in 24 writes. | null null false false false false | null null false false false false |
+h 66.0 e68e14b78dea3490
+s 66.1620000000272 null 0 false [null, null] | RUNNING Live tuning: 19 cells changed in 24 writes. | null null false false false false | null null false false false false |
+h 67.0 e52125c41793a79c
+w 67.42400000002426 1 3 3 80.0 78.4
+sent 67.48800000002412 [1 3 3 80.0 78.4 0.9751499890922756]
+s 67.48800000002412 null 0 false [null, null] | UPLOADING Live tuning: 19 cells changed in 24 writes. | null null false false false false | null null false false false false |
+h 68.0 ad820c471d76354
+w 68.9540000000207 0 3 3 70.0 68.60000000000001
+sent 69.01800000002055 [0 3 3 70.0 68.60000000000001 0.9752832369304202]
+s 69.01800000002055 null 0 false [null, null] | UPLOADING Live tuning: 20 cells changed in 25 writes. | null null false false false false | null null false false false false |
+h 69.0 e0df93f8a236b74b
+h 70.0 d026b77831872129
+w 70.48400000001713 0 3 3 68.60000000000001 72.3
+sent 70.54800000001698 [0 3 3 68.60000000000001 72.3 1.0536337273704477]
+s 70.54800000001698 null 0 false [null, null] | UPLOADING Live tuning: 21 cells changed in 26 writes. | null null false false false false | null null false false false false |
+h 71.0 4b6f5f9c8034dfd2
+s 72.07800000001342 null 0 false [null, null] | RUNNING Live tuning: 21 cells changed in 27 writes. | null null false false false false | null null false false false false |
+h 72.0 b8da0a82c6eccf0e
+h 73.0 b9ff07d85a1d7d8
+w 73.13600000001095 0 3 3 72.3 71.9
+sent 73.2000000000108 [0 3 3 72.3 71.9 0.9949252034785282]
+s 73.2000000000108 null 0 false [null, null] | UPLOADING Live tuning: 21 cells changed in 27 writes. | null null false false false false | null null false false false false |
+s 73.65400000000975 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 21 cells changed in 27 writes. | null null false false false false | null null false false false false |
+s 74.0620000000088 null 0 false [null, null] | UPLOADING Live tuning: 21 cells changed in 27 writes. | null null false false false false | null null false false false false |
+h 74.0 b5e82c70a7c9198b
+w 74.66600000000739 0 3 3 71.9 72.7
+sent 74.67400000000737 [0 3 3 71.9 72.7 1.0110589272955568]
+s 74.67400000000737 null 0 false [null, null] | UPLOADING Live tuning: 21 cells changed in 28 writes. | null null false false false false | null null false false false false |
+h 75.0 ae46f360648ebef3
+h 76.0 f0024fda5a4a89b3
+s 76.2040000000038 null 0 false [null, null] | RUNNING Live tuning: 21 cells changed in 29 writes. | null null false false false false | null null false false false false |
+h 77.0 f00a4e17dec248fa
+s 77.65600000000042 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 21 cells changed in 29 writes. | null null false false false false | null null false false false false |
+h 78.0 6aa66b463c5d8b93
+s 78.16599999999923 null 0 false [null, null] | RUNNING Live tuning: 21 cells changed in 29 writes. | null null false false false false | null null false false false false |
+w 79.05199999999716 1 2 3 72.0 68.5
+sent 79.08399999999709 [1 2 3 72.0 68.5 0.9515082359789643]
+s 79.08399999999709 null 0 false [null, null] | UPLOADING Live tuning: 21 cells changed in 29 writes. | null null false false false false | null null false false false false |
+h 79.0 b07df7de04a552c8
+h 80.0 3fe4db3703ee92ce
+w 80.5819999999936 0 2 3 62.0 60.7
+sent 80.61399999999352 [0 2 3 62.0 60.7 0.9783249661724318]
+s 80.61399999999352 null 0 false [null, null] | UPLOADING Live tuning: 22 cells changed in 30 writes. | null null false false false false | null null false false false false |
+h 81.0 88b61992b12fb013
+h 82.0 f01853d7d9b537b4
+s 82.14399999998996 null 0 false [null, null] | RUNNING Live tuning: 23 cells changed in 31 writes. | null null false false false false | null null false false false false |
+h 83.0 747ffb4f714d8824
+s 83.55599999998667 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 23 cells changed in 31 writes. | null null false false false false | null null false false false false |
+s 84.06599999998548 null 0 false [null, null] | RUNNING Live tuning: 23 cells changed in 31 writes. | null null false false false false | null null false false false false |
+h 84.0 3b2ac9d7b338a922
+w 85.06999999998314 1 3 4 82.0 80.4
+sent 85.0859999999831 [1 3 4 82.0 80.4 0.9552807595021885]
+s 85.0859999999831 null 0 false [null, null] | UPLOADING Live tuning: 23 cells changed in 31 writes. | null null false false false false | null null false false false false |
+h 85.0 f45c483f279f52c7
+h 86.0 a5426bd71c8713ef
+w 86.59999999997957 0 3 4 72.0 70.60000000000001
+sent 86.61599999997954 [0 3 4 72.0 70.60000000000001 0.977001302218824]
+s 86.61599999997954 null 0 false [null, null] | UPLOADING Live tuning: 24 cells changed in 32 writes. | null null false false false false | null null false false false false |
+h 87.0 d27caf923f0327ea
+h 88.0 4cf7d98ac93372d8
+w 88.12999999997601 1 3 4 80.4 78.80000000000001
+sent 88.14599999997597 [1 3 4 80.4 78.80000000000001 0.974962245661783]
+s 88.14599999997597 null 0 false [null, null] | UPLOADING Live tuning: 25 cells changed in 33 writes. | null null false false false false | null null false false false false |
+h 89.0 68f9380bef95ea2a
+w 89.65999999997244 0 3 4 70.60000000000001 79.10000000000001
+sent 89.6759999999724 [0 3 4 70.60000000000001 79.10000000000001 1.1210812374646868]
+s 89.6759999999724 null 0 false [null, null] | UPLOADING Live tuning: 25 cells changed in 34 writes. | null null false false false false | null null false false false false |
+h 90.0 cd72b34a518c6d3
+h 91.0 1e67b6830fee1638
+s 91.20599999996884 null 0 false [null, null] | RUNNING Live tuning: 25 cells changed in 35 writes. | null null false false false false | null null false false false false |
+s 91.65999999996778 TRANSIENT 0 false [null, null] | RUNNING Live tuning: 25 cells changed in 35 writes. | null null false false false false | null null false false false false |
+h 92.0 48f6969b356d917b
+s 92.16999999996659 null 0 false [null, null] | RUNNING Live tuning: 25 cells changed in 35 writes. | null null false false false false | null null false false false false |
+w 93.0259999999646 0 1 4 56.0 58.800000000000004
+w 93.0259999999646 1 1 4 66.0 69.3
+sent 93.08799999996445 [0 1 4 56.0 58.800000000000004 1.082388318446708][1 1 4 66.0 69.3 1.0801615491533572]
+s 93.08799999996445 null 0 false [null, null] | UPLOADING Live tuning: 25 cells changed in 35 writes. | null null false false false false | null null false false false false |
+h 93.0 4c28fae1a47f08ea
+h 94.0 4c405aba939863d8
+w 94.55599999996103 0 1 4 58.800000000000004 60.2
+w 94.55599999996103 1 1 4 69.3 70.9
+sent 94.61799999996089 [0 1 4 58.800000000000004 60.2 1.0292241510982774][1 1 4 69.3 70.9 1.0294809929481432]
+s 94.61799999996089 null 0 false [null, null] | UPLOADING Live tuning: 27 cells changed in 36 writes. | null null false false false false | null null false false false false |
+h 95.0 64cc501f82a89a5b
+s 95.66199999995845 TRANSIENT 0 false [null, null] | UPLOADING Live tuning: 27 cells changed in 36 writes. | null null false false false false | null null false false false false |
+h 96.0 139885286a738545
+s 96.17199999995727 null 0 false [null, null] | RUNNING Live tuning: 27 cells changed in 37 writes. | null null false false false false | null null false false false false |
+h 97.0 53f6875dc616c129
+w 97.10599999995509 0 2 4 64.0 60.800000000000004
+w 97.10599999995509 1 2 4 74.0 70.3
+sent 97.19199999995489 [0 2 4 64.0 60.800000000000004 0.9359792413523952][1 2 4 74.0 70.3 0.9297851943789558]
+s 97.19199999995489 null 0 false [null, null] | UPLOADING Live tuning: 27 cells changed in 37 writes. | null null false false false false | null null false false false false |
+h 98.0 ce6403d8eab92122
+w 98.63599999995152 0 2 4 60.800000000000004 60.0
+w 98.63599999995152 1 2 4 70.3 69.0
+sent 98.72199999995132 [0 2 4 60.800000000000004 60.0 0.9855998234199799][1 2 4 70.3 69.0 0.9803780398158303]
+s 98.72199999995132 null 0 false [null, null] | UPLOADING Live tuning: 29 cells changed in 38 writes. | null null false false false false | null null false false false false |
+h 99.0 d49298364935e7fb
+h 100.0 82d1bc1bfc46b439
+s 100.25199999994776 null 0 false [null, null] | RUNNING Live tuning: 29 cells changed in 39 writes. | null null false false false false | null null false false false false |
+h 101.0 297588c2b2cefef4
+end 101.45999999994494 cb0cb6dc3fe52648
+engine 101.07999999994583 88.25999999995102 101.07999999994583 7 [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9900000000000008, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.829999999994806, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+trim reads 0 writes 39
+table 0 [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9900000000000008, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.829999999994806, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6459999999997361, 10.395999999996206, 0.9780000000003763, 0.0] reversion [600, 0, 74, 0, 78, 499, 3, 37]
+learned 0 1.0519999999999623
+cell 0 0 0 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 40.0 0.0 40.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 0 0 1 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 42.0 0.0 42.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 0 0 2 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 44.0 0.0 44.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 0 0 3 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 46.0 0.0 46.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 0 0 4 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 48.0 0.0 48.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 0 1 0 39 0.497999999999724 NaN LOW_DATA 1.0065606084061927 0.004130917780296793 9.75 0.497999999999724 0.0 0.2558637278415137 0.0 51.5 0.0 51.5 lean 39 0.497999999999724 1.0065606084061927 9.75 NaN 1.0
+cell 0 1 1 49 0.7655000000009355 NaN LOW_DATA 1.0064573274593376 0.003637329017277047 14.75 0.7655000000009355 0.0 0.38098232010091726 0.0 53.7 0.0 53.7 lean 49 0.7655000000009355 1.0064573274593376 14.75 NaN 1.0
+cell 0 1 2 55 0.9075000000011091 NaN LOW_DATA 1.007023818850832 0.003740839424957359 17.75 0.9075000000011091 0.0 0.4986911384090742 0.0 55.800000000000004 0.0 55.800000000000004 lean 55 0.9075000000011091 1.007023818850832 17.75 NaN 1.0
+cell 0 1 3 124 4.155999999991883 77.29600000000126 WITHIN_DEADBAND 1.000453408565752 0.002804158474999372 82.0 4.155999999991883 0.0 0.04534085657519338 0.0 58.300000000000004 0.0 58.300000000000004 lean 124 4.155999999991883 1.000453408565752 82.0 77.29600000000126 1.0
+cell 0 1 4 55 0.8994999999979036 NaN LOW_DATA 1.0052453139014854 0.004195926537469843 17.5 0.8994999999979036 0.0 0.3671719731039791 0.0 60.2 0.0 60.2 lean 55 0.8994999999979036 1.0052453139014854 17.5 NaN 1.0
+cell 0 2 0 86 4.353999999997587 29.26599999999466 WITHIN_DEADBAND 1.0023927536441528 0.003613754881089603 86.0 4.353999999997587 0.0 0.2392753644152812 0.0 56.0 0.0 56.0 lean 86 4.353999999997587 1.0023927536441528 86.0 29.26599999999466 1.0
+cell 0 2 1 88 3.056000000003735 47.26000000001179 WITHIN_DEADBAND 1.0010122058478452 0.0030568157009463357 58.5 3.056000000003735 0.0 0.10122058478452267 0.0 59.2 0.0 59.2 lean 88 3.056000000003735 1.0010122058478452 58.5 47.26000000001179 1.0
+cell 0 2 2 93 3.387999999999721 65.24200000002935 WITHIN_DEADBAND 1.0016085876697018 0.0031477308183916067 65.0 3.387999999999721 0.0 0.16085876697018442 0.0 60.7 0.0 60.7 lean 93 3.387999999999721 1.0016085876697018 65.0 65.24200000002935 1.0
+cell 0 2 3 96 3.0239999999929523 83.26199999998735 WITHIN_DEADBAND 0.9994385140347837 0.0028210934585264874 59.5 3.0239999999929523 0.0 -0.0561485965216324 0.0 60.7 0.0 60.7 lean 96 3.0239999999929523 0.9994385140347837 59.5 83.26199999998735 1.0
+cell 0 2 4 88 2.132999999995029 101.07999999994583 WITHIN_DEADBAND 0.9988019921974194 0.004349759049066122 41.5 2.132999999995029 0.0 -0.1198007802580614 0.0 60.0 0.0 60.0 lean 88 2.132999999995029 0.9988019921974194 41.5 101.07999999994583 1.0
+cell 0 3 0 207 1.188531249999727 NaN LIMITED 0.8886062996759455 0.005428800271448249 17.44062499999439 1.188531249999727 0.12350202802360333 -11.139370032405449 -1.9914651493598723 70.3 0.0 68.9 lean 225 1.260562499999726 0.8889068071131799 17.653906249994456 NaN 1.0367479055597864
+cell 0 3 1 120 1.5405000000013929 NaN REVERSION_HELD 0.9618331256770897 0.05297521250992277 38.512500000034834 1.5405000000013929 0.054327808471471215 -3.8166874322910327 0.0 70.5 0.0 70.5 lean 120 1.5405000000013929 0.9618331256770897 38.512500000034834 NaN 1.0
+cell 0 3 2 124 1.5590000000019053 NaN LOW_DATA 1.0013339169605378 0.01117875664565893 23.35625000002854 1.5590000000019053 0.04032009849184363 0.12462119203839166 0.0 74.5 0.0 74.5 lean 125 1.5665000000019145 1.0013339169605378 23.35625000002854 NaN 1.0
+cell 0 3 3 127 0.7019999999983639 NaN LOW_DATA 0.9999331069126618 0.054444839846274594 17.549999999959095 0.7019999999983639 0.02347417840375587 -0.004695894731131014 0.0 72.7 0.0 72.7 lean 129 0.7083749999983491 0.9999388859277256 17.709374999958722 NaN 1.0
+cell 0 3 4 128 2.3759999999944625 91.29799999996862 LIMITED 0.8941091036823792 0.01386697541665272 36.57499999991476 2.3759999999944625 0.0 -10.589089631762082 -1.8963337547408532 79.10000000000001 0.0 77.6 lean 128 2.3759999999944625 0.8941091036823792 36.57499999991476 91.29799999996862 1.0
+table 1 [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9900000000000008, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.829999999994806, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3839999999998511, 7.315999999995445, 0.10400000000003473, 0.0] reversion [398, 4, 0, 0, 3, 499, 4, 3]
+learned 1 0.37200000000012423
+cell 1 0 0 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 50.0 0.0 50.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 1 0 1 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 52.0 0.0 52.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 1 0 2 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 54.0 0.0 54.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 1 0 3 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 56.0 0.0 56.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 1 0 4 0 0.0 NaN NO_DATA NaN NaN 0.0 0.0 0.0 NaN 0.0 58.0 0.0 58.0 lean 0 0.0 NaN 0.0 NaN 1.0
+cell 1 1 0 39 0.497999999999724 NaN LOW_DATA 1.0066079263652377 0.0024147321323002794 9.75 0.497999999999724 0.0 0.2577091282442687 0.0 62.2 0.0 62.2 lean 39 0.497999999999724 1.0066079263652377 9.75 NaN 1.0
+cell 1 1 1 49 0.7655000000009355 NaN LOW_DATA 1.0050441979754594 0.0030928605128921994 14.75 0.7655000000009355 0.0 0.29760768055210507 0.0 64.5 0.0 64.5 lean 49 0.7655000000009355 1.0050441979754594 14.75 NaN 1.0
+cell 1 1 2 55 0.9075000000011091 NaN LOW_DATA 1.0056342657690382 0.0038742743288675023 17.75 0.9075000000011091 0.0 0.40003286960171563 0.0 66.60000000000001 0.0 66.60000000000001 lean 55 0.9075000000011091 1.0056342657690382 17.75 NaN 1.0
+cell 1 1 3 124 4.155999999991883 77.29600000000126 WITHIN_DEADBAND 0.9998668042291653 0.002934621021165874 82.0 4.155999999991883 0.0 -0.013319577083470424 0.0 69.10000000000001 0.0 69.10000000000001 lean 124 4.155999999991883 0.9998668042291653 82.0 77.29600000000126 1.0
+cell 1 1 4 55 0.8994999999979036 NaN LOW_DATA 1.0059220093810057 0.003925630835744129 17.5 0.8994999999979036 0.0 0.41454065667040124 0.0 70.9 0.0 70.9 lean 55 0.8994999999979036 1.0059220093810057 17.5 NaN 1.0
+cell 1 2 0 73 2.718999999998493 29.26599999999466 WITHIN_DEADBAND 1.0030321796807138 0.0035237570974959755 54.0 2.718999999998493 0.0 0.3032179680713787 0.0 69.2 0.0 69.2 lean 73 2.718999999998493 1.0030321796807138 54.0 29.26599999999466 1.0
+cell 1 2 1 88 3.056000000003735 47.26000000001179 WITHIN_DEADBAND 1.001587888736141 0.002867944022184068 59.5 3.056000000003735 0.0 0.15878887361409078 0.0 70.0 0.0 70.0 lean 88 3.056000000003735 1.001587888736141 59.5 47.26000000001179 1.0
+cell 1 2 2 93 3.387999999999721 65.24200000002935 WITHIN_DEADBAND 0.9998155587274521 0.0034024589594650353 65.0 3.387999999999721 0.0 -0.018444127254790832 0.0 69.4 0.0 69.4 lean 93 3.387999999999721 0.9998155587274521 65.0 65.24200000002935 1.0
+cell 1 2 3 96 3.774999999991202 83.26199999998735 WITHIN_DEADBAND 1.000534062202152 0.0034615657795303767 74.5 3.774999999991202 0.0 0.053406220215190814 0.0 68.5 0.0 68.5 lean 96 3.774999999991202 1.000534062202152 74.5 83.26199999998735 1.0
+cell 1 2 4 88 2.132999999995029 101.07999999994583 WITHIN_DEADBAND 0.9984734670882573 0.004240829729227367 41.5 2.132999999995029 0.0 -0.15265329117426507 0.0 69.0 0.0 69.0 lean 88 2.132999999995029 0.9984734670882573 41.5 101.07999999994583 1.0
+cell 1 3 0 270 12.530000000000522 19.238000000000216 WITHIN_DEADBAND 0.9997653707472488 0.0034430016397831538 313.2500000000131 12.530000000000522 0.03659849300323959 -0.023462925275119506 0.0 79.60000000000001 0.0 79.60000000000001 lean 277 12.902000000000646 0.9998824076451581 322.55000000001615 19.238000000000216 1.0
+cell 1 3 1 137 5.878000000005224 37.2819999999996 WITHIN_DEADBAND 1.000092955039718 0.00394210611665658 146.95000000013061 5.878000000005224 0.0 0.009295503971795682 0.0 80.2 0.0 80.2 lean 137 5.878000000005224 1.000092955039718 146.95000000013061 37.2819999999996 1.0
+cell 1 3 2 137 5.046000000006167 55.198000000021494 WITHIN_DEADBAND 1.000339810913269 0.0033896027087522485 126.15000000015414 5.046000000006167 0.0 0.03398109132690674 0.0 79.2 0.0 79.2 lean 137 5.046000000006167 1.000339810913269 126.15000000015414 55.198000000021494 1.0
+cell 1 3 3 137 5.675999999986772 73.27000000001064 WITHIN_DEADBAND 0.9959048732942972 0.0034252413236399294 141.8999999996693 5.675999999986772 0.0 -0.40951267057027785 0.0 78.4 0.0 78.4 lean 137 5.675999999986772 0.9959048732942972 141.8999999996693 73.27000000001064 1.0
+cell 1 3 4 133 3.602499999991604 91.29799999996862 WITHIN_DEADBAND 0.995185680748094 0.003274979847883576 90.06249999979013 3.602499999991604 0.0 -0.48143192519060074 0.0 78.80000000000001 0.0 78.80000000000001 lean 133 3.602499999991604 0.995185680748094 90.06249999979013 91.29799999996862 1.0
