@@ -11,6 +11,7 @@
 #include "pch.h"
 #include "engine_test_helper.h"
 #include "second_tables.h"
+#include "bench_test.h"
 #include "extra_flash_pages.h"
 #include <rusefi/crc.h>
 
@@ -44,6 +45,17 @@ TEST(SecondTables, DefaultsCopyPrimaryTables) {
 	// Blend curves should span 0-100
 	EXPECT_NEAR(state->secondVeBlendBins[0], 0, EPS4D);
 	EXPECT_NEAR(state->secondVeBlendValues[0], 0, EPS4D);
+}
+
+TEST(SecondTables, TorqueTableGeneratorAfterReset) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto* page = secondTablesGetState();
+	setTable(config->veTable, 75);
+
+	EXPECT_EQ(0, page->torqueRpmBins[5]);
+	EXPECT_EQ(0, page->torqueLoadBins[5]);
+	executeTSCommand(TS_X14, TS_ESTIMATE_TORQUE_TABLE);
+	EXPECT_FLOAT_EQ(0, page->torqueTable[5][5]);
 }
 
 // Verify that TunerStudio accessors return the raw page4_s data
