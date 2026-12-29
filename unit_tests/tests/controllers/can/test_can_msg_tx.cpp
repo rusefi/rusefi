@@ -4,6 +4,8 @@
 #include "gmock/gmock.h"
 #include "isotp.h"
 #include "rusefi_lua.h"
+#include "second_tables.h"
+#include "torque_estimator.h"
 #include <vector>
 
 namespace {
@@ -360,6 +362,63 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, FullQueueDropsNewestAndResetDiscard
 	CanTxMessage::stopBus(1);
 	EXPECT_FALSE(CanTxMessage::serviceOne(1));
 	EXPECT_EQ(0u, secondaryTransmitCount);
+}
+
+TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndSparkAdjustedTorque) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->verboseCanBaseAddress = 0x200;
+	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
+	engineConfiguration->rusefiVerbose29b = false;
+	engineConfiguration->enableVerboseCanTx = true;
+	engine->allowCanTx = true;
+
+	auto* page = secondTablesGetState();
+	setLinearCurve(page->torqueLoadBins, 0, 250, 1);
+	setLinearCurve(page->torqueRpmBins, 1000, 6000, 1);
+	setTable(page->torqueTable, 0);
+	page->torqueTable[2][2] = 200;
+	Sensor::setMockValue(SensorType::Map, 100);
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+	Sensor::setMockValue(SensorType::Iat, 30);
+	setTable(config->ignitionTable, 20);
+	setTable(config->ignitionIatCorrTable, -24);
+	engine->engineState.periodicFastCallback();
+	engine->engineState.brakePedalState = true;
+
+	void sendCanVerbose();
+	auto broadcast = [] {
+		sendCanVerbose();
+		while (CanTxMessage::serviceOne(0)) {}
+		EXPECT_EQ(0x20bu, CAN_ID(lastPrimaryFrame));
+		EXPECT_EQ(8u, lastPrimaryFrame.DLC);
+	};
+
+	// 20 to -4 degrees BTDC gives 75% efficiency. Both torques are in 0.1 Nm.
+	broadcast();
+	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 3, 0xd0, 7, 0xdc, 5, 0, 0));
+
+	// Without a running timing reference only indicated torque is available.
+	engineConfiguration->timingMode = TM_FIXED;
+	engine->engineState.periodicFastCallback();
+	broadcast();
+	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 1, 0xd0, 7, 0, 0, 0, 0));
+
+	Sensor::setInvalidMockValue(SensorType::Map);
+	broadcast();
+	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 0, 0, 0, 0, 0, 0, 0));
+}
+
+TEST(TorqueEstimator, InverseUsesCalibratedSparkEfficiencyCurve) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	EXPECT_FLOAT_EQ(1, getSparkEfficiencyForRetard(-5));
+	EXPECT_FLOAT_EQ(0.6f, getSparkEfficiencyForRetard(50));
+	EXPECT_FLOAT_EQ(0.9f, getSparkEfficiencyForRetard(14));
+	config->targetSparkEfficiencyBins[3] = 88.5f;
+	config->targetSparkEfficiencyRetard[3] = 15;
+	EXPECT_FLOAT_EQ(0.885f, getSparkEfficiencyForRetard(15));
+	EXPECT_FLOAT_EQ(0.8425f, getSparkEfficiencyForRetard(18));
+	config->targetSparkEfficiencyRetard[3] = 21;
+	EXPECT_TRUE(std::isnan(getSparkEfficiencyForRetard(18)));
 }
 
 TEST_F(DualCanWithDisconnectedSecondaryTest, PeriodicBurstWithLuaAndIsoTpKeepsAnnouncement) {

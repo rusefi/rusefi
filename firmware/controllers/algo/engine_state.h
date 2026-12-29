@@ -53,6 +53,9 @@ public:
 	 */
 	angle_t timingAdvance[MAX_CYLINDER_COUNT]{};
 
+	// Mean per-cylinder torque fraction after ignition corrections, for CAN.
+	float sparkEfficiency = NAN;
+
 	// Angle between firing the main (primary) spark and the secondary (trailing) spark
 	angle_t trailingSparkAngle = 0;
 

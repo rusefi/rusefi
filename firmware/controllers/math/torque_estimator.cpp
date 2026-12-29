@@ -28,6 +28,25 @@ float getCurrentIndicatedTorque() {
   return getIndicatedTorque(map.Value, rpm.Value);
 }
 
+float getSparkEfficiencyForRetard(float retard) {
+  const auto& degrees = config->targetSparkEfficiencyRetard;
+  const auto& percent = config->targetSparkEfficiencyBins;
+  // Retard decreases as efficiency increases. Locate the segment while
+  // checking that the entire curve has a unique inverse.
+  int segment = 1;
+  for (int i = 1; i < SPARK_EFFICIENCY_CURVE_SIZE; ++i) {
+    if (degrees[i] >= degrees[i - 1] || percent[i] <= percent[i - 1]) {
+      return NAN;
+    }
+    if (retard < degrees[i - 1]) {
+      segment = i;
+    }
+  }
+
+  return interpolateClamped(degrees[segment], percent[segment],
+                            degrees[segment - 1], percent[segment - 1], retard) / 100.0f;
+}
+
 void estimateTorqueTable() {
   page4_s* page4 = secondTablesGetState();
   for (int rpmIndex = 0;rpmIndex<TORQUE_CURVE_RPM_SIZE;rpmIndex++) {
