@@ -24,4 +24,5 @@ private:
 	void updateAppConditionSatisfied();
 
 	Timer m_pinTriggeredTimer;
+	float m_tcuTargetEfficiency = 100;
 };

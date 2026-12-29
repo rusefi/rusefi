@@ -3,6 +3,7 @@
 #include "can_rx.h"
 #include "init.h"
 #include "live_data.h"
+#include "second_tables.h"
 #include "tunerstudio.h"
 
 namespace {
@@ -38,6 +39,18 @@ struct Purple8hp : testing::Test {
 		gateway.stopSensors();
 	}
 
+	void enableAutomaticShift() {
+		engineConfiguration->torqueReductionEnabled = true;
+		engineConfiguration->torqueReductionAutomatic = true;
+		Sensor::setMockValue(SensorType::Map, 100);
+		Sensor::setMockValue(SensorType::Rpm, 3000);
+		auto* page = secondTablesGetState();
+		setLinearCurve(page->torqueLoadBins, 0, 250, 1);
+		setLinearCurve(page->torqueRpmBins, 1000, 6000, 1);
+		setTable(page->torqueTable, 0);
+		page->torqueTable[2][2] = 200;
+	}
+
 	void receive(CANRxFrame frame, size_t bus = 0) {
 		serviceCanSubscribers(bus, frame, getTimeNowNt());
 	}
@@ -65,6 +78,97 @@ TEST_F(Purple8hp, GearShiftAndTorque) {
 		EXPECT_EQ(-1, live->transmissionSelector);
 		EXPECT_EQ(0, live->transmissionTorqueRequest);
 	}
+}
+
+TEST_F(Purple8hp, AutomaticShiftUsesTorqueRequestAndCurves) {
+	EXPECT_FALSE(engineConfiguration->torqueReductionAutomatic);
+	enableAutomaticShift();
+	auto& shift = engine->shiftTorqueReductionController;
+	engineConfiguration->torqueReductionArmingRpm = 6000;
+	engineConfiguration->torqueReductionArmingApp = 100;
+	engineConfiguration->limitTorqueReductionTime = true;
+	config->torqueReductionIgnitionRetardXaxis = GPPWM_Tps;
+	Sensor::setInvalidMockValue(SensorType::Tps1);
+	setTable(config->torqueReductionIgnitionCutTable, 100);
+	setTable(config->torqueReductionTargetEfficiencyTable, 100);
+
+	// 150 Nm requested from 200 Nm indicated gives 75% efficiency and 24 degrees of retard.
+	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 150, 0}));
+	shift.update();
+	ASSERT_TRUE(shift.isFlatShiftConditionSatisfied);
+	EXPECT_FLOAT_EQ(75, gateway.getTargetSparkEfficiency().Value);
+	EXPECT_FLOAT_EQ(0, shift.getSparkSkipRatio());
+	EXPECT_FLOAT_EQ(6, shift.getTorqueReductionIgnitionRetard(30, 25));
+	EXPECT_FLOAT_EQ(4, shift.getTorqueReductionIgnitionRetard(30, 4));
+	EXPECT_FLOAT_EQ(-10, shift.getTorqueReductionIgnitionRetard(10, 10));
+
+	// The torque mode, independent of the gear-change flag, identifies a decrease request.
+	receive(purpleFrame(0x720, {3, 3, 3, 0, 0, 2, 0xCE, 0xFF}));
+	shift.update();
+	EXPECT_FLOAT_EQ(50, gateway.getTargetSparkEfficiency().Value);
+	EXPECT_FLOAT_EQ(-3, shift.getTorqueReductionIgnitionRetard(30, 25));
+	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 250, 0}));
+	shift.update();
+	EXPECT_FLOAT_EQ(100, gateway.getTargetSparkEfficiency().Value);
+	EXPECT_FLOAT_EQ(25, shift.getTorqueReductionIgnitionRetard(30, 25));
+}
+
+TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
+	enableAutomaticShift();
+	auto& shift = engine->shiftTorqueReductionController;
+	engine->engineState.lua.torqueReductionState = true;
+	const auto expectInactive = [&] {
+		shift.update();
+		EXPECT_FALSE(shift.isFlatShiftConditionSatisfied);
+		EXPECT_FLOAT_EQ(-20, shift.getTorqueReductionIgnitionRetard(30, -20));
+	};
+
+	expectInactive();
+	for (uint8_t mode : {0, 1, 7}) {
+		receive(purpleFrame(0x720, {3, 4, 3, 1, 1, mode, 120, 0}));
+		expectInactive();
+	}
+
+	const auto decrease = purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 120, 0});
+	receive(decrease);
+	shift.update();
+	ASSERT_TRUE(shift.isFlatShiftConditionSatisfied);
+	eth.moveTimeForwardMs(200);
+	receive(purpleFrame(0x721, {}));
+	eth.moveTimeForwardMs(101);
+	expectInactive(); // Check the deadline without waiting for the slow callback.
+
+	receive(decrease);
+	Sensor::setInvalidMockValue(SensorType::Map);
+	expectInactive();
+	Sensor::setMockValue(SensorType::Map, 100);
+	Sensor::setInvalidMockValue(SensorType::Rpm);
+	expectInactive();
+	Sensor::setMockValue(SensorType::Rpm, 4000);
+	expectInactive(); // The indicated torque table is zero at 4000 RPM.
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+	shift.update();
+	EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
+	engineConfiguration->torqueReductionEnabled = false;
+	expectInactive();
+	engineConfiguration->torqueReductionEnabled = true;
+	gateway.stopSensors();
+	expectInactive();
+}
+
+TEST_F(Purple8hp, AutomaticShiftDoesNotClaimLaunchButton) {
+	enableAutomaticShift();
+	engineConfiguration->launchActivationMode = SWITCH_INPUT_LAUNCH;
+	engineConfiguration->torqueReductionActivationMode = LAUNCH_BUTTON;
+	engineConfiguration->torqueReductionArmingRpm = 2000;
+	engineConfiguration->launchRpm = 3000;
+	EXPECT_EQ(LaunchCondition::Launch, engine->launchController.calculateRPMLaunchCondition(3000));
+
+	engineConfiguration->torqueReductionAutomatic = false;
+	EXPECT_EQ(LaunchCondition::NotMet, engine->launchController.calculateRPMLaunchCondition(3000));
+	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 120, 0}));
+	engine->shiftTorqueReductionController.update();
+	EXPECT_FALSE(engine->shiftTorqueReductionController.isFlatShiftConditionSatisfied);
 }
 
 TEST_F(Purple8hp, TransmissionAndUnavailableSignals) {
