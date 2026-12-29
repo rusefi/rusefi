@@ -386,6 +386,51 @@ TEST(InjectorModel, nonlinearPolynomial) {
 	EXPECT_EQ(dut.correctInjectionPolynomial(10.1f), 10.1f);
 }
 
+TEST(InjectorModel, nonlinearPercentCurve) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	StrictMock<MockInjectorModel> dut;
+
+	EXPECT_CALL(dut, getDeadtime())
+		.WillOnce(Return(1.0f));
+	EXPECT_CALL(dut, getInjectorFlowRatio())
+		.WillOnce(Return(1.0f));
+	EXPECT_CALL(dut, getBaseFlowRate())
+		.WillOnce(Return(10.0f)); // 0.01 gram is 1 ms
+	EXPECT_CALL(dut, getNonlinearMode())
+		.WillRepeatedly(Return(INJ_PercentCurve));
+
+	dut.prepare();
+
+	// the default curve changes nothing
+	EXPECT_NEAR(dut.getBaseDurationImpl(0), 0, EPS4D);
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.0025f), 0.25f, EPS4D);
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.1f), 10, EPS4D);
+
+	// 0.25 ms steps
+	for (size_t i = 0; i < INJECTOR_SMALL_PULSE_CURVE_SIZE; i++) {
+		config->injectorSmallPulseCurveBins[i] = 0.25f * (i + 1);
+	}
+	setArrayValues(config->injectorSmallPulseCurve, 5);
+	config->injectorSmallPulseCurve[0] = 40;
+	config->injectorSmallPulseCurve[1] = 20;
+	config->injectorSmallPulseCurve[2] = -10;
+
+	EXPECT_NEAR(dut.getBaseDurationImpl(0), 0, EPS4D);
+	// first value is used below the first point
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.001f), 0.1f * 1.4f, EPS4D);
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.0025f), 0.25f * 1.4f, EPS4D);
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.00375f), 0.375f * 1.3f, EPS4D);
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.005f), 0.5f * 1.2f, EPS4D);
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.0075f), 0.75f * 0.9f, EPS4D);
+
+	// the last point is where the correction ends
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.0299f), 2.99f * 1.05f, EPS4D);
+	EXPECT_NEAR(dut.getBaseDurationImpl(0.0301f), 3.01f, EPS4D);
+
+	// dead time is added after the correction
+	EXPECT_NEAR(dut.getInjectionDuration(0.0025f), 0.25f * 1.4f + 1, EPS4D);
+}
+
 
 #if (VBAT_INJECTOR_CURVE_PRESSURE_SIZE == 2) && (VBAT_INJECTOR_CURVE_SIZE == 8)
 TEST(InjectorModel, Deadtime) {

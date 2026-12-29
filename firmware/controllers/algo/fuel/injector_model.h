@@ -27,6 +27,7 @@ public:
 	virtual InjectorNonlinearMode getNonlinearMode() const = 0;
 	floatms_t getBaseDurationImpl(float fuelMassGram) const;
 	virtual floatms_t correctInjectionPolynomial(float floatms_t) const;
+	virtual floatms_t correctInjectionPercentCurve(float floatms_t) const;
 
 	// Ford small pulse model
 	virtual float getSmallPulseFlowRate() const = 0;

@@ -694,6 +694,7 @@ static bool validateConfig(const engine_configuration_s* previousConfiguration, 
 
 		axes.checkOrDefault("Staging Load", config->injectorStagingLoadBins);
 		axes.checkOrDefault("Staging RPM", config->injectorStagingRpmBins);
+		axes.checkOrDefault("Injector small pulse", config->injectorSmallPulseCurveBins);
 	}
 
 	// Ignition
