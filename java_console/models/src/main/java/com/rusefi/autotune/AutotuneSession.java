@@ -218,6 +218,21 @@ public final class AutotuneSession {
         return true;
     }
 
+    /** Keep collected preview readings across a temporary loss of RAM synchronization. */
+    public boolean resumePreview(ConfigurationImage image) {
+        if (live != null || finished != null || image.getSize() != baseline.getSize()
+                || snapshot().tables.stream().noneMatch(table -> table.cells.stream().anyMatch(cell -> cell.hits > 0))) {
+            return false;
+        }
+        if (matches(image)) {
+            engine.beforeEdit();
+        } else if (!acceptEdit(baseline, image)) {
+            return false;
+        }
+        latest = Collections.emptyMap();
+        return true;
+    }
+
     /** Undelayed positions in the bank's display units, without evaluating proposals. */
     public double rpm(int bank) {
         return tables.get(bank).ve.xValue(latest);

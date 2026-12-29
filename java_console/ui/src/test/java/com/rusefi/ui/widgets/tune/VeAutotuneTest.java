@@ -369,10 +369,19 @@ class VeAutotuneTest {
                 for (int i = 0; i < 300; i++) {
                     original.add(i * 0.04, poll(), true);
                 }
+                when(ecu.isClosed()).thenReturn(true);
+                pane.refresh();
+                assertNull(pane.session);
+                when(ecu.isClosed()).thenReturn(false);
+                pane.refresh();
+                assertSame(original, pane.session);
+                assertFalse(pane.collect.isSelected());
                 ConfigurationImage edit = image();
                 edit.getContent()[5]++;
-                when(ecu.getControllerConfiguration()).thenReturn(edit);
                 context.fireConfigImageChanged(edit);
+                pane.refresh();
+                assertNull(pane.session);
+                when(ecu.getControllerConfiguration()).thenReturn(edit);
                 pane.refresh();
                 assertSame(original, pane.session);
                 AutotuneSession.Result result = original.snapshot();

@@ -186,6 +186,7 @@ public final class VeAutotunePane extends JPanel {
     private final Runnable savePreferences;
     private ConfigurationImage beforeApply;
     private ApplyReview pendingFuel;
+    private AutotuneSession suspendedPreview;
     private AutotuneSession fuelSource;
     private AutotuneSession previousSession;
 
@@ -913,6 +914,7 @@ public final class VeAutotunePane extends JPanel {
 
     void resetSession() {
         clearReport();
+        suspendedPreview = null;
         baseline = null;
         refresh();
     }
@@ -1004,7 +1006,11 @@ public final class VeAutotunePane extends JPanel {
         if (!configured || bp != protocol || ini != model || !matches(image) || synced != ready) {
             configured = true;
             unsubscribe();
+            if (!ready && session != null && sequence == null && !applyTimer.isRunning()) {
+                suspendedPreview = session;
+            }
             if (protocol != bp || ini != model) {
+                suspendedPreview = null;
                 fuelSource = null;
                 session = null;
             }
@@ -1187,14 +1193,18 @@ public final class VeAutotunePane extends JPanel {
             return;
         }
         try {
-            AutotuneSession analysis = new AutotuneSession(ini, baseline);
+            boolean resume = synced && suspendedPreview != null && suspendedPreview.resumePreview(baseline);
+            AutotuneSession analysis = resume ? suspendedPreview : new AutotuneSession(ini, baseline);
             if (synced) {
-                analysis.inheritFlaggedFuel(fuelSource, false);
+                if (!resume) {
+                    analysis.inheritFlaggedFuel(fuelSource, false);
+                    clock = new VeSampleQueue.FrameClock();
+                }
+                suspendedPreview = null;
                 fuelSource = null;
                 session = analysis;
                 trims = analysis.enableLiveTrims();
                 updateFooter();
-                clock = new VeSampleQueue.FrameClock();
                 limits.bind(session);
                 if (stopped != null) {
                     copyLocks(stopped);
