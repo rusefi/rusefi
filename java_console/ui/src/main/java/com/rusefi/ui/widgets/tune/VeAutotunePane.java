@@ -728,13 +728,15 @@ public final class VeAutotunePane extends JPanel {
             finishLive("Connection or tune changed. Last upload unconfirmed.");
             return;
         }
+        if (nowMillis >= finalDeadline) {
+            finishLive("Timed out waiting for ECU RAM. Last upload unconfirmed.");
+            return;
+        }
         double now = nowMillis / 1000.0;
         recordLiveWrite();
         live.tick(now, false, null);
         if (!live.inFlight()) {
             finishLive(live.message(now) + (matches(liveEcu.ram()) ? " RAM confirmed." : " Last upload unconfirmed."));
-        } else if (nowMillis >= finalDeadline) {
-            finishLive("Timed out waiting for ECU RAM. Last upload unconfirmed.");
         }
     }
 

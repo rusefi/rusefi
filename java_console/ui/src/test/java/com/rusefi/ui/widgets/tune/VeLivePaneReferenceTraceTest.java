@@ -21,6 +21,43 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void lateRamAfterStopCannotAuthorizeRestoreOrBurn() throws Exception, IniParsingException {
+        ride(r -> {
+            r.pauseAtEdit = true;
+            r.begin();
+            assertTrue(r.editedAt > 0);
+            r.pane.runLive.doClick(0);
+            r.millis += 11000;
+            r.ram = r.context.getCurrentConfigurationImage();
+            r.pane.pollFinalUpload(r.millis);
+            r.pane.refresh();
+            assertNull(r.pane.previousRun);
+            assertFalse(r.pane.burn.liveDue());
+            assertFalse(r.pane.restore.isEnabled());
+            assertEquals(0, r.burns);
+        });
+    }
+
+    @Test
+    void losingTheLinkDuringRestoreConfirmationCancelsTheEdit() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            assertNotNull(r.pane.previousRun);
+            long lastEdit = r.editedAt;
+            r.pane.restoreStart(r.pane.previousRun, message -> {
+                when(r.ecu.isClosed()).thenReturn(true);
+                return true;
+            });
+            assertTrue(r.ecu.isClosed());
+            assertEquals(lastEdit, r.editedAt);
+            assertNull(r.pane.previousRun);
+            assertFalse(r.pane.burn.button.isEnabled());
+        });
+    }
+
+    @Test
     void hidingDrainsRestartBeforeDiscardingSubscription() throws Exception, IniParsingException {
         ride(r -> {
             r.begin();
