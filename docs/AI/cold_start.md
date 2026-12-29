@@ -129,6 +129,13 @@ position-based crank-to-idle taper uses the same engine-cycle counter described
 above, with a coolant-dependent duration. See [idle control](idle_system.md)
 for phase selection and the modeled-flow alternative.
 
+On an electronic throttle `etbCrankingTarget` (0 = off) is a separate minimum
+opening which applies only below the cranking RPM threshold and at standstill.
+It has no taper: at the threshold the throttle goes straight to the
+`cltCrankingCorr` position and its taper. The reasons are explained at
+`getCrankingThrottleTarget()` in
+[electronic_throttle.cpp](../../firmware/controllers/actuators/electronic_throttle.cpp).
+
 Cranking uses `ignitionDwellForCrankingMs`. Advance comes from the separate
 cranking curve when selected; otherwise `crankingTimingAngle` is blended toward
 running advance at the cranking RPM threshold. Global fixed timing overrides

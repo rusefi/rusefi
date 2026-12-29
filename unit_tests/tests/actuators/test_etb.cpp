@@ -460,6 +460,38 @@ TEST(etb, setpointCrankingTarget) {
 	EXPECT_NEAR(10, setpoint(), EPS4D);
 }
 
+// The cranking target must not leak into the crank-to-idle taper: that would flare the engine
+TEST(etb, setpointCrankingTargetHandsOverToIdlePosition) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->cranking.rpm = 500;
+	engineConfiguration->etbCrankingTarget = 50;
+	engineConfiguration->etbIdleThrottleRange = 15;
+
+	Sensor::setMockValue(SensorType::Tps1Primary, 0);
+	Sensor::setMockValue(SensorType::Tps1, 0.0f, true);
+	Sensor::setMockValue(SensorType::AcceleratorPedal, 0.0f, true);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
+
+	EtbController1 etb;
+	StrictMock<MockVp3d> pedalMap;
+	EXPECT_CALL(pedalMap, getValue(_, _)).WillRepeatedly(Return(0));
+	etb.init(DC_Throttle1, nullptr, nullptr, &pedalMap);
+	// the cltCrankingCorr position: 50% of the 15% idle range
+	etb.setIdlePosition(50);
+	auto setpointAt = [&](float rpm) {
+		Sensor::setMockValue(SensorType::Rpm, rpm);
+		engine->rpmCalculator.setRpmValue(rpm);
+		return etb.getSetpoint().value_or(-1);
+	};
+
+	EXPECT_NEAR(50, setpointAt(200), EPS4D);
+	EXPECT_NEAR(50, setpointAt(499), EPS4D);
+	// no taper from 50: the very next setpoint is the usual cranking idle position
+	EXPECT_NEAR(7.5, setpointAt(500), EPS4D);
+	// RPM sag of a started engine does not open the throttle again
+	EXPECT_NEAR(7.5, setpointAt(300), EPS4D);
+}
+
 TEST(etb, setpointCrankingTargetVehicleSpeed) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->cranking.rpm = 500;

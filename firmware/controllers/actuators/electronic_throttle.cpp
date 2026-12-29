@@ -314,6 +314,30 @@ static bool isStandingStillForCranking() {
 	return isBrainPinValid(engineConfiguration->vehicleSpeedSensorInputPin) && !engineConfiguration->enableCanVss;
 }
 
+/**
+ * Cranking "gulp" of air. Idea and in-car use: AlphaX.
+ *
+ * Problem: an engine cranking against a nearly closed throttle pulls the manifold down and gets less air for
+ * its first combustion events, right when it needs torque to accelerate away from starter speed.
+ *
+ * Why the existing cranking air setting does not solve it: cltCrankingCorr is a percentage of
+ * etbIdleThrottleRange, so by default it opens the throttle about 7.5%. Raising that range far enough
+ *  - rescales every other idle position and gives idle control more throttle than it should have, and
+ *  - makes afterCrankingIACtaperDuration start from the large opening. The engine is already running by then,
+ *    so tapering down from e.g. 50% throttle would make RPM flare far beyond a safe level.
+ *
+ * So there are two separate stages, and this one deliberately has no taper:
+ *  1. below cranking.rpm: this target, only to get the engine to fire and accelerate
+ *  2. from cranking.rpm on: this target is gone at once, and the throttle lands on the usual cltCrankingCorr
+ *     position and its taper to idle. RPM sagging after that does not bring this target back, see
+ *     RpmCalculator::isCranking().
+ *
+ * Idle phase, cranking fuel TPS correction and flood clear use DriverThrottleIntent, which is the pedal on
+ * an ETB engine, so they do not mistake this opening for the driver's foot.
+ *
+ * Limits of the approach: the throttle blade needs time to close and the manifold is already full of air, so
+ * some flare remains. Keep cranking.rpm close to real cranking speed and increase the target in steps.
+ */
 static percent_t getCrankingThrottleTarget() {
 	if (engineConfiguration->etbCrankingTarget == 0
 		|| !engine->rpmCalculator.isCranking()
