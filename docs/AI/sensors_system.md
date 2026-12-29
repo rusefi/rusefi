@@ -70,7 +70,10 @@ fast ADC setup validates membership before inserting a channel in its sequence.
 `canBroadcastUseChannel` (zero-based, like CAN RX) when the 8HP checkbox,
 rusEFI CAN broadcast and CAN read are enabled. Its base ID defaults to
 0x720. The gear frame uses the base ID and the transmission frame uses
-the next ID. Each expires independently after 300 ms.
+the next ID. Each expires independently after 300 ms. Sensor startup
+registers one `CanListener` for both IDs. Shutdown removes it before
+releasing the sensors. The host tests dispatch frames through
+`serviceCanSubscribers` because the full CAN RX task is disabled there.
 
 The module publishes only `TransmissionOilTemperature`, `InputShaftSpeed`
 and `OutputShaftSpeed` to the sensor registry. It takes both shaft slots

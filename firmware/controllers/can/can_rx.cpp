@@ -11,7 +11,7 @@
 #include "pch.h"
 
 #include "can_rx.h"
-#include "can_purple_8hp.h"
+#include "can_listener.h"
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 uint32_t getFourBytesLsb(const CANRxFrame& frame, int offset) {
@@ -87,6 +87,9 @@ void printCANRxFrame(const size_t busIndex, const CANRxFrame &rx) {
 	}
 }
 
+#endif // EFI_CAN_SUPPORT
+
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 struct CanListenerTailSentinel : public CanListener {
 	CanListenerTailSentinel()
 		: CanListener(0)
@@ -150,6 +153,9 @@ void unregisterCanListener(CanListener& listener) {
 	listener.setNext(nullptr);
 }
 
+#endif // EFI_CAN_SUPPORT || EFI_UNIT_TEST
+
+#if EFI_CAN_SUPPORT
 void registerCanSensor(CanSensorBase& sensor) {
 	registerCanListener(sensor);
 	sensor.Register();
@@ -268,7 +274,6 @@ void processCanRxMessage(const size_t busIndex, const CANRxFrame &frame, efitick
 	// todo: convert to CanListener or not?
 	//Vss is configurable, should we handle it here:
 	processCanRxVss(frame, nowNt);
-	engine->module<Purple8hpGateway>()->processFrame(busIndex, frame, nowNt);
 
 	if (!engineConfiguration->useSpiImu) {
 		// todo: convert to CanListener or not?

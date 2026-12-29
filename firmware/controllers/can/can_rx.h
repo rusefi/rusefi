@@ -5,6 +5,10 @@
 
 #pragma once
 
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+void serviceCanSubscribers(size_t busIndex, const CANRxFrame& frame, efitick_t nowNt);
+#endif
+
 void printCANRxFrame(const size_t busIndex, const CANRxFrame &rx);
 
 uint32_t getFourBytesLsb(const CANRxFrame& frame, int offset);

@@ -41,7 +41,9 @@ bool Purple8hpGateway::startSensors() {
 		sensor->invalidate();
 		sensor->Register();
 	}
+	chibios_rt::CriticalSectionLocker lock;
 	m_active = true;
+	registerCanListener(*this);
 	return true;
 }
 
@@ -53,6 +55,7 @@ void Purple8hpGateway::stopSensors() {
 	{
 		chibios_rt::CriticalSectionLocker lock;
 		m_active = false;
+		unregisterCanListener(*this);
 		clearGear();
 		clearTransmission();
 	}
@@ -119,25 +122,29 @@ void Purple8hpGateway::decodeTransmission(const CANRxFrame& frame, efitick_t now
 	publish(m_oilTemperature, oilCelsius, oilValid, nowNt);
 }
 
-void Purple8hpGateway::processFrame(size_t busIndex, const CANRxFrame& frame, efitick_t nowNt) {
-	if (!m_active || busIndex != engineConfiguration->canBroadcastUseChannel || frame.DLC != 8 || CAN_ISRTR(frame)) {
+bool Purple8hpGateway::acceptFrame(size_t busIndex, const CANRxFrame& frame) const {
+	if (busIndex != engineConfiguration->canBroadcastUseChannel || frame.DLC != 8 || CAN_ISRTR(frame)) {
+		return false;
+	}
+
+	const uint32_t id = CAN_ID(frame);
+	const uint32_t baseId = engineConfiguration->purple8hpBaseAddress;
+	return (id == baseId || id == baseId + 1) && bool(CAN_ISX(frame)) == IS_EXT_RANGE_ID(id);
+}
+
+void Purple8hpGateway::decodeFrame(const CANRxFrame& frame, efitick_t nowNt) {
+	chibios_rt::CriticalSectionLocker lock;
+	// Sensor shutdown can unregister this listener after acceptFrame.
+	if (!m_active) {
 		return;
 	}
 
 	const uint32_t id = CAN_ID(frame);
 	const uint32_t baseId = engineConfiguration->purple8hpBaseAddress;
-	if ((id != baseId && id != baseId + 1) || bool(CAN_ISX(frame)) != IS_EXT_RANGE_ID(id)) {
-		return;
-	}
-
-	chibios_rt::CriticalSectionLocker lock;
-	if (!m_active) {
-		return;
-	}
 	if (id == baseId) {
 		decodeGear(frame);
 		m_gearDeadline = nowNt + Timeout;
-	} else {
+	} else if (id == baseId + 1) {
 		decodeTransmission(frame, nowNt);
 		m_transmissionDeadline = nowNt + Timeout;
 	}
