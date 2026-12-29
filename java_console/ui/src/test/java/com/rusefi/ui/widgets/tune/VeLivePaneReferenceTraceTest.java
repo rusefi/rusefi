@@ -68,6 +68,47 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void delayedMissingAndShortTrimPagesHoldRemovalsUntilVerified() throws Exception, IniParsingException {
+        for (int band : new int[]{2, 5}) {
+            Ride r = trimmedRide(band, .01, .02);
+            try {
+                byte[] valid = ltftPage(trims(.01), trims(.02));
+                java.util.concurrent.atomic.AtomicReference<byte[]> reply = new java.util.concurrent.atomic.AtomicReference<>(valid);
+                when(r.ecu.readFromPage(anyInt(), anyInt(), anyInt())).thenAnswer(call -> reply.get());
+                pump(r, 17, 2000, 50);
+                SwingUtilities.invokeAndWait(() -> r.pane.startLive(r.pane.session, new boolean[]{true, true}));
+                // Delay a good page on the EDT. Switch to missing pages before the pending read expires
+                // so a retry near the end of the hold cannot return a fresh page.
+                SwingUtilities.invokeAndWait(() -> {
+                    r.hold(2000, 70, 4);
+                    onLink(r.context, () -> {});
+                    reply.set(null);
+                    r.hold(2000, 70, 4);
+                });
+                onLink(r.context, () -> {});
+                SwingUtilities.invokeAndWait(() -> {});
+                assertArrayEquals(r.start.getRange(58, 40), r.ram.getRange(58, 40), "late");
+                assertTrue(Ride.ve(r.ram, 0, 2000, 70) > Ride.ve(r.start, 0, 2000, 70));
+                for (byte[] bad : new byte[][]{null, java.util.Arrays.copyOf(valid, valid.length / 2)}) {
+                    reply.set(bad);
+                    pump(r, bad == null ? 42 : 50, 2000, 70);
+                    assertArrayEquals(r.start.getRange(58, 40), r.ram.getRange(58, 40), bad == null ? "missing" : "short");
+                }
+                reply.set(valid);
+                pump(r, 67, 2000, 70);
+                SwingUtilities.invokeAndWait(() -> {
+                    assertTrue(Ride.ve(r.ram, 1, 2000, 70) < Ride.ve(r.start, 1, 2000, 70));
+                    r.pane.runLive.doClick(0);
+                    r.hold(2000, 70, 1);
+                    r.checkEndpoint("trims-unread", band);
+                });
+            } finally {
+                SwingUtilities.invokeAndWait(r.pane::pauseFeed);
+            }
+        }
+    }
+
+    @Test
     void changedTrimsOnReplacementLinkRequireFreshConsentAndFreshProof() throws Exception, IniParsingException {
         for (int band : new int[]{2, 5}) {
             Ride r = trimmedRide(band, .02, .03);
@@ -231,7 +272,6 @@ class VeLivePaneReferenceTraceTest {
         firstEdit("setting-change", 0, 0);
         firstEdit("restore-trim-free", .04, .02);
         firstEdit("trims-changed", .02, .03);
-        firstEdit("trims-unread", .01, .02);
     }
 
     private void firstEdit(String scenario, double rear, double front) throws Exception, IniParsingException {

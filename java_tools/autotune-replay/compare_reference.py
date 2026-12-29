@@ -29,7 +29,7 @@ def compare(ref, update):
             continue
         source = git("show", f"{tree}:{path}")
         if relative.name.startswith("pane-"):
-            if not relative.name.startswith(("pane-start-stop-burn-", "pane-second-start-", "pane-hand-edit-", "pane-trims-other-load-", "pane-restore-band-", "pane-keep-armed-")):
+            if not relative.name.startswith(("pane-start-stop-burn-", "pane-second-start-", "pane-hand-edit-", "pane-trims-other-load-", "pane-restore-band-", "pane-keep-armed-", "pane-trims-unread-")):
                 edits = re.findall(r"^edit 1 t [^ ]+ (Rear|Front) c([0-9]+) r([0-9]+) .* -> ([0-9.]+)/", source.decode(), re.M)
                 if not edits:
                     raise ValueError(f"Missing initial VE edit in {path}")
@@ -49,7 +49,7 @@ def compare(ref, update):
             if not local.exists() or local.read_bytes() != source:
                 mismatches.append(str(relative))
             checked += 1
-    if checked != 87 or len(endpoints) != 12 or len(first_edits) != 8:
+    if checked != 87 or len(endpoints) != 14 or len(first_edits) != 6:
         raise ValueError("Unexpected number of VE model or pane traces")
     text = "".join(name + "=" + ",".join(map(str, cells)) + "\n" for name, cells in sorted(endpoints.items()))
     text += "".join(name + "=" + ",".join(edits) + "\n" for name, edits in sorted(first_edits.items()))
