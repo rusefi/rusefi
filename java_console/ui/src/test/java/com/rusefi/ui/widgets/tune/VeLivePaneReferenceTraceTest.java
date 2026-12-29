@@ -68,6 +68,39 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void lockedFitAfterAnEditIsLabelledAndNeverReusedAsData() throws Exception, IniParsingException {
+        ride(r -> {
+            r.pane.collect.setSelected(true);
+            r.pane.session.setLocked(0, 1, 1, true);
+            r.hold(2000, 50, 5);
+            AutotuneSession session = r.pane.session;
+            double fit = session.snapshot().tables.get(0).cell(1, 1).lockedFitVe;
+            ConfigurationImage edit = r.ram.clone();
+            ByteBuffer.wrap(edit.getContent()).order(ByteOrder.LITTLE_ENDIAN).putShort(30, (short) 510);
+            assertTrue(session.acceptEdit(r.ram, edit));
+            AutotuneSession.Cell cell = session.snapshot().tables.get(0).cell(1, 1);
+            assertEquals(fit, cell.lockedFitVe);
+            assertTrue(VeCellExplanation.reason(cell, false).contains("before edit"));
+            assertEquals(0, cell.hits);
+            session.setLocked(0, 1, 1, false);
+            session.setLocked(0, 1, 1, true);
+            assertTrue(Double.isNaN(session.snapshot().tables.get(0).cell(1, 1).lockedFitVe));
+        });
+    }
+
+    @Test
+    void lockedFitWaitsForRequiredTrimPage() throws Exception, IniParsingException {
+        ride(ltftCorrecting(shapedVe(image(true))), r -> {
+            r.pane.collect.setSelected(true);
+            r.pane.session.setLocked(0, 1, 1, true);
+            r.hold(2000, 50, 5);
+            AutotuneSession.Cell cell = r.pane.session.snapshot().tables.get(0).cell(1, 1);
+            assertTrue(cell.hits > 0);
+            assertTrue(Double.isNaN(cell.lockedFitVe));
+        });
+    }
+
+    @Test
     void restoreFuelAfterConfirmedApply(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
             throws Exception, IniParsingException {
         Ride r = trimmedRide(3, .08, .08);

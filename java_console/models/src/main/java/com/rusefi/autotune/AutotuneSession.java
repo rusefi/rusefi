@@ -223,6 +223,7 @@ public final class AutotuneSession {
                 tune.targetEdited(ini, image);
             }
             if (change.veChanged) {
+                tune.rememberLockedFits(trimsRequired);
                 tune.handEdited(image);
                 tune.editReached(since);
             }
@@ -624,6 +625,7 @@ public final class AutotuneSession {
         }
 
         public final double lockedFitVe;
+        public final boolean fitBeforeEdit;
         public final double lockedErrorPercent;
         public final CellProposal proposal;
 
@@ -642,9 +644,11 @@ public final class AutotuneSession {
             y = source.ve.y[row];
             hits = source.hits(row, column);
             locked = source.isLocked(row, column);
-            Autotune.LockedFit fit = locked && (!trimsRequired || source.hasTrims())
+            boolean knownTrim = locked && (!trimsRequired || source.hasTrims());
+            Autotune.LockedFit fit = knownTrim
                 ? source.lockedFit(row, column, source.trim(row, column), source.limits()) : null;
-            lockedFitVe = fit == null ? Double.NaN : fit.ve;
+            lockedFitVe = fit != null ? fit.ve : knownTrim ? source.priorFit(row, column) : Double.NaN;
+            fitBeforeEdit = fit == null && Double.isFinite(lockedFitVe);
             lockedErrorPercent = fit == null || fit.edge != 0 ? Double.NaN : fit.reads;
             lugOnly = proposal.status == CellProposal.Status.NO_DATA && source.lugOnly(row, column);
             double since = source.measuredSinceWritePercent(row, column, proposal.trim);

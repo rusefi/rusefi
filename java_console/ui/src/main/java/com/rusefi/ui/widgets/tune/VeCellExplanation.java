@@ -88,6 +88,9 @@ final class VeCellExplanation {
         }
         CellProposal p = cell.proposal;
         if (cell.locked) {
+            if (cell.fitBeforeEdit) {
+                return String.format(Locale.ROOT, "Locked · VE %.2f fit before edit", cell.lockedFitVe);
+            }
             double error = cell.lockedErrorPercent;
             if (!Double.isFinite(error)) {
                 return "Locked against automatic changes";

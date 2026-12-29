@@ -211,6 +211,8 @@ final class Autotune {
     /** The ECU's remove limit for the preview's left-out trims, as a fraction; NaN folds every trim. */
     private double leftOutRemoveLimit = Double.NaN;
     private final boolean[][] locked;
+    // Display evidence only. Store fuel so that a later verified trim can be accounted for.
+    private final double[][] fitBeforeEdit;
     /** Per cell, the time of the newest clean point that reached it; NaN while none did. */
     private final double[][] lastData;
     /** Per cell, the tune's IAT x CLT enrichment at the newest clean point that reached it; NaN while none did. */
@@ -273,6 +275,10 @@ final class Autotune {
         stats = new CellStatistics(ve.y.length, ve.x.length);
         leanStats = new CellStatistics(ve.y.length, ve.x.length);
         locked = new boolean[ve.y.length][ve.x.length];
+        fitBeforeEdit = new double[ve.y.length][ve.x.length];
+        for (double[] row : fitBeforeEdit) {
+            Arrays.fill(row, Double.NaN);
+        }
         lastData = new double[ve.y.length][ve.x.length];
         leanLastData = new double[ve.y.length][ve.x.length];
         flaggedFuel = new double[ve.y.length][ve.x.length];
@@ -1585,11 +1591,35 @@ final class Autotune {
             + " is not learned. Check the load axis settings of this table." : null;
     }
 
-    /** The ECU's learned trim of a cell as a fraction, 0 when none is counted. */
+    void rememberLockedFits(boolean trimsRequired) {
+        for (int row = 0; row < ve.y.length; row++) {
+            for (int col = 0; col < ve.x.length; col++) {
+                if (!locked[row][col]) {
+                    continue;
+                }
+                if (trimsRequired && !hasTrims()) {
+                    fitBeforeEdit[row][col] = Double.NaN;
+                    continue;
+                }
+                double trim = trim(row, col);
+                LockedFit fit = lockedFit(row, col, trim, limits());
+                if (fit != null) {
+                    fitBeforeEdit[row][col] = fit.ve * (1 + trim);
+                }
+            }
+        }
+    }
+
+    double priorFit(int row, int col) {
+        double fuel = fitBeforeEdit[row][col];
+        return Double.isFinite(fuel) ? inBounds(fuel / (1 + trim(row, col)), ve.values[row][col]) : Double.NaN;
+    }
+
     boolean hasTrims() {
         return trims != null;
     }
 
+    /** The ECU's learned trim of a cell as a fraction, 0 when none is counted. */
     double trim(int row, int col) {
         return trims == null ? 0 : trims[row][col];
     }
@@ -1620,6 +1650,9 @@ final class Autotune {
 
     /** A locked cell keeps the fuel it gets now, whatever the data says. */
     void setLocked(int row, int col, boolean lock) {
+        if (!lock) {
+            fitBeforeEdit[row][col] = Double.NaN;
+        }
         locked[row][col] = lock;
         updates++;
     }
