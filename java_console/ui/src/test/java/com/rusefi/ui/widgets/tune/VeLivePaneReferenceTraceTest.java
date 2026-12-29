@@ -21,6 +21,29 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void hidingDrainsRestartBeforeDiscardingSubscription() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            assertTrue(r.pane.burn.liveDue());
+            VeSampleQueue queue = r.pane.pending;
+            Map<String, Double> readings = frame(true, 2000, 50, 1, 1);
+            readings.put("seconds", 120.0);
+            queue.offer(1000 + r.millis, System.nanoTime(), readings);
+            readings.put("seconds", 1.0);
+            queue.offer(1040 + r.millis, System.nanoTime(), readings);
+            r.pane.pauseFeed();
+            assertNull(r.pane.pending);
+            assertFalse(r.pane.burn.liveDue());
+            assertFalse(r.pane.burn.button.isEnabled());
+            r.pane.refresh();
+            assertNotSame(queue, r.pane.pending);
+            assertFalse(r.pane.restore.isEnabled());
+        });
+    }
+
+    @Test
     void burnRequiresTheReviewedLinkAndAnAcknowledgedMatchingPage() throws Exception, IniParsingException {
         ride(r -> {
             VeBurn burn = r.pane.burn;

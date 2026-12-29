@@ -929,8 +929,16 @@ public final class VeAutotunePane extends JPanel {
         saveMarks(true);
         VeSampleQueue previous = pending;
         unsubscribe();
+        burn.update(false);
         if (previous != null && session != null) {
-            previous.drainTo(clock, session::add);
+            restarted = false;
+            previous.drainTo(clock, (time, values, collecting) -> {
+                observeRestart(values);
+                session.add(time, values, collecting && !restarted);
+            });
+            if (restarted) {
+                invalidateRestartedRun();
+            }
         }
     }
 
@@ -1070,6 +1078,15 @@ public final class VeAutotunePane extends JPanel {
         }
     }
 
+    private void invalidateRestartedRun() {
+        clearReport();
+        if (burn.liveDue() || previousRun != null) {
+            applyState.setText("ECU restarted. Verify VE and LTFT before starting again.");
+            forgetRun();
+            burn.trackLive(null);
+        }
+    }
+
     private boolean drainAnalysis() {
         if (session == null || pending == null) {
             return false;
@@ -1088,12 +1105,7 @@ public final class VeAutotunePane extends JPanel {
             }
         });
         if (restarted) {
-            clearReport();
-            if (burn.liveDue() || previousRun != null) {
-                applyState.setText("ECU restarted. Verify VE and LTFT before starting again.");
-                forgetRun();
-                burn.trackLive(null);
-            }
+            invalidateRestartedRun();
             if (live != null) {
                 return false;
             }
@@ -1122,6 +1134,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void readTrims() {
+        VeSampleQueue subscription = pending;
         LiveTrims owner = trims;
         LiveTrims.Request request = owner.request(monotonicMillis());
         if (request == null) {
@@ -1143,7 +1156,7 @@ public final class VeAutotunePane extends JPanel {
             }
             byte[] answer = data;
             SwingUtilities.invokeLater(() -> {
-                if (trims != owner || context.getBinaryProtocol() != link || link.isClosed() || pending == null) {
+                if (trims != owner || context.getBinaryProtocol() != link || link.isClosed() || pending != subscription) {
                     return;
                 }
                 // Observe any intervening ECU restart before accepting this reply.
