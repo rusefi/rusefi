@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17164">
+    <page number="0" size="17228">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -824,6 +824,26 @@
         <constant digits="0" name="coastingFuelCutTps" units="%">2</constant>
         <constant digits="0" name="coastingFuelCutVssHigh" units="{bitStringValue(velocityUnitsLabels, useMetricOnInterface)}">0</constant>
         <constant digits="0" name="coastingFuelCutVssLow" units="{bitStringValue(velocityUnitsLabels, useMetricOnInterface)}">0</constant>
+        <constant cols="1" digits="0" name="coldFrictionCltBins" rows="8" units="{bitStringValue(unitsLabels, useMetricOnInterface)}">
+         -40
+         -30
+         -20
+         -10
+         0
+         20
+         40
+         80
+</constant>
+        <constant cols="1" digits="1" name="coldFrictionLossAdder" rows="8" units="Nm">
+         65.0
+         48.0
+         35.0
+         28.0
+         22.0
+         12.0
+         5.0
+         0.0
+</constant>
         <constant name="communityCommsLedPin">"NONE"</constant>
         <constant name="complexWallModel">"Basic (constants)"</constant>
         <constant digits="1" name="compressionRatio" units="CR">9.0</constant>
@@ -3524,6 +3544,7 @@
          7000
 </constant>
         <constant digits="1" name="rpmSoftLimitFuelAdded" units="%">0.0</constant>
+        <constant digits="0" name="rpmSoftLimitRange" units="RPM">0</constant>
         <constant digits="1" name="rpmSoftLimitTimingRetard" units="deg">4.0</constant>
         <constant name="rusefiVerbose29b">"11 bit"</constant>
         <constant cols="1" digits="3" name="scriptCurve1" rows="16" units="y">
@@ -4928,6 +4949,26 @@
          0.0 0.0
          0.0 0.0
 </constant>
+        <constant cols="1" digits="0" name="torqueLossRpmBins" rows="8" units="RPM">
+         800
+         1500
+         2500
+         3500
+         4500
+         5500
+         6500
+         7500
+</constant>
+        <constant cols="1" digits="1" name="torqueLossValues" rows="8" units="Nm">
+         25.0
+         30.0
+         36.0
+         44.0
+         53.0
+         64.0
+         76.0
+         90.0
+</constant>
         <constant name="torqueReductionActivationMode">"Torque Reduction Button"</constant>
         <constant digits="0" name="torqueReductionActivationTemperature" units="{bitStringValue(unitsLabels, useMetricOnInterface)}">60</constant>
         <constant digits="0" name="torqueReductionArmingApp" units="">0</constant>
@@ -5870,7 +5911,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.29.f407-discovery.2700780580" version="5.0"/>
+    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.29.f407-discovery.3177635657" version="5.0"/>
     <bibliography author="rusEFI 20261228" writeDate="date"/>
     <settings/>
     <userComments/>
