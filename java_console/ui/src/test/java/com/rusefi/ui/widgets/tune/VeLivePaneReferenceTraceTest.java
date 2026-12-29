@@ -21,6 +21,22 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void waitsForWidebandsAcrossEngineStop() throws Exception, IniParsingException {
+        ride(r -> {
+            r.invalidSensors = true;
+            r.begin();
+            assertEquals(0, r.editedAt);
+            r.hold(0, 50, 2);
+            r.hold(2000, 50, 2);
+            assertEquals(0, r.editedAt);
+            r.invalidSensors = false;
+            r.hold(2000, 50, 6);
+            assertTrue(r.editedAt > 0);
+            assertEquals(0, r.burns);
+        });
+    }
+
+    @Test
     void pendingUploadIsShownOnlyOnTheSentCellUntilRamConfirmation() throws Exception, IniParsingException {
         ride(r -> {
             r.hold(2000, 50, 2);
@@ -285,6 +301,7 @@ class VeLivePaneReferenceTraceTest {
         boolean leanPull;
         boolean onTarget;
         boolean pauseAtEdit;
+        boolean invalidSensors;
 
         void begin() {
             hold(2000, 50, 2);
@@ -395,6 +412,10 @@ class VeLivePaneReferenceTraceTest {
                         values.put("ltftCorrecting", 1.0);
                         values.put("ltftCorrection1", 2.0);
                         values.put("ltftCorrection2", -3.0);
+                    }
+                    if (invalidSensors) {
+                        values.put("wb1isValid", 0.0);
+                        values.put("wb2isValid", 0.0);
                     }
                     values.put("currentVe", rear);
                     values.put("ve2value", front);
