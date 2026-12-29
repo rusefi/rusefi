@@ -6,6 +6,7 @@ import com.opensr5.ini.IniFileModel;
 import com.opensr5.ini.VeAnalyzeFilter;
 import com.rusefi.autotune.AutotuneSession;
 import com.rusefi.autotune.ApplyReview;
+import com.rusefi.autotune.TrimRecovery;
 import com.rusefi.binaryprotocol.BinaryProtocol;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.ini.reader.IniFileReaderUtil;
@@ -856,6 +857,16 @@ class VeAutotuneTest {
     @Test
     void trimApplyConfirmsRamBeforeClearingAndReadsBack(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder)
             throws Exception, IniParsingException {
+        exerciseTrimApply(folder, true);
+    }
+
+    @Test
+    void missingTrimResetReplyLeavesRecoveryOnlyForThatEcu(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder)
+            throws Exception, IniParsingException {
+        exerciseTrimApply(folder, false);
+    }
+
+    private void exerciseTrimApply(java.nio.file.Path folder, boolean acknowledge) throws Exception, IniParsingException {
         IniFileModel ini = trimModel();
         byte[] main = java.util.Arrays.copyOf(image().getContent(), 20);
         main[17] = 1;
@@ -877,6 +888,9 @@ class VeAutotuneTest {
         });
         when(ecu.executeCommand('Z', new byte[]{0, 22, 0, 30}, "cmd_ltft_reset")).thenAnswer(call -> {
             events.add("clear");
+            if (!acknowledge) {
+                return null;
+            }
             java.util.Arrays.fill(page.array(), (byte) 0);
             return new byte[]{(byte) com.rusefi.config.generated.Integration.TS_RESPONSE_OK};
         });
@@ -927,6 +941,17 @@ class VeAutotuneTest {
         for (int i = 0; i < 6; i++) {
             context.getLinkManager().submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
             SwingUtilities.invokeAndWait(() -> holder[0].pollApply());
+        }
+        if (!acknowledge) {
+            SwingUtilities.invokeAndWait(() -> {
+                holder[0].pauseFeed();
+                assertFalse(holder[0].burn.button.isEnabled());
+                assertEquals(java.util.Arrays.asList("read", "edit", "read", "clear"), events);
+            });
+            AutotuneSession reopened = new AutotuneSession(ini, ram.get());
+            assertEquals(TrimRecovery.Action.WAIT, reopened.recovery(folder, "unit-test").inspect(null, ram.get()));
+            assertEquals(TrimRecovery.Action.NONE, reopened.recovery(folder, "other").inspect(null, ram.get()));
+            return;
         }
         SwingUtilities.invokeAndWait(() -> {
             holder[0].pauseFeed();
