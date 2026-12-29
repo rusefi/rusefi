@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "defaults.h"
+#include "engine_configuration_defaults.h"
 #include "table_helper.h"
 
 void setDefaultDwellMapAdjustment() {
@@ -9,8 +10,8 @@ void setDefaultDwellMapAdjustment() {
 }
 
 void setDefaultTargetSparkEfficiency() {
-	setTable(config->torqueReductionTargetEfficiencyTable, 1.0f);
-	copyArray(config->targetSparkEfficiencyBins, { 0.60f, 0.70f, 0.80f, 0.90f, 0.95f, 0.98f, 1.0f });
+	setTable(config->torqueReductionTargetEfficiencyTable, 100);
+	copyArray(config->targetSparkEfficiencyBins, { 60, 70, 80, 90, 95, 98, 100 });
 	copyArray(config->targetSparkEfficiencyRetard, { 33, 27, 21, 14, 9, 5, 0 });
 }
 
@@ -122,6 +123,12 @@ void setDefaultIgnition() {
 	engineConfiguration->fixedModeTiming = 50;
 
 	config->torqueReductionIgnitionMode = TorqueReductionIgnitionMode::FixedAdvance;
+	config->torqueReductionIgnitionRetardXaxis = GPPWM_Rpm;
+	copyArray(config->torqueReductionIgnitionRetardXBins, { 1000, 2000, 3000, 4000, 5000, 6000 });
+	copyArray(config->torqueReductionIgnitionRetardGearBins, { 1, 8 });
+	for (auto& row : config->torqueReductionIgnitionRetardTable) {
+		copyArray(row, engine_configuration_defaults::SHIFT_IGNITION_ADVANCE);
+	}
 	setDefaultTargetSparkEfficiency();
 	setDefaultShiftMinAdvance();
 

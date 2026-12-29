@@ -15,6 +15,21 @@
 #include "gppwm_channel_reader.h"
 
 void ShiftTorqueReductionController::update() {
+    if (engineConfiguration->torqueReductionAutomatic) {
+        // Clear manual trigger, arming and table indicators when switching modes.
+        static_cast<shift_torque_reduction_state_s&>(*this) = {};
+#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+        if (engineConfiguration->torqueReductionEnabled) {
+            const auto target = engine->module<Purple8hpGateway>()->getTargetSparkEfficiency();
+            if (target) {
+                m_tcuTargetEfficiency = target.Value;
+                isFlatShiftConditionSatisfied = true;
+            }
+        }
+#endif
+        return;
+    }
+
     if (engineConfiguration->torqueReductionEnabled) {
         updateTriggerPinState();
         updateTimeConditionSatisfied();
@@ -27,6 +42,10 @@ void ShiftTorqueReductionController::update() {
 }
 
 float ShiftTorqueReductionController::getSparkSkipRatio() {
+    if (engineConfiguration->torqueReductionAutomatic) {
+        return 0;
+    }
+
     float result = 0.0f;
     auto torqueReductionXAxis = readGppwmChannel(config->torqueReductionCutXaxis);
     trqRedCutXaxisValue = static_cast<int16_t>(torqueReductionXAxis.value_or(0));
@@ -162,9 +181,20 @@ void ShiftTorqueReductionController::updateAppConditionSatisfied() {
     }
 }
 
+static angle_t applySparkEfficiency(float target, angle_t baseAdvance, angle_t correctedAdvance) {
+    const angle_t retard = interpolate2d(target, config->targetSparkEfficiencyBins, config->targetSparkEfficiencyRetard);
+    const float rpm = Sensor::getOrZero(SensorType::Rpm);
+    const angle_t minAdvance = interpolate2d(rpm, config->shiftMinAdvanceRpmBins, config->shiftMinAdvance);
+    return std::max(minAdvance, std::min(correctedAdvance, baseAdvance - retard));
+}
+
 angle_t ShiftTorqueReductionController::getTorqueReductionIgnitionRetard(angle_t baseAdvance, angle_t correctedAdvance) {
     if (!engineConfiguration->torqueReductionEnabled || !isFlatShiftConditionSatisfied) {
         return correctedAdvance;
+    }
+
+    if (engineConfiguration->torqueReductionAutomatic) {
+        return applySparkEfficiency(m_tcuTargetEfficiency, baseAdvance, correctedAdvance);
     }
 
     auto torqueReductionXAxis = readGppwmChannel(config->torqueReductionIgnitionRetardXaxis);
@@ -185,13 +215,8 @@ angle_t ShiftTorqueReductionController::getTorqueReductionIgnitionRetard(angle_t
             return lookup(config->torqueReductionIgnitionRetardTable);
         case TorqueReductionIgnitionMode::Retard:
             return std::min(correctedAdvance, baseAdvance - lookup(config->torqueReductionIgnitionRetardTable));
-        case TorqueReductionIgnitionMode::TargetSparkEfficiency: {
-            const float target = lookup(config->torqueReductionTargetEfficiencyTable);
-            const angle_t retard = interpolate2d(target, config->targetSparkEfficiencyBins, config->targetSparkEfficiencyRetard);
-            const float rpm = Sensor::getOrZero(SensorType::Rpm);
-            const angle_t minAdvance = interpolate2d(rpm, config->shiftMinAdvanceRpmBins, config->shiftMinAdvance);
-            return std::max(minAdvance, std::min(correctedAdvance, baseAdvance - retard));
-        }
+        case TorqueReductionIgnitionMode::TargetSparkEfficiency:
+            return applySparkEfficiency(lookup(config->torqueReductionTargetEfficiencyTable), baseAdvance, correctedAdvance);
         default:
             return correctedAdvance;
     }

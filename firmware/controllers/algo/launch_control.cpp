@@ -79,6 +79,7 @@ LaunchCondition LaunchControlBase::calculateRPMLaunchCondition(const float rpm) 
 	if ((engineConfiguration->launchActivationMode == SWITCH_INPUT_LAUNCH)
 		&& (engineConfiguration->torqueReductionActivationMode == LAUNCH_BUTTON)
 		&& engineConfiguration->torqueReductionEnabled
+		&& !engineConfiguration->torqueReductionAutomatic
 		&& (engineConfiguration->torqueReductionArmingRpm <= rpm)
 	) {
 		// We need perform Shift Torque Reduction stuff (see

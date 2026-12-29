@@ -291,11 +291,9 @@ void TestEngineConfiguration::configureTorqueReductionIgnitionRetard(const std::
     if (ignitionRetard.has_value()) {
         setTable(config->torqueReductionIgnitionRetardTable, ignitionRetard.value());
     } else {
-        const int expected_TORQUE_REDUCTION_IGNITION_RETARD[] = { 0, 0, 0, 0, 0, 0 };
-        EXPECT_THAT(
-            config->torqueReductionIgnitionRetardTable[0],
-            testing::ElementsAreArray(expected_TORQUE_REDUCTION_IGNITION_RETARD)
-        ); // check default value
+        for (const auto& row : config->torqueReductionIgnitionRetardTable) {
+            EXPECT_THAT(row, testing::ElementsAreArray(engine_configuration_defaults::SHIFT_IGNITION_ADVANCE));
+        }
     }
 }
 

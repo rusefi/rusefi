@@ -16,6 +16,9 @@ public:
 	void setDefaultConfiguration() override;
 	void onSlowCallback() override;
 
+	// Percent of indicated torque requested by an active fast torque decrease.
+	expected<float> getTargetSparkEfficiency() const;
+
 	// [tag:purple_8hp] Called during sensor reconfiguration, before the shaft pin providers start.
 	bool startSensors();
 	void stopSensors();

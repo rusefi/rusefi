@@ -3,6 +3,7 @@
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 #include "can_rx.h"
+#include "torque_estimator.h"
 
 void Purple8hpGateway::setDefaultConfiguration() {
 	engineConfiguration->purple8hpEnabled = false;
@@ -79,6 +80,28 @@ void Purple8hpGateway::onSlowCallback() {
 	if (m_transmissionDeadline && nowNt > m_transmissionDeadline) {
 		clearTransmission();
 	}
+}
+
+expected<float> Purple8hpGateway::getTargetSparkEfficiency() const {
+	int16_t requestedTorque;
+	{
+		// Read the request and its deadline from the same CAN frame.
+		chibios_rt::CriticalSectionLocker lock;
+		constexpr int8_t decreaseFast = 2;
+		if (!m_active || !engineConfiguration->purple8hpEnabled || !engineConfiguration->enableVerboseCanTx
+			|| !engineConfiguration->canReadEnabled || transmissionTorqueMode != decreaseFast
+			|| !m_gearDeadline || getTimeNowNt() > m_gearDeadline) {
+			return unexpected;
+		}
+		requestedTorque = transmissionTorqueRequest;
+	}
+
+	const float indicatedTorque = getCurrentIndicatedTorque();
+	if (!(indicatedTorque > 0)) {
+		return unexpected;
+	}
+
+	return clampF(50, 100.0f * requestedTorque / indicatedTorque, 100);
 }
 
 static int8_t decodeGearCode(int8_t gear) {

@@ -18,6 +18,16 @@ float getIndicatedTorque(float map, float rpm) {
       page4->torqueRpmBins, rpm);
 }
 
+float getCurrentIndicatedTorque() {
+  const auto map = Sensor::get(SensorType::Map);
+  const auto rpm = Sensor::get(SensorType::Rpm);
+  if (!map || !rpm || !(map.Value > 0) || !(rpm.Value > 0)) {
+    return 0;
+  }
+
+  return getIndicatedTorque(map.Value, rpm.Value);
+}
+
 void estimateTorqueTable() {
   page4_s* page4 = secondTablesGetState();
   for (int rpmIndex = 0;rpmIndex<TORQUE_CURVE_RPM_SIZE;rpmIndex++) {

@@ -8,3 +8,6 @@ void estimateTorqueTable();
  * Inputs outside the axes use the nearest table edge.
  */
 float getIndicatedTorque(float map, float rpm);
+
+// Zero if the engine is stopped, a sensor is unavailable or the table has no torque.
+float getCurrentIndicatedTorque();

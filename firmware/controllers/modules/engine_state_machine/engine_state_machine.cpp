@@ -109,9 +109,10 @@ void EngineStateMachine::onSlowCallback() {
 	// Overlay: Torque Reduction + Shift direction
 	// Flat-shift torque reduction is an authoritative upshift signal: the driver stayed WOT
 	// throughout the shift, so direction is certain and no clutch analysis is needed.
-	bool flatShiftActive = engineConfiguration->torqueReductionEnabled
+	engineSmIsTorqueReduction = engineConfiguration->torqueReductionEnabled
 		&& engine->shiftTorqueReductionController.isFlatShiftConditionSatisfied;
-	engineSmIsTorqueReduction = flatShiftActive;
+	// A TCU torque request alone does not establish the shift direction.
+	const bool flatShiftActive = engineSmIsTorqueReduction && !engineConfiguration->torqueReductionAutomatic;
 #else
 	bool flatShiftActive = false;
 #endif

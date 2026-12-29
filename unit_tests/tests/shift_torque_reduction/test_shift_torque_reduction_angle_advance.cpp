@@ -50,6 +50,24 @@ namespace {
         getTestPersistentConfiguration().setIgnitionTable(testIgnitionTable);
     }
 
+    TEST(ShiftTorqueReduction, DefaultIgnitionTableUsesRpm) {
+        EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+        EXPECT_FALSE(engineConfiguration->torqueReductionEnabled);
+        EXPECT_EQ(GPPWM_Rpm, config->torqueReductionIgnitionRetardXaxis);
+        EXPECT_THAT(config->torqueReductionIgnitionRetardXBins, testing::ElementsAre(1000, 2000, 3000, 4000, 5000, 6000));
+        EXPECT_THAT(config->torqueReductionIgnitionRetardGearBins, testing::ElementsAre(1, 8));
+        for (const auto& row : config->torqueReductionIgnitionRetardTable) {
+            EXPECT_THAT(row, testing::ElementsAre(5, 6, 7, 8, 9, 10));
+        }
+
+        engineConfiguration->torqueReductionEnabled = true;
+        auto& controller = engine->shiftTorqueReductionController;
+        controller.isFlatShiftConditionSatisfied = true;
+        Sensor::setMockValue(SensorType::Rpm, 3500);
+        Sensor::setMockValue(SensorType::DetectedGear, 4);
+        EXPECT_FLOAT_EQ(7.5f, controller.getTorqueReductionIgnitionRetard(20, 16));
+    }
+
     TEST_F(ShiftTorqueReductionAngleAdvanceTest, FixedAdvanceUsesTableAngleDirectly) {
         ASSERT_EQ(TorqueReductionIgnitionMode::FixedAdvance, config->torqueReductionIgnitionMode);
         setTable(config->ignitionTable, 20);
@@ -77,15 +95,15 @@ namespace {
         auto& controller = engine->shiftTorqueReductionController;
         EXPECT_FLOAT_EQ(16, controller.getTorqueReductionIgnitionRetard(20, 16));
         satisfyFlatShiftCondition();
-        EXPECT_FLOAT_EQ(1.0f, config->torqueReductionTargetEfficiencyTable[0][0]);
+        EXPECT_FLOAT_EQ(100, config->torqueReductionTargetEfficiencyTable[0][0]);
         EXPECT_FLOAT_EQ(20, controller.getTorqueReductionIgnitionRetard(20, 20));
 
-        // Midway between gears and X bins gives 0.75 efficiency and 24 degrees of retard.
+        // Midway between gears and X bins gives 75% efficiency and 24 degrees of retard.
         auto& targets = config->torqueReductionTargetEfficiencyTable;
-        targets[0][0] = 0.60f;
-        targets[0][1] = 0.70f;
-        targets[1][0] = 0.80f;
-        targets[1][1] = 0.90f;
+        targets[0][0] = 60;
+        targets[0][1] = 70;
+        targets[1][0] = 80;
+        targets[1][1] = 90;
         EXPECT_NEAR(16, controller.getTorqueReductionIgnitionRetard(40, 36), EPS2D);
         EXPECT_FLOAT_EQ(12, controller.getTorqueReductionIgnitionRetard(40, 12));
 
@@ -100,7 +118,7 @@ namespace {
         satisfyFlatShiftCondition();
         auto& controller = engine->shiftTorqueReductionController;
         const struct { float target; float retard; } points[] = {
-            {1.00f, 0}, {0.98f, 5}, {0.95f, 9}, {0.90f, 14}, {0.80f, 21}, {0.70f, 27}, {0.60f, 33}, {0.0f, 33}
+            {100, 0}, {99.5f, 1.25f}, {98, 5}, {95, 9}, {90, 14}, {80, 21}, {70, 27}, {60, 33}, {50, 33}
         };
         for (const auto& point : points) {
             setTable(config->torqueReductionTargetEfficiencyTable, point.target);
@@ -110,7 +128,7 @@ namespace {
 
     TEST_F(ShiftTorqueReductionAngleAdvanceTest, MinimumAdvanceOnlyLimitsActiveEfficiencyMode) {
         config->torqueReductionIgnitionMode = TorqueReductionIgnitionMode::TargetSparkEfficiency;
-        setTable(config->torqueReductionTargetEfficiencyTable, 0.60f);
+        setTable(config->torqueReductionTargetEfficiencyTable, 60);
         auto& controller = engine->shiftTorqueReductionController;
         EXPECT_FLOAT_EQ(-20, controller.getTorqueReductionIgnitionRetard(10, -20));
         satisfyFlatShiftCondition();
@@ -125,7 +143,7 @@ namespace {
 
         // The RPM floor also applies when another correction requested less advance.
         Sensor::setMockValue(SensorType::Rpm, 2000);
-        setTable(config->torqueReductionTargetEfficiencyTable, 1.0f);
+        setTable(config->torqueReductionTargetEfficiencyTable, 100);
         EXPECT_FLOAT_EQ(-5, controller.getTorqueReductionIgnitionRetard(10, -20));
 
         config->torqueReductionIgnitionMode = TorqueReductionIgnitionMode::Retard;
