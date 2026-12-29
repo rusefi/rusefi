@@ -265,6 +265,44 @@ public class CurveWidgetTest {
     }
 
     @Test
+    public void descendingXAxisKeepsBinsAscendingWhenDraggingAndFitting() throws Throwable {
+        IniFileModel ini = readCurveIni("[Constants]\npage = 1\n"
+            + "efficiency = array, U08, 0, [4], \"%\", 0.5, 0, 50, 100, 1\n"
+            + "retard = array, U16, 4, [4], \"deg\", 0.1, 0, 0, 180, 1\n"
+            + "[CurveEditor]\ncurve = sparkCurve, \"Target Spark Efficiency\"\n"
+            + "columnLabel = \"Target efficiency (%)\", \"Retard (deg)\"\n"
+            + "xAxis = 100, 50, 11\nyAxis = 0, 40, 9\n"
+            + "xBins = efficiency\nyBins = retard\n");
+        ConfigurationImage image = ConfigurationImageTestHelper.newLittleEndian(20);
+        ConfigurationImageGetterSetter.setArrayValues((ArrayIniField) ini.findIniField("efficiency").get(), image,
+            new Double[]{60.0, 70.0, 90.0, 100.0});
+        ConfigurationImageGetterSetter.setArrayValues((ArrayIniField) ini.findIniField("retard").get(), image,
+            new Double[]{33.0, 27.0, 14.0, 0.0});
+
+        SwingUtilities.invokeAndWait(() -> {
+            CurveWidget widget = new CurveWidget(ini.getCurves().get("sparkCurve"), ini, image);
+            CurveWidget.CurveCanvas canvas = (CurveWidget.CurveCanvas) widget.getContentPane().getComponent(0);
+            canvas.setSize(570, 300);
+            render(canvas);
+            Point left = canvas.worldToCanvas(100, 0);
+            Point right = canvas.worldToCanvas(50, 0);
+            assertTrue(left.x < right.x);
+            assertEquals((left.x + right.x) / 2, canvas.worldToCanvas(75, 0).x);
+            assertEquals(120, Byte.toUnsignedInt(image.getContent()[0]));
+            assertEquals(200, Byte.toUnsignedInt(image.getContent()[3]));
+
+            Point from = canvas.worldToCanvas(70, 27);
+            drag(canvas, from, canvas.worldToCanvas(75.5, 27));
+            assertEquals(151, Byte.toUnsignedInt(image.getContent()[1]));
+            assertEquals(270, image.getByteBuffer(6, 2).getShort());
+
+            widget.getFitToLimitsButtonForTests().doClick();
+            assertEquals(left.x, canvas.worldToCanvas(100, 0).x);
+            assertEquals(right.x, canvas.worldToCanvas(50, 0).x);
+        });
+    }
+
+    @Test
     public void grabbingAPointOffCentreAndDraggingStraightDownKeepsItsX() throws Throwable {
         // The point moves by the drag, not to the mouse: a vertical drag that grabbed the point
         // 4 px right of its centre keeps it at -40 C (it used to snap to -38 C).
