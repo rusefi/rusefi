@@ -481,6 +481,7 @@ public final class AutotuneSession {
     public static final class Result {
         public final List<Table> tables;
         public final int ignoredFrames;
+        public final boolean sharedAxes;
         public final int pendingFrames;
 
         private Result(AutotuneEngine engine, List<Autotune> sources, Map<String, Double> latest, LiveTuning live, boolean trimsRequired) {
@@ -490,6 +491,8 @@ public final class AutotuneSession {
             }
             tables = Collections.unmodifiableList(copies);
             ignoredFrames = engine.ignoredFrames;
+            sharedAxes = sources.size() == 2 && sources.get(0).ve.sameCells(sources.get(1).ve)
+                && java.util.Objects.equals(copies.get(0).loadUnit, copies.get(1).loadUnit);
             pendingFrames = engine.pending();
         }
     }

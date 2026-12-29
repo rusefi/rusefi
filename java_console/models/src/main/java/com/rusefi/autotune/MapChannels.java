@@ -32,6 +32,7 @@ final class MapChannels {
     private static final Pattern TRAILING_NUMBER = Pattern.compile("(\\d+)$");
     /** Gego is 100 x the bank 1 short-term trim; stftCorrectionN is bank N. */
     private static final Pattern EGO_BANK = Pattern.compile("\\b(?:Gego|stftCorrection(\\d+))\\b");
+    private static final Pattern NAME = Pattern.compile("[A-Za-z_]\\w*");
     /** {@link #egoBank} when the EGO channel mixes banks. */
     static final int MIXED_BANKS = -1;
 
@@ -180,6 +181,30 @@ final class MapChannels {
     /** Whether the channel is read straight from the ECU, so its units cannot follow an INI unit setting. */
     static boolean isPlainOutputChannel(IniFileModel ini, String name) {
         return ini.getAllOutputChannels().containsKey(name) && ini.getExpressionOutputChannel(name) == null;
+    }
+
+    /**
+     * [tag:ve_joint_table] The ECU channel an expression channel shows, in whatever unit: "veTableYAxis" for the hd81
+     * INI's {@code veTableYAxisDisplay = { useMetricOnInterface ? veTableYAxis : veTableYAxis * 0.145038 }}. The name
+     * itself for a plain channel, and for an expression that names no ECU channel or more than one.
+     */
+    static String shownChannel(IniFileModel ini, String name) {
+        if (name == null) {
+            return null;
+        }
+        String expression = ini.getExpressionOutputChannel(name);
+        String found = null;
+        Matcher names = NAME.matcher(expression == null ? "" : expression);
+        while (names.find()) {
+            String channel = names.group();
+            if (isPlainOutputChannel(ini, channel) && !channel.equals(found)) {
+                if (found != null) {
+                    return name;
+                }
+                found = channel;
+            }
+        }
+        return found == null ? name : found;
     }
 
     @Override

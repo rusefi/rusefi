@@ -40,6 +40,7 @@ public final class VeAutotunePane extends JPanel {
     final VeLimitsPanel limits;
     private final JPanel filters = new JPanel(new GridBagLayout());
     private int filterRow;
+    VeJointGrid joint;
     final JTabbedPane tables = new JTabbedPane();
     final JTabbedPane settings = new JTabbedPane();
     final JComboBox<VeReadoutSmoother.Mode> smoothing = new JComboBox<>(VeReadoutSmoother.Mode.values());
@@ -278,6 +279,7 @@ public final class VeAutotunePane extends JPanel {
         tables.addChangeListener(e -> {
             updateStatus();
             updateCockpit();
+            updateFooter();
         });
         tableCard.add(tables);
 
@@ -1289,6 +1291,7 @@ public final class VeAutotunePane extends JPanel {
         filterRow = 0;
         cockpit.setArrangement(true, false);
         cockpit.setVisible(false);
+        joint = null;
         tables.removeAll();
         checks.clear();
         previews.clear();
@@ -1328,7 +1331,8 @@ public final class VeAutotunePane extends JPanel {
                     copyLocks(stopped);
                 }
             }
-            for (AutotuneSession.Table table : analysis.snapshot().tables) {
+            AutotuneSession.Result initial = analysis.snapshot();
+            for (AutotuneSession.Table table : initial.tables) {
                 VeCellGrid grid = new VeCellGrid(table);
                 if (synced) {
                     bindMarks(table);
@@ -1352,6 +1356,11 @@ public final class VeAutotunePane extends JPanel {
                 }
                 previews.add(grid);
                 tables.addTab(table.title, grid.panel);
+            }
+            if (initial.sharedAxes && VeJointNeed.tellApart(VeTableView.cylinderName(initial.tables.get(0).title),
+                    VeTableView.cylinderName(initial.tables.get(1).title))) {
+                joint = new VeJointGrid(previews.get(0), previews.get(1));
+                tables.addTab("Both", joint.panel);
             }
             saveMarks(true);
             addFilterHeader();
@@ -1592,8 +1601,16 @@ public final class VeAutotunePane extends JPanel {
         }
     }
 
+    private boolean showingBoth() {
+        return joint != null && tables.getSelectedComponent() == joint.panel;
+    }
+
+    private int selectedBank() {
+        return showingBoth() ? 0 : tables.getSelectedIndex();
+    }
+
     private void updateFooter() {
-        int bank = tables.getSelectedIndex();
+        int bank = selectedBank();
         String message = live != null && bank >= 0 ? "Live tuning · " + live.trimStatus(bank)
             : "VE preview · " + (trims == null ? "Hover for evidence · Right-click a cell to lock it" : trims.status());
         if (fresh && frameRate.slow()) {
@@ -1620,7 +1637,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void updateCockpit() {
-        int selected = tables.getSelectedIndex();
+        int selected = selectedBank();
         if (!cockpit.isVisible() || selected < 0 || selected >= previews.size()) {
             return;
         }
@@ -1646,6 +1663,11 @@ public final class VeAutotunePane extends JPanel {
         }
         cockpit.target.show(targets);
         updateGlide();
+        if (showingBoth()) {
+            joint.update(fresh);
+            System.arraycopy(joint.counts, 0, counts, 0, counts.length);
+            empty = joint.counts[VeCellNeed.Look.NO_DATA.ordinal()];
+        }
         cockpit.showCounts(counts, empty);
     }
 
@@ -1698,7 +1720,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void updateStatus() {
-        int index = tables.getSelectedIndex();
+        int index = selectedBank();
         if (!fresh || index < 0 || index >= previews.size()) {
             return;
         }

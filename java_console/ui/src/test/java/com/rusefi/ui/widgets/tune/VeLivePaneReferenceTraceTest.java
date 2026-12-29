@@ -68,6 +68,21 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void bothShowsEachPositionOnceWithoutCreatingAWritableBank() throws Exception, IniParsingException {
+        ride(r -> {
+            r.pane.collect.setSelected(true);
+            r.hold(2000, 50, 5);
+            VeJointGrid joint = r.pane.joint;
+            assertNotNull(joint);
+            r.pane.tables.setSelectedComponent(joint.panel);
+            assertEquals(2, r.pane.session.snapshot().tables.size());
+            assertEquals(joint.getRowCount() * (joint.getColumnCount() - 1), java.util.Arrays.stream(joint.counts).sum());
+            assertEquals("R F", joint.getValueAt(joint.getRowCount() - 2, 2));
+            assertFalse(joint.grid.isCellEditable(0, 1));
+        });
+    }
+
+    @Test
     void barelyBrushedCellIsNotARideMoreRequest() throws Exception, IniParsingException {
         ride(r -> {
             r.onTarget = true;

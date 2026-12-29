@@ -2235,6 +2235,8 @@ final class Autotune {
         final String title;
         final String xChannel;
         final String yChannel;
+        /** [tag:ve_joint_table] The ECU channel {@link #yChannel} shows ({@link MapChannels#shownChannel}). */
+        private final String loadChannel;
         final Double[] x;
         final Double[] y;
         final Double[][] values;
@@ -2256,6 +2258,7 @@ final class Autotune {
             title = table.getTitle();
             xChannel = table.getXBinsChannel();
             yChannel = table.getYBinsChannel();
+            loadChannel = MapChannels.shownChannel(ini, yChannel);
             x = axis(ini, image, table.getXBinsConstant());
             y = axis(ini, image, table.getYBinsConstant());
             xScale = channelScale(ini, image, table.getXBinsConstant(), xChannel);
@@ -2268,6 +2271,12 @@ final class Autotune {
             if (values.length != y.length || values[0].length != x.length) {
                 throw new IllegalArgumentException("Table dimensions differ from axes for " + name);
             }
+        }
+
+        /** [tag:ve_joint_table] The same breakpoints, in the same units, of the same RPM and load channels. */
+        boolean sameCells(Grid other) {
+            return loadChannel != null && xChannel != null && Arrays.equals(x, other.x) && Arrays.equals(y, other.y) && yRatio == other.yRatio
+                && xChannel.equals(other.xChannel) && loadChannel.equals(other.loadChannel);
         }
 
         double xValue(Map<String, Double> frame) {
