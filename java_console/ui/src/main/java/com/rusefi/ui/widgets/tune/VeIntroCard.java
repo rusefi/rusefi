@@ -2,6 +2,7 @@ package com.rusefi.ui.widgets.tune;
 
 import com.formdev.flatlaf.util.UIScale;
 import com.rusefi.core.preferences.storage.Node;
+import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
@@ -17,6 +18,11 @@ import java.util.List;
  * the ride sentences sit side by side, the sentences wrapped in the width left beside the checklist, and under them the
  * lines about Start at the full width. Given less height than that needs ({@link #heightFor}), all of it
  * scrolls inside the card instead of being cut.
+ * <p>
+ * [tag:ve_checklist_fold] Once every check has passed for {@link #FOLD_SECONDS} the card is one line, so that the table
+ * gets its room: the tick, {@link #ready} and "Show the checks", which opens all of the card until the same button folds
+ * it. A check that has failed for {@link #OPEN_SECONDS} opens it, so a reading that comes and goes moves no table. A tune
+ * or console setting that is wrong opens it at once, and the pane holds it open while live tuning runs.
  */
 final class VeIntroCard extends JPanel {
     /** [tag:ve_start_at_once] Not "intro_hidden": who ticked that saw a card without the lines on Start. */
@@ -40,10 +46,21 @@ final class VeIntroCard extends JPanel {
         final boolean ok;
         /** What is fine, or what to do. */
         final String text;
+        /** A setting the tuner has to change: unlike a reading it does not come back by itself. */
+        final boolean setting;
 
         Item(boolean ok, String text) {
+            this(ok, text, false);
+        }
+
+        private Item(boolean ok, String text, boolean setting) {
             this.ok = ok;
             this.text = text;
+            this.setting = setting;
+        }
+
+        static Item setting(String text) {
+            return new Item(false, text, true);
         }
 
         @Override
@@ -58,6 +75,31 @@ final class VeIntroCard extends JPanel {
     /** Opens the full text on Start; shown with {@link #facts} only. */
     final JButton whatStartDoes = new JButton("What Start does");
     final JLabel caption = new JLabel(TITLE);
+    /** The folded card's text, in the caption's place. */
+    final JLabel readyLine = new JLabel();
+    /** Opens the folded card and folds it again; shown while the checks pass, beside Hide in both. */
+    final JButton foldButton = new JButton(SHOW_CHECKS);
+    static final String SHOW_CHECKS = "Show the checks";
+    static final String FOLD_CHECKS = "Fold the checks";
+    /** So long every check has to pass without a break before the card folds. */
+    static final double FOLD_SECONDS = 2;
+    /** So long a check has to fail without a break before the card opens. */
+    static final double OPEN_SECONDS = 1;
+    /** Looks further apart say nothing of the time between them: the card did not show, or the trims were read. */
+    private static final double LOOKS_APART_SECONDS = 1;
+    /** Whether the last look at the checks passed, since when, and when it was. */
+    private boolean pass;
+    private double since = Double.NaN;
+    private double looked = Double.NaN;
+    /** The checks have passed for long enough, and not failed for long enough since. */
+    private boolean passed;
+    /** The tuner wants the whole card. */
+    private boolean opened;
+    private boolean folded;
+    private boolean allOk;
+    private boolean wrongSetting;
+    /** Runs when the card folds or opens. */
+    Runnable foldChanged = () -> { };
     private final JLabel heading = new JLabel(HOW_TO_RIDE_TITLE);
     /** The same heading in the caption row, over the ride sentences, where it fits beside the caption and the buttons. */
     final JLabel headingUp = new JLabel(HOW_TO_RIDE_TITLE);
@@ -80,6 +122,8 @@ final class VeIntroCard extends JPanel {
         checks.setOpaque(false);
         header.setOpaque(false);
         header.add(caption, BorderLayout.WEST);
+        readyLine.setVisible(false);
+        header.add(readyLine, BorderLayout.CENTER);
         buttons.setOpaque(false);
         dontShow.setSelected(hidden(settings));
         dontShow.addItemListener(e -> {
@@ -90,8 +134,11 @@ final class VeIntroCard extends JPanel {
         hide.getAccessibleContext().setAccessibleName("Hide the checklist");
         dontShow.setOpaque(false);
         whatStartDoes.setVisible(false);
+        foldButton.addActionListener(e -> open(!opened));
+        foldButton.setVisible(false);
         buttons.add(whatStartDoes);
         buttons.add(dontShow);
+        buttons.add(foldButton);
         buttons.add(hide);
         header.add(buttons, BorderLayout.EAST);
         add(header);
@@ -125,8 +172,7 @@ final class VeIntroCard extends JPanel {
 
     /** The cockpit's card look and quiet caption; plain colours, so set again when the theme changes. */
     private void style() {
-        int pad = UIScale.scale(GAP);
-        TuningStyle.styleCard(this, pad, UIScale.scale(VeCockpit.PAD));
+        TuningStyle.styleCard(this, UIScale.scale(folded ? SMALL : VeCockpit.GAP), UIScale.scale(VeCockpit.PAD));
         Font base = UIManager.getFont("Label.font");
         if (base == null) {
             base = new JLabel().getFont();
@@ -135,6 +181,81 @@ final class VeIntroCard extends JPanel {
         caption.setForeground(TuningStyle.muted());
         heading.setFont(base.deriveFont(Font.BOLD));
         headingUp.setFont(heading.getFont());
+        readyLine.setFont(heading.getFont());
+        readyLine.setIcon(new VeStatusStrip.LevelIcon(VeStatus.Level.WORKING, readyLine.getFont().getSize() + 2));
+    }
+
+    /** "Ready: all 5 checks pass. Press Start live tuning." */
+    static String ready(int checks) {
+        return "All " + checks + " checks pass. Choose Live tuning… to review the banks.";
+    }
+
+    /** The same while the preview runs. */
+    static String previewReady(int checks) {
+        return "Preview runs: all " + checks + " checks pass. It writes nothing. Press " + "Live tuning…"
+            + " to tune.";
+    }
+
+    boolean isFolded() {
+        return folded;
+    }
+
+    /** Shows the whole card until the tuner folds it, or lets it be one line again while the checks pass. */
+    void open(boolean whole) {
+        opened = whole;
+        showFold();
+    }
+
+    /**
+     * Decides after {@link #show} whether the card is one line.
+     * @param line   what it says then; null where it may not fold: the whole card shows at once
+     * @param starts Start would not refuse for a reason that is no check of the list
+     * @param time   seconds, on any clock
+     */
+    void fold(@Nullable String line, boolean starts, double time) {
+        boolean now = allOk && starts;
+        boolean apart = !(time - looked <= LOOKS_APART_SECONDS);
+        if (now != pass || apart) {
+            since = time;
+        }
+        if (apart && !now) {
+            // The checks may have failed for long; where they pass the line stays, so that the table does not move.
+            passed = false;
+        }
+        pass = now;
+        looked = time;
+        if (line == null || wrongSetting) {
+            passed = false;
+        } else {
+            if (now != passed && time - since >= (now ? FOLD_SECONDS : OPEN_SECONDS)) {
+                passed = now;
+            }
+            if (!line.equals(readyLine.getText())) {
+                readyLine.setText(line);
+                // Where the card is narrow the line ends with "...": the tooltip has all of it.
+                readyLine.setToolTipText(VeMessageArea.tooltipHtml(line));
+            }
+        }
+        showFold();
+    }
+
+    private void showFold() {
+        foldButton.setText(opened ? FOLD_CHECKS : SHOW_CHECKS);
+        foldButton.setVisible(passed);
+        boolean fold = passed && !opened;
+        if (fold == folded) {
+            return;
+        }
+        folded = fold;
+        caption.setVisible(!fold);
+        readyLine.setVisible(fold);
+        dontShow.setVisible(!fold);
+        whatStartDoes.setVisible(!fold && !facts.isEmpty() && facts.get(0).isVisible());
+        scroll.setVisible(!fold);
+        style();
+        revalidate();
+        repaint();
+        foldChanged.run();
     }
 
     /** The operator chose "Don't show again"; a damaged value counts as not chosen. */
@@ -161,7 +282,9 @@ final class VeIntroCard extends JPanel {
             }
             facts.get(i).setVisible(!text.isEmpty());
         }
-        whatStartDoes.setVisible(!lines.isEmpty());
+        whatStartDoes.setVisible(!lines.isEmpty() && !folded);
+        allOk = items.stream().allMatch(item -> item.ok);
+        wrongSetting = items.stream().anyMatch(item -> item.setting);
         show(items);
     }
 
@@ -211,9 +334,12 @@ final class VeIntroCard extends JPanel {
         return text.toString();
     }
 
-    /** The height the card needs at this width to show everything without scrolling. */
+    /** The height the card needs at this width to show everything without scrolling; folded, its one line. */
     int heightFor(int width) {
         Insets insets = getInsets();
+        if (folded) {
+            return insets.top + header.getPreferredSize().height + insets.bottom;
+        }
         int inner = width - insets.left - insets.right;
         return insets.top + header.getPreferredSize().height + UIScale.scale(SMALL)
             + content.heightFor(inner, headingFitsUp(inner)) + insets.bottom;
@@ -229,9 +355,12 @@ final class VeIntroCard extends JPanel {
             && x + headingUp.getPreferredSize().width + UIScale.scale(GAP) <= inner - buttons.getPreferredSize().width;
     }
 
-    /** The least height: the caption row with Hide, and one line of the checklist (the rest scrolls). */
+    /** The least height: the caption row with Hide, and one line of the checklist (the rest scrolls); folded, its line. */
     @Override
     public Dimension getMinimumSize() {
+        if (folded) {
+            return new Dimension(0, heightFor(0));
+        }
         Insets insets = getInsets();
         FontMetrics metrics = heading.getFontMetrics(heading.getFont());
         return new Dimension(0, insets.top + header.getPreferredSize().height + UIScale.scale(SMALL)
@@ -267,6 +396,10 @@ final class VeIntroCard extends JPanel {
             int top = insets.top;
             int headerHeight = header.getPreferredSize().height;
             header.setBounds(insets.left, top, width, headerHeight);
+            if (folded) {
+                headingUp.setVisible(false);
+                return;
+            }
             boolean up = headingFitsUp(width);
             content.headingUp = up;
             heading.setVisible(!up);

@@ -13,6 +13,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VeIntroCardTest {
     @Test
+    void foldsOnlyAfterContinuousReadinessAndOpensForFailures() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            VeIntroCard card = new VeIntroCard(new Node(), () -> {}, () -> {});
+            card.show(List.of(new VeIntroCard.Item(true, "Ready")), List.of("Details"));
+            for (int time = 0; time <= 2; time++) {
+                card.fold("Ready", true, time);
+                assertEquals(time == 2, card.isFolded());
+            }
+            card.open(true);
+            assertFalse(card.isFolded());
+            card.open(false);
+            assertTrue(card.isFolded());
+            card.fold("Ready", false, 3);
+            assertTrue(card.isFolded());
+            card.fold("Ready", false, 4);
+            assertFalse(card.isFolded());
+            card.fold("Ready", true, 10);
+            assertFalse(card.isFolded());
+        });
+    }
+
+    @Test
     void checklistUpdatesAccessibleStatusAndRemovesOldStartDetails() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             VeIntroCard card = new VeIntroCard(new Node(), () -> {}, () -> {});

@@ -616,6 +616,8 @@ public final class VeAutotunePane extends JPanel {
         }
         String blocker = startBlocker();
         List<VeIntroCard.Item> checks = new ArrayList<>();
+        checks.add(new VeIntroCard.Item(synced, synced ? "Working tune matches ECU RAM" : "Sync the working tune"));
+        checks.add(new VeIntroCard.Item(fresh, fresh ? "Receiving live data" : "Waiting for live data"));
         checks.add(new VeIntroCard.Item(blocker == null,
             blocker == null ? "Review the banks and limits before starting." : blocker));
         List<String> facts = new ArrayList<>();
@@ -630,6 +632,8 @@ public final class VeAutotunePane extends JPanel {
             facts.addAll(VeStartLines.facts(session, trims, rescueBlocker()));
         }
         readinessCard.show(checks, facts);
+        readinessCard.fold(session != null && synced && live == null && !previews.isEmpty()
+            ? VeIntroCard.ready(checks.size()) : null, blocker == null, monotonicMillis() / 1000.0);
     }
 
     String detailsText() {
