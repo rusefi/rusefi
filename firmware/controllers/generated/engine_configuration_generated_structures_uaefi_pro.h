@@ -10245,8 +10245,30 @@ struct persistent_config_s {
 	 * offset 18164
 	 */
 	scaled_channel<uint16_t, 10, 1> requestedBrakeTorque[BRAKE_TORQUE_CURVE_SIZE] = {};
+	/**
+	 * units: RPM
+	 * offset 18172
+	 */
+	uint16_t torqueLossRpmBins[TORQUE_LOSS_CURVE_SIZE] = {};
+	/**
+	 * Torque loss at normal operating temperature.
+	 * units: Nm
+	 * offset 18188
+	 */
+	scaled_channel<uint16_t, 10, 1> torqueLossValues[TORQUE_LOSS_CURVE_SIZE] = {};
+	/**
+	 * units: {bitStringValue(unitsLabels, useMetricOnInterface)}
+	 * offset 18204
+	 */
+	int16_t coldFrictionCltBins[TORQUE_LOSS_CURVE_SIZE] = {};
+	/**
+	 * Additional torque loss due to cold engine friction.
+	 * units: Nm
+	 * offset 18220
+	 */
+	scaled_channel<uint16_t, 10, 1> coldFrictionLossAdder[TORQUE_LOSS_CURVE_SIZE] = {};
 };
-static_assert(sizeof(persistent_config_s) == 18172);
+static_assert(sizeof(persistent_config_s) == 18236);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition-all.jar based on (unknown script) integration/rusefi_config.txt
