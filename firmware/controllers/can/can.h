@@ -50,6 +50,7 @@ void resetCanWriteCycle();
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 void sendCanVerbose();
+void sendCanVerboseStatus11();
 #endif
 
 // 11 bit (CAN 2.0A)
@@ -68,6 +69,19 @@ void unregisterCanListener(CanListener& listener);
 void registerCanSensor(CanSensorBase& sensor);
 // TODO: unregisterCanSensor()?
 
+class CanCycle;
+
+// Only diagnostic polls share a response window. Periodic listeners run on every tick.
+class CanRequestScheduler {
+public:
+	void dispatch(CanListener* head, CanCycle cycle, efitimems_t nowMs);
+
+private:
+	CanListener* m_nextPoll = nullptr;
+	efitimems_t m_lastPollTime = 0;
+	efitimems_t m_pollDelay = 0;
+};
+
 #define CAN_WRITE_THREAD_STACK_SIZE 1536
 
 class CanWrite final : public ThreadController<CAN_WRITE_THREAD_STACK_SIZE> {
@@ -77,9 +91,7 @@ public:
 	void ThreadTask() override;
 
 private:
-	CanListener* m_pendingRequest = nullptr;
-	efitimems_t m_lastRequestTime = 0;
-	efitimems_t m_requestDelay = 0;
+	CanRequestScheduler m_requests;
 };
 
 // allow using shorthand CI

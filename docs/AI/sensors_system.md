@@ -69,8 +69,9 @@ fast ADC setup validates membership before inserting a channel in its sequence.
 `[tag:purple_8hp]` The Purple 8HP EngineModule receives both frames on
 `canBroadcastUseChannel` (zero-based, like CAN RX) when the 8HP checkbox,
 rusEFI CAN broadcast and CAN read are enabled. Its base ID defaults to
-0x720. The gear frame uses the base ID and the transmission frame uses
-the next ID. Each expires independently after 300 ms. Sensor startup
+0x720. The gear and torque request frame uses the base ID every 10 ms.
+The transmission frame uses the next ID every 100 ms. Gear and
+transmission data expire independently after 300 ms. Sensor startup
 registers one `CanListener` for both IDs. Shutdown removes it before
 releasing the sensors. The host tests dispatch frames through
 `serviceCanSubscribers` because the full CAN RX task is disabled there.
@@ -85,7 +86,14 @@ The module live data preserves Purple gear codes (-1 Park, -2 Reverse,
 -3 Neutral, 0 unknown). Missing speeds use -32768 RPM, missing oil
 temperature uses -41 C, and unavailable status codes use -1 (-2 for
 shift direction). A torque request is meaningful only in raise or cut
-mode. Neither torque nor fan requests drive actuators.
+mode. Automatic shift reduction uses only cut requests. It checks the
+50 ms deadline at the point of use, independently of live data cleanup
+in the slow callback. The fan request is informational.
+
+The active gateway sends BASE11 every 10 ms from `request(CanCycle)`.
+The normal broadcast includes BASE11 only while the gateway is inactive.
+Only listeners with a nonzero `requestDelayMs()` share the diagnostic
+polling delay. Delaying the entire list stalls periodic torque frames.
 
 ## MAP Sensor Presets: INI Metadata and C++ Calibration
 

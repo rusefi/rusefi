@@ -37,7 +37,7 @@ public:
 		return getNext();
 	}
 
-	// Delay required after this listener's request before the next listener is requested.
+	// Nonzero polls share a response window. Zero-delay listeners run every CAN cycle.
 	virtual uint32_t requestDelayMs() const {
 		return 0;
 	}

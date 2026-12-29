@@ -189,6 +189,7 @@ CM_ SG_ 520 Cam2I "Cam bank 2 intake actual";
 CM_ SG_ 520 Cam2Itar "Cam bank 2 intake target";
 CM_ SG_ 520 Cam2E "Cam bank 2 exhaust actual";
 CM_ SG_ 520 Cam2Etar "Cam bank 2 exhaust target";
+CM_ BO_ 523 "BASE11 is sent every 10 ms while the Purple 8HP gateway is active and at the configured broadcast interval otherwise.";
 CM_ SG_ 523 IndicatedTorque "Estimated torque from the MAP and RPM table. Check IndicatedTorqueValid.";
 CM_ SG_ 523 AdjustedTorque "Indicated torque scaled by mean spark efficiency after ignition corrections. Check AdjustedTorqueValid.";
 CM_ SG_ 523 RequestedBrakeTorque "Positive braking torque magnitude from the brake pressure curve. Check RequestedBrakeTorqueValid.";

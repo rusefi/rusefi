@@ -15,6 +15,8 @@ public:
 
 	void setDefaultConfiguration() override;
 	void onSlowCallback() override;
+	CanListener* request(CanCycle cycle) override;
+	bool sendsTorque() const;
 
 	// Percent of indicated torque requested by an active fast torque decrease.
 	expected<float> getTargetSparkEfficiency() const;
@@ -27,16 +29,19 @@ private:
 	bool acceptFrame(size_t busIndex, const CANRxFrame& frame) const override;
 	void decodeFrame(const CANRxFrame& frame, efitick_t nowNt) override;
 	void clearGear();
+	void clearTorque();
 	void clearTransmission();
 	void decodeGear(const CANRxFrame& frame);
 	void decodeTransmission(const CANRxFrame& frame, efitick_t nowNt);
 
-	// Purple sends each frame every 100 ms. Expire the two IDs independently.
+	// Five missed 10 ms requests end intervention independently of gear and shaft telemetry.
+	static constexpr auto TorqueTimeout = MS2NT(50);
 	static constexpr auto Timeout = MS2NT(300);
 	StoredValueSensor m_inputRpm{SensorType::InputShaftSpeed, Timeout};
 	StoredValueSensor m_outputRpm{SensorType::OutputShaftSpeed, Timeout};
 	StoredValueSensor m_oilTemperature{SensorType::TransmissionOilTemperature, Timeout};
 	efitick_t m_gearDeadline = 0;
+	efitick_t m_torqueDeadline = 0;
 	efitick_t m_transmissionDeadline = 0;
 	bool m_active = false;
 };
