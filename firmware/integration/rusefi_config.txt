@@ -107,7 +107,7 @@
 ! This is the version of the data stored in flash configuration
 ! Any time an incompatible change is made to the configuration format stored in flash,
 ! update this string to the current date!
-#define FLASH_DATA_VERSION 261228
+#define FLASH_DATA_VERSION 261231
 
 ! Remove next line when Java toolset gets adjusted to load those from json config into VariablesRegistry
 ! Also remove file integration/generated/rusefi_config_generated_enums.txt
@@ -1042,7 +1042,7 @@ spi_device_e digitalPotentiometerSpiDevice;Digital Potentiometer is used by stoc
 
 	brain_input_pin_e vehicleSpeedSensorInputPin;
 	switch_input_pin_e clutchUpPin;Some vehicles have a switch to indicate that clutch pedal is all the way up
-	custom InjectorNonlinearMode 1 bits, U08, @OFFSET@, [0:1], "None", "Polynomial", "Ford (dual slope)"
+	custom InjectorNonlinearMode 1 bits, U08, @OFFSET@, [0:1], "None", "Polynomial", "Ford (dual slope)", "Percent curve"
 	InjectorNonlinearMode injectorNonlinearMode
 	pin_input_mode_e clutchUpPinMode;
 
@@ -2414,10 +2414,14 @@ uint16_t[LAM_RPM_SIZE] lambdaMaxDeviationRpmBins;;"RPM",  1, 0, 0, 18000, 0
 
 #define INJ_STAGING_COUNT 6
 #define INJ_STAGING_RPM_SIZE 6
+#define INJECTOR_SMALL_PULSE_CURVE_SIZE 12
 
 uint8_t[INJ_STAGING_COUNT x INJ_STAGING_RPM_SIZE] injectorStagingTable;;"%", 1, 0, 0, 90, 0
 uint16_t[INJ_STAGING_COUNT] injectorStagingLoadBins;;{bitStringValue(afrLoadUnitLabels, afrLoadUnitIdx)}, {!(afrOverrideMode == 1 || (afrOverrideMode == 0 && fuelAlgorithm == 0)) || useMetricOnInterface ? 1 : @@UNITS_KPA_TO_PSI@@}, 0, 0, {afrOverrideMode == 1 || (afrOverrideMode == 0 && fuelAlgorithm == 0) ? (useMetricOnInterface ? @@MAP_UPPER_LIMIT@@ : @@MAP_UPPER_LIMIT@@ * @@UNITS_KPA_TO_PSI@@) : @@MAP_UPPER_LIMIT@@}, 0
 uint16_t[INJ_STAGING_RPM_SIZE] injectorStagingRpmBins;;"RPM",  1, 0, 0, 18000, 0
+
+uint16_t[INJECTOR_SMALL_PULSE_CURVE_SIZE] autoscale injectorSmallPulseCurveBins;Injector open time before the correction, without dead time. No correction is applied from the last value up.;"ms", 0.001, 0, 0, 30, 3
+int16_t[INJECTOR_SMALL_PULSE_CURVE_SIZE] autoscale injectorSmallPulseCurve;Change to the injector open time. For example 40 turns 0.25 ms into 0.35 ms, before dead time is added.;"%", 0.1, 0, -100, 500, 1
 
 #define WWAE_TABLE_SIZE 8
 

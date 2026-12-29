@@ -140,6 +140,10 @@ static void setDefaultVETable() {
 
 	setLinearCurve(config->tmfRatioBins, 0.5f, 1.5f, 0.1f);
 
+	// All zeros, the right values depend on the injector
+	setLinearCurve(config->injectorSmallPulseCurveBins, 0, 2.2f, 0.1f);
+	setArrayValues(config->injectorSmallPulseCurve, 0);
+
 	// Default baro table is all 1.0, we can't recommend a reasonable default here
 	setTable(config->baroCorrTable, 1);
 

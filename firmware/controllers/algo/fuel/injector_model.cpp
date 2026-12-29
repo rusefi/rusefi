@@ -291,6 +291,8 @@ floatms_t InjectorModelBase::getBaseDurationImpl(float fuelMassGram) const {
 		}
 	case INJ_PolynomialAdder:
 		return correctInjectionPolynomial(baseDuration);
+	case INJ_PercentCurve:
+		return correctInjectionPercentCurve(baseDuration);
 	case INJ_None:
 	default:
 		return baseDuration;
@@ -315,6 +317,16 @@ floatms_t InjectorModelBase::correctInjectionPolynomial(floatms_t baseDuration) 
 	}
 
 	return baseDuration + adder;
+}
+
+floatms_t InjectorModelBase::correctInjectionPercentCurve(floatms_t baseDuration) const {
+	if (baseDuration >= config->injectorSmallPulseCurveBins[INJECTOR_SMALL_PULSE_CURVE_SIZE - 1]) {
+		// Large pulse, skip correction.
+		return baseDuration;
+	}
+
+	float percent = interpolate2d(baseDuration, config->injectorSmallPulseCurveBins, config->injectorSmallPulseCurve);
+	return baseDuration * (1 + percent / 100);
 }
 
 InjectorModelWithConfig::InjectorModelWithConfig(const injector_s* const cfg)
