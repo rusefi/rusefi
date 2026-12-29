@@ -21,6 +21,41 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void lateHandEditConfirmationCannotResumeLiveWrites() throws Exception, IniParsingException {
+        ride(r -> {
+            r.begin();
+            ConfigurationImage edit = r.ram.clone();
+            edit.getContent()[30]++;
+            r.context.fireConfigImageChanged(edit);
+            r.pane.refresh();
+            assertEquals("Stop live tuning", r.pane.runLive.getText());
+            r.millis += 11000;
+            r.ram = edit;
+            r.pane.refresh();
+            assertEquals("Live tuning…", r.pane.runLive.getText());
+            assertEquals(0, r.burns);
+        });
+    }
+
+    @Test
+    void manualModeInterruptsAnUploadAndRequiresAnotherStart() throws Exception, IniParsingException {
+        ride(r -> {
+            r.pauseAtEdit = true;
+            r.begin();
+            long sent = r.editedAt;
+            assertTrue(sent > 0);
+            r.context.tuneWriteSettings.setManual(true);
+            r.pane.refresh();
+            r.context.tuneWriteSettings.setManual(false);
+            r.pauseAtEdit = false;
+            r.hold(2000, 50, 5);
+            assertEquals("Live tuning…", r.pane.runLive.getText());
+            assertEquals(sent, r.editedAt);
+            assertEquals(0, r.burns);
+        });
+    }
+
+    @Test
     void waitsForWidebandsAcrossEngineStop() throws Exception, IniParsingException {
         ride(r -> {
             r.invalidSensors = true;

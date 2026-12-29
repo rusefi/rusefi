@@ -851,6 +851,10 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void pollLive() {
+        if (editDeadline != 0 && monotonicMillis() >= editDeadline) {
+            stopLive("Live tuning stopped because the Tuning edit timed out. Verify ECU RAM.");
+            return;
+        }
         if (canWrite() && !live.inFlight() && !matches(liveEcu.working()) && liveEcu.working() != null) {
             live.interruptClear();
             if (editDeadline == 0) {
@@ -871,7 +875,7 @@ public final class VeAutotunePane extends JPanel {
                     fresh = false;
                     return;
                 }
-            } else if (monotonicMillis() < editDeadline) {
+            } else {
                 applyState.setText("Waiting for Tuning to upload the edit.");
                 return;
             }
