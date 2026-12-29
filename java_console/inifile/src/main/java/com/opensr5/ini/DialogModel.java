@@ -155,12 +155,18 @@ public class DialogModel {
         private final String uiName;
         private final String enableExpression;
         private final String visibleExpression;
+        private final boolean displayInHex;
 
         public Field(String key, String uiName) {
             this(key, uiName, null, null);
         }
 
         public Field(String key, String uiName, String enableExpression, String visibleExpression) {
+            this(key, uiName, enableExpression, visibleExpression, false);
+        }
+
+        public Field(String key, String uiName, String enableExpression, String visibleExpression, boolean displayInHex) {
+            this.displayInHex = displayInHex;
             this.key = key;
             this.uiName = uiName;
             this.enableExpression = enableExpression;
@@ -181,6 +187,10 @@ public class DialogModel {
 
         public String getVisibleExpression() {
             return visibleExpression;
+        }
+
+        public boolean isDisplayInHex() {
+            return displayInHex;
         }
 
         @Override

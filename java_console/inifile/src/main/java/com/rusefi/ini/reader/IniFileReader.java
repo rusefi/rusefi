@@ -684,7 +684,7 @@ public class IniFileReader {
 
         String key = list.isEmpty() ? null : list.removeFirst();
 
-        registerUiField(key, uiFieldName, null, null);
+        registerUiField(new DialogModel.Field(key, uiFieldName));
         log.debug("IniFileModel: Slider label=[" + uiFieldName + "] : key=[" + key + "]");
     }
 
@@ -733,7 +733,8 @@ public class IniFileReader {
                 DialogModel.DialogEntry.Kind.RUNTIME_VALUE,
                 new DialogModel.Field(key, uiFieldName, enableExpression, visibleExpression)));
         } else {
-            registerUiField(key, uiFieldName, enableExpression, visibleExpression);
+            boolean displayInHex = list.stream().anyMatch("displayInHex"::equalsIgnoreCase);
+            registerUiField(new DialogModel.Field(key, uiFieldName, enableExpression, visibleExpression, displayInHex));
         }
         log.debug("IniFileModel: Field label=[" + uiFieldName + "] : key=[" + key + "]");
     }
@@ -746,8 +747,8 @@ public class IniFileReader {
         return PanelModel.isExpression(token) ? token : null;
     }
 
-    private void registerUiField(String key, String uiFieldName, String enableExpression, String visibleExpression) {
-        DialogModel.Field field = new DialogModel.Field(key, uiFieldName, enableExpression, visibleExpression);
+    private void registerUiField(DialogModel.Field field) {
+        String key = field.getKey();
 
         if (key != null) {
             fieldsOfCurrentDialog.add(field);

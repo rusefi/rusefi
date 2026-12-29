@@ -56,15 +56,22 @@ public class CalibrationFieldFactory {
         /** [tag:setting_entry_accept] What the field showed when its value last matched the tune. */
         private String acceptedText;
 
-        CalibrationTextField(String text, int columns) {
-            super(text, columns);
-            acceptedText = text;
+        private final SettingValueFormat format;
+
+        CalibrationTextField(String stored, int columns, SettingValueFormat format) {
+            super(format.display(stored), columns);
+            this.format = format;
+            acceptedText = getText();
+        }
+
+        String valueToStore() {
+            return format.parse(getText());
         }
 
         /** Shows a value the tune already holds; nothing is written. */
         void showStored(String text) {
-            acceptedText = text;
-            setText(text);
+            acceptedText = format.display(text);
+            setText(acceptedText);
         }
 
         boolean isTyping() {
@@ -184,7 +191,7 @@ public class CalibrationFieldFactory {
             IniField editorField = displayField(iniField, ini, ci);
             String currentValue = ci == null ? "" : ConfigurationImageGetterSetter.getStringValue(editorField, ci);
             CalibrationTextField textField = createTextField(
-                editorField, currentValue, workingImage, onChange, fieldEditorWidth);
+                editorField, currentValue, workingImage, onChange, fieldEditorWidth, SettingValueFormat.forField(field, iniField));
             row.add(textField);
             value = textField::getText;
             showStoredValue = textField::showStored;
@@ -693,7 +700,7 @@ public class CalibrationFieldFactory {
         }
     }
 
-    static int getFieldEditorPreferredWidth(IniField iniField, String currentValue) {
+    static int getFieldEditorPreferredWidth(DialogModel.Field field, IniField iniField, String currentValue) {
         JComponent editor;
         if (iniField instanceof EnumIniField) {
             EnumIniField enumField = (EnumIniField) iniField;
@@ -704,7 +711,7 @@ public class CalibrationFieldFactory {
             applyStyle(comboBox);
             editor = comboBox;
         } else {
-            editor = createTextFieldComponent(iniField, currentValue);
+            editor = createTextFieldComponent(iniField, currentValue, SettingValueFormat.forField(field, iniField));
         }
         return Math.min(editor.getPreferredSize().width, MAX_FIELD_EDITOR_WIDTH);
     }
@@ -810,8 +817,8 @@ public class CalibrationFieldFactory {
      */
     private static CalibrationTextField createTextField(IniField iniField, String currentValue,
                                                         ConfigurationImage workingImage, Runnable onChange,
-                                                        int fieldEditorWidth) {
-        CalibrationTextField textField = createTextFieldComponent(iniField, currentValue);
+                                                        int fieldEditorWidth, SettingValueFormat format) {
+        CalibrationTextField textField = createTextFieldComponent(iniField, currentValue, format);
         textField.putClientProperty(SETTING_TEXT_ENTRY, Boolean.TRUE);
         if (fieldEditorWidth > 0) {
             textField.setFieldEditorWidth(Math.min(fieldEditorWidth, MAX_FIELD_EDITOR_WIDTH));
@@ -822,7 +829,7 @@ public class CalibrationFieldFactory {
         textField.getDocument().addDocumentListener(new DocumentListener() {
             private void validate() {
                 boolean valid = workingImage == null || !textField.isTyping()
-                    || tryEdit(iniField, workingImage, textField.getText()) != null;
+                    || tryEdit(iniField, workingImage, textField) != null;
                 textField.putClientProperty("JComponent.outline", valid ? null : "error");
             }
 
@@ -868,8 +875,9 @@ public class CalibrationFieldFactory {
     }
 
     /** Try the conversion on a copy: a valid display number may overflow the stored integer. */
-    private static ConfigurationImage tryEdit(IniField field, ConfigurationImage workingImage, String text) {
+    private static ConfigurationImage tryEdit(IniField field, ConfigurationImage workingImage, CalibrationTextField textField) {
         try {
+            String text = textField.valueToStore();
             ConfigurationImage candidate = workingImage.clone();
             ConfigurationImageGetterSetter.setValue2(field, candidate, field.getName(), text);
             if (field instanceof ScalarIniField) {
@@ -893,7 +901,7 @@ public class CalibrationFieldFactory {
         if (workingImage == null || !textField.isTyping()) {
             return;
         }
-        ConfigurationImage candidate = tryEdit(iniField, workingImage, textField.getText());
+        ConfigurationImage candidate = tryEdit(iniField, workingImage, textField);
         if (candidate == null) {
             textField.restoreAccepted();
             return;
@@ -908,10 +916,11 @@ public class CalibrationFieldFactory {
         }
     }
 
-    private static CalibrationTextField createTextFieldComponent(IniField iniField, String currentValue) {
+    private static CalibrationTextField createTextFieldComponent(IniField iniField, String currentValue,
+                                                                  SettingValueFormat format) {
         int columns = iniField instanceof StringIniField
-            ? Math.min(((StringIniField) iniField).getSize(), 32) : 0;
-        CalibrationTextField textField = new CalibrationTextField(currentValue, columns);
+            ? Math.min(((StringIniField) iniField).getSize(), 32) : format.columns();
+        CalibrationTextField textField = new CalibrationTextField(currentValue, columns, format);
         if (iniField instanceof StringIniField) {
             ((AbstractDocument) textField.getDocument()).setDocumentFilter(
                 new StringLengthFilter(((StringIniField) iniField).getSize()));

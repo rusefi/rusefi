@@ -1232,7 +1232,7 @@ public class CalibrationDialogWidgetTest {
         JComboBox<?> longCombo = getComboBoxFromRow((JPanel) widget.getContentPane().getComponent(1));
         assertNotNull(shortCombo);
         assertNotNull(longCombo);
-        int expectedWidth = CalibrationFieldFactory.getFieldEditorPreferredWidth(longField, "");
+        int expectedWidth = CalibrationFieldFactory.getFieldEditorPreferredWidth(dialog.getFields().get(1), longField, "");
         assertEquals(expectedWidth, shortCombo.getPreferredSize().width);
         assertEquals(expectedWidth, longCombo.getPreferredSize().width);
     }
