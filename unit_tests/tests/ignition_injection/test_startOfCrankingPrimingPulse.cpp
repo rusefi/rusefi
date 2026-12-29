@@ -197,3 +197,119 @@ TEST(priming, AllowedPrimeStillInjects) {
 	eth.moveTimeForwardAndInvokeEventsUs(600000);
 	expectPrimePulseAndDrain(eth);
 }
+
+TEST(priming, ToothCountFiresOnceWithoutSync) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configurePrimeForGateReproduction();
+	engineConfiguration->primingTriggerTeeth = 3;
+	getLimpManager()->updateState(0, getTimeNowNt());
+	auto& prime = engine->module<PrimeController>().unmock();
+
+	// Teeth before ignition on do not count
+	prime.onTriggerTooth();
+	prime.onIgnitionStateChanged(true);
+	// Time alone does not prime
+	eth.moveTimeForwardAndInvokeEventsUs(2000000);
+	expectNoPrimePulse();
+
+	prime.onTriggerTooth();
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+	prime.onTriggerTooth();
+	expectPrimePulseAndDrain(eth);
+
+	for (int i = 0; i < 10; i++) {
+		prime.onTriggerTooth();
+	}
+	expectNoPrimePulse();
+}
+
+TEST(priming, ToothCountFiresEarlyWhenEngineTurns) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configurePrimeForGateReproduction();
+	engineConfiguration->primingTriggerTeeth = 100;
+	getLimpManager()->updateState(0, getTimeNowNt());
+	auto& prime = engine->module<PrimeController>().unmock();
+	prime.onIgnitionStateChanged(true);
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+
+	engine->rpmCalculator.setRpmValue(200);
+	ASSERT_FALSE(engine->rpmCalculator.isStopped());
+	prime.onTriggerTooth();
+	expectPrimePulseAndDrain(eth);
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+}
+
+TEST(priming, ToothCountKeyCycles) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configurePrimeForGateReproduction();
+	engineConfiguration->primingTriggerTeeth = 2;
+	getLimpManager()->updateState(0, getTimeNowNt());
+	auto& prime = engine->module<PrimeController>().unmock();
+
+	prime.onIgnitionStateChanged(true);
+	prime.onTriggerTooth();
+	prime.onIgnitionStateChanged(false);
+	prime.onTriggerTooth();
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+
+	// The count restarts, and toying with the key does not lose the pulse
+	prime.onIgnitionStateChanged(true);
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+	prime.onTriggerTooth();
+	expectPrimePulseAndDrain(eth);
+}
+
+TEST(priming, ToothCountNotArmedWhileRunning) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configurePrimeForGateReproduction();
+	engineConfiguration->primingTriggerTeeth = 1;
+	getLimpManager()->updateState(0, getTimeNowNt());
+	auto& prime = engine->module<PrimeController>().unmock();
+	engine->rpmCalculator.setRpmValue(1000);
+	prime.onIgnitionStateChanged(true);
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+}
+
+TEST(priming, ToothCountRespectsFloodClearAndDisabledInjection) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	configurePrimeForGateReproduction();
+	engineConfiguration->primingTriggerTeeth = 1;
+	engineConfiguration->isCylinderCleanupEnabled = true;
+	getLimpManager()->updateState(0, getTimeNowNt());
+	auto& prime = engine->module<PrimeController>().unmock();
+	prime.onIgnitionStateChanged(true);
+	Sensor::setMockValue(SensorType::Tps1, 100);
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+
+	Sensor::setMockValue(SensorType::Tps1, 0);
+	engineConfiguration->isInjectionEnabled = false;
+	prime.onIgnitionStateChanged(true);
+	prime.onTriggerTooth();
+	expectNoPrimePulse();
+}
+
+// 10 teeth on 36-1, with real trigger events
+TEST(priming, ToothCountOnRealTrigger) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	eth.setTriggerType(trigger_type_e::TT_TOOTHED_WHEEL_36_1);
+	configurePrimeForGateReproduction();
+	engineConfiguration->primingTriggerTeeth = 10;
+	engineConfiguration->isFasterEngineSpinUpEnabled = true;
+	getLimpManager()->updateState(0, getTimeNowNt());
+	engine->module<PrimeController>()->onIgnitionStateChanged(true);
+	const int before = engine->outputChannels.injectionPrimingCounter;
+
+	eth.fireTriggerEvents2(/*count*/ 9, /*durationMs*/ 2);
+	EXPECT_EQ(before, (int)engine->outputChannels.injectionPrimingCounter);
+	eth.fireTriggerEvents2(/*count*/ 1, /*durationMs*/ 2);
+	EXPECT_EQ(before + 1, (int)engine->outputChannels.injectionPrimingCounter);
+	eth.fireTriggerEvents2(/*count*/ 20, /*durationMs*/ 2);
+	EXPECT_EQ(before + 1, (int)engine->outputChannels.injectionPrimingCounter);
+}

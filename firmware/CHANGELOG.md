@@ -51,6 +51,7 @@ Release template (copy/paste this for new release):
  - Launch control can be activated by the clutch-up switch #7188
  - Transmission slip reporting with selectable RPM source and speed/validity gates.
  - Cooling-fan A/C pressure mode with configurable PWM off/full duty and demand soft-start.. kudos AlphaX!
+ - Priming pulse can wait for a number of trigger teeth instead of a fixed delay after ignition on
  - Speedometer output bench test (100 Hz for three seconds).
  - h-bridge as one GPIO #9673
  - updater: keyboard table operation
