@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17128">
+    <page number="0" size="17164">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -558,6 +558,17 @@
         <constant digits="0" name="brakeMeanEffectivePressureDifferential" units="">0</constant>
         <constant name="brakePedalPin">"NONE"</constant>
         <constant name="brakePedalPinMode">"PULLUP"</constant>
+        <constant name="brakePressure_hwChannel">"Disabled"</constant>
+        <constant digits="2" name="brakePressure_v1" units="volts">0.5</constant>
+        <constant digits="2" name="brakePressure_v2" units="volts">4.5</constant>
+        <constant digits="2" name="brakePressure_value1" units="">0.0</constant>
+        <constant digits="2" name="brakePressure_value2" units="">20000.0</constant>
+        <constant cols="1" digits="0" name="brakePressureBins" rows="4" units="kPa">
+         0
+         5000
+         10000
+         20000
+</constant>
         <constant digits="1" name="burstKnockDecayTime" units="s">1.0</constant>
         <constant name="burstKnockEnabled">"disabled"</constant>
         <constant cols="8" digits="1" name="burstKnockRetardTable" rows="8" units="deg">
@@ -3473,6 +3484,12 @@
         <constant digits="0" name="referenceMapForGenerator" units="{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}">100</constant>
         <constant digits="0" name="referenceTorqueForGenerator" units="Nm">250</constant>
         <constant digits="0" name="referenceVeForGenerator" units="">75</constant>
+        <constant cols="1" digits="1" name="requestedBrakeTorque" rows="4" units="Nm">
+         0.0
+         0.0
+         0.0
+         0.0
+</constant>
         <constant name="rethrowHardFault">"no"</constant>
         <constant name="rollingLaunchActivatePin">"NONE"</constant>
         <constant name="rollingLaunchActivatePinMode">"DEFAULT"</constant>
@@ -4358,14 +4375,14 @@
          0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
          0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
 </constant>
-        <constant cols="1" digits="2" name="targetSparkEfficiencyBins" rows="7" units="ratio">
-         0.6
-         0.7
-         0.8
-         0.9
-         0.95
-         0.98
-         1.0
+        <constant cols="1" digits="1" name="targetSparkEfficiencyBins" rows="7" units="%">
+         60.0
+         70.0
+         80.0
+         90.0
+         95.0
+         98.0
+         100.0
 </constant>
         <constant cols="1" digits="1" name="targetSparkEfficiencyRetard" rows="7" units="deg">
          33.0
@@ -4914,6 +4931,7 @@
         <constant digits="0" name="torqueReductionActivationTemperature" units="{bitStringValue(unitsLabels, useMetricOnInterface)}">60</constant>
         <constant digits="0" name="torqueReductionArmingApp" units="">0</constant>
         <constant digits="0" name="torqueReductionArmingRpm" units="rpm">0</constant>
+        <constant name="torqueReductionAutomatic">"Manual"</constant>
         <constant cols="1" digits="0" name="torqueReductionCutGearBins" rows="2" units="gear N°">
          0
          0
@@ -4934,25 +4952,25 @@
 </constant>
         <constant name="torqueReductionIgnitionMode">"Fixed Advance"</constant>
         <constant cols="1" digits="0" name="torqueReductionIgnitionRetardGearBins" rows="2" units="gear N°">
-         0
-         0
+         1
+         8
 </constant>
         <constant cols="6" digits="2" name="torqueReductionIgnitionRetardTable" rows="2" units="deg">
-         0.0 0.0 0.0 0.0 0.0 0.0
-         0.0 0.0 0.0 0.0 0.0 0.0
+         5.0 6.0 7.0 8.0 9.0 10.0
+         5.0 6.0 7.0 8.0 9.0 10.0
 </constant>
-        <constant name="torqueReductionIgnitionRetardXaxis">"Zero"</constant>
+        <constant name="torqueReductionIgnitionRetardXaxis">"RPM"</constant>
         <constant cols="1" digits="0" name="torqueReductionIgnitionRetardXBins" rows="6" units="">
-         0
-         0
-         0
-         0
-         0
-         0
+         1000
+         2000
+         3000
+         4000
+         5000
+         6000
 </constant>
-        <constant cols="6" digits="2" name="torqueReductionTargetEfficiencyTable" rows="2" units="ratio">
-         1.0 1.0 1.0 1.0 1.0 1.0
-         1.0 1.0 1.0 1.0 1.0 1.0
+        <constant cols="6" digits="1" name="torqueReductionTargetEfficiencyTable" rows="2" units="%">
+         100.0 100.0 100.0 100.0 100.0 100.0
+         100.0 100.0 100.0 100.0 100.0 100.0
 </constant>
         <constant cols="1" digits="0" name="torqueReductionTimeGearBins" rows="2" units="gear N°">
          0
@@ -5851,7 +5869,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.29.f407-discovery.1304763358" version="5.0"/>
+    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.29.f407-discovery.2700780580" version="5.0"/>
     <bibliography author="rusEFI 20261228" writeDate="date"/>
     <settings/>
     <userComments/>
