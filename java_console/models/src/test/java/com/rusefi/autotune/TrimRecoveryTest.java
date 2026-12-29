@@ -28,6 +28,38 @@ class TrimRecoveryTest {
     }
 
     @Test
+    void powerCycleDuringRecoveryRequiresAnotherConfirmation(@TempDir Path path)
+            throws IniParsingException, IOException {
+        ConfigurationImage image = ltftCorrecting(image(true));
+        AutotuneSession session = new AutotuneSession(ini(), image);
+        verified(session);
+        FakeEcu ecu = new FakeEcu(image, FakeEcu.copy(OLD));
+        TrimRecovery move = session.recovery(path, "A");
+        move.start(session.review(Collections.emptyMap()), ecu, 0);
+        move.tick(1, ecu.connection());
+        assertTrue(move.burned(ecu.ram, ecu.connection()));
+
+        FakeEcu reboot = new FakeEcu(ecu.ram, FakeEcu.copy(OLD));
+        AutotuneSession restart = new AutotuneSession(ini(), reboot.ram);
+        TrimRecovery recovery = restart.recovery(path, "A");
+        assertEquals(TrimRecovery.Action.WAIT, recovery.inspect(null, reboot.ram));
+        LiveTrims live = verified(restart);
+        reboot.holdStartRead = true;
+        recovery.reconcile(TrimRecovery.Action.CLEAR, live, reboot, 2);
+        reboot.connection = new Object();
+        reboot.heldStartRead.accept(FakeEcu.copy(OLD));
+        assertNull(recovery.pollCheck(reboot, 3));
+        assertEquals(0, reboot.resets);
+        assertEquals(TrimRecovery.Action.CLEAR, recovery.inspect(live, reboot.ram));
+        reboot.holdStartRead = false;
+        recovery.reconcile(TrimRecovery.Action.CLEAR, live, reboot, 4);
+        assertEquals(1, reboot.resets);
+        reboot.connection = new Object();
+        recovery.pollCheck(reboot, 5);
+        assertFalse(recovery.burned(reboot.ram, reboot.connection()));
+    }
+
+    @Test
     void acknowledgedBurnAndReconnectRequireConfirmationBeforeReset(@TempDir Path path)
             throws IniParsingException, IOException {
         ConfigurationImage image = ltftCorrecting(image(true));

@@ -19,6 +19,7 @@ public final class TrimRecovery {
     private boolean loaded;
     private boolean checked;
     private Object clearedOn;
+    private Object operationLink;
 
     public enum Action {
         NONE, WAIT, RESUME, CLEAR, UNKNOWN
@@ -74,6 +75,7 @@ public final class TrimRecovery {
             throw new IllegalStateException("Verify the ECU and the recovery action again.");
         }
         checked = false;
+        operationLink = ecu.connection();
         check = new TrimDebtCheck(record, ecu, this::ve);
         check.requireConfirmation(ve(ecu.ram()), live.verified());
         check.start(now);
@@ -98,7 +100,7 @@ public final class TrimRecovery {
                 return move.sequence;
             }
             if (check.phase() == TrimDebtCheck.Phase.DONE && check.result() == TrimDebt.Check.CLEAR) {
-                clearedOn = ecu.connection();
+                clearedOn = operationLink;
                 store.save(record);
             }
         }
@@ -150,6 +152,7 @@ public final class TrimRecovery {
         }
         clearedOn = null;
         loaded = false;
+        operationLink = ecu.connection();
         move = store.start(plan.plan.movePlan(plan.trims), plan.learnedCells(), ecu, now);
         return move.sequence;
     }
@@ -158,7 +161,7 @@ public final class TrimRecovery {
         move.tick(now);
         if (!move.sequence.busy()) {
             loaded = false;
-            if (move.sequence.appliedToRam()) {
+            if (move.sequence.appliedToRam() && connection == operationLink) {
                 clearedOn = connection;
             }
         }
