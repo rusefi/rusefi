@@ -904,6 +904,9 @@ In this mode only trigger events go into engine sniffer and not coils/injectors 
 ### skippedWheelOnCam
 Where is your primary skipped wheel located?
 
+### torqueReductionAutomatic
+Manual uses the configured shift trigger. Automatic uses torque reduction requests from the Purple 8HP gateway and the spark efficiency curves.
+
 ### etbNeutralPosition
 Expected neutral position
 
@@ -2483,5 +2486,17 @@ Release relief at or below target plus this value. Set below the engagement thre
 
 
 ### sdLoggingSchemaId
+
+
+### brakePressure.v1
+
+
+### brakePressure.value1
+
+
+### brakePressure.v2
+
+
+### brakePressure.value2
 
 

@@ -1825,6 +1825,9 @@ const ConfigParameter allParameters[] = {
 	{ 0xBFF60FF8, // multisparkEnable
 		[]() -> float { return engineConfiguration->multisparkEnable; },
 		[](float value) { engineConfiguration->multisparkEnable = value != 0; } },
+	{ 0xBFFFC6D9, // torqueReductionAutomatic
+		[]() -> float { return engineConfiguration->torqueReductionAutomatic; },
+		[](float value) { engineConfiguration->torqueReductionAutomatic = value != 0; } },
 	{ 0xC0081C0D, // verboseCan
 		[]() -> float { return engineConfiguration->verboseCan; },
 		[](float value) { engineConfiguration->verboseCan = value != 0; } },
@@ -2125,6 +2128,12 @@ const ConfigParameter allParameters[] = {
 	{ 0xDC46D153, // tChargeMaxRpmMinTps
 		[]() -> float { return engineConfiguration->tChargeMaxRpmMinTps; },
 		[](float value) { engineConfiguration->tChargeMaxRpmMinTps = value; } },
+	{ 0xDC53AFFF, // brakePressure.value1
+		[]() -> float { return config->brakePressure.value1; },
+		[](float value) { config->brakePressure.value1 = value; } },
+	{ 0xDC53B000, // brakePressure.value2
+		[]() -> float { return config->brakePressure.value2; },
+		[](float value) { config->brakePressure.value2 = value; } },
 	{ 0xDCD9B9B2, // ignitionDwellForCrankingMs
 		[]() -> float { return engineConfiguration->ignitionDwellForCrankingMs; },
 		[](float value) { engineConfiguration->ignitionDwellForCrankingMs = value; } },
@@ -2404,6 +2413,12 @@ const ConfigParameter allParameters[] = {
 	{ 0xF7F2A3CF, // ltitIgnitionOnDelay
 		[]() -> float { return engineConfiguration->ltitIgnitionOnDelay; },
 		[](float value) { engineConfiguration->ltitIgnitionOnDelay = static_cast<uint8_t>(value); } },
+	{ 0xF990A3F8, // brakePressure.v1
+		[]() -> float { return config->brakePressure.v1; },
+		[](float value) { config->brakePressure.v1 = value; } },
+	{ 0xF990A3F9, // brakePressure.v2
+		[]() -> float { return config->brakePressure.v2; },
+		[](float value) { config->brakePressure.v2 = value; } },
 	{ 0xF9A7E2C3, // knockFuelTrim
 		[]() -> float { return engineConfiguration->knockFuelTrim; },
 		[](float value) { engineConfiguration->knockFuelTrim = static_cast<uint8_t>(value); } },

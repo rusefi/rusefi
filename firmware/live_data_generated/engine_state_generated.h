@@ -263,68 +263,70 @@ struct engine_state_s {
 	offset 96 bit 10 */
 	bool clutchDownState : 1 {};
 	/**
+	 * Brake pressure valid
 	offset 96 bit 11 */
-	bool unusedBit_23_11 : 1 {};
+	bool brakePressureValid : 1 {};
 	/**
+	 * Brake torque request valid
 	offset 96 bit 12 */
-	bool unusedBit_23_12 : 1 {};
+	bool brakeTorqueRequestValid : 1 {};
 	/**
 	offset 96 bit 13 */
-	bool unusedBit_23_13 : 1 {};
+	bool unusedBit_25_13 : 1 {};
 	/**
 	offset 96 bit 14 */
-	bool unusedBit_23_14 : 1 {};
+	bool unusedBit_25_14 : 1 {};
 	/**
 	offset 96 bit 15 */
-	bool unusedBit_23_15 : 1 {};
+	bool unusedBit_25_15 : 1 {};
 	/**
 	offset 96 bit 16 */
-	bool unusedBit_23_16 : 1 {};
+	bool unusedBit_25_16 : 1 {};
 	/**
 	offset 96 bit 17 */
-	bool unusedBit_23_17 : 1 {};
+	bool unusedBit_25_17 : 1 {};
 	/**
 	offset 96 bit 18 */
-	bool unusedBit_23_18 : 1 {};
+	bool unusedBit_25_18 : 1 {};
 	/**
 	offset 96 bit 19 */
-	bool unusedBit_23_19 : 1 {};
+	bool unusedBit_25_19 : 1 {};
 	/**
 	offset 96 bit 20 */
-	bool unusedBit_23_20 : 1 {};
+	bool unusedBit_25_20 : 1 {};
 	/**
 	offset 96 bit 21 */
-	bool unusedBit_23_21 : 1 {};
+	bool unusedBit_25_21 : 1 {};
 	/**
 	offset 96 bit 22 */
-	bool unusedBit_23_22 : 1 {};
+	bool unusedBit_25_22 : 1 {};
 	/**
 	offset 96 bit 23 */
-	bool unusedBit_23_23 : 1 {};
+	bool unusedBit_25_23 : 1 {};
 	/**
 	offset 96 bit 24 */
-	bool unusedBit_23_24 : 1 {};
+	bool unusedBit_25_24 : 1 {};
 	/**
 	offset 96 bit 25 */
-	bool unusedBit_23_25 : 1 {};
+	bool unusedBit_25_25 : 1 {};
 	/**
 	offset 96 bit 26 */
-	bool unusedBit_23_26 : 1 {};
+	bool unusedBit_25_26 : 1 {};
 	/**
 	offset 96 bit 27 */
-	bool unusedBit_23_27 : 1 {};
+	bool unusedBit_25_27 : 1 {};
 	/**
 	offset 96 bit 28 */
-	bool unusedBit_23_28 : 1 {};
+	bool unusedBit_25_28 : 1 {};
 	/**
 	offset 96 bit 29 */
-	bool unusedBit_23_29 : 1 {};
+	bool unusedBit_25_29 : 1 {};
 	/**
 	offset 96 bit 30 */
-	bool unusedBit_23_30 : 1 {};
+	bool unusedBit_25_30 : 1 {};
 	/**
 	offset 96 bit 31 */
-	bool unusedBit_23_31 : 1 {};
+	bool unusedBit_25_31 : 1 {};
 	/**
 	 * offset 100
 	 */
@@ -408,8 +410,20 @@ struct engine_state_s {
 	 * offset 148
 	 */
 	float stftCorrection[FT_BANK_COUNT] = {};
+	/**
+	 * Brake pressure
+	 * units: kPa
+	 * offset 156
+	 */
+	uint16_t brakePressure = (uint16_t)0;
+	/**
+	 * Requested brake torque
+	 * units: Nm
+	 * offset 158
+	 */
+	scaled_channel<uint16_t, 10, 1> brakeTorqueRequest = (uint16_t)0;
 };
-static_assert(sizeof(engine_state_s) == 156);
+static_assert(sizeof(engine_state_s) == 160);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition_base-all.jar based on (unknown script) controllers/algo/engine_state.txt

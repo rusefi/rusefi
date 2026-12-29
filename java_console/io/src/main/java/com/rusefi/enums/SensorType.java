@@ -101,5 +101,6 @@ public enum SensorType {
 	Tps1Unfiltered,
 	Tps2Unfiltered,
 	TransmissionOilTemperature,
+	BrakePressure,
 	PlaceholderLast,
 }

@@ -964,6 +964,9 @@ float getOutputValueByHash(const int hash) {
 // irqLoad
 		case -1467445455:
 			return engine->outputChannels.irqLoad;
+// rawBrakePressure
+		case -1963054131:
+			return engine->outputChannels.rawBrakePressure;
 // acPressureValid
 		case -555352782:
 			return engine->outputChannels.acPressureValid;
@@ -1429,6 +1432,12 @@ float getOutputValueByHash(const int hash) {
 // clutchDownState
 		case 724244513:
 			return engine->engineState.clutchDownState;
+// brakePressureValid
+		case -1521095885:
+			return engine->engineState.brakePressureValid;
+// brakeTorqueRequestValid
+		case 2106924323:
+			return engine->engineState.brakeTorqueRequestValid;
 // startStopStateToggleCounter
 		case -960645892:
 			return engine->engineState.startStopStateToggleCounter;
@@ -1477,6 +1486,12 @@ float getOutputValueByHash(const int hash) {
 // dwellActualRatio
 		case -175046954:
 			return (engine->engineState.dwellActualRatio + -1.0f) * 100.0f;
+// brakePressure
+		case 1637336003:
+			return engine->engineState.brakePressure;
+// brakeTorqueRequest
+		case 841220019:
+			return engine->engineState.brakeTorqueRequest;
 // tpsFrom
 		case -222310512:
 			return engine->module<TpsAccelEnrichment>()->tpsFrom;

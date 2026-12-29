@@ -3916,23 +3916,24 @@ struct engine_configuration_s {
 	offset 1372 bit 25 */
 	bool skippedWheelOnCam : 1 {};
 	/**
+	 * Manual uses the configured shift trigger. Automatic uses torque reduction requests from the Purple 8HP gateway and the spark efficiency curves.
 	offset 1372 bit 26 */
-	bool unusedBit_512_26 : 1 {};
+	bool torqueReductionAutomatic : 1 {};
 	/**
 	offset 1372 bit 27 */
-	bool unusedBit_512_27 : 1 {};
+	bool unusedBit_513_27 : 1 {};
 	/**
 	offset 1372 bit 28 */
-	bool unusedBit_512_28 : 1 {};
+	bool unusedBit_513_28 : 1 {};
 	/**
 	offset 1372 bit 29 */
-	bool unusedBit_512_29 : 1 {};
+	bool unusedBit_513_29 : 1 {};
 	/**
 	offset 1372 bit 30 */
-	bool unusedBit_512_30 : 1 {};
+	bool unusedBit_513_30 : 1 {};
 	/**
 	offset 1372 bit 31 */
-	bool unusedBit_512_31 : 1 {};
+	bool unusedBit_513_31 : 1 {};
 	/**
 	 * A/C button input
 	 * offset 1376
@@ -9786,7 +9787,7 @@ struct persistent_config_s {
 	 */
 	gppwm_channel_e torqueReductionIgnitionRetardXaxis;
 	/**
-	 * Fixed Advance and Retard share a table in degrees. Target Spark Efficiency uses a separate 0 to 1 table with the same axes.
+	 * Fixed Advance and Retard share a table in degrees. Target Spark Efficiency uses a separate percentage table with the same axes.
 	 * offset 15199
 	 */
 	TorqueReductionIgnitionMode torqueReductionIgnitionMode;
@@ -10056,15 +10057,15 @@ struct persistent_config_s {
 	scaled_channel<uint8_t, 1, 5> dwellMapValues[DWELL_CURVE_SIZE] = {};
 	/**
 	 * Target spark efficiency during a shift, converted to retard by the Target Spark Efficiency curve.
-	 * units: ratio
+	 * units: %
 	 * offset 17004
 	 */
-	scaled_channel<uint8_t, 100, 1> torqueReductionTargetEfficiencyTable[TORQUE_TABLE_Y_SIZE][TORQUE_TABLE_X_SIZE] = {};
+	scaled_channel<uint8_t, 2, 1> torqueReductionTargetEfficiencyTable[TORQUE_TABLE_Y_SIZE][TORQUE_TABLE_X_SIZE] = {};
 	/**
-	 * units: ratio
+	 * units: %
 	 * offset 17016
 	 */
-	scaled_channel<uint8_t, 100, 1> targetSparkEfficiencyBins[SPARK_EFFICIENCY_CURVE_SIZE] = {};
+	scaled_channel<uint8_t, 2, 1> targetSparkEfficiencyBins[SPARK_EFFICIENCY_CURVE_SIZE] = {};
 	/**
 	 * need 4 byte alignment
 	 * units: units
@@ -10094,8 +10095,24 @@ struct persistent_config_s {
 	 * offset 17054
 	 */
 	uint8_t alignmentFill_at_17054[2] = {};
+	/**
+	 * offset 17056
+	 */
+	linear_sensor_s brakePressure;
+	/**
+	 * Brake line pressure in ascending order.
+	 * units: kPa
+	 * offset 17076
+	 */
+	uint16_t brakePressureBins[BRAKE_TORQUE_CURVE_SIZE] = {};
+	/**
+	 * Positive magnitude of the requested braking torque for the rusEFI CAN broadcast.
+	 * units: Nm
+	 * offset 17084
+	 */
+	scaled_channel<uint16_t, 10, 1> requestedBrakeTorque[BRAKE_TORQUE_CURVE_SIZE] = {};
 };
-static_assert(sizeof(persistent_config_s) == 17056);
+static_assert(sizeof(persistent_config_s) == 17092);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition-all.jar based on (unknown script) integration/rusefi_config.txt

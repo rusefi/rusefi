@@ -910,6 +910,9 @@ float getConfigValueByHash(const int hash) {
 // skippedWheelOnCam
 		case 1538579992:
 			return engineConfiguration->skippedWheelOnCam;
+// torqueReductionAutomatic
+		case -1073756455:
+			return engineConfiguration->torqueReductionAutomatic;
 // etbNeutralPosition
 		case 1664668368:
 			return engineConfiguration->etbNeutralPosition;
@@ -2491,6 +2494,18 @@ float getConfigValueByHash(const int hash) {
 // sdLoggingSchemaId
 		case -1779087295:
 			return config->sdLoggingSchemaId;
+// brakePressure.v1
+		case -107961352:
+			return config->brakePressure.v1;
+// brakePressure.value1
+		case -598495233:
+			return config->brakePressure.value1;
+// brakePressure.v2
+		case -107961351:
+			return config->brakePressure.v2;
+// brakePressure.value2
+		case -598495232:
+			return config->brakePressure.value2;
 	}
 	return static_cast<float>(EFI_ERROR_CODE);
 }
@@ -4009,6 +4024,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case 1538579992:
 	{
 		engineConfiguration->skippedWheelOnCam = (int)value;
+		return 1;
+	}
+		case -1073756455:
+	{
+		engineConfiguration->torqueReductionAutomatic = (int)value;
 		return 1;
 	}
 		case 1664668368:
@@ -6644,6 +6664,26 @@ bool setConfigValueByName(const char *name, float value) {
 		case -1779087295:
 	{
 		config->sdLoggingSchemaId = (int)value;
+		return 1;
+	}
+		case -107961352:
+	{
+		config->brakePressure.v1 = value;
+		return 1;
+	}
+		case -598495233:
+	{
+		config->brakePressure.value1 = value;
+		return 1;
+	}
+		case -107961351:
+	{
+		config->brakePressure.v2 = value;
+		return 1;
+	}
+		case -598495232:
+	{
+		config->brakePressure.value2 = value;
 		return 1;
 	}
 	}

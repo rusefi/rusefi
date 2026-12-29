@@ -1,6 +1,6 @@
 #include "global.h"
 #include "sensor_type.h"
-// was generated automatically by rusEFI tool  from sensor_type.h // by enum_to_string.jar tool on Tue Dec 29 11:34:46 UTC 2026
+// was generated automatically by rusEFI tool  from sensor_type.h // by enum_to_string.jar tool on Tue Dec 29 16:35:31 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -55,6 +55,8 @@ const char *getSensorType(SensorType value) {
 			return "BarometricPressure";
 		case SensorType::BatteryVoltage:
 			return "BatteryVoltage";
+		case SensorType::BrakePressure:
+			return "BrakePressure";
 		case SensorType::Clt:
 			return "Clt";
 		case SensorType::CompressorDischargePressure:

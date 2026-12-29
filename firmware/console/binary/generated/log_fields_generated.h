@@ -477,6 +477,7 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->outputChannels.rawFlexFreq), "RAW: rawFlexFreq", "", 0},
 	{MLG_SOURCE(engine->outputChannels.cpuLoad), "CPU load", "%", 1},
 	{MLG_SOURCE(engine->outputChannels.irqLoad), "IRQ load", "%", 1},
+	{MLG_SOURCE(engine->outputChannels.rawBrakePressure), "Brake pressure voltage", "V", 3},
 	{MLG_SOURCE(engine->outputChannels), 920, 0, "Valid: AcPressure", ""},
 	{MLG_SOURCE(engine->outputChannels), 920, 1, "Valid: AcceleratorPedal", ""},
 	{MLG_SOURCE(engine->outputChannels), 920, 2, "Valid: AmbientTemperature", ""},
@@ -672,6 +673,8 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->engineState), 96, 8, "luaDigitalState2", ""},
 	{MLG_SOURCE(engine->engineState), 96, 9, "luaDigitalState3", ""},
 	{MLG_SOURCE(engine->engineState), 96, 10, "Clutch: down", ""},
+	{MLG_SOURCE(engine->engineState), 96, 11, "Brake pressure valid", ""},
+	{MLG_SOURCE(engine->engineState), 96, 12, "Brake torque request valid", ""},
 	{MLG_SOURCE(engine->engineState.startStopStateToggleCounter), "startStopStateToggleCounter", "", 0},
 	{MLG_SOURCE(engine->engineState.currentVe), "Fuel: VE", "%", 1},
 	{MLG_SOURCE(engine->engineState.luaSoftSparkSkip), "luaSoftSparkSkip", "", 0},
@@ -690,6 +693,8 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->engineState.dwellActualRatio), "Ignition: Dwell deviation", "%", 1, "none", 100.0f, -1.0f},
 	{MLG_SOURCE(engine->engineState.stftCorrection[0]), "STFT: Bank 1", "%", 1, "none", 100.0f, -1.0f},
 	{MLG_SOURCE(engine->engineState.stftCorrection[1]), "STFT: Bank 2", "%", 1, "none", 100.0f, -1.0f},
+	{MLG_SOURCE(engine->engineState.brakePressure), "Brake pressure", "kPa", 0},
+	{MLG_SOURCE(engine->engineState.brakeTorqueRequest), "Requested brake torque", "Nm", 1},
 	{MLG_SOURCE(static_cast<tps_accel_state_s&>(*engine->module<TpsAccelEnrichment>()).tpsFrom), "Fuel: TPS AE: from", "", 0},
 	{MLG_SOURCE(static_cast<tps_accel_state_s&>(*engine->module<TpsAccelEnrichment>()).tpsTo), "Fuel: TPS AE: to", "", 0},
 	{MLG_SOURCE(static_cast<tps_accel_state_s&>(*engine->module<TpsAccelEnrichment>()).deltaTps), "Fuel: TPS AE: change", "", 0},
@@ -1139,87 +1144,87 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<live_data_rotational_idle_s&>(engine->rotationalIdleController)), 0, 5, "Rot Idle: tps too high", ""},
 #endif
 };
-static_assert(1088 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
-static constexpr uint32_t sdLoggingSchemaId = 1903210330;
+static_assert(1093 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
+static constexpr uint32_t sdLoggingSchemaId = 1802638998;
 static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
 {0, 32},
 {UINT16_MAX, 1},
-{33, 483},
-{532, 58},
-{688, 128},
-{979, 3},
-{1046, 30},
+{33, 484},
+{533, 58},
+{689, 132},
+{984, 3},
+{1051, 30},
 #if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
-{636, 14},
+{637, 14},
 #endif
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
-{1076, 12},
+{1081, 12},
 #endif
 #if EFI_ENGINE_CONTROL
-{516, 16},
-{590, 3},
-{895, 2},
-{1016, 7},
-{1035, 1},
+{517, 16},
+{591, 3},
+{900, 2},
+{1021, 7},
+{1040, 1},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_BOOST_CONTROL
-{650, 19},
+{651, 19},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_LAUNCH_CONTROL
-{680, 8},
+{681, 8},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_MISFIRE_DETECTION
-{899, 8},
+{904, 8},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
-{988, 3},
+{993, 3},
 #endif
 #if EFI_HPFP && EFI_ENGINE_CONTROL
-{593, 14},
+{594, 14},
 #endif
 #if EFI_IDLE_CONTROL
-{897, 2},
-{907, 30},
+{902, 2},
+{912, 30},
 #endif
 #if EFI_LAUNCH_CONTROL
-{611, 25},
-{1036, 10},
+{612, 25},
+{1041, 10},
 #endif
 #if EFI_LTFT_CONTROL
-{1003, 13},
+{1008, 13},
 #endif
 #if EFI_PROD_CODE && (BOARD_ADS7128_COUNT > 0)
-{995, 8},
+{1000, 8},
 #endif
 #if EFI_PROD_CODE && (BOARD_MC33810_COUNT > 0)
-{991, 4},
+{996, 4},
 #endif
 #if EFI_PROD_CODE && EFI_ELECTRONIC_THROTTLE_BODY && FULL_SD_LOGS
-{937, 42},
+{942, 42},
 #endif
 #if EFI_PROD_CODE && EFI_IDLE_CONTROL
-{607, 4},
+{608, 4},
 #endif
 #if EFI_SENT_SUPPORT
-{982, 3},
+{987, 3},
 #endif
 #if EFI_SHAFT_POSITION_INPUT
-{816, 25},
-{891, 4},
+{821, 25},
+{896, 4},
 #endif
 #if EFI_SHAFT_POSITION_INPUT && FULL_SD_LOGS
-{841, 50},
+{846, 50},
 #endif
 #if EFI_VVT_PID
-{985, 3},
+{990, 3},
 #endif
 #if FULL_SD_LOGS
-{669, 11},
+{670, 11},
 #endif
 #if MODULE_VVL_CONTROLLER
-{1023, 6},
+{1028, 6},
 #endif
 #if ROTATIONAL_IDLE_CONTROLLER
-{1029, 6},
+{1034, 6},
 #endif
 };
