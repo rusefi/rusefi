@@ -68,6 +68,25 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void spaceDoesNotTriggerToolbarActionsButEnterRemainsAvailable() throws Exception, IniParsingException {
+        ride(r -> {
+            for (javax.swing.AbstractButton button : new javax.swing.AbstractButton[]{
+                    r.pane.collect, r.pane.review, r.pane.runLive, r.pane.restore, r.pane.burn.button, r.pane.recover}) {
+                assertFalse(button.isRequestFocusEnabled());
+                for (boolean released : new boolean[]{false, true}) {
+                    assertEquals("none", button.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(
+                        java.awt.event.KeyEvent.VK_SPACE, 0, released)));
+                }
+                assertNotNull(button.getActionMap().get(button.getInputMap().get(javax.swing.KeyStroke.getKeyStroke("ENTER"))));
+            }
+            r.hold(2000, 50, 2);
+            r.pane.collect.getActionMap().get("activateVeAction").actionPerformed(null);
+            assertTrue(r.pane.collect.isSelected());
+            assertEquals(0, r.editedAt);
+        });
+    }
+
+    @Test
     void keyboardLockTracksTheSelectedStorageCellAcrossPolls() throws Exception, IniParsingException {
         ride(r -> {
             javax.swing.JTable grid = VeAutotuneTest.grid(r.pane, 0);

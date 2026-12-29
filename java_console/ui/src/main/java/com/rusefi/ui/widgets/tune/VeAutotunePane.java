@@ -334,6 +334,7 @@ public final class VeAutotunePane extends JPanel {
         page.add(bottom, BorderLayout.SOUTH);
         add(page);
         collect.addItemListener(e -> {
+            takeTypedFilters();
             if (collect.isSelected() && reviewingStop) {
                 reviewingStop = false;
                 displaySnapshot();
@@ -346,7 +347,10 @@ public final class VeAutotunePane extends JPanel {
             collect.setText(collect.isSelected() ? "Pause" : "Start");
             collect.setIcon(collect.isSelected() ? CommandIcon.PAUSE : CommandIcon.PLAY);
         });
-        reset.addActionListener(e -> resetSession());
+        reset.addActionListener(e -> {
+            takeTypedFilters();
+            resetSession();
+        });
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
                 if (isShowing()) {
@@ -385,6 +389,24 @@ public final class VeAutotunePane extends JPanel {
         left.add(restore);
         left.add(new JoinedButtons(burn.button));
         left.add(recover);
+
+        // A stray Space after a click must not write, burn, discard or stop tuning.
+        for (AbstractButton action : new AbstractButton[]{runLive, collect, review, burn.button, restore, reset, recover}) {
+            action.setRequestFocusEnabled(false);
+            for (boolean released : new boolean[]{false, true}) {
+                action.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0, released), "none");
+            }
+            action.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ENTER"), "activateVeAction");
+            action.getActionMap().put("activateVeAction", new AbstractAction() {
+                @Override
+                public void actionPerformed(java.awt.event.ActionEvent event) {
+                    action.doClick(0);
+                }
+            });
+            if (action != collect && action != reset) {
+                action.addActionListener(event -> takeTypedFilters());
+            }
+        }
 
         // a row that centres the chips vertically on the taller buttons, where FlowLayout would top-align them
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, JoinedButtons.ROW_GAP, 0) {
@@ -1763,6 +1785,18 @@ public final class VeAutotunePane extends JPanel {
         JLabel label = new JLabel(text);
         label.setForeground(themed("Console.Tuning.mutedForeground", Color.GRAY));
         return label;
+    }
+
+    private void takeTypedFilters() {
+        for (Filter check : checks) {
+            if (check.limit != null && check.limit.isEnabled()) {
+                try {
+                    check.limit.commitEdit();
+                } catch (java.text.ParseException invalid) {
+                    ((JSpinner.DefaultEditor) check.limit.getEditor()).getTextField().setValue(check.limit.getValue());
+                }
+            }
+        }
     }
 
     private final class Filter {
