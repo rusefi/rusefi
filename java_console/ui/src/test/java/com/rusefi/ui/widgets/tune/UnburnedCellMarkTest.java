@@ -329,6 +329,64 @@ public class UnburnedCellMarkTest {
         }
     }
 
+    /** The count appearing on the first edit moves the buttons, so a second click hits another one. */
+    @Test
+    void countAppearingMovesTheToolbarButtons() throws Throwable {
+        IniFileModel ini = ini();
+        ConfigurationImage burned = burned();
+        SwingUtilities.invokeAndWait(() -> {
+            TuningTableView view = table(ini, burned.clone(), burned, new Node());
+            JPanel content = view.getContent();
+            JTable table = findTable(content);
+            for (int width : new int[]{1100, 420}) { // one line, and wrapped
+                List<Rectangle> before = controlBounds(content, width);
+                table.setValueAt("99", 0, 3);
+                view.refreshUnburnedMarks();
+                assertTrue(view.getUnburnedCountLabelForTests().isVisible());
+                assertNotEquals(before, controlBounds(content, width), "width " + width);
+
+                table.setValueAt("60", 0, 3);
+                view.refreshUnburnedMarks();
+                assertFalse(view.getUnburnedCountLabelForTests().isVisible());
+                assertEquals(before, controlBounds(content, width), "width " + width);
+            }
+        });
+    }
+
+    /** Where the buttons, the Δ field and the grid are in a table laid out at this width. */
+    private static List<Rectangle> controlBounds(JPanel content, int width) {
+        content.setSize(width, 400);
+        for (int pass = 0; pass < 3; pass++) { // a wrapping row knows its height only after its width
+            invalidateTree(content);
+            layoutTree(content);
+        }
+        List<Rectangle> bounds = new ArrayList<>();
+        for (Component c : all(content)) {
+            if (c instanceof AbstractButton || c instanceof JTextField || c instanceof JTable) {
+                bounds.add(SwingUtilities.convertRectangle(c.getParent(), c.getBounds(), content));
+            }
+        }
+        return bounds;
+    }
+
+    private static void invalidateTree(Container container) {
+        for (Component c : container.getComponents()) {
+            if (c instanceof Container) {
+                invalidateTree((Container) c);
+            }
+        }
+        container.invalidate();
+    }
+
+    private static void layoutTree(Container container) {
+        container.doLayout();
+        for (Component c : container.getComponents()) {
+            if (c instanceof Container) {
+                layoutTree((Container) c);
+            }
+        }
+    }
+
     private static Component render(JTable table, int row, int column) {
         return table.prepareRenderer(table.getCellRenderer(row, column), row, column);
     }
