@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17076">
+    <page number="0" size="17128">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -3470,6 +3470,8 @@
          40
 </constant>
         <constant digits="2" name="primingDelay" units="sec">0.5</constant>
+        <constant digits="0" name="purple8hpBaseAddress" units="">1824</constant>
+        <constant name="purple8hpEnabled">"disabled"</constant>
         <constant digits="0" name="referenceMapForGenerator" units="{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}">100</constant>
         <constant digits="0" name="referenceTorqueForGenerator" units="Nm">250</constant>
         <constant digits="0" name="referenceVeForGenerator" units="">75</constant>
@@ -4074,6 +4076,18 @@
         <constant name="secondSolenoidPin">"NONE"</constant>
         <constant name="sentEtbType">"None"</constant>
         <constant name="sentInputPins1">"NONE"</constant>
+        <constant cols="1" digits="1" name="shiftMinAdvance" rows="4" units="deg">
+         0.0
+         -5.0
+         -10.0
+         -15.0
+</constant>
+        <constant cols="1" digits="0" name="shiftMinAdvanceRpmBins" rows="4" units="RPM">
+         1000
+         2000
+         3000
+         4500
+</constant>
         <constant name="silentTriggerError">"don't print"</constant>
         <constant digits="0" name="simulatorCamPosition1" units="">23</constant>
         <constant digits="0" name="simulatorCamPosition2" units="">0</constant>
@@ -4188,6 +4202,7 @@
         <constant name="stepperDirectionPinMode">"default"</constant>
         <constant name="stepperEnablePin">"NONE"</constant>
         <constant name="stepperEnablePinMode">"default"</constant>
+        <constant name="stepperFlipDirection">"normal"</constant>
         <constant name="stepperForceParkingEveryRestart">"yes"</constant>
         <constant digits="0" name="stepperMaxDutyCycle" units="%">0</constant>
         <constant digits="0" name="stepperMinDutyCycle" units="%">0</constant>
@@ -4344,6 +4359,24 @@
          0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
          0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
          0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
+</constant>
+        <constant cols="1" digits="2" name="targetSparkEfficiencyBins" rows="7" units="ratio">
+         0.6
+         0.7
+         0.8
+         0.9
+         0.95
+         0.98
+         1.0
+</constant>
+        <constant cols="1" digits="1" name="targetSparkEfficiencyRetard" rows="7" units="deg">
+         33.0
+         27.0
+         21.0
+         14.0
+         9.0
+         5.0
+         0.0
 </constant>
         <constant digits="3" name="tChargeAirCoefMax" units="">0.902</constant>
         <constant digits="3" name="tChargeAirCoefMin" units="">0.098</constant>
@@ -4901,6 +4934,7 @@
          0 0 0 0 0 0
          0 0 0 0 0 0
 </constant>
+        <constant name="torqueReductionIgnitionMode">"Fixed Advance"</constant>
         <constant cols="1" digits="0" name="torqueReductionIgnitionRetardGearBins" rows="2" units="gear N°">
          0
          0
@@ -4917,6 +4951,10 @@
          0
          0
          0
+</constant>
+        <constant cols="6" digits="2" name="torqueReductionTargetEfficiencyTable" rows="2" units="ratio">
+         1.0 1.0 1.0 1.0 1.0 1.0
+         1.0 1.0 1.0 1.0 1.0 1.0
 </constant>
         <constant cols="1" digits="0" name="torqueReductionTimeGearBins" rows="2" units="gear N°">
          0
@@ -5815,7 +5853,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.29.f407-discovery.2347883098" version="5.0"/>
+    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.29.f407-discovery.1304763358" version="5.0"/>
     <bibliography author="rusEFI 20261228" writeDate="date"/>
     <settings/>
     <userComments/>
