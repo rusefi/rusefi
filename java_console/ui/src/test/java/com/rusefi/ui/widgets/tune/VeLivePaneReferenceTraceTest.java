@@ -46,6 +46,48 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void detectorStaysArmedForTheWholeHoldAndStopsWithTheRun() throws Exception, IniParsingException {
+        IniFileModel model = tuningNowIni();
+        for (int band : new int[]{2, 5}) {
+            Ride[] holder = new Ride[1];
+            SwingUtilities.invokeAndWait(() -> {
+                Ride r = new Ride(model, suspendSettings(shapedVe(image(true)), true, true, true, 0, false));
+                holder[0] = r;
+                r.pane.limits.band.setText(Integer.toString(band));
+                r.pane.limits.use.doClick(0);
+                when(r.ecu.smartPacketPrefix(0, 18, 2)).thenReturn(new byte[6]);
+                when(r.ecu.executeCommand(anyChar(), any(byte[].class), eq("keep tuning detector armed"), anyInt()))
+                    .thenReturn(new byte[]{0});
+                r.hold(2000, 50, 2);
+                r.pane.startLive(r.pane.session, new boolean[]{true, true});
+            });
+            Ride r = holder[0];
+            try {
+                // Drain serial work between ticks so acknowledgements reach the EDT before the next poll.
+                for (int tick = 0; tick < 209; tick++) {
+                    SwingUtilities.invokeAndWait(() -> r.tick(2000, 50));
+                    onLink(r.context, () -> {});
+                }
+                SwingUtilities.invokeAndWait(() -> {
+                    assertTrue(r.pane.detailsText().contains("ECU tuning detector active"));
+                    r.pane.runLive.doClick(0);
+                    r.hold(2000, 50, 6);
+                    r.checkEndpoint("keep-armed", band);
+                    assertEquals(0, r.burns);
+                });
+                onLink(r.context, () -> {});
+                org.mockito.ArgumentCaptor<byte[]> sent = org.mockito.ArgumentCaptor.forClass(byte[].class);
+                verify(r.ecu, times(5)).executeCommand(anyChar(), sent.capture(), eq("keep tuning detector armed"), anyInt());
+                for (byte[] packet : sent.getAllValues()) {
+                    assertArrayEquals(r.ram.getRange(18, 2), java.util.Arrays.copyOfRange(packet, 6, 8));
+                }
+            } finally {
+                SwingUtilities.invokeAndWait(r.pane::pauseFeed);
+            }
+        }
+    }
+
+    @Test
     void secondStartWideBand() throws Exception, IniParsingException {
         ride(r -> r.secondStart(5));
     }
@@ -94,7 +136,6 @@ class VeLivePaneReferenceTraceTest {
 
     @Test
     void firstEditsMatchBeforeControllerAndTrimLifecycleDifferences() throws Exception, IniParsingException {
-        firstEdit("keep-armed", 0, 0);
         firstEdit("setting-change", 0, 0);
         firstEdit("restore-trim-free", .04, .02);
         firstEdit("trims-changed", .02, .03);
@@ -842,41 +883,46 @@ class VeLivePaneReferenceTraceTest {
         void hold(double rpm, double load, int seconds) {
             long end = millis + seconds * 1000L;
             while (millis < end) {
-                for (int i = 0; i < 3; i++) {
-                    millis += 40;
-                    double rear = ve(ram, 0, rpm, load);
-                    double front = ve(ram, 1, rpm, load);
-                    Map<String, Double> values = frame(true, rpm, load, leanPull ? 1.25 :
-                        (1.10 / (1 + (override ? .02 : rearTrim))) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
-                        (.92 / (1 + (override ? -.03 : frontTrim))) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
-                    if (onTarget) {
-                        values = frame(true, rpm, load, 1, 1);
-                    }
-                    values.put("ltftLoadPending", 0.0);
-                    values.put("ltftLoadError", 0.0);
-                    if (override || rearTrim != 0 || frontTrim != 0) {
-                        values.put("ltftCorrecting", 1.0);
-                        values.put("ltftCorrection1", override ? 2.0 : 100 * rearTrim);
-                        values.put("ltftCorrection2", override ? -3.0 : 100 * frontTrim);
-                    }
-                    if (invalidSensors) {
-                        values.put("wb1isValid", 0.0);
-                        values.put("wb2isValid", 0.0);
-                    }
-                    values.put("currentVe", rear);
-                    values.put("ve2value", front);
-                    if (pane.pending != null) {
-                        pane.pending.offer(1000 + millis, System.nanoTime(), values);
-                    }
-                }
-                if (millis - editedAt >= 300) {
-                    ram = context.getCurrentConfigurationImage();
-                }
-                pane.refresh();
+                tick(rpm, load);
                 if (pauseAtEdit && editedAt > 0) {
                     return;
                 }
             }
+        }
+
+        void tick(double rpm, double load) {
+            for (int i = 0; i < 3; i++) {
+                millis += 40;
+                double rear = ve(ram, 0, rpm, load);
+                double front = ve(ram, 1, rpm, load);
+                Map<String, Double> values = frame(true, rpm, load, leanPull ? 1.25 :
+                    (1.10 / (1 + (override ? .02 : rearTrim))) * ve(start, 0, rpm, load) / rear * (1 + .004 * random.nextGaussian()),
+                    (.92 / (1 + (override ? -.03 : frontTrim))) * ve(start, 1, rpm, load) / front * (1 + .004 * random.nextGaussian()));
+                if (onTarget) {
+                    values = frame(true, rpm, load, 1, 1);
+                }
+                values.put("ltftLoadPending", 0.0);
+                values.put("ltftLoadError", 0.0);
+                if (override || rearTrim != 0 || frontTrim != 0) {
+                    values.put("ltftCorrecting", 1.0);
+                    values.put("ltftCorrection1", override ? 2.0 : 100 * rearTrim);
+                    values.put("ltftCorrection2", override ? -3.0 : 100 * frontTrim);
+                }
+                if (invalidSensors) {
+                    values.put("wb1isValid", 0.0);
+                    values.put("wb2isValid", 0.0);
+                }
+                values.put("isTuningNow", 1.0);
+                values.put("currentVe", rear);
+                values.put("ve2value", front);
+                if (pane.pending != null) {
+                    pane.pending.offer(1000 + millis, System.nanoTime(), values);
+                }
+            }
+            if (millis - editedAt >= 300) {
+                ram = context.getCurrentConfigurationImage();
+            }
+            pane.refresh();
         }
 
         static double ve(ConfigurationImage image, int bank, double rpm, double load) {
