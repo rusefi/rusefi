@@ -68,6 +68,61 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void returnedTrimsRestoreHandEditedFuel(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+            throws Exception, IniParsingException {
+        for (int band : new int[]{2, 5}) {
+            Ride r = trimmedRide(band, 0, 0);
+            try {
+                String id = "trim-restore-" + band;
+                recordedMove(directory, id, r.context.iniFileState.getIniFileModel().getSignature(),
+                    r.start, new double[][][]{trims(.04), trims(.02)});
+                com.rusefi.io.serial.SerialIoStream stream = mock(com.rusefi.io.serial.SerialIoStream.class);
+                when(stream.getUsbSerialNumber()).thenReturn(id);
+                when(r.ecu.getStream()).thenReturn(stream);
+                r.pane.recoveryDirectory = directory;
+                when(r.ecu.readFromPage(anyInt(), anyInt(), anyInt())).thenReturn(ltftPage(trims(0), trims(0)));
+                pump(r, 18, 2000, 50);
+                SwingUtilities.invokeAndWait(() -> r.pane.startLive(r.pane.session, new boolean[]{true, true}));
+                pump(r, 42, 2000, 50);
+                pump(r, 34, 3000, 50);
+                SwingUtilities.invokeAndWait(() -> {
+                    assertTrue(r.editedAt > 0);
+                    r.ram = r.ram.clone();
+                    ByteBuffer.wrap(r.ram.getContent()).order(ByteOrder.LITTLE_ENDIAN).putShort(56, (short) 700);
+                    r.context.fireConfigImageChanged(r.ram);
+                });
+                pump(r, 17, 3000, 50);
+                SwingUtilities.invokeAndWait(() -> r.pane.runLive.doClick(0));
+                pump(r, 10, 3000, 50);
+                SwingUtilities.invokeAndWait(() -> {
+                    assertNotNull(r.pane.previousRun);
+                    r.pane.burn.confirm(r.ecu, r.ram);
+                    assertEquals(1, r.burns);
+                    r.context.publishTuneBurn(r.ram, true);
+                    r.rearTrim = .04;
+                    r.frontTrim = .02;
+                });
+                when(r.ecu.readFromPage(anyInt(), anyInt(), anyInt())).thenReturn(ltftPage(trims(.04), trims(.02)));
+                pump(r, 35, 3000, 50);
+                SwingUtilities.invokeAndWait(() -> {
+                    assertTrue(r.pane.restore.isEnabled());
+                    r.pane.restoreStart(r.pane.previousRun, message -> {
+                        assertTrue(message.contains("without those trims"));
+                        return true;
+                    });
+                });
+                pump(r, 17, 3000, 50);
+                r.checkEndpoint("restore-trim-free", band);
+                assertEquals(67.3, Ride.ve(r.ram, 0, 5000, 90), .01);
+                assertTrue(r.pane.burn.liveDue());
+                assertEquals(1, r.burns);
+            } finally {
+                SwingUtilities.invokeAndWait(r.pane::pauseFeed);
+            }
+        }
+    }
+
+    @Test
     void delayedMissingAndShortTrimPagesHoldRemovalsUntilVerified() throws Exception, IniParsingException {
         for (int band : new int[]{2, 5}) {
             Ride r = trimmedRide(band, .01, .02);
@@ -270,7 +325,6 @@ class VeLivePaneReferenceTraceTest {
     @Test
     void firstEditsMatchBeforeControllerAndTrimLifecycleDifferences() throws Exception, IniParsingException {
         firstEdit("setting-change", 0, 0);
-        firstEdit("restore-trim-free", .04, .02);
         firstEdit("trims-changed", .02, .03);
     }
 

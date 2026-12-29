@@ -615,4 +615,21 @@ public final class AutotuneTestModel {
         return table;
     }
 
+
+    /** A completed trim transfer with the same on-disk layout the console opens at Start. */
+    public static void recordedMove(java.nio.file.Path directory, String id, String signature,
+                                    ConfigurationImage moved, double[][][] trims) throws java.io.IOException {
+        byte[][] tables = {moved.getRange(18, 40), moved.getRange(58, 40)};
+        byte[][] free = {tables[0].clone(), tables[1].clone()};
+        for (int bank = 0; bank < 2; bank++) {
+            ByteBuffer bytes = ByteBuffer.wrap(free[bank]).order(moved.getByteOrder());
+            for (int i = 0; i < 20; i++) {
+                double ratio = 1 + trims[bank][i / 5][i % 5];
+                bytes.putShort(2 * i, (short) Math.round(bytes.getShort(2 * i) / ratio));
+            }
+        }
+        String key = java.util.UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)).toString();
+        new TrimDebtStore(directory.resolve(key + ".gz"), id, signature, new int[][]{{18, 40}, {58, 40}})
+            .save(new TrimDebt(free, trims, tables, null));
+    }
 }
