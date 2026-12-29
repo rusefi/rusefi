@@ -1880,7 +1880,7 @@ uint8_t autoscale knockFuelTrim;Maximum Amount of Fuel trim when knock;"%", 1, 0
 	bit unusedBit_Fancy12
 	bit unusedBit_Fancy13
 	bit unusedBit_Fancy14
-	bit unusedBit_Fancy15
+	bit idleNeutralIgnoresVssLimit,"enabled","disabled";Allow closed loop idle above the max vehicle speed while the transmission is in neutral. Neutral comes from Park/Neutral reported to the idle controller, or from the detected gear if gear ratios are configured. Detected gear also reads neutral when no gear ratio matches, so check the ratios first.
 	bit unusedBit_Fancy16
 	bit gearDetectionUseOutputShaftSpeed,"Output Shaft Speed","Main Vehicle Speed";Driveshaft reference for gear detection. Main Vehicle Speed uses wheel revolutions/km and final drive ratio. Output Shaft Speed reads shaft RPM directly and requires an OSS provider.
 	bit gearDetectionRpmSourceIsInputShaftSpeed,"Input Shaft Speed","Engine RPM";RPM source when Speed Source is Output Shaft Speed. Main Vehicle Speed retains automatic input-shaft selection when that sensor is registered.

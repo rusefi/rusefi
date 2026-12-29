@@ -128,6 +128,8 @@ public:
 private:
 	bool m_isParkNeutral = false;
 	bool m_canParkNeutral = false;
+	// see idleNeutralIgnoresVssLimit
+	bool m_neutralAboveVssLimit = false;
 
 	// These are stored by getIdlePosition() and used by getIdleTimingAdjustment()
 	Phase m_lastPhase = Phase::Cranking;

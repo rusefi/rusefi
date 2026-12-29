@@ -73,6 +73,15 @@ IIdleController::TargetInfo IdleController::getTargetRpm(float clt) {
  	return { target, entryRpm, exitRpm };
 }
 
+static bool isDetectedGearNeutral() {
+	// Without gear ratios the gear detector always reports neutral
+	if (engineConfiguration->totalGearsCount == 0) {
+		return false;
+	}
+	auto gear = Sensor::get(SensorType::DetectedGear);
+	return gear.Valid && gear.Value == 0;
+}
+
 /**
  * Classifies the current engine operating phase used by the idle controller:
  *   Cranking         - engine not yet running
@@ -86,6 +95,10 @@ IIdleController::TargetInfo IdleController::getTargetRpm(float clt) {
  */
 IIdleController::Phase IdleController::determinePhase(float rpm, IIdleController::TargetInfo targetRpm, SensorResult tps, float vss, float crankingTaperFraction) {
 #if EFI_SHAFT_POSITION_INPUT
+	// Only survives while every call reaches the vehicle speed check: pedal, coasting or cranking clear it.
+	const bool wasNeutralAboveVssLimit = m_neutralAboveVssLimit;
+	m_neutralAboveVssLimit = false;
+
 	// Not spinning at running RPM yet -> cranking
 	if (!engine->rpmCalculator.isRunning()) {
 		return Phase::Cranking;
@@ -126,6 +139,12 @@ IIdleController::Phase IdleController::determinePhase(float rpm, IIdleController
 	// With the clutch engaged, disable CL idle if the vehicle is moving too quickly.
 	auto maxVss = engineConfiguration->maxIdleVss;
 	looksLikeRunning = !clutchDisengaged && maxVss != 0 && vss > maxVss;
+	if (looksLikeRunning && engineConfiguration->idleNeutralIgnoresVssLimit) {
+		// Detected gear compares RPM with vehicle speed. In neutral, idle RPM can match a gear by
+		// chance while slowing down, so neutral is held until idle ends.
+		m_neutralAboveVssLimit = wasNeutralAboveVssLimit || isDetectedGearNeutral();
+		looksLikeRunning = !(m_neutralAboveVssLimit || m_isParkNeutral || m_canParkNeutral);
+	}
 	if (looksLikeRunning) {
 		return Phase::Running;
 	}
