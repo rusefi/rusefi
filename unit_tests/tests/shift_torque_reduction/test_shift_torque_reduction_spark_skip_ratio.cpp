@@ -97,11 +97,11 @@ namespace {
 		sensor.payload = 0;
 		ASSERT_FALSE(Sensor::get(SensorType::Tps1));
 		EXPECT_FLOAT_EQ(0, engine->shiftTorqueReductionController.getSparkSkipRatio());
-		EXPECT_FLOAT_EQ(0, engine->shiftTorqueReductionController.getTorqueReductionIgnitionRetard());
+		EXPECT_FLOAT_EQ(16, engine->shiftTorqueReductionController.getTorqueReductionIgnitionRetard(20, 16));
 		sensor.payload = 100;
 		ASSERT_FALSE(Sensor::get(SensorType::Tps1));
 		EXPECT_FLOAT_EQ(0, engine->shiftTorqueReductionController.getSparkSkipRatio());
-		EXPECT_FLOAT_EQ(0, engine->shiftTorqueReductionController.getTorqueReductionIgnitionRetard());
+		EXPECT_FLOAT_EQ(16, engine->shiftTorqueReductionController.getTorqueReductionIgnitionRetard(20, 16));
 
 		engineConfiguration->torqueReductionActivationMode = TORQUE_REDUCTION_BUTTON;
 		engineConfiguration->torqueReductionTriggerPin = Gpio::Unassigned;

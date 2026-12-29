@@ -116,7 +116,9 @@ void EngineState::periodicFastCallback() {
 
 	float l_ignitionLoad = getIgnitionLoad();
 	engine->ignitionState.updateAdvanceCorrections(l_ignitionLoad);
-	float baseAdvance = engine->ignitionState.getWrappedAdvance(rpm, l_ignitionLoad);
+	// Fixed timing, cranking and launch overrides have no running-table reference.
+	angle_t tableAdvance = NAN;
+	float baseAdvance = engine->ignitionState.getWrappedAdvance(rpm, l_ignitionLoad, &tableAdvance);
 	float corrections = engineConfiguration->timingMode == TM_DYNAMIC ?
 			// Pull any extra timing for knock retard
 			- engine->module<KnockController>()->getKnockRetard()
@@ -124,6 +126,13 @@ void EngineState::periodicFastCallback() {
 			- getLimpManager()->getLimitingTimingRetard() :
 			0;
 	float correctedIgnitionAdvance = baseAdvance + corrections;
+#if EFI_LAUNCH_CONTROL
+	if (std::isfinite(tableAdvance)) {
+		// Compare signed degrees BTDC before the per-cylinder trims and final wrapping.
+		correctedIgnitionAdvance = engine->shiftTorqueReductionController.getTorqueReductionIgnitionRetard(
+			tableAdvance, MAKE_HUMAN_READABLE_ADVANCE(correctedIgnitionAdvance));
+	}
+#endif
 	// these fields are scaled_channel so let's only use for observability, with a local variables holding value while it matters locally
 	engine->ignitionState.baseIgnitionAdvance = MAKE_HUMAN_READABLE_ADVANCE(baseAdvance);
 	engine->ignitionState.correctedIgnitionAdvance = MAKE_HUMAN_READABLE_ADVANCE(correctedIgnitionAdvance);

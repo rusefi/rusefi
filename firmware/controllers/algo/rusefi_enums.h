@@ -647,6 +647,12 @@ typedef enum __attribute__ ((__packed__)) {
 	TORQUE_REDUCTION_CLUTCH_UP_SWITCH = 3,
 } torqueReductionActivationMode_e;
 
+enum class TorqueReductionIgnitionMode : uint8_t {
+	FixedAdvance = 0,
+	Retard = 1,
+	TargetSparkEfficiency = 2,
+};
+
 typedef enum __attribute__ ((__packed__)) {
 	DIGITAL_SWITCH_INPUT = 0,
 	LUA_GAUGE = 1,

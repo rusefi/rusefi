@@ -66,7 +66,7 @@ static angle_t applyIdleAdvance(float rpm, float engineLoad, angle_t runningAdva
 /**
  * @return ignition timing angle advance before TDC
  */
-angle_t getRunningAdvance(float rpm, float engineLoad) {
+angle_t getRunningAdvance(float rpm, float engineLoad, angle_t* tableAdvance) {
 	if (std::isnan(engineLoad)) {
 		warning(ObdCode::CUSTOM_NAN_ENGINE_LOAD, "NaN engine load");
 		return NAN;
@@ -109,6 +109,9 @@ angle_t getRunningAdvance(float rpm, float engineLoad) {
 	}
 	engine->engineState.isSecondIgnitionTableActive = secondIgnitionTableActive;
 #endif // EFI_PROD_CODE || EFI_UNIT_TEST
+
+	// Use the selected/blended table as the reference before any corrections.
+	const angle_t baseAdvance = advanceAngle;
 
 	float vehicleSpeed = Sensor::getOrZero(SensorType::VehicleSpeed);
 	float wheelSlip = Sensor::getOrZero(SensorType::WheelSlipRatio);
@@ -165,11 +168,6 @@ angle_t getRunningAdvance(float rpm, float engineLoad) {
 			return launchAngle;
 		}
 	}
-	if (engineConfiguration->torqueReductionEnabled
-		&& engine->shiftTorqueReductionController.isFlatShiftConditionSatisfied
-	) {
-		return engine->shiftTorqueReductionController.getTorqueReductionIgnitionRetard();
-	}
     if (engineConfiguration->nitrousControlEnabled && engine->module<NitrousController>()->isNitrousCondition) {
         advanceAngle -= engineConfiguration->nitrousIgnitionRetard;
     }
@@ -179,6 +177,10 @@ angle_t getRunningAdvance(float rpm, float engineLoad) {
 	advanceAngle += engine->module<VvlController>().unmock().getTimingModifier();
 #endif /* MODULE_VVL_CONTROLLER */
 
+	// Launch control's explicit timing override returns above and keeps priority.
+	if (tableAdvance) {
+		*tableAdvance = baseAdvance;
+	}
 	return advanceAngle;
 }
 
@@ -251,7 +253,7 @@ angle_t getCrankingAdvance(float rpm, float engineLoad) {
 }
 #endif // EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
 
-angle_t IgnitionState::getAdvance(float rpm, float engineLoad) {
+angle_t IgnitionState::getAdvance(float rpm, float engineLoad, angle_t* tableAdvance) {
 	if (std::isnan(engineLoad)) {
 		return 0; // any error should already be reported
 	}
@@ -268,7 +270,7 @@ angle_t IgnitionState::getAdvance(float rpm, float engineLoad) {
 		assertAngleRange(angle, "crAngle", ObdCode::CUSTOM_ERR_ANGLE_CR);
 		efiAssert(ObdCode::CUSTOM_ERR_ASSERT, !std::isnan(angle), "cr_AngleN", 0);
 	} else {
-		angle = getRunningAdvance(rpm, engineLoad);
+		angle = getRunningAdvance(rpm, engineLoad, tableAdvance);
 
 		if (std::isnan(angle)) {
 			warning(ObdCode::CUSTOM_ERR_6610, "NaN angle from table");
@@ -290,8 +292,8 @@ angle_t IgnitionState::getAdvance(float rpm, float engineLoad) {
 	return angle;
 }
 
-angle_t IgnitionState::getWrappedAdvance(const float rpm, const float engineLoad) {
-    angle_t angle = getAdvance(rpm, engineLoad) * luaTimingMult + luaTimingAdd;
+angle_t IgnitionState::getWrappedAdvance(float rpm, float engineLoad, angle_t* tableAdvance) {
+    angle_t angle = getAdvance(rpm, engineLoad, tableAdvance) * luaTimingMult + luaTimingAdd;
     wrapAngle(angle, "getWrappedAdvance", ObdCode::CUSTOM_ERR_ADCANCE_CALC_ANGLE);
     return angle;
 }

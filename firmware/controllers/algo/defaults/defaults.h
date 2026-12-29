@@ -9,6 +9,8 @@ void setDefaultBaseEngine();
 void setDefaultFuel();
 void setDefaultIgnition();
 void setDefaultDwellMapAdjustment();
+void setDefaultTargetSparkEfficiency();
+void setDefaultShiftMinAdvance();
 void setDefaultCranking();
 void setGDIFueling();
 void setHpfpLobeProfileAngle(int lobes);

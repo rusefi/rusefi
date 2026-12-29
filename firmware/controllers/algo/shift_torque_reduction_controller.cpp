@@ -162,19 +162,39 @@ void ShiftTorqueReductionController::updateAppConditionSatisfied() {
     }
 }
 
-float ShiftTorqueReductionController::getTorqueReductionIgnitionRetard() {
+angle_t ShiftTorqueReductionController::getTorqueReductionIgnitionRetard(angle_t baseAdvance, angle_t correctedAdvance) {
+    if (!engineConfiguration->torqueReductionEnabled || !isFlatShiftConditionSatisfied) {
+        return correctedAdvance;
+    }
+
     auto torqueReductionXAxis = readGppwmChannel(config->torqueReductionIgnitionRetardXaxis);
     trqRedIgnRetXaxisValue = static_cast<int16_t>(torqueReductionXAxis.value_or(0));
     if (!torqueReductionXAxis) {
-        return 0;
+        return correctedAdvance;
     }
-    int8_t currentGear = static_cast<int8_t>(Sensor::getOrZero(SensorType::DetectedGear));
 
-    return interpolate3d(
-        config->torqueReductionIgnitionRetardTable,
-        config->torqueReductionIgnitionRetardGearBins, currentGear,
-        config->torqueReductionIgnitionRetardXBins, torqueReductionXAxis.Value
-    );
+    const auto currentGear = static_cast<int8_t>(Sensor::getOrZero(SensorType::DetectedGear));
+    const auto lookup = [&](const auto& table) {
+        return interpolate3d(table,
+            config->torqueReductionIgnitionRetardGearBins, currentGear,
+            config->torqueReductionIgnitionRetardXBins, torqueReductionXAxis.Value);
+    };
+
+    switch (config->torqueReductionIgnitionMode) {
+        case TorqueReductionIgnitionMode::FixedAdvance:
+            return lookup(config->torqueReductionIgnitionRetardTable);
+        case TorqueReductionIgnitionMode::Retard:
+            return std::min(correctedAdvance, baseAdvance - lookup(config->torqueReductionIgnitionRetardTable));
+        case TorqueReductionIgnitionMode::TargetSparkEfficiency: {
+            const float target = lookup(config->torqueReductionTargetEfficiencyTable);
+            const angle_t retard = interpolate2d(target, config->targetSparkEfficiencyBins, config->targetSparkEfficiencyRetard);
+            const float rpm = Sensor::getOrZero(SensorType::Rpm);
+            const angle_t minAdvance = interpolate2d(rpm, config->shiftMinAdvanceRpmBins, config->shiftMinAdvance);
+            return std::max(minAdvance, std::min(correctedAdvance, baseAdvance - retard));
+        }
+        default:
+            return correctedAdvance;
+    }
 }
 
 #endif // EFI_LAUNCH_CONTROL

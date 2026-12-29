@@ -137,6 +137,16 @@ bool applyDefaultsOrFixAfterBurn(const engine_configuration_s* previousConfigura
     changed = true;
   }
 
+  if (config->targetSparkEfficiencyBins[SPARK_EFFICIENCY_CURVE_SIZE - 1] == 0) {
+    setDefaultTargetSparkEfficiency();
+    changed = true;
+  }
+
+  if (config->shiftMinAdvanceRpmBins[SHIFT_MIN_ADVANCE_CURVE_SIZE - 1] == 0) {
+    setDefaultShiftMinAdvance();
+    changed = true;
+  }
+
   // Older tunes have neither limit. Zero duty is valid, but zero absolute pressure is not.
   for (size_t i = 0; i < TCU_GEAR_COUNT; i++) {
     if (engineConfiguration->gearBasedClosedLoopBoostLimiter[i] == 0) {
