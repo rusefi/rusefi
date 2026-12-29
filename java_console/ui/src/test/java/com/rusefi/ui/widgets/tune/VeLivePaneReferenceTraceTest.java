@@ -248,6 +248,19 @@ class VeLivePaneReferenceTraceTest {
                     assertNull(r.pane.previousRun);
                     assertEquals(0, r.burns);
                     assertArrayEquals(edited.getContent(), r.ram.getContent());
+                    // Consent for the reloaded tables starts at the edited RAM, even after a late upload.
+                    r.pane.startLive(r.pane.session, new boolean[]{true, false});
+                    r.hold(4000, 70, 7);
+                    assertTrue(r.editedAt > lastWrite);
+                    assertTrue(Ride.ve(r.ram, 0, 4000, 70) > Ride.ve(edited, 0, 4000, 70));
+                    assertArrayEquals(edited.getRange(58, 40), r.ram.getRange(58, 40));
+                    r.pane.runLive.doClick(0);
+                    r.hold(4000, 70, 1);
+                    assertNotNull(r.pane.previousRun);
+                    r.pane.restoreStart(r.pane.previousRun, message -> true);
+                    r.hold(4000, 70, 1);
+                    assertArrayEquals(edited.getContent(), r.ram.getContent());
+                    assertEquals(0, r.burns);
                 });
             }
         }
