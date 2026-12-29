@@ -109,7 +109,8 @@ final class VeCellExplanation {
             case CUT:
                 String source = p.heldByTrim() ? String.format(Locale.ROOT, "LTFT %+.1f%%", p.holdingTrim * 100)
                     : "Temperature correction";
-                return source + (p.trimHold == CellProposal.TrimHold.HELD ? " blocks" : " limits") + " fuel removal";
+                return source + (p.trimHold == CellProposal.TrimHold.HELD ? " blocks" : " limits") + " fuel removal"
+                    + (live && p.trimBackAfterStop ? ". Trim learning can resume after Stop." : "");
             default: break;
         }
         if (cell.checking) {
@@ -158,9 +159,10 @@ final class VeCellExplanation {
         if (VeCellNeed.atLimit(p)) {
             return limitLine(cell.errorPercent, cell.errorAtEdge, live);
         }
-        if (blocked(cell) || cell.checking || p.trimHold != CellProposal.TrimHold.NONE
+        if (p.status == CellProposal.Status.WITHIN_DEADBAND || blocked(cell) || cell.checking
+                || p.trimHold != CellProposal.TrimHold.NONE
                 || cell.locked || cell.lugOnly || p.status == CellProposal.Status.REVERSION_HELD) {
-            return reason(cell);
+            return reason(cell, live);
         }
         if (cell.errorAtEdge) {
             return edgeText(cell) + " · check wideband";

@@ -21,6 +21,33 @@ import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
     @Test
+    void monitorBankKeepsDoneCellsButIsExcludedFromStoppedReport() throws Exception, IniParsingException {
+        ride(r -> {
+            r.onTarget = true;
+            r.hold(2000, 50, 2);
+            r.pane.startLive(r.pane.session, new boolean[]{true, false});
+            r.hold(2000, 50, 5);
+            VeCellGrid selected = (VeCellGrid) VeAutotuneTest.grid(r.pane, 0).getModel();
+            VeCellGrid monitor = (VeCellGrid) VeAutotuneTest.grid(r.pane, 1).getModel();
+            assertTrue(monitor.view.monitor);
+            assertEquals(0, monitor.view.empty);
+            assertEquals("Monitor", monitor.view.label(monitor.tune.cell(0, 0)));
+            assertEquals(1, selected.view.counts[0]);
+            assertFalse(VeCellExplanation.progresses(selected.tune.cell(1, 1)));
+            assertEquals("Within the target band", VeCellExplanation.detail(selected.tune.cell(1, 1)));
+            assertEquals(1, monitor.view.counts[0]);
+            assertEquals(VeCockpit.countsText(new int[]{2, 0, 0}, selected.view.empty),
+                r.pane.cockpit.countsForUnitTest());
+            r.pane.runLive.doClick(0);
+            r.hold(2000, 50, 1);
+            String report = r.pane.report.textForUnitTest();
+            assertTrue(report.contains(selected.tune.title), report);
+            assertFalse(report.contains(monitor.tune.title), report);
+            assertFalse(((VeCellGrid) VeAutotuneTest.grid(r.pane, 1).getModel()).view.monitor);
+        });
+    }
+
+    @Test
     void demandFollowsIniAndExpiredPreviewCannotStart() throws Exception, IniParsingException {
         for (IniFileModel model : new IniFileModel[]{tuningNowIni(), suspendSettingsIni()}) {
             SwingUtilities.invokeAndWait(() -> {

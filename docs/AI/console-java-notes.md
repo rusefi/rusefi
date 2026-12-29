@@ -843,6 +843,16 @@ under test. The one-millisecond perturbation test checks trace sensitivity.
 
 Details reports feed rate from poll timestamps and resets it on resubscription.
 Only a full sensor log warrants the warning about polling every channel.
+Subscribe to isTuningNow only when declared in the INI. Treat it as diagnostic
+only while closed loop or coasting fuel cut updates the flag. Preview freshness
+uses poll arrival time because EDT processing can lag behind the link. A late
+final upload cannot enable Burn or Restore after the confirmation deadline.
+A queued trim clear rechecks the working image and RAM at dispatch. On resume,
+require new LTFT proof even when the preview reuses collected VE evidence.
+
+A monitored bank keeps its Done cells in the cockpit totals. Its other cells
+are excluded from the live To Do counts. The session report includes only
+banks selected for writing.
 
 The Before you start tab and confirmation share the learner’s target values and
 wideband readiness checks. Start snapshots the main and working secondary pages

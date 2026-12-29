@@ -76,7 +76,7 @@ public final class CellProposal {
      * [tag:ve_keep_armed_learns_no_trims] The ECU gives the holding trim back, but only after Stop: the session keeps
      * its suspend armed ({@code VeLiveSession#relearnsAfterStop}).
      */
-    final boolean trimBackAfterStop;
+    public final boolean trimBackAfterStop;
     /**
      * [tag:ve_trim_other_load] The holding trim is the one the ECU applied to the cell's readings, on another load than
      * the VE (a VE override): Move trims cannot move it into the cell.
