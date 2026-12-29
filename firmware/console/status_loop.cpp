@@ -866,16 +866,9 @@ void updateTunerStudioState() {
 	tsOutputChannels->extiOverflowCount = getExtiOverflowCounter();
 #endif
 
-	switch (engineConfiguration->debugMode)	{
-	case DBG_LOGIC_ANALYZER:
 #if EFI_LOGIC_ANALYZER
-    // used by HW CI
-		reportLogicAnalyzerToTS();
-#endif /* EFI_LOGIC_ANALYZER */
-		break;
-	default:
-		;
-	}
+	reportLogicAnalyzerToTS();
+#endif
 }
 
 #endif /* EFI_TUNER_STUDIO */

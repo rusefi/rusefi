@@ -240,7 +240,6 @@ struct_no_prefix engine_configuration_s
 #define DIGIPOT_COUNT 4
 #define TRIGGER_SIMULATOR_PIN_COUNT 2
 #define TRIGGER_INPUT_PIN_COUNT 2
-#define LOGIC_ANALYZER_CHANNEL_COUNT 4
 #define SCRIPT_SETTING_COUNT 8
 
 #define CAM_INPUT_1_1_NAME "Cam sensor bank 1 intake"

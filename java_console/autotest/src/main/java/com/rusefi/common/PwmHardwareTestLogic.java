@@ -2,7 +2,6 @@ package com.rusefi.common;
 
 import com.rusefi.Timeouts;
 import com.rusefi.config.generated.Integration;
-import com.rusefi.core.Sensor;
 import com.rusefi.core.SensorCentral;
 import com.rusefi.enums.engine_type_e;
 import com.rusefi.functional_tests.EcuTestHelper;
@@ -30,9 +29,6 @@ public class PwmHardwareTestLogic {
         // changing pin to avoid conflict
         ecu.sendCommand(CMD_TRIGGER_PIN + " 1 PA8");
 
-        /* DBG_LOGIC_ANALYZER */
-        ecu.sendCommand("set debug_mode " + com.rusefi.enums.debug_mode_e.DBG_LOGIC_ANALYZER.ordinal());
-
         /* 160 Hz */
         ecu.sendCommand("set idle_solenoid_freq " + FREQUENCY);
 
@@ -45,6 +41,6 @@ public class PwmHardwareTestLogic {
         sleep(2 * Timeouts.SECOND);
 
         /* +-2% is still acceptable */
-        EcuTestHelper.assertSomewhatClose("Idle PWM freq", FREQUENCY, SensorCentral.getInstance().getValue(Sensor.debugIntField1), 0.02);
+        EcuTestHelper.assertSomewhatClose("Idle PWM freq", FREQUENCY, SensorCentral.getInstance().getValue("logicAnalyzerFrequency1"), 0.02);
     }
 }

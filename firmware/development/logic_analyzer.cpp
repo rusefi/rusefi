@@ -202,33 +202,20 @@ void stopLogicAnalyzerPins() {
 	}
 }
 
-template <typename TFreq>
-static void getChannelFreqAndDuty(int index, float& duty, TFreq& freq) {
-	if (readers[index].line == 0) {
-		duty = 0.0;
-		freq = 0;
-	} else {
-		float high = getSignalOnTime(index);
-		float period = getSignalPeriodMs(index);
-
-		if (period != 0) {
-
-			duty = (high * 1000.0f) /(period * 10.0f);
-			freq = (int)(1 / (period / 1000.0f));
-		} else {		
-			duty = 0.0;
-			freq = 0;
-		}
-	}
-}
-
 void reportLogicAnalyzerToTS() {
 #if EFI_TUNER_STUDIO
-	getChannelFreqAndDuty(0, engine->outputChannels.debugFloatField1, engine->outputChannels.debugIntField1);
-	getChannelFreqAndDuty(1, engine->outputChannels.debugFloatField2, engine->outputChannels.debugIntField2);
-	getChannelFreqAndDuty(2, engine->outputChannels.debugFloatField3, engine->outputChannels.debugIntField3);
-	getChannelFreqAndDuty(3, engine->outputChannels.debugFloatField4, engine->outputChannels.debugIntField4);
-#endif	
+	auto& channels = engine->outputChannels;
+	for (int index = 0; index < LOGIC_ANALYZER_CHANNEL_COUNT; index++) {
+		const float periodMs = readers[index].line ? getSignalPeriodMs(index) : 0.0f;
+		if (periodMs > 0) {
+			channels.logicAnalyzerDuty[index] = minF(100.0f, 100.0f * getSignalOnTime(index) / periodMs);
+			channels.logicAnalyzerFrequency[index] = static_cast<uint32_t>(1000.0f / periodMs);
+		} else {
+			channels.logicAnalyzerDuty[index] = 0;
+			channels.logicAnalyzerFrequency[index] = 0;
+		}
+	}
+#endif
 }
 
 #endif /* EFI_LOGIC_ANALYZER */
