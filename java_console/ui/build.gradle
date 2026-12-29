@@ -225,3 +225,13 @@ tasks.register('settingsHelpStarter', JavaExec) {
     // the mode is a property: --args replaces a task's args
     systemProperty 'settingsHelp.mode', 'starter'
 }
+
+// Opt in only when the local firmware simulator is running.
+if (project.hasProperty('veSimulatorIni')) {
+    def simulatorIni = rootProject.file(project.property('veSimulatorIni'))
+    test {
+        inputs.file(simulatorIni)
+        systemProperty 'veSimulatorIni', simulatorIni.absolutePath
+        outputs.upToDateWhen { false }
+    }
+}
