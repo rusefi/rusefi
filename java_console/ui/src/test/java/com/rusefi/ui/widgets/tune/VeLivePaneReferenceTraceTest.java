@@ -20,6 +20,79 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class VeLivePaneReferenceTraceTest {
+    private static void onLink(UIContext context, Runnable task) {
+        try {
+            context.getLinkManager().submit(task).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private static BinaryProtocol connect(Ride ride, VeBurnWireTest.Wire wire) {
+        BinaryProtocol link = new BinaryProtocol(ride.context.getLinkManager(), wire) {
+            @Override
+            public boolean isSinglePageController() {
+                return false;
+            }
+        };
+        link.setIniFileForUnitTest(ride.context.iniFileState.getIniFileModel());
+        ride.context.getLinkManager().setBinaryProtocolForTests(link);
+        onLink(ride.context, () -> link.setConfigurationImage(new ConfigurationImage(
+            link.readFromPage(0, 0, wire.ram.length), ByteOrder.LITTLE_ENDIAN)));
+        ride.ram = link.getControllerConfiguration();
+        ride.context.fireConfigImageChanged(ride.ram);
+        ride.pane.refresh();
+        return link;
+    }
+
+    @Test
+    void liveWritesReachSerialRamAndOnlyExplicitBurnSurvivesReconnect() throws Exception, IniParsingException {
+        ride(r -> {
+            VeBurnWireTest.Wire first = new VeBurnWireTest.Wire();
+            VeBurnWireTest.Wire second = new VeBurnWireTest.Wire();
+            try {
+                first.ram = r.start.getContent().clone();
+                first.flash = first.ram.clone();
+                BinaryProtocol link = connect(r, first);
+                r.context.setGroupedTuneEditor((edit, group) -> {
+                    ConfigurationImage next = r.context.getCurrentConfigurationImage().clone();
+                    edit.accept(next);
+                    onLink(r.context, () -> link.uploadChangesWithoutBurn(next));
+                    r.context.fireConfigImageChanged(next);
+                    return true;
+                });
+                r.context.setTuneBurner(failed -> {
+                    onLink(r.context, () -> TuningToolbarWidget.sendBurn(link, true, System::currentTimeMillis));
+                    r.context.publishTuneBurn(link.getControllerConfiguration(), true);
+                }, () -> false, () -> true);
+                r.hold(2000, 50, 2);
+                r.pane.startLive(r.pane.session, new boolean[]{true, false});
+                r.hold(2000, 50, 6);
+                r.pane.runLive.doClick(0);
+                r.hold(2000, 50, 1);
+                assertEquals(0, first.packets);
+                assertArrayEquals(r.start.getContent(), first.flash);
+                assertFalse(java.util.Arrays.equals(first.ram, first.flash));
+                assertArrayEquals(r.start.getRange(58, 40), java.util.Arrays.copyOfRange(first.ram, 58, 98));
+                r.pane.burn.confirm(link, r.ram);
+                assertEquals(1, first.accepted);
+                assertArrayEquals(first.ram, first.flash);
+                first.close();
+                second.ram = first.flash.clone();
+                connect(r, second);
+                assertArrayEquals(first.flash, r.ram.getContent());
+                assertNull(r.pane.previousRun);
+                assertFalse(r.pane.burn.liveDue());
+                assertEquals(0, second.packets);
+            } finally {
+                first.close();
+                second.close();
+                first.replies.shutdownNow();
+                second.replies.shutdownNow();
+            }
+        });
+    }
+
     @Test
     void startCapturesAllPagesBeforeEditsAndReportsBackupFailure() throws Exception, IniParsingException {
         ride(r -> {

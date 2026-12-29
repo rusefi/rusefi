@@ -16,13 +16,15 @@ import java.util.concurrent.Executors;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VeBurnWireTest {
-    private static final class Wire extends AbstractIoStream {
+    static final class Wire extends AbstractIoStream {
         final IncomingDataBuffer buffer = createDataBuffer();
         final ExecutorService replies = Executors.newSingleThreadExecutor();
         DataListener listener;
         volatile int refused;
         volatile int packets;
         volatile int accepted;
+        byte[] ram;
+        byte[] flash;
 
         @Override
         public void setInputListener(DataListener listener) {
@@ -37,6 +39,28 @@ class VeBurnWireTest {
         @Override
         public void write(byte[] bytes) throws IOException {
             super.write(bytes);
+            if (bytes[2] == Integration.TS_SAVE_STATUS_V1) {
+                // This simulated controller supports the classic Burn command only.
+                byte[] unsupported = {(byte) Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND};
+                replies.execute(() -> listener.onDataArrived(IoHelper.makeCrc32Packet(unsupported)));
+                return;
+            }
+            if (bytes[2] == Integration.TS_CHUNK_WRITE_COMMAND || bytes[2] == Integration.TS_READ_COMMAND) {
+                java.nio.ByteBuffer packet = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                assertEquals(0, packet.getShort(3));
+                int offset = packet.getShort(5);
+                int count = packet.getShort(7);
+                boolean write = bytes[2] == Integration.TS_CHUNK_WRITE_COMMAND;
+                byte[] response = new byte[write ? 1 : count + 1];
+                response[0] = (byte) Integration.TS_RESPONSE_OK;
+                if (write) {
+                    System.arraycopy(bytes, 9, ram, offset, count);
+                } else {
+                    System.arraycopy(ram, offset, response, 1, count);
+                }
+                replies.execute(() -> listener.onDataArrived(IoHelper.makeCrc32Packet(response)));
+                return;
+            }
             assertEquals(Integration.TS_BURN_COMMAND, bytes[2]);
             assertEquals(0, bytes[3]);
             assertEquals(0, bytes[4]);
@@ -44,6 +68,9 @@ class VeBurnWireTest {
             boolean take = packets > refused;
             if (take) {
                 accepted++;
+                if (ram != null) {
+                    flash = ram.clone();
+                }
             }
             byte code = (byte) (take ? Integration.TS_RESPONSE_BURN_OK : Integration.TS_RESPONSE_UNRECOGNIZED_COMMAND);
             replies.execute(() -> listener.onDataArrived(IoHelper.makeCrc32Packet(new byte[]{code})));
