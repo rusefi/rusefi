@@ -32,7 +32,7 @@ public:
 		m_next = next;
 	}
 
-	virtual CanListener* request() {
+	virtual CanListener* request(CanCycle /*cycle*/) {
 		// NOP and return next in list. Implementations must not block.
 		return getNext();
 	}

@@ -80,14 +80,14 @@ public:
 		setValidValue(fValue, nowNt);
 	}
 
-	CanListener* request() override {
+	CanListener* request(CanCycle cycle) override {
 		{
 			CanTxMessage msg(CanCategory::OBD, OBD_TEST_REQUEST, 8, DEFAULT_BUS_INDEX);
 			msg[0] = _OBD_2;
 			msg[1] = OBD_CURRENT_DATA;
 			msg[2] = PID;
 		}
-		return CanListener::request();
+		return CanListener::request(cycle);
 	}
 
 	// CanWrite enforces this without blocking the shared CAN worker.

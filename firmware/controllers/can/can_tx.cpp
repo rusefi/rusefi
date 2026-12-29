@@ -108,7 +108,7 @@ void CanWrite::PeriodicTask(efitick_t) {
 		m_requestDelay = 0;
 		while (current) {
 			const auto delay = current->requestDelayMs();
-			current = current->request();
+			current = current->request(cycle);
 			if (delay) {
 				// Leave the response window open without sleeping in the TX
 				// worker: other buses and broadcasts can continue meanwhile.
