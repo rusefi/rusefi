@@ -88,7 +88,14 @@ final class VeCellExplanation {
         }
         CellProposal p = cell.proposal;
         if (cell.locked) {
-            return "Locked against automatic changes";
+            double error = cell.lockedErrorPercent;
+            if (!Double.isFinite(error)) {
+                return "Locked against automatic changes";
+            }
+            String reads = Math.abs(error) < 0.05 ? "on target" :
+                String.format(Locale.ROOT, "%.1f %% %s", Math.abs(error), error < 0 ? "rich" : "lean");
+            return "Locked · Reads " + reads + (Double.isFinite(cell.lockedFitVe)
+                ? String.format(Locale.ROOT, " · VE %.2f fits", cell.lockedFitVe) : "");
         }
         if (cell.lugOnly) {
             return "Lugging filter excludes this area";

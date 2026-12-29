@@ -68,6 +68,20 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void lockedFitIsAdviceOnly() throws Exception, IniParsingException {
+        ride(r -> {
+            r.pane.collect.setSelected(true);
+            r.hold(2000, 50, 1);
+            r.pane.session.setLocked(0, 1, 1, true);
+            r.hold(2000, 50, 5);
+            AutotuneSession.Cell cell = r.pane.session.snapshot().tables.get(0).cell(1, 1);
+            assertTrue(cell.lockedFitVe > cell.proposal.oldVe, cell.proposal.status + " " + cell.hits + " " + cell.lockedErrorPercent);
+            assertTrue(VeCellExplanation.reason(cell, false).contains("fits"));
+            assertEquals(cell.proposal.oldVe, cell.proposal.newVe);
+        });
+    }
+
+    @Test
     void greenRequiresSustainedOnTargetReadings() throws Exception, IniParsingException {
         ride(r -> {
             r.hold(2000, 50, 5);

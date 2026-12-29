@@ -32,6 +32,7 @@ public final class AutotuneSession {
     private final AutotuneEngine engine;
     private final IniFileModel ini;
     private final ConfigurationImage baseline;
+    private final boolean trimsRequired;
     private LiveTrims liveTrims;
     private LiveTuning live;
     private Result finished;
@@ -45,6 +46,7 @@ public final class AutotuneSession {
     public AutotuneSession(IniFileModel ini, ConfigurationImage image) {
         this.ini = ini;
         baseline = image.clone();
+        trimsRequired = LtftTrims.correctionEnabled(ini, baseline);
         String unsupported = Autotune.unsupportedFirmware(ini);
         if (unsupported != null) {
             throw new IllegalArgumentException(unsupported);
@@ -443,14 +445,14 @@ public final class AutotuneSession {
 
     /** Read current evidence without prematurely judging points awaiting wideband readings. */
     public Result snapshot() {
-        return finished == null ? new Result(engine, tables, latest, live) : finished;
+        return finished == null ? new Result(engine, tables, latest, live, trimsRequired) : finished;
     }
 
     /** Flush the delay buffer once and close the session to further input. */
     public Result finish() {
         if (finished == null) {
             engine.finish();
-            finished = new Result(engine, tables, latest, live);
+            finished = new Result(engine, tables, latest, live, trimsRequired);
         }
         return finished;
     }
@@ -481,10 +483,10 @@ public final class AutotuneSession {
         public final int ignoredFrames;
         public final int pendingFrames;
 
-        private Result(AutotuneEngine engine, List<Autotune> sources, Map<String, Double> latest, LiveTuning live) {
+        private Result(AutotuneEngine engine, List<Autotune> sources, Map<String, Double> latest, LiveTuning live, boolean trimsRequired) {
             List<Table> copies = new ArrayList<>();
             for (int i = 0; i < sources.size(); i++) {
-                copies.add(new Table(sources.get(i), latest, engine.judgedTime(i), live, i));
+                copies.add(new Table(sources.get(i), latest, engine.judgedTime(i), live, i, trimsRequired));
             }
             tables = Collections.unmodifiableList(copies);
             ignoredFrames = engine.ignoredFrames;
@@ -530,6 +532,10 @@ public final class AutotuneSession {
         }
 
         Table(Autotune source, Map<String, Double> latest, double time, LiveTuning live, int bank) {
+            this(source, latest, time, live, bank, false);
+        }
+
+        private Table(Autotune source, Map<String, Double> latest, double time, LiveTuning live, int bank, boolean trimsRequired) {
             title = source.ve.title;
             rpm = source.ve.xValue(latest);
             load = source.ve.yValue(latest);
@@ -565,7 +571,7 @@ public final class AutotuneSession {
                     copies.add(new Cell(source, row, col, removalStop, proposal,
                         live == null ? 0 : live.changePercent(bank, row, col),
                         live == null ? Double.NaN : live.dueShare(bank, row, col, proposal),
-                        live == null ? Double.NaN : live.pendingVe(bank, row, col)));
+                        live == null ? Double.NaN : live.pendingVe(bank, row, col), trimsRequired));
                 }
             }
             cells = Collections.unmodifiableList(copies);
@@ -614,15 +620,17 @@ public final class AutotuneSession {
                 ? (pendingVe / proposal.effectiveVe - 1) * 100 : proposal.offeredPercent;
         }
 
+        public final double lockedFitVe;
+        public final double lockedErrorPercent;
         public final CellProposal proposal;
 
         Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal,
              double changePercent, double dueShare) {
-            this(source, row, column, removalStop, proposal, changePercent, dueShare, Double.NaN);
+            this(source, row, column, removalStop, proposal, changePercent, dueShare, Double.NaN, false);
         }
 
         private Cell(Autotune source, int row, int column, String removalStop, CellProposal proposal,
-                     double changePercent, double dueShare, double pendingVe) {
+                     double changePercent, double dueShare, double pendingVe, boolean trimsRequired) {
             this.pendingVe = pendingVe;
             this.dueShare = dueShare;
             this.row = row;
@@ -631,6 +639,10 @@ public final class AutotuneSession {
             y = source.ve.y[row];
             hits = source.hits(row, column);
             locked = source.isLocked(row, column);
+            Autotune.LockedFit fit = locked && (!trimsRequired || source.hasTrims())
+                ? source.lockedFit(row, column, source.trim(row, column), source.limits()) : null;
+            lockedFitVe = fit == null ? Double.NaN : fit.ve;
+            lockedErrorPercent = fit == null || fit.edge != 0 ? Double.NaN : fit.reads;
             lugOnly = proposal.status == CellProposal.Status.NO_DATA && source.lugOnly(row, column);
             double since = source.measuredSinceWritePercent(row, column, proposal.trim);
             double flagged = source.flaggedShare(row, column);

@@ -1586,6 +1586,10 @@ final class Autotune {
     }
 
     /** The ECU's learned trim of a cell as a fraction, 0 when none is counted. */
+    boolean hasTrims() {
+        return trims != null;
+    }
+
     double trim(int row, int col) {
         return trims == null ? 0 : trims[row][col];
     }
@@ -1969,6 +1973,87 @@ final class Autotune {
             value += grid;
         }
         return value;
+    }
+
+    /** [tag:ve_locked_fit] What a locked cell reads and the VE that would fit it ({@link #lockedFit}). */
+    static final class LockedFit {
+        /** Below this, in percent, a reading counts as on target. */
+        static final double ON_TARGET_PERCENT = 0.05;
+        /** What the cell's readings are off their target with the ECU's trims as they are, in percent, + lean. */
+        final double reads;
+        /** [tag:ve_range_edge] {@link CellStatistics.Summary#edge} of those readings. */
+        final int edge;
+        /** The VE that brings the readings to the target while the trims stay as they are; NaN where none follows. */
+        final double ve;
+
+        private LockedFit(double reads, int edge, double ve) {
+            this.reads = reads;
+            this.edge = edge;
+            this.ve = ve;
+        }
+    }
+
+    /**
+     * [tag:ve_locked_fit] For an operator who types the VE of a locked cell in by hand, which clears no trim: what the
+     * wideband reads against the target with the trim the ECU has in the cell now, and the VE that brings it there while
+     * that trim stays. With F the measured need (the true VE over the one in the table) and T the trim that is
+     * F / (1 + T) - 1, and the VE x F / (1 + T) on the table's grid and inside its bounds. So the VE never leans a cell
+     * that reads on target or lean, and a closed loop has nothing left to learn there. A VE with the trim counted in
+     * would run off by the trim. Rounding aside, without trims it is the VE a write sets in the same cell unlocked.
+     *
+     * <p>The readings are those of the AFR error view's number. In a row where lean readings are warned of, the data that ask for more fuel than those, enough
+     * for a write to add it, count instead: the ones learned although flagged ([tag:ve_reversion_adds_fuel]) and what a
+     * written cell kept ([tag:ve_kept_data_never_holds_fuel]).
+     *
+     * <p>No VE where the reading is only a "more than" ([tag:ve_range_edge]), where a cell that does not read lean is
+     * held for exhaust reversion, and where fuel next to it explains a rich reading ([tag:ve_flagged_fuel_excess]).
+     * Display only: it asks for no proposal, so it moves no done hold.
+     * @param trim the trim the ECU has in the cell now, as a fraction
+     * @return null where the readings are too few to say
+     */
+    @Nullable
+    LockedFit lockedFit(int row, int col, double trim, Limits limits) {
+        boolean written = stats.keepsWrittenData(row, col);
+        CellStatistics.Summary all = stats.summary(row, col);
+        CellStatistics.Summary data = written ? stats.freshSummary(row, col) : all;
+        if (written && !(data.weight >= MIN_WEIGHT)) {
+            return null;
+        }
+        if (guardedRows(limits)[row]) {
+            data = moreFuel(data, all, row, trim, limits);
+            if (addsFuelThroughReversion(row, limits)) {
+                data = moreFuel(data, leanStats.summary(row, col), row, trim, limits);
+                data = moreFuel(data, leanStats.freshSummary(row, col), row, trim, limits);
+            }
+        }
+        if (!(data.weight >= MIN_WEIGHT) || !Double.isFinite(data.factor)) {
+            return null;
+        }
+        double need = data.factor / (1 + trim);
+        double reads = (need - 1) * 100;
+        double old = ve.values[row][col];
+        boolean fits = data.edge() == 0 && old > 0;
+        if (reads < LockedFit.ON_TARGET_PERCENT && all.reversionShare() >= ReversionGate.CELL_HOLD_SHARE) {
+            fits = false;
+        }
+        if (reads < 0) {
+            need *= 1 + flaggedExcess(row, col);
+            fits &= need < 1;
+        }
+        return new LockedFit(reads, data.edge(), fits ? inBounds(old * need, old) : Double.NaN);
+    }
+
+    /** The other data where a write would add fuel on them and more than on these, else these. */
+    private CellStatistics.Summary moreFuel(CellStatistics.Summary data, CellStatistics.Summary other, int row,
+                                              double trim, Limits limits) {
+        double need = other.factor / (1 + trim) - 1;
+        boolean adds = other.weight >= MIN_WEIGHT && need > 0 && need >= doneWithin(row, need, limits);
+        return adds && !(data.weight >= MIN_WEIGHT && data.factor >= other.factor) ? other : data;
+    }
+
+    /** A VE on the table's grid and inside its bounds, which a cell outside them widens to itself. */
+    private double inBounds(double value, double old) {
+        return Math.max(Math.min(min, old), Math.min(Math.max(max, old), onGrid(value)));
     }
 
     /**
