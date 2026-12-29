@@ -195,7 +195,27 @@ class VeLivePaneReferenceTraceTest {
                     r.hold(3000, 70, 6);
                     assertTrue(Ride.ve(r.ram, 0, 3000, 70) > Ride.ve(before, 0, 3000, 70));
                     assertArrayEquals(before.getRange(58, 40), r.ram.getRange(58, 40));
+                    r.pane.runLive.doClick(0);
                 });
+                pump(r, 12, 3000, 70);
+                SwingUtilities.invokeAndWait(() -> {
+                    assertNotNull(r.pane.previousRun);
+                    r.pane.restoreStart(r.pane.previousRun, message -> true);
+                });
+                pump(r, 12, 3000, 70);
+                assertArrayEquals(before.getContent(), r.ram.getContent());
+                // Fresh pages from the new controller can now support a new run on the changed trims.
+                SwingUtilities.invokeAndWait(() -> r.pane.startLive(r.pane.session, new boolean[]{true, true}));
+                pump(r, 75, 3000, 70);
+                assertTrue(Ride.ve(r.ram, 1, 3000, 70) < Ride.ve(before, 1, 3000, 70));
+                SwingUtilities.invokeAndWait(() -> r.pane.runLive.doClick(0));
+                pump(r, 12, 3000, 70);
+                SwingUtilities.invokeAndWait(() -> {
+                    r.pane.restoreStart(r.pane.previousRun, message -> true);
+                });
+                pump(r, 12, 3000, 70);
+                assertArrayEquals(before.getContent(), r.ram.getContent());
+                assertEquals(0, r.burns);
             } finally {
                 SwingUtilities.invokeAndWait(r.pane::pauseFeed);
             }
