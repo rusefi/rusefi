@@ -49,13 +49,12 @@ float getSparkEfficiencyForRetard(float retard) {
 
 void estimateTorqueTable() {
   page4_s* page4 = secondTablesGetState();
+  // Older tunes can have empty axes even with a valid page 4 CRC.
+  ensureTorqueTableAxes(*page4);
+
   for (int rpmIndex = 0;rpmIndex<TORQUE_CURVE_RPM_SIZE;rpmIndex++) {
     for (int loadIndex = 0;loadIndex<TORQUE_CURVE_SIZE;loadIndex++) {
       float rpmValue = page4->torqueRpmBins[rpmIndex];
-
-      // let's assume speed density for now
-      // here we assume load is MAP while older parts of codebase have TPS, maybe for no good reason
-      // TODO: clean this up, see 'torqueLoadBins' usages
       float mapValue = page4->torqueLoadBins[loadIndex];
 
       percent_t veValue = interpolate3d(
