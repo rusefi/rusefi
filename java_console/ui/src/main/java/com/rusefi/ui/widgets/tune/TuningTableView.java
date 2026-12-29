@@ -199,6 +199,7 @@ public class TuningTableView {
     private Supplier<ConfigurationImage> ramImage = () -> null;
     private Supplier<UnburnedWording> unburnedWording = () -> UnburnedWording.BURNED;
     private final JLabel unburnedCountLabel = UnburnedCellMark.createCountLabel();
+    private final JPanel countLine = UnburnedCellMark.createCountLine(unburnedCountLabel);
     private final JToggleButton tableSegment = SegmentedControl.segment("Table");
     private final JToggleButton surfaceSegment = SegmentedControl.segment("3D");
     /**
@@ -383,7 +384,6 @@ public class TuningTableView {
         topPanel.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
         topPanel.add(titleLabel);
         topPanel.add(viewSwitch);
-        topPanel.add(unburnedCountLabel);
 
         if (!viewMode) {
             // The label and its field wrap together, then the joined operators.
@@ -410,6 +410,10 @@ public class TuningTableView {
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
         content.add(topPanel);
         content.add(tableContainer);
+        if (!viewMode) {
+            // Below the grid, not in the toolbar: there it pushed the buttons aside on the first edit.
+            content.add(countLine);
+        }
         tableContainer.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
@@ -743,7 +747,8 @@ public class TuningTableView {
             // Scrollable dialogs retain preferred height instead of filling a tall viewport.
             // Measure from the table's top in the dialog, independent of scrolling position.
             Point top = SwingUtilities.convertPoint(tableContainer, 0, 0, viewport.getView());
-            availableHeight = viewport.getExtentSize().height - Math.max(0, top.y);
+            availableHeight = viewport.getExtentSize().height - Math.max(0, top.y)
+                - (viewMode ? 0 : countLine.getPreferredSize().height);
         }
         // A scrollable dialog keeps a short preview and scrolls to it; elsewhere it hides when it
         // does not fit below the table.

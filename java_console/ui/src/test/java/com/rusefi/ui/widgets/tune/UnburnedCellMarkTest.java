@@ -329,9 +329,9 @@ public class UnburnedCellMarkTest {
         }
     }
 
-    /** The count appearing on the first edit moves the buttons, so a second click hits another one. */
+    /** The count appearing on the first edit moved the buttons, so a second click hit another one. */
     @Test
-    void countAppearingMovesTheToolbarButtons() throws Throwable {
+    void countAppearingKeepsTheToolbarAndGridInPlace() throws Throwable {
         IniFileModel ini = ini();
         ConfigurationImage burned = burned();
         SwingUtilities.invokeAndWait(() -> {
@@ -343,7 +343,7 @@ public class UnburnedCellMarkTest {
                 table.setValueAt("99", 0, 3);
                 view.refreshUnburnedMarks();
                 assertTrue(view.getUnburnedCountLabelForTests().isVisible());
-                assertNotEquals(before, controlBounds(content, width), "width " + width);
+                assertEquals(before, controlBounds(content, width), "width " + width);
 
                 table.setValueAt("60", 0, 3);
                 view.refreshUnburnedMarks();

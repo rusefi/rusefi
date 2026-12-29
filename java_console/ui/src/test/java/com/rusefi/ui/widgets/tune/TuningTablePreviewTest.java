@@ -63,9 +63,10 @@ class TuningTablePreviewTest {
             invalidateTree(scroll);
             layoutTree(scroll);
             Surface3DView preview = (Surface3DView) grid.getComponent(1);
+            Component countLine = view.getContent().getComponent(2);
             Point bottom = SwingUtilities.convertPoint(preview, 0, preview.getHeight(), dialog);
-            assertEquals(scroll.getViewport().getExtentSize().height, bottom.y,
-                "Preview must fill the viewport below the table");
+            assertEquals(scroll.getViewport().getExtentSize().height, bottom.y + countLine.getHeight(),
+                "Preview must fill the viewport between the table and the count of cells not burned");
             assertTrue(preview.getHeight() > 160);
         });
     }

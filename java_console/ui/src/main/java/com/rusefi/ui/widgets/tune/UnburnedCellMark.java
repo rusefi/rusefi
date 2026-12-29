@@ -108,6 +108,39 @@ final class UnburnedCellMark {
         return label;
     }
 
+    /**
+     * The count's line below a table or curve. Its height is reserved while the count is hidden, so the
+     * first edit moves nothing: not the plot beside it, nor a button about to be clicked again.
+     */
+    static JPanel createCountLine(JLabel label) {
+        label.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+        JPanel line = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getPreferredSize() {
+                return reserveHeight(super.getPreferredSize());
+            }
+
+            @Override
+            public Dimension getMinimumSize() {
+                return reserveHeight(new Dimension()); // a long count does not hold a narrow panel open
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(super.getMaximumSize().width, getPreferredSize().height);
+            }
+
+            private Dimension reserveHeight(Dimension size) {
+                Insets insets = label.getInsets();
+                int height = label.getFontMetrics(label.getFont()).getHeight() + insets.top + insets.bottom;
+                return new Dimension(size.width, Math.max(size.height, height));
+            }
+        };
+        line.setOpaque(false);
+        line.add(label, BorderLayout.CENTER);
+        return line;
+    }
+
     static void updateCountLabel(JLabel label, int changedCells) {
         updateCountLabel(label, changedCells, 0);
     }
