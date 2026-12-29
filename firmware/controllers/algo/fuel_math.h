@@ -38,6 +38,7 @@ float getStage2InjectionFraction(float rpm, float fuelLoad);
 
 float getStandardAirCharge();
 float getCylinderFuelTrim(size_t cylinderNumber, float rpm, float fuelLoad);
+float getBankFuelTrim(size_t bankIndex, float rpm, float fuelLoad);
 
 struct AirmassModelBase;
 AirmassModelBase* getAirmassModel(engine_load_mode_e mode);

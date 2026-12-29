@@ -437,6 +437,54 @@ TEST(FuelMath, CylinderFuelTrim) {
 	EXPECT_NEAR(engine->engineState.injectionMass[2], unadjusted * 1.02, EPS4D);
 	EXPECT_NEAR(engine->engineState.injectionMass[3], unadjusted * 1.04, EPS4D);
 }
+
+TEST(FuelMath, BankFuelTrim) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	EXPECT_CALL(*eth.mockAirmass, getAirmass(_, _))
+		.WillRepeatedly(Return(AirmassResult{1, 50.0f}));
+
+	engineConfiguration->cylinderBankSelect[0] = 0;
+	engineConfiguration->cylinderBankSelect[1] = 1;
+	engineConfiguration->cylinderBankSelect[2] = 1;
+	engineConfiguration->cylinderBankSelect[3] = 0;
+
+	// default tables do not change fuel
+	EXPECT_EQ(1, getBankFuelTrim(0, 3000, 50));
+	EXPECT_EQ(1, getBankFuelTrim(1, 3000, 50));
+	engine->periodicFastCallback();
+	float unadjusted = engine->engineState.injectionMass[0];
+	EXPECT_NEAR(0.072142f, unadjusted, EPS4D);
+	for (size_t i = 1; i < 4; i++) {
+		EXPECT_EQ(unadjusted, engine->engineState.injectionMass[i]);
+	}
+
+	setTable(config->fuelBankTrims[0].table, 5);
+	setTable(config->fuelBankTrims[1].table, -10);
+	// cylinder trim multiplies with the trim of its bank
+	setTable(config->fuelTrims[2].table, 20);
+
+	engine->periodicFastCallback();
+	EXPECT_NEAR(engine->engineState.injectionMass[0], unadjusted * 1.05f, EPS5D);
+	EXPECT_NEAR(engine->engineState.injectionMass[1], unadjusted * 0.9f, EPS5D);
+	EXPECT_NEAR(engine->engineState.injectionMass[2], unadjusted * 0.9f * 1.2f, EPS5D);
+	EXPECT_NEAR(engine->engineState.injectionMass[3], unadjusted * 1.05f, EPS5D);
+}
+
+TEST(FuelMath, BankFuelTrimAxes) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+
+	// rich at low load and high RPM only
+	config->fuelBankTrims[0].table[0][FUEL_TRIM_SIZE - 1] = 10;
+
+	float lowRpm = config->fuelTrimRpmBins[0];
+	float highRpm = config->fuelTrimRpmBins[FUEL_TRIM_SIZE - 1];
+	float lowLoad = config->fuelTrimLoadBins[0];
+	float highLoad = config->fuelTrimLoadBins[FUEL_TRIM_SIZE - 1];
+	EXPECT_NEAR(1.1f, getBankFuelTrim(0, highRpm, lowLoad), EPS4D);
+	EXPECT_NEAR(1, getBankFuelTrim(0, lowRpm, highLoad), EPS4D);
+	EXPECT_NEAR(1, getBankFuelTrim(1, highRpm, lowLoad), EPS4D);
+}
 #endif //FUEL_RPM_COUNT == 16
 #endif
 

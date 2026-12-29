@@ -39,6 +39,7 @@ Release template (copy/paste this for new release):
 ### Added
  - Bench test buttons for trailing spark outputs #5191 #6398
  - dwell correction by MAP #10673
+ - Fuel trim tables for each cylinder bank, on top of the cylinder trims
  - Ghost Cam idle lope mode activated by a switch or the Lua 'setGhostCamTrigger' method. kudos AlphaX!
  - Optional engine state machine, clutch-based shift recognition and state-based STFT regions. kudos AlphaX!
  - Advanced VVT control with oil-pressure base duty, signed-error P-gain curves and configurable integral limits. kudos AlphaX!
