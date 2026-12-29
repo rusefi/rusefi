@@ -107,6 +107,12 @@ public final class TrimRecovery {
         return null;
     }
 
+    /** Only the exact result of a completed move has an unambiguous trim-free counterpart. */
+    TrimDebt moveAtStart(ConfigurationImage start) {
+        return loaded && record != null && !record.moving
+            && java.util.Arrays.deepEquals(ve(start), record.movedVe) ? record : null;
+    }
+
     private boolean dirty;
 
     /** Follow RAM-confirmed edits in memory. Avoid a synchronous disk write on every live tick. */

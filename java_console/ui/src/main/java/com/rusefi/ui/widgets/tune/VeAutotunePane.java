@@ -440,12 +440,21 @@ public final class VeAutotunePane extends JPanel {
 
     private boolean readyToRestore(LiveTuning reviewed) {
         refresh();
-        if (reviewed == null || reviewed != previousRun || !stillCurrent() || !canStart()
+        if (reviewed == null || reviewed != previousRun || !stillCurrent() || !canRestoreRun(reviewed)
                 || !reviewed.canRestore(previousImage)) {
             applyState.setText("Cannot restore. Check the connection, working tune and ECU RAM.");
             return false;
         }
         return true;
+    }
+
+    private boolean canRestoreRun(LiveTuning run) {
+        if (run == null) {
+            return false;
+        }
+        LiveTuning.RestoreMode mode = run.restoreMode(trims, monotonicMillis());
+        return mode != LiveTuning.RestoreMode.BLOCKED
+            && startBlocker(mode == LiveTuning.RestoreMode.WITHOUT_TRIMS) == null;
     }
 
     private boolean stoppedNow() {
@@ -457,9 +466,15 @@ public final class VeAutotunePane extends JPanel {
         if (!readyToRestore(reviewed)) {
             return;
         }
-        LiveTuning.RestoreCut cut = reviewed.restoreCut(previousImage);
+        LiveTuning.RestoreMode mode = reviewed.restoreMode(trims, monotonicMillis());
+        if (mode == LiveTuning.RestoreMode.BLOCKED) {
+            return;
+        }
+        LiveTuning.RestoreCut cut = reviewed.restoreCut(previousImage, mode);
         boolean stopped = stoppedNow();
-        String message = "Return VE to the start of this run in ECU RAM? LTFT stays in place.";
+        String message = mode == LiveTuning.RestoreMode.WITHOUT_TRIMS
+            ? "The ECU has reloaded the moved trims. Restore VE without those trims and keep hand-edited fuel?"
+            : "Return VE to the start of this run in ECU RAM? LTFT stays in place.";
         if (cut.cells > 0) {
             message += String.format(java.util.Locale.ROOT,
                 "\nThis reduces VE in %d cells by up to %.1f%%.", cut.cells, 100 * cut.largestFraction);
@@ -474,12 +489,15 @@ public final class VeAutotunePane extends JPanel {
             applyState.setText("Engine state changed. Review Restore again.");
             return;
         }
-        if (!reviewed.restore(monotonicMillis() / 1000.0)) {
+        if (!reviewed.restore(monotonicMillis(), previousImage, trims, mode)) {
             applyState.setText("Tuning refused the restore.");
             return;
         }
         clearReport();
         restoring = true;
+        if (mode == LiveTuning.RestoreMode.WITHOUT_TRIMS) {
+            burnDueAtStart = true;
+        }
         beforeLiveWrite = baseline;
         live = previousRun;
         fuelSource = previousSession;
@@ -519,6 +537,10 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private String startBlocker() {
+        return startBlocker(false);
+    }
+
+    private String startBlocker(boolean returningTrims) {
         if (live != null || finalUpload.isRunning()) {
             return "Finish the current live run and its uploads first.";
         }
@@ -534,7 +556,8 @@ public final class VeAutotunePane extends JPanel {
         if (limits.pendingEdits()) {
             return "Apply or discard pending VE limits.";
         }
-        if (applyTimer.isRunning() || burn.busy() || action != TrimRecovery.Action.NONE) {
+        if (applyTimer.isRunning() || burn.busy() || action != TrimRecovery.Action.NONE
+                && !(returningTrims && action == TrimRecovery.Action.CLEAR)) {
             return "Wait for Apply, Burn or trim recovery to finish.";
         }
         if (context.tuneWriteSettings.isManual()) {
@@ -662,6 +685,9 @@ public final class VeAutotunePane extends JPanel {
         liveEcu = adapter();
         liveEcu.enableAutomaticVe();
         diagnostics.setText("");
+        if (recovery != null && recoveryLink == protocol) {
+            live.rememberMove(recovery, baseline);
+        }
         live.start(liveEcu, monotonicMillis() / 1000.0);
         if (startCopy != null) {
             long number = ++copyNumber;
@@ -1086,7 +1112,7 @@ public final class VeAutotunePane extends JPanel {
         }
         updateRecovery();
         runLive.setEnabled(canStart());
-        restore.setEnabled(previousRun != null && canStart());
+        restore.setEnabled(canRestoreRun(previousRun));
         updateReadiness();
     }
 

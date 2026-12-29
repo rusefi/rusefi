@@ -203,6 +203,58 @@ public final class LiveTuning {
         return writer != null && !writer.inFlight() && writer.tookEdit(image) != null;
     }
 
+    private TrimDebt startMove;
+
+    public void rememberMove(TrimRecovery recovery, ConfigurationImage start) {
+        if (writer != null) {
+            throw new IllegalStateException("Capture the trim move before starting");
+        }
+        startMove = recovery.moveAtStart(start);
+    }
+
+    public enum RestoreMode { START, WITHOUT_TRIMS, BLOCKED }
+
+    public RestoreMode restoreMode(LiveTrims trims, long nowMillis) {
+        if (startMove == null) {
+            return RestoreMode.START;
+        }
+        if (trims == null || !trims.readyToClear(nowMillis)) {
+            return RestoreMode.BLOCKED;
+        }
+        for (Autotune tune : session.tunes) {
+            int bank = tune.trimBank - 1;
+            if (bank < 0 || bank >= startMove.flashTrims.length || startMove.flashTrims[bank].length != tune.ve.y.length
+                    || Arrays.stream(startMove.flashTrims[bank]).anyMatch(row -> row.length != tune.ve.x.length)) {
+                return RestoreMode.BLOCKED;
+            }
+        }
+        switch (TrimMove.trims(startMove.flashTrims, trims.verified(), true)) {
+            case CLEAR: return RestoreMode.START;
+            case MOVED: return RestoreMode.WITHOUT_TRIMS;
+            default: return RestoreMode.BLOCKED;
+        }
+    }
+
+    private byte[][] withoutTrims(ConfigurationImage now) {
+        ConfigurationImage free = now.clone();
+        session.restore(free, startMove.trimFreeVe);
+        ConfigurationImage edited = now.clone();
+        session.restore(edited);
+        for (int t = 0; t < session.tunes.size(); t++) {
+            Autotune tune = session.tunes.get(t);
+            double[][] trims = startMove.flashTrims[tune.trimBank - 1];
+            for (int row = 0; row < tune.ve.y.length; row++) {
+                for (int col = 0; col < tune.ve.x.length; col++) {
+                    if (session.handEdited(t, row, col)) {
+                        double value = tune.readVe(edited, row, col);
+                        tune.writeVe(free, row, col, tune.withoutTrim(value, trims[row][col]));
+                    }
+                }
+            }
+        }
+        return session.veBytes(free);
+    }
+
     public boolean canRestore(ConfigurationImage image) {
         return !writer.active() && !writer.inFlight() && writer.holdsLastWrite(image) && !session.holdsStart(image);
     }
@@ -219,8 +271,18 @@ public final class LiveTuning {
 
     /** Compare with the actual restore bytes, including any accepted hand edits. */
     public RestoreCut restoreCut(ConfigurationImage now) {
+        return restoreCut(now, RestoreMode.START);
+    }
+
+    public RestoreCut restoreCut(ConfigurationImage now, RestoreMode mode) {
         ConfigurationImage restored = now.clone();
-        session.restore(restored);
+        if (mode == RestoreMode.WITHOUT_TRIMS) {
+            session.restore(restored, withoutTrims(now));
+        } else if (mode == RestoreMode.START) {
+            session.restore(restored);
+        } else {
+            throw new IllegalStateException("Unverified LTFT");
+        }
         int cells = 0;
         double largest = 0;
         for (Autotune tune : session.tunes) {
@@ -238,8 +300,16 @@ public final class LiveTuning {
         return new RestoreCut(cells, largest);
     }
 
+    public boolean restore(long nowMillis, ConfigurationImage current, LiveTrims trims, RestoreMode reviewed) {
+        if (reviewed == RestoreMode.BLOCKED || reviewed != restoreMode(trims, nowMillis) || !canRestore(current)) {
+            return false;
+        }
+        return reviewed == RestoreMode.START ? writer.restore(nowMillis / 1000.0)
+            : writer.restore(nowMillis / 1000.0, withoutTrims(current), "Restored VE without the returned trims.");
+    }
+
     public boolean restore(double now) {
-        return writer != null && !writer.active() && !writer.inFlight() && writer.restore(now);
+        return startMove == null && writer != null && !writer.active() && !writer.inFlight() && writer.restore(now);
     }
 
     public boolean active() {

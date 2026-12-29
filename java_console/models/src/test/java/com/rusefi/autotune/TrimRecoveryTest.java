@@ -28,6 +28,47 @@ class TrimRecoveryTest {
     }
 
     @Test
+    void restoredFuelAccountsForReturnedTrimsAndTheOperatorsEdit(@TempDir Path path)
+            throws IniParsingException, IOException {
+        ConfigurationImage original = ltftCorrecting(image(true));
+        AutotuneSession preview = new AutotuneSession(ini(), original);
+        verified(preview);
+        FakeEcu ecu = new FakeEcu(original, FakeEcu.copy(OLD));
+        TrimRecovery recovery = preview.recovery(path, "A");
+        recovery.start(preview.review(Collections.emptyMap()), ecu, 0);
+        recovery.tick(1, ecu.connection());
+        ConfigurationImage moved = ecu.ram.clone();
+        AutotuneSession run = new AutotuneSession(ini(), moved);
+        LiveTuning live = run.beginLive(new boolean[]{true, true});
+        live.rememberMove(recovery, moved);
+        live.start(ecu, 0);
+        ConfigurationImage edited = moved.clone();
+        java.nio.ByteBuffer.wrap(edited.getContent()).order(edited.getByteOrder()).putShort(56, (short) 700);
+        ecu.undoTo(edited);
+        assertTrue(run.acceptEdit(moved, edited));
+        Map<String, Double> sample = frame(true, 2000, 50, 1.12, 1.1);
+        sample.put("currentVe", 54.0);
+        sample.put("ve2value", 57.6);
+        for (int i = 0; i < 200; i++) {
+            run.add(i * .04, sample, true);
+        }
+        live.tick(8, true, null);
+        live.tick(8.1, true, null);
+        live.stop("Stop");
+        assertTrue(live.canRestore(ecu.ram));
+        LiveTrims returned = verified(new AutotuneSession(ini(), ecu.ram));
+        LiveTuning.RestoreMode mode = live.restoreMode(returned, 100);
+        assertEquals(LiveTuning.RestoreMode.WITHOUT_TRIMS, mode);
+        assertTrue(live.restoreCut(ecu.ram, mode).cells > 0);
+        assertFalse(live.restore(6000, ecu.ram, returned, mode));
+        assertFalse(live.restore(100, ecu.ram, returned, LiveTuning.RestoreMode.START));
+        assertTrue(live.restore(100, ecu.ram, returned, mode));
+        assertArrayEquals(original.getRange(18, 38), ecu.ram.getRange(18, 38));
+        assertArrayEquals(original.getRange(58, 40), ecu.ram.getRange(58, 40));
+        assertEquals(648, java.nio.ByteBuffer.wrap(ecu.ram.getContent()).order(original.getByteOrder()).getShort(56));
+    }
+
+    @Test
     void burnAfterLargeConfirmedLiveChangesStillSavesClearedTrims(@TempDir Path path)
             throws IniParsingException, IOException {
         ConfigurationImage image = ltftCorrecting(image(true));
