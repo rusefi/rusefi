@@ -10,6 +10,7 @@ enum VeCellNeed {
     SESSION_LIMIT(Look.CANNOT), LUGGING(Look.CANNOT);
 
     final Look look;
+    static final Look[] COUNTED = {Look.DONE, Look.STILL_OFF, Look.RIDE_MORE, Look.NO_DATA};
 
     enum Look {
         /** The status is "within the band", as the done mark says it. */

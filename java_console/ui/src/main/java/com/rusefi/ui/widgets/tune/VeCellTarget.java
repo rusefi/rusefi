@@ -187,6 +187,8 @@ final class VeCellTarget extends JComponent {
     private final List<Rectangle> details = new ArrayList<>();
     /** The detail text each target with one was given to draw, for tests. */
     private final List<String> detailTexts = new ArrayList<>();
+    /** The font of each target's detail line, for tests. */
+    private final List<Font> detailFonts = new ArrayList<>();
     /** The offsets line of each target that drew one, for tests. */
     private final List<String> offsetTexts = new ArrayList<>();
     /** The caption and the state's words each target's last paint chose, and the box edges it marked, for tests. */
@@ -237,6 +239,7 @@ final class VeCellTarget extends JComponent {
     private boolean compact;
     /** Two targets one above the other (a tall, narrow column) instead of side by side. */
     private boolean stacked;
+    private float grown = 1;
     /** The value's largest font size: it stays below the cylinders' AFR, the number that matters most. */
     private float largestValue = Float.MAX_VALUE;
     /** The box's data share counts the data the cell's change is decided by. */
@@ -247,7 +250,8 @@ final class VeCellTarget extends JComponent {
         + "marked and the words say \"touching\". Inside the dashed outline it counts as on the cell. The table's own "
         + "ring follows the engine as it runs, without steadying. The line under the cell says what the cell wants and "
         + "how much of the data its change needs is there, " + ALL_DATA + ": a cell "
-        + "3 % or more off needs less data, so the share jumps there.";
+        + "3" + " % or more off needs less data, so the share jumps there. On a "
+        + "locked cell it says how far off it reads and the VE that would fit.";
 
     VeCellTarget() {
         setOpaque(false);
@@ -632,6 +636,11 @@ final class VeCellTarget extends JComponent {
         return detailTexts;
     }
 
+    /** The font each of them was drawn in. */
+    List<Font> detailFontsForUnitTest() {
+        return detailFonts;
+    }
+
     /** The offsets line of each target that drew one, as painted last. */
     List<String> offsetsForUnitTest() {
         return offsetTexts;
@@ -657,8 +666,23 @@ final class VeCellTarget extends JComponent {
         return Math.max(UIScale.scale(1f), baseFont().getSize2D() / NORMAL_FONT);
     }
 
-    private static int px(float size) {
-        return Math.round(size * unit());
+    private int px(float size) {
+        return Math.round(size * grown * unit());
+    }
+
+    /** [tag:ve_grown_column] The font every word of the box is made from: the console's, or as much larger as asked. */
+    Font grownFont() {
+        Font base = baseFont();
+        return grown == 1 ? base : derived(base, base.getStyle(), base.getSize2D() * grown);
+    }
+
+    /** [tag:ve_grown_column] Every word and space of the box this many times as large. */
+    void setGrown(float grown) {
+        if (this.grown != grown) {
+            this.grown = grown;
+            revalidate();
+            repaint();
+        }
     }
 
     @Override
@@ -703,6 +727,7 @@ final class VeCellTarget extends JComponent {
             statusTexts.clear();
             details.clear();
             detailTexts.clear();
+            detailFonts.clear();
             offsetTexts.clear();
             Insets insets = getInsets();
             int n = targets.size();
@@ -737,7 +762,7 @@ final class VeCellTarget extends JComponent {
     }
 
     private void paintTarget(Graphics2D g, Target target, @Nullable VeCalmAim calm, double now, Rectangle area) {
-        Font base = baseFont();
+        Font base = grownFont();
         // The neighbours' axis values at the console's normal size; the cell's status the largest words here, as
         // it says whether to move on.
         Font small = derived(base, Font.PLAIN);
@@ -1029,8 +1054,9 @@ final class VeCellTarget extends JComponent {
         } else {
             y = bottom + pad + stateMetrics.getAscent();
             // The whole words where they fit in the smaller font, else the short ones, never cut.
-            Font smaller = derived(base, Font.BOLD);
-            String said = g.getFontMetrics(smaller).stringWidth(calmed.stateText()) <= area.width - swatch - 2 * pad
+            int room = area.width - swatch - 2 * pad;
+            Font smaller = least(g, calmed.stateText(), room, derived(base, Font.BOLD));
+            String said = g.getFontMetrics(smaller).stringWidth(calmed.stateText()) <= room
                 ? calmed.stateText() : calmed.shortStateText();
             paintState(g, calmed, said, area.x, y, area.width, swatch, pad, stateFont, base, stateMetrics, text);
         }
@@ -1040,9 +1066,11 @@ final class VeCellTarget extends JComponent {
         // Bold, so the change coming reads at a glance; smaller before it is cut.
         Font bold = derived(line, Font.BOLD);
         Font smaller = derived(line, Font.PLAIN, line.getSize2D() * STATUS_SMALLER);
-        FontMetrics smallerMetrics = g.getFontMetrics(smaller);
+        // [tag:ve_line_font] The font, and what the box leaves out, go by the widest text the line can become.
+        Widest boldWidest = new Widest(g.getFontMetrics(bold));
+        Widest smallerWidest = new Widest(g.getFontMetrics(smaller));
         List<String> detail = target.detail.isEmpty() ? Collections.emptyList()
-            : detailLines(target, smallerMetrics, area.width);
+            : detailLines(target, smallerWidest, area.width);
         if (!compact && detail.size() < 2) {
             // Compact, the distances from the cell go first; the cell's line stays.
             String offsets = calm != null ? calm.offsets() : offsetsLine(aim);
@@ -1057,9 +1085,8 @@ final class VeCellTarget extends JComponent {
             if (detail.size() > 1) {
                 // Both lines in one font, the first where the distances from the cell stand else.
                 Font shown = smaller;
-                FontMetrics boldMetrics = g.getFontMetrics(bold);
-                if (boldMetrics.stringWidth(detail.get(0)) <= area.width
-                    && boldMetrics.stringWidth(detail.get(1)) <= area.width) {
+                if (boldWidest.stringWidth(detail.get(0)) <= area.width
+                    && boldWidest.stringWidth(detail.get(1)) <= area.width) {
                     shown = bold;
                 }
                 drawShrunk(g, detail.get(0), area.x, y, area.width, shown, smaller);
@@ -1068,8 +1095,12 @@ final class VeCellTarget extends JComponent {
                 detailTexts.add(String.join(" ", detail));
                 room.add(new Rectangle(area.x, y - lineMetrics.getAscent(), area.width, room.height));
             } else {
-                detailTexts.add(drawShrunk(g, detail.get(0), area.x, y, area.width, bold, smaller));
+                String said = detail.get(0);
+                g.setFont(boldWidest.stringWidth(said) <= area.width ? bold
+                    : least(g, smallerWidest.text(said), area.width, smaller));
+                detailTexts.add(drawFitted(g, said, area.x, y, area.width, g.getFontMetrics()));
             }
+            detailFonts.add(g.getFont());
             details.add(room);
         }
         paintStatus(g, target, area, y + lineMetrics.getDescent(), statusMetrics, statusFont);
@@ -1082,9 +1113,8 @@ final class VeCellTarget extends JComponent {
         g.fillOval(x, baseline - stateMetrics.getAscent() + (stateMetrics.getAscent() - swatch) / 2 + 1, swatch,
             swatch);
         g.setColor(text);
-        stateWords.add(words);
-        drawShrunk(g, words, x + swatch + pad, baseline, width - swatch - pad, stateFont,
-            derived(base, Font.BOLD));
+        stateWords.add(drawShrunk(g, words, x + swatch + pad, baseline, width - swatch - pad, stateFont,
+            derived(base, Font.BOLD)));
         states.add(new Rectangle(x, baseline - stateMetrics.getAscent(), width, stateMetrics.getAscent()
             + stateMetrics.getDescent()));
     }
@@ -1129,7 +1159,7 @@ final class VeCellTarget extends JComponent {
         int needed = g.getFontMetrics(shown).stringWidth(said);
         if (needed > width && wideFont(baseFont())) {
             // [tag:ve_wide_font] Smaller still, down to the size of the box's smallest words, before it is cut.
-            float least = baseFont().getSize2D() * LINE_SCALE * STATUS_SMALLER;
+            float least = grownFont().getSize2D() * LINE_SCALE * STATUS_SMALLER;
             float size = (float) Math.floor(2 * smaller.getSize2D() * width / needed) / 2;
             shown = derived(font, font.getStyle(), Math.max(least, size));
         }
@@ -1269,27 +1299,94 @@ final class VeCellTarget extends JComponent {
     }
 
     /**
+     * [tag:ve_grown_column] The smaller font for words that do not fit in the larger one. The grown box is less wider
+     * than its words are larger, so words too wide for it take as much less as they need, down to their smaller size in
+     * the box of the usual size: growing cuts no word.
+     */
+    private Font least(Graphics2D g, String text, int width, Font smaller) {
+        Font font = smaller;
+        float size = smaller.getSize2D();
+        float usual = size / grown;
+        while (size > usual && g.getFontMetrics(font).stringWidth(text) > width) {
+            size = Math.max(usual, size - 0.5f);
+            font = derived(smaller, smaller.getStyle(), size);
+        }
+        return font;
+    }
+
+    /**
      * The text in the large font, else in the smaller one, else cut with "...".
      * @return what was drawn
      */
-    private static String drawShrunk(Graphics2D g, String text, int x, int baseline, int width, Font large,
-                                     Font smaller) {
-        FontMetrics metrics = g.getFontMetrics(large);
-        Font font = metrics.stringWidth(text) <= width ? large : smaller;
+    private String drawShrunk(Graphics2D g, String text, int x, int baseline, int width, Font large, Font smaller) {
+        Font font = g.getFontMetrics(large).stringWidth(text) <= width ? large : least(g, text, width, smaller);
         g.setFont(font);
         return drawFitted(g, text, x, baseline, width, g.getFontMetrics(font));
     }
 
     /**
-     * The cell box's line as it fits this width in this font: a bracket after the last part ({@link PARTS},
-     * the AFR difference) is left out first, then the leading word ("Wants ", "Collecting · ", "Average "), then the change, so a
-     * narrow box never cuts the data share.
+     * [tag:ve_line_font] Measures a line of the cell box as wide as it can become while only its numbers change. The
+     * average of a cell wanders from frame to frame: where the line only just fits, its number of the moment would
+     * change the font, and what a narrow box leaves out, again and again. A number that gets a digit more, "9.9" to
+     * "10.1", may still change them, and so may other words.
+     */
+    private static final class Widest extends FontMetrics {
+        private static final String NUMBER = "0.0 % lean";
+        private final FontMetrics metrics;
+        /** Not every font has its digits of one width. */
+        private final char digit;
+
+        Widest(FontMetrics metrics) {
+            super(metrics.getFont());
+            this.metrics = metrics;
+            char widest = '0';
+            for (char other = '1'; other <= '9'; other++) {
+                widest = metrics.charWidth(other) > metrics.charWidth(widest) ? other : widest;
+            }
+            digit = widest;
+        }
+
+        /**
+         * "Average 8.8 % lean · band ± 8 %" for "Average on target · band ± 2 %"; the sign in the bracket a plus, and a
+         * locked cell's VE by its number.
+         */
+        String text(String line) {
+            char[] text = line.replace(VeCockpit.ON_TARGET, NUMBER)
+                .replace(VeTableCells.capital(VeCockpit.ON_TARGET), NUMBER).replace("rich", "lean")
+                .replace("(-", "(+").replace("(0", "(+0").replace("this VE fits", "VE 00.0 would fit").toCharArray();
+            for (int i = 0; i < text.length; i++) {
+                text[i] = text[i] >= '0' && text[i] <= '9' ? digit : text[i];
+            }
+            return new String(text);
+        }
+
+        @Override
+        public int stringWidth(String line) {
+            return Math.max(metrics.stringWidth(line), metrics.stringWidth(text(line)));
+        }
+    }
+
+    /**
+     * The cell box's line as it fits this width in this font: the ECU's trim at its end ([tag:ve_after_stop]) is left
+     * out first, then a bracket after the last part ({@link VeCockpit#PARTS}, the AFR difference), then the leading
+     * word ("Wants ", "Collecting · ", "Average "), then the change, so a narrow box never cuts the data share. Of a
+     * locked cell's line ([tag:ve_locked_fit]) "Reads " goes first, then " without closed loop", then the ECU's trim,
+     * then the reading; never the VE that would fit.
      */
     static String fitted(String detail, FontMetrics metrics, int width) {
         String shown = detail;
-        int bracket = shown.lastIndexOf(PARTS + "(");
-        if (bracket > 0 && metrics.stringWidth(shown) > width) {
-            shown = shown.substring(0, bracket);
+        if (shown.startsWith(VeTableCells.READS) && metrics.stringWidth(shown) > width) {
+            shown = VeTableCells.capital(shown.substring(VeTableCells.READS.length()));
+        }
+        int loop = shown.indexOf(VeTableCells.WITHOUT_LOOP);
+        if (loop > 0 && metrics.stringWidth(shown) > width) {
+            shown = shown.substring(0, loop) + shown.substring(loop + VeTableCells.WITHOUT_LOOP.length());
+        }
+        for (String last : new String[]{VeCockpit.PARTS + VeTableCells.ECU_TRIM, VeCockpit.PARTS + "("}) {
+            int at = shown.lastIndexOf(last);
+            if (at > 0 && metrics.stringWidth(shown) > width) {
+                shown = shown.substring(0, at);
+            }
         }
         if (metrics.stringWidth(shown) > width) {
             for (String lead : new String[]{"Wants ", "Collecting" + PARTS, AVERAGE}) {
@@ -1303,6 +1400,16 @@ final class VeCellTarget extends JComponent {
         int share = shown.lastIndexOf(PARTS + "data ");
         if (share > 0 && metrics.stringWidth(shown) > width) {
             shown = shown.substring(share + PARTS.length());
+        }
+        int fit = Math.max(shown.indexOf(VeCockpit.PARTS + "VE "), shown.indexOf(VeCockpit.PARTS + "this VE "));
+        if (fit > 0 && metrics.stringWidth(shown) > width) {
+            shown = shown.substring(fit + VeCockpit.PARTS.length());
+        }
+        if (shown.endsWith(VeCockpit.PARTS + VeTableCells.BEFORE_EDIT) && metrics.stringWidth(shown) > width) {
+            String ve = shown.substring(0, shown.length() - VeTableCells.BEFORE_EDIT.length());
+            String shorter = ve + "before the edit";
+            shown = metrics.stringWidth(shorter) <= width ? shorter
+                : ve.substring(0, ve.length() - VeCockpit.PARTS.length());
         }
         return shown;
     }

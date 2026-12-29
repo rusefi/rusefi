@@ -25,6 +25,22 @@ class VeCockpitTest {
     }
 
     @Test
+    void columnGrowthRespectsAvailableTableRoom() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
+            cockpit.setWide(true);
+            cockpit.setRoom(VeCockpit.widest(4));
+            cockpit.growFor(2400, 1500, width -> width <= VeCockpit.widest(2));
+            assertEquals(1.2, cockpit.grown(), .001);
+            assertEquals(VeCockpit.widest(2), cockpit.columnWidth());
+            cockpit.growFor(2400, 1500, width -> false);
+            assertEquals(1, cockpit.grown(), .001);
+            cockpit.growFor(2400, 0, width -> true);
+            assertEquals(1, cockpit.grown(), .001);
+        });
+    }
+
+    @Test
     void theLiveNumbersShowTheLoadInTheTablesUnitAndADashWithoutData() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
@@ -37,7 +53,7 @@ class VeCockpitTest {
             assertEquals("kPa", cockpit.load.unit.getText());
             assertEquals("", cockpit.countsForUnitTest(), "no counts without data");
             cockpit.showCounts(new int[]{3, 4, 5}, 6);
-            assertEquals("Done\u00a03 · Changing\u00a04 · Collecting\u00a05 · No\u00a0data\u00a0yet\u00a06",
+            assertEquals("Done\u00a03 · Still\u00a0off\u00a04 · Ride\u00a0more\u00a05 · No\u00a0data\u00a0yet\u00a06",
                 cockpit.countsForUnitTest());
             assertEquals(VeMessageArea.tooltipHtml(VeCockpit.COUNTS_TIP), cockpit.counts.getToolTipText(),
                 "the tooltip explains the counts");

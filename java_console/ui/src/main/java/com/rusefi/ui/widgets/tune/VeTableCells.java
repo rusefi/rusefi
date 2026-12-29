@@ -42,6 +42,15 @@ final class VeTableCells {
             this.label = label;
         }
     }
+    static final String BEFORE_EDIT = "measured before the edit";
+    static final String READS = "Reads ";
+    static final String WITHOUT_LOOP = " without closed loop";
+    static final String ECU_TRIM = "ECU trim ";
+
+    static String capital(String text) {
+        return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    }
+
     private VeTableCells() {
     }
 }

@@ -249,6 +249,10 @@ public final class VeAutotunePane extends JPanel {
             @Override
             public void doLayout() {
                 cockpit.setStripRoom(getWidth());
+                int needed = tables.getPreferredSize().width;
+                int free = Math.max(VeCockpit.widest(0), getWidth() - needed - 24);
+                cockpit.setRoom(free);
+                cockpit.growFor(getWidth(), getHeight(), width -> width <= free);
                 boolean wide = VeCockpit.wideFor(getWidth()) && getHeight() >= cockpit.columnFloor(true);
                 boolean low = !wide && getHeight() - cockpit.stripHeightWithCards() < 240
                     && getHeight() - cockpit.cylinders.inlineHeight() >= cockpit.sideFloor();
