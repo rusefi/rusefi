@@ -63,6 +63,10 @@ void secondTablesSetDefaults() {
 
 	setLinearCurve(secondTablesContainer.data.secondIgnitionBlendBins, 0, 100);
 	setLinearCurve(secondTablesContainer.data.secondIgnitionBlendValues, 0, 100);
+
+	// Torque estimator axes live on page 4, so page 4 owns their defaults
+	setRpmTableBin(secondTablesContainer.data.torqueRpmBins);
+	setLinearCurve(secondTablesContainer.data.torqueLoadBins, 0, 100, 1);
 }
 
 void loadSecondTables() {
