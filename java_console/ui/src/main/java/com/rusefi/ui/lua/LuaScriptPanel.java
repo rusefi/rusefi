@@ -112,12 +112,12 @@ public class LuaScriptPanel {
                         LuaScriptPanel.class, message));
                     StringIniField field = getLuaScriptField(bp);
                     if (field == null) {
-                        throw new IllegalStateException("The ECU's INI does not define a Lua page.");
+                        throw new IllegalStateException("This ECU's settings file (INI) has no place for a Lua script.");
                     }
                     if (field.getPageIndex() == 0) {
                         bp.burn();
                     } else if (!bp.burnPage(field.getPageIndex())) {
-                        throw new IllegalStateException("The ECU rejected the Lua page burn.");
+                        throw new IllegalStateException("The ECU didn't confirm the burn. The script may be lost at power off.");
                     } else {
                         SwingUtilities.invokeLater(() -> {
                             if (context.getBinaryProtocol() == bp) {
@@ -129,7 +129,7 @@ public class LuaScriptPanel {
                     MessagesCentral.getInstance().postMessage(LuaScriptPanel.class,
                         ex instanceof com.rusefi.binaryprotocol.TrackedSaveClient.UnconfirmedSaveException
                             || ex instanceof BinaryProtocol.SavedTuneChangedException
-                            ? ex.getMessage() : "Failed to burn Lua: " + ex.getMessage());
+                            ? ex.getMessage() : "Couldn't burn the Lua script: " + ex.getMessage());
                 } finally {
                     bp.setSaveProgressListener(null);
                 }
@@ -412,11 +412,11 @@ public class LuaScriptPanel {
         try {
             StringIniField field = getLuaScriptField(bp);
             if (field == null) {
-                throw new IllegalStateException("The ECU's INI does not define a Lua page.");
+                throw new IllegalStateException("This ECU's settings file (INI) has no place for a Lua script.");
             }
             String script = readScript(bp, field);
             if (script == null) {
-                throw new IllegalStateException("Unable to read the Lua script from the ECU.");
+                throw new IllegalStateException("No script was received from the ECU.");
             }
             SwingUtilities.invokeLater(() -> {
                 if (isLiveSession(bp)) {
@@ -427,7 +427,7 @@ public class LuaScriptPanel {
             });
         } catch (RuntimeException e) {
             if (context.getBinaryProtocol() == bp) {
-                postLuaError("Failed to read Lua: ", e);
+                postLuaError("Couldn't read the Lua script: ", e);
             }
             // editable again: the failure is in Output, and the next tab selection or connect retries
             finishWaitingFor(bp);
@@ -499,15 +499,15 @@ public class LuaScriptPanel {
         }
         StringIniField field = getLuaScriptField(bp);
         if (field == null) {
-            postLuaError("Failed to write Lua: ",
-                new IllegalStateException("The ECU's INI does not define a Lua page."));
+            postLuaError("Couldn't write the Lua script: ",
+                new IllegalStateException("This ECU's settings file (INI) has no place for a Lua script."));
             return;
         }
         byte[] paddedScript = getScriptBytes(field, script);
         // Legacy firmware keeps Lua in the main tune: later tune uploads must retain this edit.
         if (field.getPageIndex() == 0 && !context.applyTuneEdit(image ->
                 System.arraycopy(paddedScript, 0, image.getContent(), field.getOffset(), paddedScript.length))) {
-            postLuaError("Failed to write Lua: ", new IllegalStateException("Cannot edit the active tune."));
+            postLuaError("Couldn't write the Lua script: ", new IllegalStateException("The open tune can't be changed right now."));
             return;
         }
 
@@ -553,7 +553,7 @@ public class LuaScriptPanel {
             } catch (RuntimeException e) {
                 // A failed write may itself close the stream.
                 if (context.getBinaryProtocol() == bp) {
-                    postLuaError("Failed to write Lua: ", e);
+                    postLuaError("Couldn't write the Lua script: ", e);
                 }
             }
         });
@@ -573,7 +573,7 @@ public class LuaScriptPanel {
                 int size = meta.getPageSize(ordinal);
                 byte[] bytes = bp.readFromPage(field.getPageIndex(), 0, size);
                 if (bytes == null || bytes.length != size || field.getOffset() + field.getSize() > size) {
-                    throw new IllegalStateException("Unable to read the Lua calibration page.");
+                    throw new IllegalStateException("The script now on the ECU couldn't be read. Nothing was changed.");
                 }
                 return new ConfigurationImage(bytes, bp.getWireByteOrder());
             }

@@ -142,9 +142,9 @@ public class LuaService {
                 bytesWritten = scriptBytes.length;
                 burned = bp.burnPage(field.getPageIndex());
                 if (!burned) {
-                    result.set(LuaApplyResult.failure("Burn failed", bytesWritten, fieldSize, false));
+                    result.set(LuaApplyResult.failure("The script was written, but the ECU didn't confirm the burn. Lua was not restarted. (MCP)", bytesWritten, fieldSize, false));
                 } else if (!bp.executeTextCommandOnLinkThread(Integration.CMD_LUA_RESET)) {
-                    result.set(LuaApplyResult.failure("Lua reset was not acknowledged", bytesWritten, fieldSize, true));
+                    result.set(LuaApplyResult.failure("The script was burned, but the ECU didn't confirm the Lua restart. The old script may still be running. (MCP)", bytesWritten, fieldSize, true));
                 } else {
                     result.set(LuaApplyResult.success(bytesWritten, fieldSize));
                 }
