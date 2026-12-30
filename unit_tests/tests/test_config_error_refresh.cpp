@@ -11,6 +11,7 @@
 
 #include "board_overrides.h"
 #include "flash_main.h"
+#include "spark_logic.h"
 
 namespace {
 
@@ -211,5 +212,25 @@ TEST_F(ConfigErrorRefresh, settingsWriteFailureForgottenWhenRequestDropped) {
 	advanceTimeUs(MS2US(60'000));
 	trackSettingsWriteResult(false);
 	refreshConfigErrorState();
+	EXPECT_FALSE(hasConfigError());
+}
+
+// #8131: a distributor fires every cylinder from the same coil, so the dwell curve can ask for
+// more charging time than there is between two sparks. The engine then stops revving higher,
+// which looks like an unexplained rev limiter, and the tune raises no message about it.
+TEST_F(ConfigErrorRefresh, distributorDwellExceedingSparkIntervalIsNotReported) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->cylindersCount = 4;
+	engineConfiguration->rpmHardLimit = 7000;
+	setConstantDwell(5);
+
+	// 6000 RPM: 20 ms engine cycle shared by four sparks leaves 5 ms each, all of it dwell
+	engine->ignitionState.updateDwell(6000, false);
+	ASSERT_NEAR(5, engine->ignitionState.getDwell(), EPS2D);
+	ASSERT_NEAR(100, getCoilDutyCycle(6000), EPS2D);
+
+	// current bad behavior: nothing tells the user that this tune cannot reach its rev limit
+	engine->periodicSlowCallback();
 	EXPECT_FALSE(hasConfigError());
 }
