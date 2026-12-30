@@ -3,6 +3,7 @@
 #include "binary_mlg_logging.h"
 #include "mlg_field.h"
 #include "mlg_reader.h"
+#include "rtc_helper.h"
 #include "msl_to_csv.h"
 #include "unit_test_logger.h"
 #include "value_lookup.h"
@@ -111,10 +112,34 @@ void expectCsv(const std::filesystem::path& path, const char* expectedHeader, co
 
 } // namespace
 
-TEST(MlgOpenIssues, SdHeaderOmitsCaptureTimestamp) {
+TEST(MlgOpenIssues, SdHeaderCaptureTimestampOnRotation) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	// Issue 4: seed RTC telemetry, not hardware RTC (unavailable in host tests).
-	// Even with a nonzero epoch in the emitted sample, each new header says zero.
+	// #10390: sample the RTC at each rotation, independently of RTC telemetry.
+	engine->outputChannels.rtcUnixEpochTime = 42;
+	const struct { efidatetime_t utc; uint32_t epoch; } samples[] = {
+		{{}, 0}, {{2023, 2, 29}, 0}, {{2024, 4, 31}, 0},
+		{{2024, 0, 1}, 0}, {{2024, 13, 1}, 0}, {{2024, 1, 0}, 0},
+		{{2015, 12, 31}, 0}, {{2031, 1, 1}, 0},
+		{{2024, 2, 29, 24}, 0}, {{2024, 2, 29, 0, 60}, 0}, {{2024, 2, 29, 0, 0, 60}, 0},
+		{{2024, 2, 29}, 1709164800u}, {{2024, 2, 29, 0, 1, 0}, 1709164860u},
+		{{2026, 8, 13, 15, 34, 56}, 1786635296u},
+	};
+	for (const auto& sample : samples) {
+		SCOPED_TRACE(sample.epoch);
+		testRtcDateTime = sample.utc;
+		MLG::resetFileLogging();
+		CaptureWriter header;
+		MLG::writeSdLogLine(header);
+		testRtcDateTime = {};
+		MLG::resetFileLogging();
+		ASSERT_GE(header.bytes.size(), 24u);
+		EXPECT_EQ(sample.epoch, readUnsignedBE(header.bytes.data() + 8, 4));
+	}
+}
+
+TEST(MlgOpenIssues, SdHeaderWithoutRtcIgnoresTelemetry) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	// A stale sample cannot establish the time of file creation.
 	for (uint32_t epoch : {0u, 1710000000u, 1710000060u}) {
 		SCOPED_TRACE(epoch);
 		engine->outputChannels.rtcUnixEpochTime = epoch;

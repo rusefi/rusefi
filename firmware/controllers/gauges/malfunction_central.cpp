@@ -35,11 +35,7 @@ void WarningCodeState::addWarningCode(ObdCode code, const char *text, bool force
 	if (!pastCodes.contains(code) && (forceHistory || !isWarningNow(code))) {
 		uint32_t timestamp = 0;
 #if EFI_PROD_CODE && EFI_RTC
-		// Use the same validity policy as SD log filenames.
-		const auto dateTime = getRtcDateTime();
-		if (dateTime.year >= 2016 && dateTime.year <= 2030) {
-			timestamp = dateTimeToEpochTime(dateTime);
-		}
+		timestamp = getSdCaptureEpoch();
 #endif
 		pastCodes.add(code, timestamp);
 	}

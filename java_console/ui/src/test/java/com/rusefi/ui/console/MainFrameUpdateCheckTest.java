@@ -12,7 +12,9 @@ import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.time.Instant;
 import java.util.Properties;
+import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +24,18 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class MainFrameUpdateCheckTest {
+
+    @Test
+    public void ecuDateTimeIsUtcRegardlessOfSystemTimezone() {
+        TimeZone previous = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"));
+            assertEquals("2024-01-02T00:30:00",
+                MainFrame.formatEcuDateTime(Instant.parse("2024-01-02T00:30:00Z")));
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
 
     // ECU signature: rusEFI development.2026.05.09.uaefi_pro.4226383888
     private static final RusEfiSignature ECU_SIG = new RusEfiSignature(

@@ -48,6 +48,10 @@ static const char * const monthAbbrs[] = {
 
 void printRtcDateTime() {
 	efidatetime_t dateTime = getRtcDateTime();
+	if (dateTime.month < 1 || dateTime.month > 12) {
+		efiPrintf("Invalid RTC month");
+		return;
+	}
 	// prints the date like: 19 sep 2022 21:19:55
 	efiPrintf("Current RTC time: %02u %s %04lu %02u:%02u:%02u",
 			dateTime.day, monthAbbrs[dateTime.month - 1], dateTime.year,
@@ -124,8 +128,7 @@ bool dateToStringShort(char *destination) {
 #if EFI_RTC
 	strcpy(destination, "000000_000000\0");
 	efidatetime_t dateTime = getRtcDateTime();
-	if (dateTime.year < 2016 || dateTime.year > 2030) {
-		// 2016 to 2030 is the valid range
+	if (!isValidSdDateTime(dateTime)) {
 		destination[0] = 0;
 		return false;
 	}

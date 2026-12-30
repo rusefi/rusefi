@@ -24,6 +24,7 @@
 
 #include "binary_mlg_logging.h"
 #include "mlg_field.h"
+#include "rtc_helper.h"
 #include "tunerstudio.h"
 #include "board_lookup.h"
 
@@ -158,11 +159,12 @@ static size_t writeFileHeader(Writer& outBuffer, const Profile& profile) {
 	buffer[6] = 0;
 	buffer[7] = 2;
 
-	// Timestamp
-	buffer[8] = 0;
-	buffer[9] = 0;
-	buffer[10] = 0;
-	buffer[11] = 0;
+	// MLG v2: Unix seconds at file creation, zero when unknown.
+	const uint32_t epoch = getSdCaptureEpoch();
+	buffer[8] = epoch >> 24;
+	buffer[9] = (epoch >> 16) & 0xff;
+	buffer[10] = (epoch >> 8) & 0xff;
+	buffer[11] = epoch & 0xff;
 
 	// Info data start
 	buffer[12] = 0;
