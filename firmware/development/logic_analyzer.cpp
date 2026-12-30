@@ -161,19 +161,6 @@ void waTriggerEventListener(trigger_event_e ckpSignalType, uint32_t index, efiti
 	previousEngineCycleTimeUs = nowUs;
 }
 
-static float getSignalOnTime(int index) {
-	WaveReader& reader = readers[index];
-
-	if (getTimeNowUs() - reader.lastActivityTimeUs > 4 * US_PER_SECOND) {
-		return 0.0f; // dwell time has expired
-	}
-	return reader.last_wave_high_widthUs / 1000.0f;
-}
-
-static float getSignalPeriodMs(int index) {
-	return readers[index].signalPeriodUs / 1000.0f;
-}
-
 void showWaveInfo(void) {
 	efiPrintf("logic input #1: %d/%d", readers[0].fallEventCounter, readers[0].riseEventCounter);
 }
@@ -206,9 +193,12 @@ void reportLogicAnalyzerToTS() {
 #if EFI_TUNER_STUDIO
 	auto& channels = engine->outputChannels;
 	for (int index = 0; index < LOGIC_ANALYZER_CHANNEL_COUNT; index++) {
-		const float periodMs = readers[index].line ? getSignalPeriodMs(index) : 0.0f;
+		const auto& reader = readers[index];
+		const bool active = reader.line && getTimeNowUs() - reader.lastActivityTimeUs <= 4 * US_PER_SECOND;
+		const float periodMs = active ? reader.signalPeriodUs / 1000.0f : 0.0f;
 		if (periodMs > 0) {
-			channels.logicAnalyzerDuty[index] = minF(100.0f, 100.0f * getSignalOnTime(index) / periodMs);
+			const float highMs = reader.last_wave_high_widthUs / 1000.0f;
+			channels.logicAnalyzerDuty[index] = minF(100.0f, 100.0f * highMs / periodMs);
 			channels.logicAnalyzerFrequency[index] = static_cast<uint32_t>(1000.0f / periodMs);
 		} else {
 			channels.logicAnalyzerDuty[index] = 0;
