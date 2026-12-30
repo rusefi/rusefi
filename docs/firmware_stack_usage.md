@@ -12,7 +12,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | 184 | normal SPI sensor read | 24 | 24 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | bench test | 1600 | 148 | idle production worker | 1592 | 1592 | PROXY +0; partial proxy: 26 unknown, 5 indirect |
-| firmware | CAN RX | 768 | 440 | CAN serial receive | 868 | 968 | REVIEW PROXY +100; partial proxy: 60 unknown, 36 indirect |
+| firmware | CAN RX | 768 | 440 | CAN serial receive | 868 | 984 | REVIEW PROXY +116; partial proxy: 60 unknown, 36 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 768 | NOT REVIEWED: 31 unknown, 9 indirect |
 | firmware | electronic throttle | 512 | 304 | normal ETB update | 8 | 8 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
@@ -22,12 +22,12 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 784 | NOT REVIEWED: 70 unknown, 35 indirect |
 | firmware | MAX3185x | 400 | 192 | normal sensor read | 216 | 192 | PROXY -24; partial proxy: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
-| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 51 unknown, 20 indirect, recursion |
+| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 52 unknown, 20 indirect, recursion |
 | firmware | software knock | 400 | 144 | normal RMS processing | 260 | 260 | PROXY +0; partial proxy: 16 unknown, 1 indirect |
 | firmware | stepper | 400 | 280 | dual H-bridge stepping | 228 | 228 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 17 unknown, 5 indirect |
-| firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 424 | REVIEW PROXY +80, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
+| firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 440 | REVIEW PROXY +96, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 104 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 976 | REVIEW PROXY +68; partial proxy: 65 unknown, 44 indirect |
+| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 992 | REVIEW PROXY +84; partial proxy: 66 unknown, 44 indirect |
 | firmware | USB mass storage | 256 | 240 | SD block read | 216 | 216 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -80,7 +80,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | bench test | 1600 | - | - | - | 360 | NOT REVIEWED: 16 unknown, 2 indirect |
-| firmware | CAN RX | 768 | 296 | normal IOBox receive | 848 | 896 | REVIEW PROXY +48; partial proxy: 50 unknown, 36 indirect |
+| firmware | CAN RX | 768 | 296 | normal IOBox receive | 848 | 920 | REVIEW PROXY +72; partial proxy: 50 unknown, 36 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 772 | NOT REVIEWED: 22 unknown, 9 indirect |
 | firmware | electronic throttle | 512 | 256 | normal ETB update | 8 | 8 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
@@ -92,9 +92,9 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 760 | NOT REVIEWED: 56 unknown, 35 indirect |
 | firmware | PCA9685 | 816 | - | - | - | 124 | NOT REVIEWED: 6 unknown, 2 indirect |
 | firmware | stepper | 400 | 220 | normal startup positioning | 212 | 212 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 9 unknown, 5 indirect |
-| firmware | storage manager | 400 | 308 | internal-flash tune burn | 320 | 400 | REVIEW PROXY +80; partial proxy: 16 unknown, 4 indirect |
+| firmware | storage manager | 400 | 308 | internal-flash tune burn | 320 | 416 | REVIEW PROXY +96; partial proxy: 16 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 112 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 960 | REVIEW PROXY +56; partial proxy: 52 unknown, 42 indirect |
+| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 984 | REVIEW PROXY +80; partial proxy: 52 unknown, 42 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
@@ -115,7 +115,7 @@ Calls into these functions are not followed in the table above: they are entered
 | Image | Frame bytes | Function | Source |
 |---|---:|---|---|
 | firmware | 400 | canDashboardHondaK(CanCycle) | controllers/can/can_dash_honda.cpp:46:6 |
-| firmware | 256 | CanWrite::ThreadTask() | controllers/can/can_tx.cpp:34:6 |
+| firmware | 256 | CanWrite::ThreadTask() | controllers/can/can_tx.cpp:35:6 |
 | firmware | 248 | luaO_pushvfstring | ext/lua/lobject.c:480:13 |
 | firmware | 240 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:644:6 |
 | firmware | 240 | TunerstudioThread::ThreadTask() | console/binary/tunerstudio.cpp:1135:6 |
@@ -147,7 +147,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
 | firmware | bench test | 1600 | - | - | - | 1592 | NOT REVIEWED: 26 unknown, 5 indirect |
-| firmware | CAN RX | 768 | - | - | - | 960 | NOT REVIEWED: 64 unknown, 38 indirect |
+| firmware | CAN RX | 768 | - | - | - | 976 | NOT REVIEWED: 64 unknown, 38 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 768 | NOT REVIEWED: 32 unknown, 10 indirect |
 | firmware | electronic throttle | 512 | - | - | - | 8 | NOT REVIEWED: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
@@ -157,12 +157,12 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 760 | NOT REVIEWED: 71 unknown, 38 indirect |
 | firmware | MAX3185x | 400 | - | - | - | 192 | NOT REVIEWED: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
-| firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 52 unknown, 22 indirect, recursion |
+| firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 51 unknown, 22 indirect, recursion |
 | firmware | software knock | 400 | - | - | - | 260 | NOT REVIEWED: 16 unknown, 1 indirect |
 | firmware | stepper | 400 | - | - | - | 228 | NOT REVIEWED: 17 unknown, 5 indirect |
-| firmware | storage manager | 1200 | - | - | - | 424 | NOT REVIEWED: 26 unknown, 4 indirect |
+| firmware | storage manager | 1200 | - | - | - | 440 | NOT REVIEWED: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
-| firmware | TunerStudio | 1200 | - | - | - | 960 | NOT REVIEWED: 66 unknown, 45 indirect |
+| firmware | TunerStudio | 1200 | - | - | - | 976 | NOT REVIEWED: 65 unknown, 45 indirect |
 | firmware | USB mass storage | 256 | - | - | - | 216 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -216,22 +216,22 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | accelerometer | 400 | - | - | - | 24 | NOT REVIEWED: 1 indirect |
 | firmware | bench test | 1600 | - | - | - | 1568 | NOT REVIEWED: 19 unknown, 5 indirect |
-| firmware | CAN RX | 768 | - | - | - | 976 | NOT REVIEWED: 55 unknown, 39 indirect |
+| firmware | CAN RX | 768 | - | - | - | 992 | NOT REVIEWED: 55 unknown, 39 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 780 | NOT REVIEWED: 25 unknown, 11 indirect |
 | firmware | electronic throttle | 512 | - | - | - | 8 | NOT REVIEWED: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | firmware | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | firmware | Lua | 4096 | - | - | - | 2864 | NOT REVIEWED: 33 unknown, 14 indirect, recursion |
-| firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 10 unknown, 4 indirect |
+| firmware | main loop | 1024 | - | - | - | 368 | NOT REVIEWED: 10 unknown, 4 indirect |
 | firmware | main/process | 1536 | - | - | - | 792 | NOT REVIEWED: 63 unknown, 38 indirect |
 | firmware | MAX3185x | 400 | - | - | - | 204 | NOT REVIEWED: 8 unknown |
 | firmware | PCA9685 | 816 | - | - | - | 124 | NOT REVIEWED: 6 unknown, 2 indirect |
 | firmware | SD/MMC | 1600 | - | - | - | 1504 | NOT REVIEWED: 44 unknown, 22 indirect, recursion |
 | firmware | software knock | 400 | - | - | - | 252 | NOT REVIEWED: 10 unknown, 1 indirect |
 | firmware | stepper | 400 | - | - | - | 212 | NOT REVIEWED: 9 unknown, 5 indirect |
-| firmware | storage manager | 1200 | - | - | - | 400 | NOT REVIEWED: 18 unknown, 4 indirect |
+| firmware | storage manager | 1200 | - | - | - | 416 | NOT REVIEWED: 18 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | - | - | - | 4 | NOT REVIEWED: direct graph resolved |
-| firmware | TunerStudio | 1200 | - | - | - | 960 | NOT REVIEWED: 57 unknown, 45 indirect |
+| firmware | TunerStudio | 1200 | - | - | - | 976 | NOT REVIEWED: 57 unknown, 45 indirect |
 | firmware | USB mass storage | 2048 | - | - | - | 220 | NOT REVIEWED: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
