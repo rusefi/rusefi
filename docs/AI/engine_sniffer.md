@@ -24,8 +24,7 @@ With `EFI_LOGIC_ANALYZER` and `EFI_TUNER_STUDIO`, configured inputs publish
 `logicAnalyzerFrequency1` through `logicAnalyzerFrequency4` (Hz) independently
 of debug mode and WaveChart collection. Pin index 0 maps to channel 1.
 `PwmHardwareTestLogic` checks that input against the idle PWM output.
-After four seconds without edges, duty reads zero while frequency retains
-the last measured value.
+After four seconds without edges, both duty and frequency read zero.
 
 ## Source map
 
