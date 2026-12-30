@@ -1177,759 +1177,771 @@ struct output_channels_s {
 	 */
 	uint8_t calibrationMode = (uint8_t)0;
 	/**
-	 * Idle: Stepper target position
+	 * need 4 byte alignment
+	 * units: units
 	 * offset 699
 	 */
-	uint8_t idleStepperTargetPosition = (uint8_t)0;
+	uint8_t alignmentFill_at_699[1] = {};
 	/**
+	 * Idle: Stepper target position
 	 * offset 700
 	 */
-	float wheelSlipRatio = (float)0;
+	uint16_t idleStepperTargetPosition = (uint16_t)0;
+	/**
+	 * need 4 byte alignment
+	 * units: units
+	 * offset 702
+	 */
+	uint8_t alignmentFill_at_702[2] = {};
 	/**
 	 * offset 704
 	 */
+	float wheelSlipRatio = (float)0;
+	/**
+	 * offset 708
+	 */
 	uint8_t ignitorDiagnostic[MAX_CYLINDER_COUNT] = {};
 	/**
-	 * offset 716
+	 * offset 720
 	 */
 	uint8_t injectorDiagnostic[MAX_CYLINDER_COUNT] = {};
 	/**
 	 * @@GAUGE_NAME_FUEL_LAST_INJECTION_RATIO_STAGE_2@@
-	 * offset 728
+	 * offset 732
 	 */
 	float actualLastInjectionRatioStage2 = (float)0;
 	/**
 	 * @@GAUGE_NAME_FUEL_INJ_DUTY_STAGE_2@@
 	 * units: %
-	 * offset 732
+	 * offset 736
 	 */
 	scaled_channel<uint8_t, 2, 1> injectorDutyCycleStage2 = (uint8_t)0;
 	/**
-	 * offset 733
+	 * offset 737
 	 */
 	uint8_t canReWidebandCmdStatus = (uint8_t)0;
 	/**
-	 * offset 734
+	 * offset 738
 	 */
 	uint8_t deviceUid = (uint8_t)0;
 	/**
-	 * offset 735
+	 * offset 739
 	 */
 	uint8_t injectionPrimingCounter = (uint8_t)0;
 	/**
-	 * offset 736
+	 * offset 740
 	 */
 	uint16_t mc33810spiErrorCounter = (uint16_t)0;
 	/**
 	 * ECU: Fast ADC errors
-	 * offset 738
+	 * offset 742
 	 */
 	uint8_t fastAdcErrorCount = (uint8_t)0;
 	/**
 	 * ECU: Slow ADC errors
-	 * offset 739
+	 * offset 743
 	 */
 	uint8_t slowAdcErrorCount = (uint8_t)0;
 	/**
 	 * @@GAUGE_NAME_AC_PRESSURE@@
 	 * units: kPa
-	 * offset 740
+	 * offset 744
 	 */
 	float acPressure = (float)0;
 	/**
-	 * offset 744
+	 * offset 748
 	 */
 	uint32_t rtcUnixEpochTime = (uint32_t)0;
 	/**
-	 * offset 748
+	 * offset 752
 	 */
 	int16_t hp = (int16_t)0;
 	/**
-	 * offset 750
+	 * offset 754
 	 */
 	int16_t torque = (int16_t)0;
 	/**
-	 * offset 752
+	 * offset 756
 	 */
 	float throttlePressureRatio = (float)0;
 	/**
-	 * offset 756
+	 * offset 760
 	 */
 	float throttleEffectiveAreaOpening = (float)0;
 	/**
-	 * offset 760
+	 * offset 764
 	 */
 	uint32_t mcuSerial = (uint32_t)0;
 	/**
 	 * SD: Logging state
 	 * units: code
-	 * offset 764
+	 * offset 768
 	 */
 	uint8_t sdLoggingState = (uint8_t)0;
 	/**
 	 * ECU: Fast ADC overruns
-	 * offset 765
+	 * offset 769
 	 */
 	uint8_t fastAdcOverrunCount = (uint8_t)0;
 	/**
 	 * ECU: Slow ADC overruns
-	 * offset 766
+	 * offset 770
 	 */
 	uint8_t slowAdcOverrunCount = (uint8_t)0;
 	/**
 	 * ECU: Fast ADC error type
-	 * offset 767
+	 * offset 771
 	 */
 	uint8_t fastAdcLastError = (uint8_t)0;
 	/**
 	 * ECU: Fast ADC conversions
 	 * units: N
-	 * offset 768
+	 * offset 772
 	 */
 	uint16_t fastAdcConversionCount = (uint16_t)0;
 	/**
-	 * offset 770
+	 * offset 774
 	 */
 	uint8_t canReWidebandVersion = (uint8_t)0;
 	/**
-	 * offset 771
+	 * offset 775
 	 */
 	uint8_t canReWidebandFwDay = (uint8_t)0;
 	/**
-	 * offset 772
+	 * offset 776
 	 */
 	uint8_t canReWidebandFwMon = (uint8_t)0;
 	/**
-	 * offset 773
+	 * offset 777
 	 */
 	uint8_t canReWidebandFwYear = (uint8_t)0;
 	/**
-	 * offset 774
+	 * offset 778
 	 */
 	uint16_t transitionEventCode = (uint16_t)0;
 	/**
-	 * offset 776
+	 * offset 780
 	 */
 	uint16_t transitionEventsCounter = (uint16_t)0;
 	/**
 	 * units: kPa
-	 * offset 778
+	 * offset 782
 	 */
 	uint8_t mapPerCylinder[MAX_CYLINDER_COUNT] = {};
 	/**
 	 * ECU: Slow ADC complete scans
 	 * units: N
-	 * offset 790
+	 * offset 794
 	 */
 	uint16_t slowAdcScanCount = (uint16_t)0;
 	/**
 	 * CLT: measured resistance
 	 * units: Ohm
-	 * offset 792
+	 * offset 796
 	 */
 	float cltResistance = (float)0;
 	/**
 	 * IAT: measured resistance
 	 * units: Ohm
-	 * offset 796
+	 * offset 800
 	 */
 	float iatResistance = (float)0;
 	/**
 	 * Aux temp 1: measured resistance
 	 * units: Ohm
-	 * offset 800
+	 * offset 804
 	 */
 	float auxTemp1Resistance = (float)0;
 	/**
 	 * Aux temp 2: measured resistance
 	 * units: Ohm
-	 * offset 804
+	 * offset 808
 	 */
 	float auxTemp2Resistance = (float)0;
 	/**
 	 * sync: instant RPM range
 	 * Max minus min instant RPM within the last complete engine cycle, 0 when RPM is perfectly steady
 	 * units: rpm
-	 * offset 808
+	 * offset 812
 	 */
 	uint16_t instantRpmRange = (uint16_t)0;
 	/**
 	 * Engine
-	 * offset 810
+	 * offset 814
 	 */
 	uint8_t engine = (uint8_t)0;
 	/**
 	 * SD: Mount mode
 	 * units: code
-	 * offset 811
+	 * offset 815
 	 */
 	uint8_t sdCardMode = (uint8_t)0;
 	/**
 	 * Dash: Left turn
-	offset 812 bit 0 */
+	offset 816 bit 0 */
 	bool dashLeftTurn : 1 {};
 	/**
 	 * Dash: Right turn
-	offset 812 bit 1 */
+	offset 816 bit 1 */
 	bool dashRightTurn : 1 {};
 	/**
 	 * Dash: Check engine
-	offset 812 bit 2 */
+	offset 816 bit 2 */
 	bool dashCheckEngine : 1 {};
 	/**
 	 * Dash: High beams
-	offset 812 bit 3 */
+	offset 816 bit 3 */
 	bool dashHighBeams : 1 {};
 	/**
 	 * Dash: Parking brake
-	offset 812 bit 4 */
+	offset 816 bit 4 */
 	bool dashParkingBrake : 1 {};
 	/**
 	 * Transmission slip valid
-	offset 812 bit 5 */
+	offset 816 bit 5 */
 	bool transmissionSlipPercentValid : 1 {};
 	/**
-	offset 812 bit 6 */
-	bool unusedBit_286_6 : 1 {};
+	offset 816 bit 6 */
+	bool unusedBit_288_6 : 1 {};
 	/**
-	offset 812 bit 7 */
-	bool unusedBit_286_7 : 1 {};
+	offset 816 bit 7 */
+	bool unusedBit_288_7 : 1 {};
 	/**
-	offset 812 bit 8 */
-	bool unusedBit_286_8 : 1 {};
+	offset 816 bit 8 */
+	bool unusedBit_288_8 : 1 {};
 	/**
-	offset 812 bit 9 */
-	bool unusedBit_286_9 : 1 {};
+	offset 816 bit 9 */
+	bool unusedBit_288_9 : 1 {};
 	/**
-	offset 812 bit 10 */
-	bool unusedBit_286_10 : 1 {};
+	offset 816 bit 10 */
+	bool unusedBit_288_10 : 1 {};
 	/**
-	offset 812 bit 11 */
-	bool unusedBit_286_11 : 1 {};
+	offset 816 bit 11 */
+	bool unusedBit_288_11 : 1 {};
 	/**
-	offset 812 bit 12 */
-	bool unusedBit_286_12 : 1 {};
+	offset 816 bit 12 */
+	bool unusedBit_288_12 : 1 {};
 	/**
-	offset 812 bit 13 */
-	bool unusedBit_286_13 : 1 {};
+	offset 816 bit 13 */
+	bool unusedBit_288_13 : 1 {};
 	/**
-	offset 812 bit 14 */
-	bool unusedBit_286_14 : 1 {};
+	offset 816 bit 14 */
+	bool unusedBit_288_14 : 1 {};
 	/**
-	offset 812 bit 15 */
-	bool unusedBit_286_15 : 1 {};
+	offset 816 bit 15 */
+	bool unusedBit_288_15 : 1 {};
 	/**
-	offset 812 bit 16 */
-	bool unusedBit_286_16 : 1 {};
+	offset 816 bit 16 */
+	bool unusedBit_288_16 : 1 {};
 	/**
-	offset 812 bit 17 */
-	bool unusedBit_286_17 : 1 {};
+	offset 816 bit 17 */
+	bool unusedBit_288_17 : 1 {};
 	/**
-	offset 812 bit 18 */
-	bool unusedBit_286_18 : 1 {};
+	offset 816 bit 18 */
+	bool unusedBit_288_18 : 1 {};
 	/**
-	offset 812 bit 19 */
-	bool unusedBit_286_19 : 1 {};
+	offset 816 bit 19 */
+	bool unusedBit_288_19 : 1 {};
 	/**
-	offset 812 bit 20 */
-	bool unusedBit_286_20 : 1 {};
+	offset 816 bit 20 */
+	bool unusedBit_288_20 : 1 {};
 	/**
-	offset 812 bit 21 */
-	bool unusedBit_286_21 : 1 {};
+	offset 816 bit 21 */
+	bool unusedBit_288_21 : 1 {};
 	/**
-	offset 812 bit 22 */
-	bool unusedBit_286_22 : 1 {};
+	offset 816 bit 22 */
+	bool unusedBit_288_22 : 1 {};
 	/**
-	offset 812 bit 23 */
-	bool unusedBit_286_23 : 1 {};
+	offset 816 bit 23 */
+	bool unusedBit_288_23 : 1 {};
 	/**
-	offset 812 bit 24 */
-	bool unusedBit_286_24 : 1 {};
+	offset 816 bit 24 */
+	bool unusedBit_288_24 : 1 {};
 	/**
-	offset 812 bit 25 */
-	bool unusedBit_286_25 : 1 {};
+	offset 816 bit 25 */
+	bool unusedBit_288_25 : 1 {};
 	/**
-	offset 812 bit 26 */
-	bool unusedBit_286_26 : 1 {};
+	offset 816 bit 26 */
+	bool unusedBit_288_26 : 1 {};
 	/**
-	offset 812 bit 27 */
-	bool unusedBit_286_27 : 1 {};
+	offset 816 bit 27 */
+	bool unusedBit_288_27 : 1 {};
 	/**
-	offset 812 bit 28 */
-	bool unusedBit_286_28 : 1 {};
+	offset 816 bit 28 */
+	bool unusedBit_288_28 : 1 {};
 	/**
-	offset 812 bit 29 */
-	bool unusedBit_286_29 : 1 {};
+	offset 816 bit 29 */
+	bool unusedBit_288_29 : 1 {};
 	/**
-	offset 812 bit 30 */
-	bool unusedBit_286_30 : 1 {};
+	offset 816 bit 30 */
+	bool unusedBit_288_30 : 1 {};
 	/**
-	offset 812 bit 31 */
-	bool unusedBit_286_31 : 1 {};
+	offset 816 bit 31 */
+	bool unusedBit_288_31 : 1 {};
 	/**
 	 * Output Shaft Speed
 	 * units: RPM
-	 * offset 816
+	 * offset 820
 	 */
 	float outputShaftSpeed = (float)0;
 	/**
 	 * @@GAUGE_NAME_TRANS_SLIP@@
 	 * units: %
-	 * offset 820
+	 * offset 824
 	 */
 	float transmissionSlipPercent = (float)0;
 	/**
 	 * "PPS Primary (smoothed)"
 	 * units: V
-	 * offset 824
+	 * offset 828
 	 */
 	float rawPpsPrimary = (float)0;
 	/**
 	 * "PPS Secondary (smoothed)"
 	 * units: V
-	 * offset 828
+	 * offset 832
 	 */
 	float rawPpsSecondary = (float)0;
 	/**
 	 * "PPS Primary (instant)"
 	 * units: V
-	 * offset 832
+	 * offset 836
 	 */
 	float rawRawPpsPrimary = (float)0;
 	/**
 	 * "PPS Secondary (instant)"
 	 * units: V
-	 * offset 836
+	 * offset 840
 	 */
 	float rawRawPpsSecondary = (float)0;
 	/**
 	 * @@GAUGE_NAME_VBAT@@
 	 * units: V
-	 * offset 840
+	 * offset 844
 	 */
 	scaled_channel<int16_t, 1000, 1> rawBattery = (int16_t)0;
 	/**
 	 * "MAF"
 	 * units: V
-	 * offset 842
+	 * offset 846
 	 */
 	scaled_channel<int16_t, 1000, 1> rawMaf = (int16_t)0;
 	/**
 	 * "MAF 2"
 	 * units: V
-	 * offset 844
+	 * offset 848
 	 */
 	scaled_channel<int16_t, 1000, 1> rawMaf2 = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_MAP@@
 	 * units: V
-	 * offset 846
+	 * offset 850
 	 */
 	scaled_channel<int16_t, 1000, 1> rawMap = (int16_t)0;
 	/**
 	 * "MAP fast"
 	 * units: V
-	 * offset 848
+	 * offset 852
 	 */
 	scaled_channel<int16_t, 1000, 1> rawMapFast = (int16_t)0;
 	/**
 	 * "TPS1 Primary"
 	 * units: V
-	 * offset 850
+	 * offset 854
 	 */
 	scaled_channel<int16_t, 1000, 1> rawTps1Primary = (int16_t)0;
 	/**
 	 * "TPS1 Secondary"
 	 * units: V
-	 * offset 852
+	 * offset 856
 	 */
 	scaled_channel<int16_t, 1000, 1> rawTps1Secondary = (int16_t)0;
 	/**
 	 * "TPS2 Primary"
 	 * units: V
-	 * offset 854
+	 * offset 858
 	 */
 	scaled_channel<int16_t, 1000, 1> rawTps2Primary = (int16_t)0;
 	/**
 	 * "TPS2 Secondary"
 	 * units: V
-	 * offset 856
+	 * offset 860
 	 */
 	scaled_channel<int16_t, 1000, 1> rawTps2Secondary = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_IDLE_POSITION@@
 	 * units: V
-	 * offset 858
+	 * offset 862
 	 */
 	scaled_channel<int16_t, 1000, 1> rawIdlePositionSensor = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_WG_POSITION@@
 	 * units: V
-	 * offset 860
+	 * offset 864
 	 */
 	scaled_channel<int16_t, 1000, 1> rawWastegatePosition = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_CLT@@
 	 * units: V
-	 * offset 862
+	 * offset 866
 	 */
 	scaled_channel<int16_t, 1000, 1> rawClt = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_IAT@@
 	 * units: V
-	 * offset 864
+	 * offset 868
 	 */
 	scaled_channel<int16_t, 1000, 1> rawIat = (int16_t)0;
 	/**
 	 * "Ambient T"
 	 * units: V
-	 * offset 866
+	 * offset 870
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAmbientTemp = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_FUEL_PRESSURE_LOW@@
 	 * units: V
-	 * offset 868
+	 * offset 872
 	 */
 	scaled_channel<int16_t, 1000, 1> rawLowFuelPressure = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_FUEL_PRESSURE_HIGH@@
 	 * units: V
-	 * offset 870
+	 * offset 874
 	 */
 	scaled_channel<int16_t, 1000, 1> rawHighFuelPressure = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_OIL_PRESSURE@@
 	 * units: V
-	 * offset 872
+	 * offset 876
 	 */
 	scaled_channel<int16_t, 1000, 1> rawOilPressure = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_AC_PRESSURE@@
 	 * units: V
-	 * offset 874
+	 * offset 878
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAcPressure = (int16_t)0;
 	/**
 	 * "Fuel Level"
 	 * units: V
-	 * offset 876
+	 * offset 880
 	 */
 	scaled_channel<int16_t, 1000, 1> rawFuelLevel = (int16_t)0;
 	/**
 	 * @@GAUGE_NAME_AFR@@
 	 * units: V
-	 * offset 878
+	 * offset 882
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAfr = (int16_t)0;
 	/**
 	 * "AUX 1"
 	 * units: V
-	 * offset 880
+	 * offset 884
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAuxAnalog1 = (int16_t)0;
 	/**
 	 * "AUX 2"
 	 * units: V
-	 * offset 882
+	 * offset 886
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAuxAnalog2 = (int16_t)0;
 	/**
 	 * "AUX 3"
 	 * units: V
-	 * offset 884
+	 * offset 888
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAuxAnalog3 = (int16_t)0;
 	/**
 	 * "AUX 4"
 	 * units: V
-	 * offset 886
+	 * offset 890
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAuxAnalog4 = (int16_t)0;
 	/**
 	 * "AUX Temp 1"
 	 * units: V
-	 * offset 888
+	 * offset 892
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAuxTemp1 = (int16_t)0;
 	/**
 	 * "AUX Temp 2"
 	 * units: V
-	 * offset 890
+	 * offset 894
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAuxTemp2 = (int16_t)0;
 	/**
 	 * units: V
-	 * offset 892
+	 * offset 896
 	 */
 	scaled_channel<int16_t, 1000, 1> rawAnalogInput[LUA_ANALOG_INPUT_COUNT] = {};
 	/**
-	 * offset 908
+	 * offset 912
 	 */
 	uint8_t rawFlexFreq = (uint8_t)0;
 	/**
 	 * need 4 byte alignment
 	 * units: units
-	 * offset 909
+	 * offset 913
 	 */
-	uint8_t alignmentFill_at_909[1] = {};
+	uint8_t alignmentFill_at_913[1] = {};
 	/**
 	 * CPU load
 	 * units: %
-	 * offset 910
+	 * offset 914
 	 */
 	scaled_channel<int16_t, 100, 1> cpuLoad = (int16_t)0;
 	/**
 	 * IRQ load
 	 * units: %
-	 * offset 912
+	 * offset 916
 	 */
 	scaled_channel<int16_t, 100, 1> irqLoad = (int16_t)0;
 	/**
 	 * Brake pressure voltage
 	 * units: V
-	 * offset 914
+	 * offset 918
 	 */
 	scaled_channel<int16_t, 1000, 1> rawBrakePressure = (int16_t)0;
 	/**
 	 * AcPressure
-	offset 916 bit 0 */
+	offset 920 bit 0 */
 	bool acPressureValid : 1 {};
 	/**
 	 * AcceleratorPedal
-	offset 916 bit 1 */
+	offset 920 bit 1 */
 	bool throttlePedalPositionValid : 1 {};
 	/**
 	 * AmbientTemperature
-	offset 916 bit 2 */
+	offset 920 bit 2 */
 	bool ambientTempValid : 1 {};
 	/**
 	 * BarometricPressure
-	offset 916 bit 3 */
+	offset 920 bit 3 */
 	bool baroPressureValid : 1 {};
 	/**
 	 * BatteryVoltage
-	offset 916 bit 4 */
+	offset 920 bit 4 */
 	bool VBattValid : 1 {};
 	/**
 	 * CompressorDischargePressure
-	offset 916 bit 5 */
+	offset 920 bit 5 */
 	bool compressorDischargePressureValid : 1 {};
 	/**
 	 * Compressor discharge temp
-	offset 916 bit 6 */
+	offset 920 bit 6 */
 	bool compressorDischargeTempValid : 1 {};
 	/**
 	 * EGT1
-	offset 916 bit 7 */
+	offset 920 bit 7 */
 	bool egt1Valid : 1 {};
 	/**
 	 * EGT2
-	offset 916 bit 8 */
+	offset 920 bit 8 */
 	bool egt2Valid : 1 {};
 	/**
 	 * EGT3
-	offset 916 bit 9 */
+	offset 920 bit 9 */
 	bool egt3Valid : 1 {};
 	/**
 	 * EGT4
-	offset 916 bit 10 */
+	offset 920 bit 10 */
 	bool egt4Valid : 1 {};
 	/**
 	 * EGT5
-	offset 916 bit 11 */
+	offset 920 bit 11 */
 	bool egt5Valid : 1 {};
 	/**
 	 * EGT6
-	offset 916 bit 12 */
+	offset 920 bit 12 */
 	bool egt6Valid : 1 {};
 	/**
 	 * EGT7
-	offset 916 bit 13 */
+	offset 920 bit 13 */
 	bool egt7Valid : 1 {};
 	/**
 	 * EGT8
-	offset 916 bit 14 */
+	offset 920 bit 14 */
 	bool egt8Valid : 1 {};
 	/**
 	 * FuelEthanolPercent
-	offset 916 bit 15 */
+	offset 920 bit 15 */
 	bool flexPercentValid : 1 {};
 	/**
 	 * FuelLevel
-	offset 916 bit 16 */
+	offset 920 bit 16 */
 	bool fuelTankLevelValid : 1 {};
 	/**
 	 * FuelPressureHigh
-	offset 916 bit 17 */
+	offset 920 bit 17 */
 	bool highFuelPressureValid : 1 {};
 	/**
 	 * FuelPressureLow
-	offset 916 bit 18 */
+	offset 920 bit 18 */
 	bool lowFuelPressureValid : 1 {};
 	/**
 	 * FuelTemperature
-	offset 916 bit 19 */
+	offset 920 bit 19 */
 	bool fuelTempValid : 1 {};
 	/**
 	 * IdlePosition
-	offset 916 bit 20 */
+	offset 920 bit 20 */
 	bool idlePositionSensorValid : 1 {};
 	/**
 	 * IgnKeyVoltage
-	offset 916 bit 21 */
+	offset 920 bit 21 */
 	bool VIgnValid : 1 {};
 	/**
 	 * InputShaftSpeed
-	offset 916 bit 22 */
+	offset 920 bit 22 */
 	bool ISSValueValid : 1 {};
 	/**
 	 * Lambda1
-	offset 916 bit 23 */
+	offset 920 bit 23 */
 	bool lambdaValueValid : 1 {};
 	/**
 	 * Lambda2
-	offset 916 bit 24 */
+	offset 920 bit 24 */
 	bool lambdaValue2Valid : 1 {};
 	/**
 	 * Maf
-	offset 916 bit 25 */
+	offset 920 bit 25 */
 	bool mafMeasuredValid : 1 {};
 	/**
 	 * Maf2
-	offset 916 bit 26 */
+	offset 920 bit 26 */
 	bool mafMeasured2Valid : 1 {};
 	/**
 	 * Map
-	offset 916 bit 27 */
+	offset 920 bit 27 */
 	bool MAPValueValid : 1 {};
 	/**
 	 * OilPressure
-	offset 916 bit 28 */
+	offset 920 bit 28 */
 	bool oilPressureValid : 1 {};
 	/**
 	 * OilTemperature
-	offset 916 bit 29 */
+	offset 920 bit 29 */
 	bool oilTempValid : 1 {};
 	/**
 	 * OutputShaftSpeed
-	offset 916 bit 30 */
+	offset 920 bit 30 */
 	bool outputShaftSpeedValid : 1 {};
 	/**
 	 * Rpm
-	offset 916 bit 31 */
+	offset 920 bit 31 */
 	bool RPMValueValid : 1 {};
 	/**
 	 * SmoothedLambda1
-	offset 920 bit 0 */
+	offset 924 bit 0 */
 	bool SmoothedAFRValueValid : 1 {};
 	/**
 	 * SmoothedLambda2
-	offset 920 bit 1 */
+	offset 924 bit 1 */
 	bool SmoothedAFRValue2Valid : 1 {};
 	/**
 	 * ThrottleInletPressure
-	offset 920 bit 2 */
+	offset 924 bit 2 */
 	bool throttleInletPressureValid : 1 {};
 	/**
 	 * Tps1
-	offset 920 bit 3 */
+	offset 924 bit 3 */
 	bool TPSValueValid : 1 {};
 	/**
 	 * Tps2
-	offset 920 bit 4 */
+	offset 924 bit 4 */
 	bool TPS2ValueValid : 1 {};
 	/**
 	 * TurbochargerSpeed
-	offset 920 bit 5 */
+	offset 924 bit 5 */
 	bool turboSpeedValid : 1 {};
 	/**
 	 * VehicleSpeed
-	offset 920 bit 6 */
+	offset 924 bit 6 */
 	bool vehicleSpeedKphValid : 1 {};
 	/**
 	 * WastegatePosition
-	offset 920 bit 7 */
+	offset 924 bit 7 */
 	bool wastegatePositionSensorValid : 1 {};
 	/**
 	 * WheelSlipRatio
-	offset 920 bit 8 */
+	offset 924 bit 8 */
 	bool wheelSlipRatioValid : 1 {};
 	/**
 	 * VvtB1I
-	offset 920 bit 9 */
+	offset 924 bit 9 */
 	bool vvtPositionB1IValid : 1 {};
 	/**
 	 * VvtB1E
-	offset 920 bit 10 */
+	offset 924 bit 10 */
 	bool vvtPositionB1EValid : 1 {};
 	/**
 	 * VvtB2I
-	offset 920 bit 11 */
+	offset 924 bit 11 */
 	bool vvtPositionB2IValid : 1 {};
 	/**
 	 * VvtB2E
-	offset 920 bit 12 */
+	offset 924 bit 12 */
 	bool vvtPositionB2EValid : 1 {};
 	/**
-	offset 920 bit 13 */
-	bool unusedBit_395_13 : 1 {};
+	offset 924 bit 13 */
+	bool unusedBit_397_13 : 1 {};
 	/**
-	offset 920 bit 14 */
-	bool unusedBit_395_14 : 1 {};
+	offset 924 bit 14 */
+	bool unusedBit_397_14 : 1 {};
 	/**
-	offset 920 bit 15 */
-	bool unusedBit_395_15 : 1 {};
+	offset 924 bit 15 */
+	bool unusedBit_397_15 : 1 {};
 	/**
-	offset 920 bit 16 */
-	bool unusedBit_395_16 : 1 {};
+	offset 924 bit 16 */
+	bool unusedBit_397_16 : 1 {};
 	/**
-	offset 920 bit 17 */
-	bool unusedBit_395_17 : 1 {};
+	offset 924 bit 17 */
+	bool unusedBit_397_17 : 1 {};
 	/**
-	offset 920 bit 18 */
-	bool unusedBit_395_18 : 1 {};
+	offset 924 bit 18 */
+	bool unusedBit_397_18 : 1 {};
 	/**
-	offset 920 bit 19 */
-	bool unusedBit_395_19 : 1 {};
+	offset 924 bit 19 */
+	bool unusedBit_397_19 : 1 {};
 	/**
-	offset 920 bit 20 */
-	bool unusedBit_395_20 : 1 {};
+	offset 924 bit 20 */
+	bool unusedBit_397_20 : 1 {};
 	/**
-	offset 920 bit 21 */
-	bool unusedBit_395_21 : 1 {};
+	offset 924 bit 21 */
+	bool unusedBit_397_21 : 1 {};
 	/**
-	offset 920 bit 22 */
-	bool unusedBit_395_22 : 1 {};
+	offset 924 bit 22 */
+	bool unusedBit_397_22 : 1 {};
 	/**
-	offset 920 bit 23 */
-	bool unusedBit_395_23 : 1 {};
+	offset 924 bit 23 */
+	bool unusedBit_397_23 : 1 {};
 	/**
-	offset 920 bit 24 */
-	bool unusedBit_395_24 : 1 {};
+	offset 924 bit 24 */
+	bool unusedBit_397_24 : 1 {};
 	/**
-	offset 920 bit 25 */
-	bool unusedBit_395_25 : 1 {};
+	offset 924 bit 25 */
+	bool unusedBit_397_25 : 1 {};
 	/**
-	offset 920 bit 26 */
-	bool unusedBit_395_26 : 1 {};
+	offset 924 bit 26 */
+	bool unusedBit_397_26 : 1 {};
 	/**
-	offset 920 bit 27 */
-	bool unusedBit_395_27 : 1 {};
+	offset 924 bit 27 */
+	bool unusedBit_397_27 : 1 {};
 	/**
-	offset 920 bit 28 */
-	bool unusedBit_395_28 : 1 {};
+	offset 924 bit 28 */
+	bool unusedBit_397_28 : 1 {};
 	/**
-	offset 920 bit 29 */
-	bool unusedBit_395_29 : 1 {};
+	offset 924 bit 29 */
+	bool unusedBit_397_29 : 1 {};
 	/**
-	offset 920 bit 30 */
-	bool unusedBit_395_30 : 1 {};
+	offset 924 bit 30 */
+	bool unusedBit_397_30 : 1 {};
 	/**
-	offset 920 bit 31 */
-	bool unusedBit_395_31 : 1 {};
+	offset 924 bit 31 */
+	bool unusedBit_397_31 : 1 {};
 };
-static_assert(sizeof(output_channels_s) == 924);
+static_assert(sizeof(output_channels_s) == 928);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition_base-all.jar based on (unknown script) console/binary/output_channels.txt
