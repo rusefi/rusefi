@@ -53,6 +53,7 @@ static constexpr uint16_t defaultTorqueMapBins[] = { 0, 20, 40, 60, 80, 100 };
 
 TEST(SecondTables, TorqueTableGeneratorAfterReset) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->enableTorqueEstimator = false;
 	auto* page = secondTablesGetState();
 	setTable(config->veTable, 75);
 

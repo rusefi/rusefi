@@ -804,6 +804,7 @@ void updateTunerStudioState() {
 	tsOutputChannels->engineMode = packEngineMode();
 	tsOutputChannels->engine = packTSEngineState();
 	tsOutputChannels->firmwareVersion = getRusEfiVersion();
+	tsOutputChannels->torqueEstimatorUnavailable = !EFI_ENGINE_CONTROL || !EFI_TORQUE_ESTIMATOR;
 
 	tsOutputChannels->accelerationLat = engine->sensors.accelerometer.lat;
 	tsOutputChannels->accelerationLon = engine->sensors.accelerometer.lon;

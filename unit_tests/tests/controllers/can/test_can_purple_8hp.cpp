@@ -80,6 +80,22 @@ TEST_F(Purple8hp, GearShiftAndTorque) {
 	}
 }
 
+TEST_F(Purple8hp, AutomaticShiftRequiresEnabledEstimator) {
+	enableAutomaticShift();
+	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 150, 0}));
+	auto& shift = engine->shiftTorqueReductionController;
+	engineConfiguration->enableTorqueEstimator = true;
+	engine->engineState.periodicFastCallback();
+	EXPECT_EQ(bool(EFI_TORQUE_ESTIMATOR), shift.isFlatShiftConditionSatisfied);
+
+	engineConfiguration->enableTorqueEstimator = false;
+	EXPECT_FALSE(gateway.getTargetSparkEfficiency());
+	engine->engineState.periodicFastCallback();
+	EXPECT_FALSE(shift.isFlatShiftConditionSatisfied);
+	EXPECT_FLOAT_EQ(25, shift.getTorqueReductionIgnitionRetard(30, 25));
+}
+
+#if EFI_TORQUE_ESTIMATOR
 TEST_F(Purple8hp, AutomaticShiftUsesTorqueRequestAndCurves) {
 	EXPECT_FALSE(engineConfiguration->torqueReductionAutomatic);
 	enableAutomaticShift();
@@ -178,6 +194,8 @@ TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
 	gateway.stopSensors();
 	expectInactive();
 }
+
+#endif
 
 TEST_F(Purple8hp, AutomaticShiftDoesNotClaimLaunchButton) {
 	enableAutomaticShift();

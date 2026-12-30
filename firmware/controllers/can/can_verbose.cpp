@@ -310,10 +310,14 @@ void sendCanVerboseTorque() {
 		const auto channel = (int)engineConfiguration->canBroadcastUseChannel;
 		// The fast callback can interrupt CAN TX. Use one sample for both frames.
 		torque_estimator_state_s torque;
-		{
+		torque.adjustedTorque = NAN;
+		torque.mechanicalTorqueLoss = NAN;
+#if EFI_TORQUE_ESTIMATOR
+		if (engineConfiguration->enableTorqueEstimator) {
 			chibios_rt::CriticalSectionLocker lock;
 			torque = *engine->module<TorqueEstimator>();
 		}
+#endif
 		{
 			CanTxTyped<Status11> frame(CanCategory::VERBOSE, base + 11, isExt, channel);
 			populateFrame(frame.get(), torque);

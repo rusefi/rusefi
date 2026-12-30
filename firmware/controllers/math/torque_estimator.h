@@ -8,10 +8,11 @@ public:
   using interface_t = TorqueEstimator;
 
   TorqueEstimator();
+  void setDefaultConfiguration() override;
   void onEngineStop() override;
 
   // Shift reduction needs indicated torque before timing, adjusted torque needs final cylinder timing.
-  void updateIndicatedTorque(float rpm);
+  bool updateIndicatedTorque(float rpm);
   // Treat fuel and spark cuts as 100% efficient until their effect is modeled.
   void updateAdjustedTorque(float rpm, float meanSparkEfficiency, float cutFractionRemaining = 1.0f);
 

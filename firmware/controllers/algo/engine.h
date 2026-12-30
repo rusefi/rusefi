@@ -226,7 +226,7 @@ public:
         EngineStateMachine,
         GhostCam,
         WotEnrichment,
-#if EFI_ENGINE_CONTROL
+#if EFI_ENGINE_CONTROL && EFI_TORQUE_ESTIMATOR
         TorqueEstimator,
 #endif
 #if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)

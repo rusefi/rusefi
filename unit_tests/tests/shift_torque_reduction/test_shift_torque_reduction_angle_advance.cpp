@@ -85,6 +85,7 @@ namespace {
     }
 
     TEST_F(ShiftTorqueReductionAngleAdvanceTest, TargetSparkEfficiencyUsesSeparateTableAndCurve) {
+        engineConfiguration->enableTorqueEstimator = false;
         config->torqueReductionIgnitionMode = TorqueReductionIgnitionMode::TargetSparkEfficiency;
         config->torqueReductionIgnitionRetardXaxis = GPPWM_Tps;
         setLinearCurve(config->torqueReductionIgnitionRetardXBins, 0, 100, 1);

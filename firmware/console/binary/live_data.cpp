@@ -399,7 +399,7 @@ const purple_8hp_state_s* getLiveData(size_t) {
 
 template<>
 const torque_estimator_state_s* getLiveData(size_t) {
-#if EFI_ENGINE_CONTROL
+#if EFI_ENGINE_CONTROL && EFI_TORQUE_ESTIMATOR
 	return &engine->module<TorqueEstimator>().unmock();
 #else
 	return nullptr;

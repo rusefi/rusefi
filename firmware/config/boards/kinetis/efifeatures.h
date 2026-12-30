@@ -11,6 +11,10 @@
 
 #define EFI_GPIO_HARDWARE TRUE
 
+#ifndef EFI_TORQUE_ESTIMATOR
+#define EFI_TORQUE_ESTIMATOR TRUE
+#endif
+
 #ifndef EFI_HIP_9011
 #define EFI_HIP_9011 FALSE
 #endif
