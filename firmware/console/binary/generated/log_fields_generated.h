@@ -747,6 +747,11 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<wot_enrichment_state_s&>(*engine->module<WotEnrichment>())), 0, 0, "WOT Enrichment: active", ""},
 	{MLG_SOURCE(static_cast<wot_enrichment_state_s&>(*engine->module<WotEnrichment>()).wotEnrichmentTimer), "WOT Enrichment: time at WOT", "s", 1},
 	{MLG_SOURCE(static_cast<wot_enrichment_state_s&>(*engine->module<WotEnrichment>()).wotEnrichmentAfrAdder), "WOT Enrichment: AFR adder", "afr", 2},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).indicatedTorque), "Torque: Indicated torque", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).adjustedTorque), "Torque: Adjusted torque", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).mechanicalTorqueLoss), "Torque: Mechanical loss", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).sparkEfficiency), "Torque: Spark efficiency", "%", 1, "none", 100.0f},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).cutEfficiency), "Torque: Cut efficiency", "%", 1, "none", 100.0f},
 #if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
 	{MLG_SOURCE(static_cast<antilag_system_state_s&>(engine->antilagController)), 0, 0, "ALS: isAntilagCondition", ""},
 	{MLG_SOURCE(static_cast<antilag_system_state_s&>(engine->antilagController)), 0, 1, "ALS: ALSMinRPMCondition", ""},
@@ -1145,8 +1150,8 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<live_data_rotational_idle_s&>(engine->rotationalIdleController)), 0, 5, "Rot Idle: tps too high", ""},
 #endif
 };
-static_assert(1094 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
-static constexpr uint32_t sdLoggingSchemaId = 1162382884;
+static_assert(1099 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
+static constexpr uint32_t sdLoggingSchemaId = 1248468193;
 static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
 {0, 32},
 {UINT16_MAX, 1},
@@ -1155,6 +1160,7 @@ static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
 {690, 132},
 {985, 3},
 {1052, 30},
+{1094, 5},
 #if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
 {638, 14},
 #endif

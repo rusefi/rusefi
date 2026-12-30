@@ -1624,6 +1624,21 @@ float getOutputValueByHash(const int hash) {
 // wotEnrichmentAfrAdder
 		case -1996371419:
 			return engine->module<WotEnrichment>()->wotEnrichmentAfrAdder;
+// indicatedTorque
+		case 1570863978:
+			return engine->module<TorqueEstimator>()->indicatedTorque;
+// adjustedTorque
+		case -1333157447:
+			return engine->module<TorqueEstimator>()->adjustedTorque;
+// mechanicalTorqueLoss
+		case 1237974155:
+			return engine->module<TorqueEstimator>()->mechanicalTorqueLoss;
+// sparkEfficiency
+		case 547926939:
+			return engine->module<TorqueEstimator>()->sparkEfficiency * 100.0f;
+// cutEfficiency
+		case -1859527514:
+			return engine->module<TorqueEstimator>()->cutEfficiency * 100.0f;
 #if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
 // isAntilagCondition
 		case 2108966952:

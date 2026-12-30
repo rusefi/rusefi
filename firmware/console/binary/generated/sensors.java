@@ -789,3 +789,8 @@ transmissionOutputRpm("Output shaft speed", SensorCategory.SENSOR_INPUTS, FieldT
 transmissionOilTemperature("Oil temperature", SensorCategory.SENSOR_INPUTS, FieldType.INT16, 2280, 0.01, -40.0, 214.0, "deg C"),
 transmissionConverterLock("Converter lock state", SensorCategory.SENSOR_INPUTS, FieldType.INT8, 2282, 1.0, -1.0, -1.0, ""),
 transmissionFanRequest("Fan request", SensorCategory.SENSOR_INPUTS, FieldType.INT8, 2283, 1.0, -1.0, -1.0, ""),
+indicatedTorque("Indicated torque", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2284, 1.0, 0.0, 2550.0, "Nm"),
+adjustedTorque("Adjusted torque", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2288, 1.0, -6553.5, 2550.0, "Nm"),
+mechanicalTorqueLoss("Mechanical loss", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2292, 1.0, 0.0, 6553.5, "Nm"),
+sparkEfficiency("Spark efficiency", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2296, 1.0, 0.0, 100.0, "%"),
+cutEfficiency("Cut efficiency", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2300, 1.0, 0.0, 100.0, "%"),

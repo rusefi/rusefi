@@ -57,6 +57,7 @@ LDS_ghost_cam_state,
 LDS_engine_state_machine_state,
 LDS_wot_enrichment_state,
 LDS_purple_8hp_state,
+LDS_torque_estimator_state,
 } live_data_e;
 #define OUTPUT_CHANNELS_BASE_ADDRESS 0
 #define FUEL_COMPUTER_BASE_ADDRESS 928
@@ -105,3 +106,4 @@ LDS_purple_8hp_state,
 #define ENGINE_STATE_MACHINE_STATE_BASE_ADDRESS 2240
 #define WOT_ENRICHMENT_STATE_BASE_ADDRESS 2256
 #define PURPLE_8HP_STATE_BASE_ADDRESS 2268
+#define TORQUE_ESTIMATOR_STATE_BASE_ADDRESS 2284
