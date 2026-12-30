@@ -64,6 +64,10 @@ import java.awt.event.KeyEvent;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -73,9 +77,6 @@ import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.ZoneOffset;
 
 import static com.devexperts.logging.Logging.getLogging;
 import static com.rusefi.core.preferences.storage.PersistentConfiguration.getConfig;
@@ -1571,8 +1572,7 @@ public class MainFrame {
                 AutoupdateUtil.trueLayoutAndRepaint(tabbedPane.tabbedPane);
                 if (isFirmwareUpdateConnectionReady(status)) {
                     if (!consoleUI.uiContext.isRemoteOperator() && shouldSyncEcuTime()) {
-                        LocalDateTime dateTime = LocalDateTime.now(ZoneOffset.systemDefault());
-                        String isoDateTime = dateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+                        String isoDateTime = formatEcuDateTime(Instant.now());
                         consoleUI.uiContext.getLinkManager().execute(() -> consoleUI.uiContext.getCommandQueue().write(IoUtil.getSetCommand(Integration.CMD_DATE) +
                                         " " + isoDateTime, CommandQueue.DEFAULT_TIMEOUT,
                                 InvocationConfirmationListener.VOID, false));
@@ -1664,6 +1664,11 @@ public class MainFrame {
 
     static boolean shouldSyncEcuTime() {
         return UiProperties.getRemoteRelayUrl() == null;
+    }
+
+    static String formatEcuDateTime(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC)
+            .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
     }
 
     private synchronized void startLocalSupport(LinkManager linkManager) {

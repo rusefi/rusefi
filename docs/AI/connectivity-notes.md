@@ -232,7 +232,7 @@ For loopback HTTP, use `http://localhost:<port>` for the relay URL:
 `LocalSupportRelaySession` accepts HTTP only when the URI host is exactly
 `localhost`, even if Wrangler binds to `127.0.0.1`; the latter as a URI host
 fails pairing with an HTTPS-required message.
-The owner GUI normally sends `set date` on connection; it skips that command
+The owner GUI normally sends `set date` in UTC on connection; it skips that command
 when a support relay URL is configured.
 Support-mode Console also disables automatic composite logging: the get-composite
 request implicitly enables ECU logging and is deliberately rejected by the

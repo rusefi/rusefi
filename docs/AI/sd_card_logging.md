@@ -214,9 +214,17 @@ the four-byte prefix is excluded. Check the rolling counter separately (modulo
 The 16-bit prefix timestamp wraps every 655.36 ms. Summing modulo deltas loses
 whole wraps when a write stalls longer than that, even with a continuous rolling
 counter. This writer also logs `packedTime` as `Time` in seconds with millisecond
-precision; use that field to assess long gaps. The firmware file header currently
-writes a zero Unix timestamp regardless of RTC availability, so do not derive a
-wall-clock start from it. `MslToCsv` in `:mcp_ecu` validates descriptor lengths and
+units; use that field to assess long gaps. Each new file, including a rotated
+file, stores the RTC time at header creation in bytes 8–11 as big-endian Unix
+seconds. Zero means unknown (no RTC, invalid calendar or outside the SD
+2016–2030 date window). This clock is independent of ECU uptime.
+
+The console synchronizes the RTC in UTC. Reconnect with the updated console or
+set the RTC manually in UTC if it previously held local time: the stored date
+has no timezone marker. RTC-derived filenames and consumers of the calendar
+such as the E90 cluster clock will also reflect UTC after synchronization.
+
+`MslToCsv` in `:mcp_ecu` validates descriptor lengths and
 checksums and preserves logged fields; it skips the prefix counter/timestamp and
 does not validate their continuity.
 
