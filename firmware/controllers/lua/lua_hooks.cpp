@@ -1012,10 +1012,9 @@ extern int luaCommandCounters[LUA_BUTTON_COUNT];
 #if !defined(STM32F4)
 	hooks.add( "getTorque", [](lua_State* l) {
 		auto rpm = Sensor::getOrZero(SensorType::Rpm);
-		// Keep the Lua hook's historical TPS input. The torque table generator
-		// and getIndicatedTorque assume MAP in kPa; this TPS/MAP mismatch remains.
+		// Preserve the Lua hook's historical TPS input even though the torque table uses MAP in kPa.
 		auto tps = Sensor::getOrZero(SensorType::Tps1);
-		auto result = getIndicatedTorque(tps, rpm);
+		auto result = TorqueEstimator::getIndicatedTorque(tps, rpm);
 		lua_pushnumber(l, result);
 		return 1;
 	});

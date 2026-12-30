@@ -133,9 +133,13 @@ BO_ 523 BASE11: 8 Vector__XXX
  SG_ AdjustedTorqueValid : 9|1@1+ (1,0) [0|1] "" Vector__XXX
  SG_ RequestedBrakeTorqueValid : 10|1@1+ (1,0) [0|1] "" Vector__XXX
  SG_ IndicatedTorque : 16|16@1+ (0.1,0) [0|2550] "Nm" Vector__XXX
- SG_ AdjustedTorque : 32|16@1+ (0.1,0) [0|2550] "Nm" Vector__XXX
+ SG_ AdjustedTorque : 32|16@1- (0.1,0) [-3276.8|2550] "Nm" Vector__XXX
  SG_ RequestedBrakeTorque : 48|16@1+ (0.1,0) [0|6553.5] "Nm" Vector__XXX
 
+
+BO_ 524 BASE12: 8 Vector__XXX
+ SG_ MechanicalTorqueLossValid : 8|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MechanicalTorqueLoss : 16|16@1+ (0.1,0) [0|6553.5] "Nm" Vector__XXX
 
 CM_ SG_ 512 WarningCounter "Total warnings since ECU start time";
 CM_ SG_ 512 LastError "Last error code";
@@ -191,5 +195,7 @@ CM_ SG_ 520 Cam2E "Cam bank 2 exhaust actual";
 CM_ SG_ 520 Cam2Etar "Cam bank 2 exhaust target";
 CM_ BO_ 523 "BASE11 is sent every 10 ms while the Purple 8HP gateway is active and at the configured broadcast interval otherwise.";
 CM_ SG_ 523 IndicatedTorque "Estimated torque from the MAP and RPM table. Check IndicatedTorqueValid.";
-CM_ SG_ 523 AdjustedTorque "Indicated torque scaled by mean spark efficiency after ignition corrections. Check AdjustedTorqueValid.";
+CM_ SG_ 523 AdjustedTorque "Indicated torque scaled by spark and cut efficiencies minus mechanical loss. Negative values represent engine braking. Check AdjustedTorqueValid.";
 CM_ SG_ 523 RequestedBrakeTorque "Positive braking torque magnitude from the brake pressure curve. Check RequestedBrakeTorqueValid.";
+CM_ BO_ 524 "BASE12 follows the BASE11 broadcast interval.";
+CM_ SG_ 524 MechanicalTorqueLoss "Warm engine loss at current RPM plus the cold friction adder at current coolant temperature. Check MechanicalTorqueLossValid.";

@@ -1,19 +1,33 @@
 #pragma once
 
-void estimateTorqueTable();
+#include "engine_module.h"
+#include "torque_estimator_state_generated.h"
 
-/**
- * Interpolate indicated torque in Nm from the configured page 4 table.
- * torqueLoadBins must contain MAP in kPa; torqueRpmBins contain RPM.
- * Inputs outside the axes use the nearest table edge.
- */
-float getIndicatedTorque(float map, float rpm);
+class TorqueEstimator : public torque_estimator_state_s, public EngineModule {
+public:
+  using interface_t = TorqueEstimator;
 
-// Zero if the engine is stopped, a sensor is unavailable or the table has no torque.
-float getCurrentIndicatedTorque();
+  TorqueEstimator();
+  void onEngineStop() override;
 
-// Total mechanical torque loss in Nm at the given RPM and coolant temperature (degrees C).
-float getTorqueLoss(float rpm, float clt);
+  // Shift reduction needs indicated torque before timing, adjusted torque needs final cylinder timing.
+  void updateIndicatedTorque(float rpm);
+  // Treat fuel and spark cuts as 100% efficient until their effect is modeled.
+  void updateAdjustedTorque(float rpm, float meanSparkEfficiency, float cutFractionRemaining = 1.0f);
 
-// Inverse of the target spark efficiency curve, as a fraction of indicated torque.
-float getSparkEfficiencyForRetard(float retard);
+  // Zero if the engine is stopped, a sensor is unavailable or the table has no torque.
+  static float calcCurrentIndicatedTorque(float rpm);
+
+  // Total mechanical torque loss in Nm at the given RPM and coolant temperature (degrees C).
+  static float calcTorqueLoss(float rpm, float clt);
+
+  // Inverse of the target spark efficiency curve, as a fraction of indicated torque.
+  static float getSparkEfficiencyForRetard(float retard);
+
+  // Interpolate page 4 torque in Nm from MAP (kPa) and RPM, clamping to the table edges.
+  static float getIndicatedTorque(float map, float rpm);
+  static void estimateTorqueTable();
+
+private:
+  void reset();
+};

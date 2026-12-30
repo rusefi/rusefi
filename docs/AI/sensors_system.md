@@ -90,8 +90,20 @@ mode. Automatic shift reduction uses only cut requests. It checks the
 50 ms deadline at the point of use, independently of live data cleanup
 in the slow callback. The fan request is informational.
 
-The active gateway sends BASE11 every 10 ms from `request(CanCycle)`.
-The normal broadcast includes BASE11 only while the gateway is inactive.
+The active gateway sends BASE11 and BASE12 every 10 ms from `request(CanCycle)`.
+The normal broadcast includes both only while the gateway is inactive.
+`EngineState::periodicFastCallback()` updates `TorqueEstimator` in two
+stages. Automatic shift reduction uses the current indicated torque as the
+denominator for a TCU request. The generic module `onFastCallback()` runs
+too late for this lookup. After cylinder timing trims, the estimator applies
+spark and cut efficiencies and subtracts the full mechanical loss. All five
+live channels update independently of CAN transmission.
+
+BASE11 adjusted torque is signed in tenths of Nm. Preserve negative
+overrun torque and use its valid bit even for -1 Nm. The other BASE11
+torques and BASE12 loss are unsigned. Both frames share one snapshot. Invalid MAP
+or spark timing leaves BASE12 available. Missing CLT invalidates both the
+loss and adjusted torque while leaving indicated torque available.
 Only listeners with a nonzero `requestDelayMs()` share the diagnostic
 polling delay. Delaying the entire list stalls periodic torque frames.
 

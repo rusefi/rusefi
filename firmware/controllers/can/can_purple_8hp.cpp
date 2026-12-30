@@ -3,7 +3,6 @@
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 #include "can_rx.h"
-#include "torque_estimator.h"
 
 void Purple8hpGateway::setDefaultConfiguration() {
 	engineConfiguration->purple8hpEnabled = false;
@@ -79,7 +78,7 @@ bool Purple8hpGateway::sendsTorque() const {
 
 CanListener* Purple8hpGateway::request(CanCycle cycle) {
 	if (cycle.isInterval(CI::_10ms) && sendsTorque()) {
-		sendCanVerboseStatus11();
+		sendCanVerboseTorque();
 	}
 	return CanListener::request(cycle);
 }
@@ -115,7 +114,7 @@ expected<float> Purple8hpGateway::getTargetSparkEfficiency() const {
 		requestedTorque = transmissionTorqueRequest;
 	}
 
-	const float indicatedTorque = getCurrentIndicatedTorque();
+	const float indicatedTorque = engine->module<TorqueEstimator>()->indicatedTorque;
 	if (!(indicatedTorque > 0)) {
 		return unexpected;
 	}

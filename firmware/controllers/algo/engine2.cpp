@@ -67,6 +67,12 @@ void EngineState::periodicFastCallback() {
 
 	updateBrakePressure();
 
+	// Automatic shift reduction needs the current indicated torque before timing is calculated.
+	const float rpm = Sensor::getOrZero(SensorType::Rpm);
+	auto& torque = *engine->module<TorqueEstimator>();
+	torque.updateIndicatedTorque(rpm);
+	float meanSparkEfficiency = NAN;
+
 #if EFI_SHAFT_POSITION_INPUT && EFI_ENGINE_CONTROL
 	if (!engine->slowCallBackWasInvoked) {
 		warning(ObdCode::CUSTOM_SLOW_NOT_INVOKED, "Slow not invoked yet");
@@ -74,7 +80,6 @@ void EngineState::periodicFastCallback() {
 
 	efitick_t nowNt = getTimeNowNt();
 	bool isCranking = engine->rpmCalculator.isCranking();
-	float rpm = Sensor::getOrZero(SensorType::Rpm);
 
 	if (isCranking) {
 		crankingTimer.reset(nowNt);
@@ -161,7 +166,7 @@ void EngineState::periodicFastCallback() {
 		engine->engineState.stftCorrection[bankIndex] = clResult.banks[bankIndex];
 	}
 
-	const bool estimateEfficiency = engineConfiguration->enableVerboseCanTx && std::isfinite(tableAdvance);
+	const bool estimateEfficiency = std::isfinite(tableAdvance);
 	float efficiencySum = 0;
 	angle_t previousAdvance = NAN;
 	float efficiency = NAN;
@@ -188,7 +193,8 @@ void EngineState::periodicFastCallback() {
 		if (estimateEfficiency) {
 			if (previousAdvance != cylinderIgnitionAdvance) {
 				previousAdvance = cylinderIgnitionAdvance;
-				efficiency = getSparkEfficiencyForRetard(tableAdvance - MAKE_HUMAN_READABLE_ADVANCE(cylinderIgnitionAdvance));
+				efficiency = TorqueEstimator::getSparkEfficiencyForRetard(
+					tableAdvance - MAKE_HUMAN_READABLE_ADVANCE(cylinderIgnitionAdvance));
 			}
 			efficiencySum += efficiency;
 		}
@@ -200,8 +206,9 @@ void EngineState::periodicFastCallback() {
 		timingAdvance[cylinderIndex] = cylinderIgnitionAdvance;
 	}
 
-	sparkEfficiency = estimateEfficiency && engineConfiguration->cylindersCount
-		? efficiencySum / engineConfiguration->cylindersCount : NAN;
+	if (estimateEfficiency && engineConfiguration->cylindersCount) {
+		meanSparkEfficiency = efficiencySum / engineConfiguration->cylindersCount;
+	}
 
 	shouldUpdateInjectionTiming = getInjectorDutyCycle(rpm) < 90;
 
@@ -212,7 +219,9 @@ void EngineState::periodicFastCallback() {
 #if EFI_ANTILAG_SYSTEM
 	engine->antilagController.update();
 #endif //EFI_ANTILAG_SYSTEM
-#endif // EFI_SHAFT_POSITION_INPUT
+#endif // EFI_SHAFT_POSITION_INPUT && EFI_ENGINE_CONTROL
+
+	torque.updateAdjustedTorque(rpm, meanSparkEfficiency);
 }
 
 #if EFI_ENGINE_CONTROL

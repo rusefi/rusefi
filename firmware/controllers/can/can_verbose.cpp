@@ -18,7 +18,6 @@
 #include "can_purple_8hp.h"
 #include "fuel_math.h"
 #include "spark_logic.h"
-#include "torque_estimator.h"
 
 #ifdef HW_HELLEN
 #include "hellen_meta.h"
@@ -80,27 +79,43 @@ struct Status11 {
 	uint8_t requestedBrakeTorqueValid : 1;
 	uint8_t : 5;
 	scaled_channel<uint16_t, 10> indicatedTorque;
-	scaled_channel<uint16_t, 10> adjustedTorque;
+	scaled_channel<int16_t, 10> adjustedTorque;
 	scaled_channel<uint16_t, 10> requestedBrakeTorque;
 };
 
 static_assert(sizeof(Status11) == 8);
 
-void populateFrame(Status11& msg) {
+static void populateFrame(Status11& msg, const torque_estimator_state_s& torque) {
 	msg.brakePedal = engine->engineState.brakePedalState;
-	const float indicatedTorque = getCurrentIndicatedTorque();
-	if (indicatedTorque > 0) {
-		msg.indicatedTorque = indicatedTorque;
+	if (torque.indicatedTorque > 0) {
+		msg.indicatedTorque = torque.indicatedTorque;
 		msg.indicatedTorqueValid = true;
-		const float efficiency = engine->engineState.sparkEfficiency;
-		if (efficiency >= 0 && efficiency <= 1) {
-			msg.adjustedTorque = indicatedTorque * efficiency;
-			msg.adjustedTorqueValid = true;
-		}
+	}
+	if (std::isfinite(torque.adjustedTorque)) {
+		// BASE12 loss can exceed the negative range of the signed BASE11 field.
+		msg.adjustedTorque = std::max(INT16_MIN / 10.0f, torque.adjustedTorque);
+		msg.adjustedTorqueValid = true;
 	}
 
 	msg.requestedBrakeTorque = engine->engineState.brakeTorqueRequest;
 	msg.requestedBrakeTorqueValid = engine->engineState.brakeTorqueRequestValid;
+}
+
+struct Status12 {
+	uint8_t reserved;
+	uint8_t mechanicalTorqueLossValid : 1;
+	uint8_t : 7;
+	scaled_channel<uint16_t, 10> mechanicalTorqueLoss;
+	uint8_t reservedTail[4];
+};
+
+static_assert(sizeof(Status12) == 8);
+
+static void populateFrame(Status12& msg, const torque_estimator_state_s& torque) {
+	if (torque.mechanicalTorqueLoss >= 0) {
+		msg.mechanicalTorqueLoss = torque.mechanicalTorqueLoss;
+		msg.mechanicalTorqueLossValid = true;
+	}
 }
 
 struct Speeds {
@@ -285,10 +300,25 @@ static bool boardAllowsVerboseCan() {
 #endif
 }
 
-void sendCanVerboseStatus11() {
+void sendCanVerboseTorque() {
 	if (boardAllowsVerboseCan()) {
-		transmitStruct<Status11>(CanCategory::VERBOSE, engineConfiguration->verboseCanBaseAddress + 11,
-			engineConfiguration->rusefiVerbose29b, (int)engineConfiguration->canBroadcastUseChannel);
+		const auto base = engineConfiguration->verboseCanBaseAddress;
+		const auto isExt = engineConfiguration->rusefiVerbose29b;
+		const auto channel = (int)engineConfiguration->canBroadcastUseChannel;
+		// The fast callback can interrupt CAN TX. Use one sample for both frames.
+		torque_estimator_state_s torque;
+		{
+			chibios_rt::CriticalSectionLocker lock;
+			torque = *engine->module<TorqueEstimator>();
+		}
+		{
+			CanTxTyped<Status11> frame(CanCategory::VERBOSE, base + 11, isExt, channel);
+			populateFrame(frame.get(), torque);
+		}
+		{
+			CanTxTyped<Status12> frame(CanCategory::VERBOSE, base + 12, isExt, channel);
+			populateFrame(frame.get(), torque);
+		}
 	}
 }
 
@@ -312,9 +342,9 @@ void sendCanVerbose() {
 
 	transmitStruct<Egts>	(CanCategory::VERBOSE, base + 9, isExt, canChannel);
 	transmitStruct<PerCylinderKnock>	(CanCategory::VERBOSE, base + 10, isExt, canChannel);
-	// An active Purple listener owns BASE11 even on ticks shared with the verbose burst.
+	// An active Purple listener owns BASE11 and BASE12 even on ticks shared with the verbose burst.
 	if (!engine->module<Purple8hpGateway>()->sendsTorque()) {
-		sendCanVerboseStatus11();
+		sendCanVerboseTorque();
 	}
 }
 
