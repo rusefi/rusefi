@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17228">
+    <page number="0" size="17240">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -50,6 +50,14 @@
          44.0
          72.0
          100.0
+</constant>
+        <constant cols="1" digits="0" name="afterCrankingIACtaperHoldDuration" rows="6" units="cycles">
+         0
+         0
+         0
+         0
+         0
+         0
 </constant>
         <constant digits="1" name="airByRpmTaper" units="%">0.0</constant>
         <constant cols="1" digits="0" name="airmassToTimingBins" rows="8" units="mg">
@@ -5910,7 +5918,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.30.f407-discovery.1009554558" version="5.0"/>
+    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.30.f407-discovery.2261231635" version="5.0"/>
     <bibliography author="rusEFI 20261228" writeDate="date"/>
     <settings/>
     <userComments/>
