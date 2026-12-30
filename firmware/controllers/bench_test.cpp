@@ -711,7 +711,7 @@ static void handleCommandX14(uint16_t index) {
 		requestWidebandUpdate(0xff, index == TS_WIDEBAND_UPDATE_FILE);
 		return;
 	case TS_ESTIMATE_TORQUE_TABLE:
-	  estimateTorqueTable();
+	  TorqueEstimator::estimateTorqueTable();
 	  onApplyPreset();
 		return;
 	case COMMAND_X14_UNUSED_15:

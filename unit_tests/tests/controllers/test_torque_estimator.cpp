@@ -1,6 +1,11 @@
 #include "pch.h"
 #include "engine_test_helper.h"
 #include "torque_estimator.h"
+#include "second_tables.h"
+#include "value_lookup.h"
+#include "live_data.h"
+#include "binary_mlg_logging.h"
+#include "mlg_field.h"
 
 TEST(TorqueEstimator, TorqueLossDefaults) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
@@ -14,8 +19,8 @@ TEST(TorqueEstimator, TorqueLossDefaults) {
 	for (int i = 0; i < TORQUE_LOSS_CURVE_SIZE; i++) {
 		EXPECT_EQ(rpm[i], config->torqueLossRpmBins[i]);
 		EXPECT_EQ(clt[i], config->coldFrictionCltBins[i]);
-		EXPECT_FLOAT_EQ(warmLoss[i], getTorqueLoss(rpm[i], 80));
-		EXPECT_FLOAT_EQ(25 + coldAdder[i], getTorqueLoss(800, clt[i]));
+		EXPECT_FLOAT_EQ(warmLoss[i], TorqueEstimator::calcTorqueLoss(rpm[i], 80));
+		EXPECT_FLOAT_EQ(25 + coldAdder[i], TorqueEstimator::calcTorqueLoss(800, clt[i]));
 	}
 }
 
@@ -23,11 +28,87 @@ TEST(TorqueEstimator, TorqueLossInterpolatesAndClampsBothCurves) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
 	// At 2000 RPM and 10 C the losses are 33 Nm and 17 Nm.
-	EXPECT_FLOAT_EQ(50, getTorqueLoss(2000, 10));
-	EXPECT_FLOAT_EQ(90, getTorqueLoss(500, -50));
-	EXPECT_FLOAT_EQ(90, getTorqueLoss(8000, 100));
+	EXPECT_FLOAT_EQ(50, TorqueEstimator::calcTorqueLoss(2000, 10));
+	EXPECT_FLOAT_EQ(90, TorqueEstimator::calcTorqueLoss(500, -50));
+	EXPECT_FLOAT_EQ(90, TorqueEstimator::calcTorqueLoss(8000, 100));
 
 	config->torqueLossValues[1] = 32.5f;
 	config->coldFrictionLossAdder[4] = 20.2f;
-	EXPECT_FLOAT_EQ(52.7f, getTorqueLoss(1500, 0));
+	EXPECT_FLOAT_EQ(52.7f, TorqueEstimator::calcTorqueLoss(1500, 0));
+}
+
+TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->enableVerboseCanTx = false;
+	const auto* live = getLiveData<torque_estimator_state_s>(0);
+	ASSERT_EQ(static_cast<const torque_estimator_state_s*>(&engine->module<TorqueEstimator>().unmock()), live);
+	EXPECT_TRUE(std::isnan(live->sparkEfficiency));
+	EXPECT_FLOAT_EQ(1.0f, live->cutEfficiency);
+
+	setTable(secondTablesGetState()->torqueTable, 200);
+	Sensor::setMockValue(SensorType::Rpm, 2500);
+	Sensor::setMockValue(SensorType::Map, 100);
+	Sensor::setMockValue(SensorType::Clt, 0);
+	Sensor::setMockValue(SensorType::Iat, 30);
+	setTable(config->ignitionTable, 20);
+	setTable(config->ignitionIatCorrTable, -24);
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(200, live->indicatedTorque);
+	EXPECT_FLOAT_EQ(0.75f, live->sparkEfficiency);
+	EXPECT_FLOAT_EQ(75, getOutputValueByName("sparkEfficiency"));
+	EXPECT_FLOAT_EQ(100, getOutputValueByName("cutEfficiency"));
+	EXPECT_FLOAT_EQ(58, live->mechanicalTorqueLoss);
+	EXPECT_FLOAT_EQ(92, live->adjustedTorque);
+
+	EXPECT_FLOAT_EQ(200, getOutputValueByName("indicatedTorque"));
+	EXPECT_FLOAT_EQ(92, getOutputValueByName("adjustedTorque"));
+	EXPECT_FLOAT_EQ(58, getOutputValueByName("mechanicalTorqueLoss"));
+
+	constexpr struct {
+		const char* name;
+		const char* units;
+		double value;
+	} expectedFields[] = {
+		{ "Torque: Indicated torque", "Nm", 200 },
+		{ "Torque: Adjusted torque", "Nm", 92 },
+		{ "Torque: Mechanical loss", "Nm", 58 },
+		{ "Torque: Spark efficiency", "%", 75 },
+		{ "Torque: Cut efficiency", "%", 100 },
+	};
+	int matches = 0;
+	MLG::forEachField([&](const MLG::Entries::Field& field) {
+		for (const auto& expected : expectedFields) {
+			if (strcmp(field.getName(), expected.name) == 0) {
+				matches++;
+				EXPECT_STREQ(expected.units, field.getUnits());
+				EXPECT_DOUBLE_EQ(expected.value, field.readValueAsDouble());
+			}
+		}
+	});
+	EXPECT_EQ(5, matches);
+
+	Sensor::setMockValue(SensorType::Rpm, 0);
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(0, live->indicatedTorque);
+	EXPECT_TRUE(std::isnan(live->adjustedTorque));
+	EXPECT_TRUE(std::isnan(live->mechanicalTorqueLoss));
+}
+
+TEST(TorqueEstimator, AppliesCutsBeforeMechanicalLoss) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	Sensor::setMockValue(SensorType::Clt, 0);
+	auto& torque = *engine->module<TorqueEstimator>();
+	torque.indicatedTorque = 200;
+	torque.updateAdjustedTorque(2500, 0.75f, 0.5f);
+	EXPECT_FLOAT_EQ(17, torque.adjustedTorque); // 200 * 0.75 * 0.5 - 58
+	torque.updateAdjustedTorque(2500, 0.75f, 0.25f);
+	EXPECT_FLOAT_EQ(-20.5f, getOutputValueByName("adjustedTorque"));
+	EXPECT_FLOAT_EQ(25, getOutputValueByName("cutEfficiency"));
+
+	engine->onEngineStopped();
+	EXPECT_FLOAT_EQ(0, torque.indicatedTorque);
+	EXPECT_TRUE(std::isnan(torque.adjustedTorque));
+	EXPECT_TRUE(std::isnan(torque.mechanicalTorqueLoss));
+	EXPECT_TRUE(std::isnan(torque.sparkEfficiency));
+	EXPECT_FLOAT_EQ(1, torque.cutEfficiency);
 }

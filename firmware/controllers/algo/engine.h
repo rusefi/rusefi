@@ -63,6 +63,7 @@
 #include "long_term_fuel_trim.h"
 #include "injector_deadtime_autotune.h"
 #include "second_tables.h"
+#include "torque_estimator.h"
 #include "electronic_throttle_generated.h"
 #include "engine_cylinder.hpp"
 
@@ -225,6 +226,7 @@ public:
         EngineStateMachine,
         GhostCam,
         WotEnrichment,
+        TorqueEstimator,
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
         Purple8hpGateway,
 #endif

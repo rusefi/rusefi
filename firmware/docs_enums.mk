@@ -18,6 +18,7 @@ DOCS_ENUMS_INPUTS = \
   $(PROJECT_DIR)/controllers/math/closed_loop_idle.txt \
   $(PROJECT_DIR)/controllers/math/lambda_monitor.txt \
   $(PROJECT_DIR)/controllers/math/short_term_fuel_trim_state.txt \
+  $(PROJECT_DIR)/controllers/math/torque_estimator_state.txt \
   $(PROJECT_DIR)/controllers/modules/fuel_pump/fuel_pump_control.txt \
   $(PROJECT_DIR)/controllers/trigger/trigger_state.txt \
   $(PROJECT_DIR)/controllers/trigger/trigger_state_primary.txt \

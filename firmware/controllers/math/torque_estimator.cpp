@@ -1,16 +1,33 @@
 /**
  * @file torque_estimator.cpp
- * @brief Engine torque estimation table builder.
- *
- * Populates the estimated-torque curve used for reporting and torque-based features
- * by deriving relative torque across the RPM range from the engine's load/airflow model.
+ * @brief Engine torque estimation and base torque table generation.
  */
 
 #include "pch.h"
 #include "second_tables.h"
 #include "torque_estimator.h"
 
-float getIndicatedTorque(float map, float rpm) {
+TorqueEstimator::TorqueEstimator() {
+  reset();
+}
+
+void TorqueEstimator::onEngineStop() {
+  reset();
+}
+
+void TorqueEstimator::reset() {
+  indicatedTorque = 0;
+  adjustedTorque = NAN;
+  mechanicalTorqueLoss = NAN;
+  sparkEfficiency = NAN;
+  cutEfficiency = 1.0f;
+}
+
+void TorqueEstimator::updateIndicatedTorque(float rpm) {
+  indicatedTorque = calcCurrentIndicatedTorque(rpm);
+}
+
+float TorqueEstimator::getIndicatedTorque(float map, float rpm) {
   const page4_s* page4 = secondTablesGetState();
   return interpolate3d(
       page4->torqueTable,
@@ -18,23 +35,43 @@ float getIndicatedTorque(float map, float rpm) {
       page4->torqueRpmBins, rpm);
 }
 
-float getCurrentIndicatedTorque() {
-  const auto map = Sensor::get(SensorType::Map);
-  const auto rpm = Sensor::get(SensorType::Rpm);
-  if (!map || !rpm || !(map.Value > 0) || !(rpm.Value > 0)) {
-    return 0;
-  }
-
-  return getIndicatedTorque(map.Value, rpm.Value);
+float TorqueEstimator::calcCurrentIndicatedTorque(float rpm) {
+  const float map = Sensor::getOrZero(SensorType::Map);
+  return rpm > 0 && map > 0 ? getIndicatedTorque(map, rpm) : 0;
 }
 
-float getTorqueLoss(float rpm, float clt) {
+float TorqueEstimator::calcTorqueLoss(float rpm, float clt) {
   const float warmLoss = interpolate2d(rpm, config->torqueLossRpmBins, config->torqueLossValues);
   const float coldAdder = interpolate2d(clt, config->coldFrictionCltBins, config->coldFrictionLossAdder);
   return warmLoss + coldAdder;
 }
 
-float getSparkEfficiencyForRetard(float retard) {
+void TorqueEstimator::updateAdjustedTorque(float rpm, float meanSparkEfficiency, float cutFractionRemaining) {
+  sparkEfficiency = meanSparkEfficiency;
+  cutEfficiency = cutFractionRemaining;
+  adjustedTorque = NAN;
+  mechanicalTorqueLoss = NAN;
+
+  // BASE12 is independent of the MAP and ignition inputs used for BASE11.
+  const auto clt = Sensor::get(SensorType::Clt);
+  if (!(rpm > 0) || !clt) {
+    return;
+  }
+
+  const float loss = calcTorqueLoss(rpm, clt.Value);
+  // Each curve can span the whole unsigned 0.1 Nm signal range.
+  if (!(loss >= 0 && loss <= 6553.5f)) {
+    return;
+  }
+  mechanicalTorqueLoss = loss;
+
+  if (indicatedTorque > 0 && sparkEfficiency >= 0 && sparkEfficiency <= 1 && cutEfficiency >= 0 && cutEfficiency <= 1) {
+    // Mechanical friction remains even when no cylinders are firing.
+    adjustedTorque = indicatedTorque * sparkEfficiency * cutEfficiency - loss;
+  }
+}
+
+float TorqueEstimator::getSparkEfficiencyForRetard(float retard) {
   const auto& degrees = config->targetSparkEfficiencyRetard;
   const auto& percent = config->targetSparkEfficiencyBins;
   // Retard decreases as efficiency increases. Locate the segment while
@@ -53,7 +90,7 @@ float getSparkEfficiencyForRetard(float retard) {
                             degrees[segment - 1], percent[segment - 1], retard) / 100.0f;
 }
 
-void estimateTorqueTable() {
+void TorqueEstimator::estimateTorqueTable() {
   page4_s* page4 = secondTablesGetState();
   // Older tunes can have empty axes even with a valid page 4 CRC.
   ensureTorqueTableAxes(*page4);

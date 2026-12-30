@@ -94,7 +94,7 @@ TEST_F(Purple8hp, AutomaticShiftUsesTorqueRequestAndCurves) {
 
 	// 150 Nm requested from 200 Nm indicated gives 75% efficiency and 24 degrees of retard.
 	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 150, 0}));
-	shift.update();
+	engine->engineState.periodicFastCallback();
 	ASSERT_TRUE(shift.isFlatShiftConditionSatisfied);
 	EXPECT_FLOAT_EQ(75, gateway.getTargetSparkEfficiency().Value);
 	EXPECT_FLOAT_EQ(0, shift.getSparkSkipRatio());
@@ -104,11 +104,11 @@ TEST_F(Purple8hp, AutomaticShiftUsesTorqueRequestAndCurves) {
 
 	// The torque mode, independent of the gear-change flag, identifies a decrease request.
 	receive(purpleFrame(0x720, {3, 3, 3, 0, 0, 2, 0xCE, 0xFF}));
-	shift.update();
+	engine->engineState.periodicFastCallback();
 	EXPECT_FLOAT_EQ(50, gateway.getTargetSparkEfficiency().Value);
 	EXPECT_FLOAT_EQ(-3, shift.getTorqueReductionIgnitionRetard(30, 25));
 	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 250, 0}));
-	shift.update();
+	engine->engineState.periodicFastCallback();
 	EXPECT_FLOAT_EQ(100, gateway.getTargetSparkEfficiency().Value);
 	EXPECT_FLOAT_EQ(25, shift.getTorqueReductionIgnitionRetard(30, 25));
 }
@@ -120,12 +120,12 @@ TEST_F(Purple8hp, ReportedEfficiencyReflectsMinimumAdvanceAndCylinderTrims) {
 	// 75% requested, but the -10 degree floor limits retard to 21 degrees.
 	engine->engineState.periodicFastCallback();
 	EXPECT_FLOAT_EQ(-10, engine->ignitionState.correctedIgnitionAdvance);
-	EXPECT_FLOAT_EQ(0.8f, engine->engineState.sparkEfficiency);
+	EXPECT_FLOAT_EQ(0.8f, engine->module<TorqueEstimator>()->sparkEfficiency);
 
 	// One cylinder at 14 degrees of retard makes 90% instead of 80%.
 	setTable(config->ignTrims[0].table, 7);
 	engine->engineState.periodicFastCallback();
-	EXPECT_FLOAT_EQ(0.8f + 0.1f / engineConfiguration->cylindersCount, engine->engineState.sparkEfficiency);
+	EXPECT_FLOAT_EQ(0.8f + 0.1f / engineConfiguration->cylindersCount, engine->module<TorqueEstimator>()->sparkEfficiency);
 }
 
 TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
@@ -133,7 +133,7 @@ TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
 	auto& shift = engine->shiftTorqueReductionController;
 	engine->engineState.lua.torqueReductionState = true;
 	const auto expectInactive = [&] {
-		shift.update();
+		engine->engineState.periodicFastCallback();
 		EXPECT_FALSE(shift.isFlatShiftConditionSatisfied);
 		EXPECT_FLOAT_EQ(-20, shift.getTorqueReductionIgnitionRetard(30, -20));
 	};
@@ -146,11 +146,11 @@ TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
 
 	const auto decrease = purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 120, 0});
 	receive(decrease);
-	shift.update();
+	engine->engineState.periodicFastCallback();
 	ASSERT_TRUE(shift.isFlatShiftConditionSatisfied);
 	eth.moveTimeForwardMs(49);
 	receive(purpleFrame(0x721, {}));
-	shift.update();
+	engine->engineState.periodicFastCallback();
 	EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
 	eth.moveTimeForwardMs(1);
 	expectInactive(); // Check the deadline without waiting for the slow callback.
@@ -160,7 +160,7 @@ TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
 	EXPECT_EQ(3, gateway.transmissionGear);
 
 	receive(decrease);
-	shift.update();
+	engine->engineState.periodicFastCallback();
 	EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
 	Sensor::setInvalidMockValue(SensorType::Map);
 	expectInactive();
@@ -170,7 +170,7 @@ TEST_F(Purple8hp, AutomaticShiftRequiresFreshDecreaseAndValidTorque) {
 	Sensor::setMockValue(SensorType::Rpm, 4000);
 	expectInactive(); // The indicated torque table is zero at 4000 RPM.
 	Sensor::setMockValue(SensorType::Rpm, 3000);
-	shift.update();
+	engine->engineState.periodicFastCallback();
 	EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
 	engineConfiguration->torqueReductionEnabled = false;
 	expectInactive();

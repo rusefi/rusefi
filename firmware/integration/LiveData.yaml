@@ -341,3 +341,9 @@ Usages:
     output_name: purple_8hp
     engineModule: Purple8hpGateway
     conditional_compilation: "EFI_CAN_SUPPORT || EFI_UNIT_TEST"
+
+  - name: torque_estimator_state
+    java: TorqueEstimator.java
+    folder: controllers/math
+    output_name: torque_estimator
+    engineModule: TorqueEstimator

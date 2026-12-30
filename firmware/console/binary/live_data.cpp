@@ -396,3 +396,8 @@ const purple_8hp_state_s* getLiveData(size_t) {
 	return nullptr;
 #endif
 }
+
+template<>
+const torque_estimator_state_s* getLiveData(size_t) {
+	return &engine->module<TorqueEstimator>().unmock();
+}

@@ -1,0 +1,11 @@
+set_prefix "Torque"
+
+struct_no_prefix torque_estimator_state_s
+	float indicatedTorque;Indicated torque;"Nm", 1, 0, 0, 2550, 1
+	float adjustedTorque;Adjusted torque;"Nm", 1, 0, -6553.5, 2550, 1
+	float mechanicalTorqueLoss;Mechanical loss;"Nm", 1, 0, 0, 6553.5, 1
+
+	! Stored as torque fractions and logged as percentages.
+	float sparkEfficiency;Spark efficiency;"%", 100, 0, 0, 100, 1
+	float cutEfficiency;Cut efficiency;"%", 100, 0, 0, 100, 1
+end_struct

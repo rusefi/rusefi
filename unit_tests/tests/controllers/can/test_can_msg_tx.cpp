@@ -248,7 +248,7 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, DisconnectedSecondaryDelaysHealthyP
 	EXPECT_EQ(0x770017u, CAN_ID(lastPrimaryFrame));
 	EXPECT_EQ(CAN_IDE_EXT, lastPrimaryFrame.IDE);
 
-	// Queue 12 frames on disconnected CAN2. CAN1 must send immediately,
+	// Queue 13 frames on disconnected CAN2. CAN1 must send immediately,
 	// without waiting for CAN2's 100 ms timeout on each frame.
 	simulatedTimeMs = 0;
 	engineConfiguration->canBroadcastUseChannel = static_cast<can_broadcast_channel_e>(1);
@@ -258,14 +258,14 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, DisconnectedSecondaryDelaysHealthyP
 	EXPECT_EQ(2u, primaryTransmitCount);
 	EXPECT_EQ(0u, primaryTransmitTimeMs);
 	EXPECT_EQ(0u, secondaryTransmitCount);
-	for (int i = 0; i < 12; i++) {
+	for (int i = 0; i < 13; i++) {
 		EXPECT_FALSE(CanTxMessage::serviceOne(1));
 		advanceTimeUs(MS2US(100));
 		simulatedTimeMs += 100;
 		ASSERT_TRUE(CanTxMessage::serviceOne(1));
 	}
-	EXPECT_EQ(12u, secondaryTransmitCount);
-	EXPECT_EQ(1200u, simulatedTimeMs);
+	EXPECT_EQ(13u, secondaryTransmitCount);
+	EXPECT_EQ(1300u, simulatedTimeMs);
 }
 
 TEST_F(DualCanWithDisconnectedSecondaryTest, QueueCopiesFrameAndExplicitSubmissionDoesNotDoubleSend) {
@@ -399,8 +399,9 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, PurpleTorqueRunsEvery10msDuringDiag
 		scheduler.dispatch(&first, cycle, tick * 5);
 		while (CanTxMessage::serviceOne(0)) {}
 		EXPECT_EQ(tick % 10 == 0 ? 11u : 0u,
-			std::count_if(primaryFrameIds.begin(), primaryFrameIds.end(), [](auto id) { return id != 0x30b; }));
+			std::count_if(primaryFrameIds.begin(), primaryFrameIds.end(), [](auto id) { return id != 0x30b && id != 0x30c; }));
 		EXPECT_EQ(tick % 2 == 0 ? 1 : 0, std::count(primaryFrameIds.begin(), primaryFrameIds.end(), 0x30bu));
+		EXPECT_EQ(tick % 2 == 0 ? 1 : 0, std::count(primaryFrameIds.begin(), primaryFrameIds.end(), 0x30cu));
 		if (tick % 2 == 0) {
 			EXPECT_EQ(CAN_IDE_EXT, lastPrimaryFrame.IDE);
 		}
@@ -418,11 +419,56 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, PurpleTorqueRunsEvery10msDuringDiag
 	primaryFrameIds.clear();
 	sendCanVerbose();
 	while (CanTxMessage::serviceOne(0)) {}
-	EXPECT_EQ(12u, primaryFrameIds.size());
-	EXPECT_EQ(0x30bu, primaryFrameIds.back());
+	ASSERT_EQ(13u, primaryFrameIds.size());
+	EXPECT_EQ(0x30bu, primaryFrameIds[11]);
+	EXPECT_EQ(0x30cu, primaryFrameIds.back());
 }
 
-TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndSparkAdjustedTorque) {
+static CANTxFrame broadcastTorqueFrame(uint32_t id) {
+	sendCanVerbose();
+	CANTxFrame result{};
+	while (CanTxMessage::serviceOne(0)) {
+		if (CAN_ID(lastPrimaryFrame) == id) {
+			result = lastPrimaryFrame;
+		}
+	}
+	EXPECT_EQ(id, CAN_ID(result));
+	EXPECT_EQ(8u, result.DLC);
+	return result;
+}
+
+TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastMechanicalTorqueLoss) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->verboseCanBaseAddress = 0x200;
+	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
+	engineConfiguration->rusefiVerbose29b = false;
+	engine->allowCanTx = true;
+	const auto updateAndBroadcastLoss = [] {
+		engine->engineState.periodicFastCallback();
+		return broadcastTorqueFrame(0x20c);
+	};
+	Sensor::setInvalidMockValue(SensorType::Map);
+	Sensor::setMockValue(SensorType::Rpm, 2500);
+	Sensor::setMockValue(SensorType::Clt, 0);
+	// 36 Nm warm loss plus 22 Nm cold friction, independent of BASE11 or MAP validity.
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 1, 0x44, 2, 0, 0, 0, 0));
+	Sensor::setMockValue(SensorType::Clt, 80);
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 1, 0x68, 1, 0, 0, 0, 0));
+	config->torqueLossValues[2] = 0;
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 1, 0, 0, 0, 0, 0, 0));
+	config->torqueLossValues[2] = 6500;
+	config->coldFrictionLossAdder[7] = 100;
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::Each(0));
+	Sensor::setInvalidMockValue(SensorType::Clt);
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::Each(0));
+	Sensor::setMockValue(SensorType::Clt, 20);
+	Sensor::setMockValue(SensorType::Rpm, 0);
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::Each(0));
+	Sensor::setInvalidMockValue(SensorType::Rpm);
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::Each(0));
+}
+
+TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndAdjustedTorque) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->verboseCanBaseAddress = 0x200;
 	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
@@ -438,41 +484,55 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndSparkAdjustedT
 	Sensor::setMockValue(SensorType::Map, 100);
 	Sensor::setMockValue(SensorType::Rpm, 3000);
 	Sensor::setMockValue(SensorType::Iat, 30);
+	Sensor::setMockValue(SensorType::Clt, 80);
 	setTable(config->ignitionTable, 20);
 	setTable(config->ignitionIatCorrTable, -24);
 	engine->engineState.periodicFastCallback();
 	engine->engineState.brakePedalState = true;
 
-	void sendCanVerbose();
-	auto broadcast = [] {
-		sendCanVerbose();
-		while (CanTxMessage::serviceOne(0)) {}
-		EXPECT_EQ(0x20bu, CAN_ID(lastPrimaryFrame));
-		EXPECT_EQ(8u, lastPrimaryFrame.DLC);
-	};
+	// 24 degrees of retard gives 75% efficiency. 200 * 0.75 - 40 = 110 Nm.
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 3, 0xd0, 7, 0x4c, 4, 0, 0));
 
-	// 20 to -4 degrees BTDC gives 75% efficiency. Both torques are in 0.1 Nm.
-	broadcast();
-	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 3, 0xd0, 7, 0xdc, 5, 0, 0));
+	// TX uses the last fast callback for both frames, even if sensor inputs change.
+	Sensor::setInvalidMockValue(SensorType::Map);
+	Sensor::setInvalidMockValue(SensorType::Clt);
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 3, 0xd0, 7, 0x4c, 4, 0, 0));
+	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::ElementsAre(0, 1, 0x90, 1, 0, 0, 0, 0));
+	Sensor::setMockValue(SensorType::Map, 100);
+	engine->engineState.periodicFastCallback();
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 1, 0xd0, 7, 0, 0, 0, 0));
+	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::Each(0));
+	Sensor::setMockValue(SensorType::Clt, 80);
 
 	// The brake request occupies the last two bytes even with both engine torques present.
 	copyArray(config->brakePressureBins, { 0, 1000, 3000, 6000 });
 	copyArray(config->requestedBrakeTorque, { 0, 100, 400, 900 });
 	Sensor::setMockValue(SensorType::BrakePressure, 2000);
 	engine->engineState.periodicFastCallback();
-	broadcast();
-	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 7, 0xd0, 7, 0xdc, 5, 0xc4, 9));
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 7, 0xd0, 7, 0x4c, 4, 0xc4, 9));
 	Sensor::setInvalidMockValue(SensorType::BrakePressure);
+
+	// 150 Nm produced minus 207 Nm loss matches the Purple -57 Nm receiver fixture.
+	config->torqueLossValues[2] = config->torqueLossValues[3] = 207;
+	engine->engineState.periodicFastCallback();
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 3, 0xd0, 7, 0xc6, 0xfd, 0, 0));
+
+	// An extreme loss must not wrap into positive torque. Zero is also valid.
+	config->torqueLossValues[2] = config->torqueLossValues[3] = 4000;
+	engine->engineState.periodicFastCallback();
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 3, 0xd0, 7, 0, 0x80, 0, 0));
+	config->torqueLossValues[2] = config->torqueLossValues[3] = 150;
+	engine->engineState.periodicFastCallback();
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 3, 0xd0, 7, 0, 0, 0, 0));
 
 	// Without a running timing reference only indicated torque is available.
 	engineConfiguration->timingMode = TM_FIXED;
 	engine->engineState.periodicFastCallback();
-	broadcast();
-	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 1, 0xd0, 7, 0, 0, 0, 0));
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 1, 0xd0, 7, 0, 0, 0, 0));
 
 	Sensor::setInvalidMockValue(SensorType::Map);
-	broadcast();
-	EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(1, 0, 0, 0, 0, 0, 0, 0));
+	engine->engineState.periodicFastCallback();
+	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 0, 0, 0, 0, 0, 0, 0));
 }
 
 TEST_F(DualCanWithDisconnectedSecondaryTest, BrakeTorqueWithoutEngineTorqueOrSwitch) {
@@ -483,14 +543,10 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BrakeTorqueWithoutEngineTorqueOrSwi
 	engine->allowCanTx = true;
 	engine->engineState.brakePedalState = false;
 	Sensor::setInvalidMockValue(SensorType::Map);
-	void sendCanVerbose();
 	auto checkBrakeRequest = [](float kPa, int flags, int low, int high) {
 		Sensor::setMockValue(SensorType::BrakePressure, kPa);
 		engine->engineState.updateBrakePressure();
-		sendCanVerbose();
-		while (CanTxMessage::serviceOne(0)) {}
-		EXPECT_EQ(0x20bu, CAN_ID(lastPrimaryFrame));
-		EXPECT_THAT(lastPrimaryFrame.data8, testing::ElementsAre(0, flags, 0, 0, 0, 0, low, high));
+		EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(0, flags, 0, 0, 0, 0, low, high));
 	};
 
 	// Pressure is valid, but the default calibration requests no braking torque.
@@ -508,15 +564,15 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BrakeTorqueWithoutEngineTorqueOrSwi
 
 TEST(TorqueEstimator, InverseUsesCalibratedSparkEfficiencyCurve) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
-	EXPECT_FLOAT_EQ(1, getSparkEfficiencyForRetard(-5));
-	EXPECT_FLOAT_EQ(0.6f, getSparkEfficiencyForRetard(50));
-	EXPECT_FLOAT_EQ(0.9f, getSparkEfficiencyForRetard(14));
+	EXPECT_FLOAT_EQ(1, TorqueEstimator::getSparkEfficiencyForRetard(-5));
+	EXPECT_FLOAT_EQ(0.6f, TorqueEstimator::getSparkEfficiencyForRetard(50));
+	EXPECT_FLOAT_EQ(0.9f, TorqueEstimator::getSparkEfficiencyForRetard(14));
 	config->targetSparkEfficiencyBins[3] = 88.5f;
 	config->targetSparkEfficiencyRetard[3] = 15;
-	EXPECT_FLOAT_EQ(0.885f, getSparkEfficiencyForRetard(15));
-	EXPECT_FLOAT_EQ(0.8425f, getSparkEfficiencyForRetard(18));
+	EXPECT_FLOAT_EQ(0.885f, TorqueEstimator::getSparkEfficiencyForRetard(15));
+	EXPECT_FLOAT_EQ(0.8425f, TorqueEstimator::getSparkEfficiencyForRetard(18));
 	config->targetSparkEfficiencyRetard[3] = 21;
-	EXPECT_TRUE(std::isnan(getSparkEfficiencyForRetard(18)));
+	EXPECT_TRUE(std::isnan(TorqueEstimator::getSparkEfficiencyForRetard(18)));
 }
 
 TEST_F(DualCanWithDisconnectedSecondaryTest, PeriodicBurstWithLuaAndIsoTpKeepsAnnouncement) {
@@ -567,7 +623,7 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, PeriodicBurstWithLuaAndIsoTpKeepsAn
 	EXPECT_EQ(0, CanTxMessage::getQueueDropCount(0));
 	EXPECT_THAT(primaryFrameIds, testing::ElementsAre(
 		0x200, 0x201, 0x202, 0x203, 0x204, 0x205,
-		0x206, 0x207, 0x208, 0x209, 0x20a, 0x20b,
+		0x206, 0x207, 0x208, 0x209, 0x20a, 0x20b, 0x20c,
 		0x770000, 0x770001, 0x770006, 0x770013,
 		0x770003, 0x770005, 0x770004, 0x770008,
 		0x770017, 0xef50000, 0x6ab, 0x720));
