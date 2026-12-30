@@ -4,9 +4,18 @@
 #include "second_tables.h"
 #include "value_lookup.h"
 #include "live_data.h"
+#include "tunerstudio.h"
 #include "binary_mlg_logging.h"
 #include "mlg_field.h"
 
+TEST(TorqueEstimator, FirmwareAvailabilityAndTuneDefault) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	updateTunerStudioState();
+	EXPECT_EQ(bool(EFI_TORQUE_ESTIMATOR), engineConfiguration->enableTorqueEstimator);
+	EXPECT_EQ(!EFI_TORQUE_ESTIMATOR, engine->outputChannels.torqueEstimatorUnavailable);
+}
+
+#if EFI_TORQUE_ESTIMATOR
 TEST(TorqueEstimator, TorqueLossDefaults) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 
@@ -87,6 +96,17 @@ TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
 	});
 	EXPECT_EQ(5, matches);
 
+	engineConfiguration->enableTorqueEstimator = false;
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(0, live->indicatedTorque);
+	EXPECT_TRUE(std::isnan(live->adjustedTorque));
+	EXPECT_TRUE(std::isnan(live->mechanicalTorqueLoss));
+	EXPECT_TRUE(std::isnan(live->sparkEfficiency));
+	EXPECT_TRUE(std::isnan(live->cutEfficiency));
+
+	engineConfiguration->enableTorqueEstimator = true;
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(92, live->adjustedTorque);
 	Sensor::setMockValue(SensorType::Rpm, 0);
 	engine->engineState.periodicFastCallback();
 	EXPECT_FLOAT_EQ(0, live->indicatedTorque);
@@ -112,3 +132,11 @@ TEST(TorqueEstimator, AppliesCutsBeforeMechanicalLoss) {
 	EXPECT_TRUE(std::isnan(torque.sparkEfficiency));
 	EXPECT_FLOAT_EQ(1, torque.cutEfficiency);
 }
+#else
+TEST(TorqueEstimator, OmittedFromFirmware) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->enableTorqueEstimator = true;
+	engine->engineState.periodicFastCallback();
+	EXPECT_EQ(nullptr, getLiveData<torque_estimator_state_s>(0));
+}
+#endif

@@ -102,6 +102,11 @@ void Purple8hpGateway::onSlowCallback() {
 }
 
 expected<float> Purple8hpGateway::getTargetSparkEfficiency() const {
+#if EFI_TORQUE_ESTIMATOR
+	if (!engineConfiguration->enableTorqueEstimator) {
+		return unexpected;
+	}
+
 	int16_t requestedTorque;
 	{
 		// Read the request and its deadline from the same CAN frame.
@@ -120,6 +125,9 @@ expected<float> Purple8hpGateway::getTargetSparkEfficiency() const {
 	}
 
 	return clampF(50, 100.0f * requestedTorque / indicatedTorque, 100);
+#else
+	return unexpected;
+#endif
 }
 
 static int8_t decodeGearCode(int8_t gear) {

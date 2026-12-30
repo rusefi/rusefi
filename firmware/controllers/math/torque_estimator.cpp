@@ -7,8 +7,13 @@
 #include "second_tables.h"
 #include "torque_estimator.h"
 
+#if EFI_ENGINE_CONTROL && EFI_TORQUE_ESTIMATOR
 TorqueEstimator::TorqueEstimator() {
   reset();
+}
+
+void TorqueEstimator::setDefaultConfiguration() {
+  engineConfiguration->enableTorqueEstimator = true;
 }
 
 void TorqueEstimator::onEngineStop() {
@@ -23,16 +28,15 @@ void TorqueEstimator::reset() {
   cutEfficiency = 1.0f;
 }
 
-void TorqueEstimator::updateIndicatedTorque(float rpm) {
-  indicatedTorque = calcCurrentIndicatedTorque(rpm);
-}
+bool TorqueEstimator::updateIndicatedTorque(float rpm) {
+  if (!engineConfiguration->enableTorqueEstimator) {
+    reset();
+    cutEfficiency = NAN;
+    return false;
+  }
 
-float TorqueEstimator::getIndicatedTorque(float map, float rpm) {
-  const page4_s* page4 = secondTablesGetState();
-  return interpolate3d(
-      page4->torqueTable,
-      page4->torqueLoadBins, map,
-      page4->torqueRpmBins, rpm);
+  indicatedTorque = calcCurrentIndicatedTorque(rpm);
+  return true;
 }
 
 float TorqueEstimator::calcCurrentIndicatedTorque(float rpm) {
@@ -88,6 +92,17 @@ float TorqueEstimator::getSparkEfficiencyForRetard(float retard) {
 
   return interpolateClamped(degrees[segment], percent[segment],
                             degrees[segment - 1], percent[segment - 1], retard) / 100.0f;
+}
+
+#endif // EFI_ENGINE_CONTROL && EFI_TORQUE_ESTIMATOR
+
+// Lua and the table generator can use the calibration without the running estimator.
+float TorqueEstimator::getIndicatedTorque(float map, float rpm) {
+  const page4_s* page4 = secondTablesGetState();
+  return interpolate3d(
+      page4->torqueTable,
+      page4->torqueLoadBins, map,
+      page4->torqueRpmBins, rpm);
 }
 
 void TorqueEstimator::estimateTorqueTable() {

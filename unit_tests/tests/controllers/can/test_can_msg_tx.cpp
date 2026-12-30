@@ -437,6 +437,38 @@ static CANTxFrame broadcastTorqueFrame(uint32_t id) {
 	return result;
 }
 
+TEST_F(DualCanWithDisconnectedSecondaryTest, DisabledEstimatorKeepsBrakeTorqueOnly) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->verboseCanBaseAddress = 0x200;
+	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
+	engineConfiguration->rusefiVerbose29b = false;
+	engine->allowCanTx = true;
+	engine->engineState.brakePedalState = true;
+	copyArray(config->requestedBrakeTorque, { 0, 50, 200, 400 });
+	Sensor::setMockValue(SensorType::BrakePressure, 7500);
+	Sensor::setMockValue(SensorType::Rpm, 3000);
+	Sensor::setMockValue(SensorType::Map, 100);
+	Sensor::setMockValue(SensorType::Clt, 80);
+	setTable(secondTablesGetState()->torqueTable, 200);
+	engineConfiguration->enableTorqueEstimator = true;
+	engine->engineState.periodicFastCallback();
+	auto expectBrakeOnly = [] {
+		EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 4, 0, 0, 0, 0, 0xe2, 4));
+		EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::Each(0));
+	};
+#if EFI_TORQUE_ESTIMATOR
+	ASSERT_EQ(7, broadcastTorqueFrame(0x20b).data8[1]);
+	ASSERT_EQ(1, broadcastTorqueFrame(0x20c).data8[1]);
+#else
+	expectBrakeOnly();
+#endif
+	engineConfiguration->enableTorqueEstimator = false;
+	expectBrakeOnly(); // CAN can run before the next fast callback.
+	engine->engineState.periodicFastCallback();
+	expectBrakeOnly();
+}
+
+#if EFI_TORQUE_ESTIMATOR
 TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastMechanicalTorqueLoss) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->verboseCanBaseAddress = 0x200;
@@ -535,6 +567,8 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndAdjustedTorque
 	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 0, 0, 0, 0, 0, 0, 0));
 }
 
+#endif
+
 TEST_F(DualCanWithDisconnectedSecondaryTest, BrakeTorqueWithoutEngineTorqueOrSwitch) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->verboseCanBaseAddress = 0x200;
@@ -562,6 +596,7 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BrakeTorqueWithoutEngineTorqueOrSwi
 	checkBrakeRequest(7500, 0, 0, 0);
 }
 
+#if EFI_TORQUE_ESTIMATOR
 TEST(TorqueEstimator, InverseUsesCalibratedSparkEfficiencyCurve) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	EXPECT_FLOAT_EQ(1, TorqueEstimator::getSparkEfficiencyForRetard(-5));
@@ -574,6 +609,8 @@ TEST(TorqueEstimator, InverseUsesCalibratedSparkEfficiencyCurve) {
 	config->targetSparkEfficiencyRetard[3] = 21;
 	EXPECT_TRUE(std::isnan(TorqueEstimator::getSparkEfficiencyForRetard(18)));
 }
+
+#endif
 
 TEST_F(DualCanWithDisconnectedSecondaryTest, PeriodicBurstWithLuaAndIsoTpKeepsAnnouncement) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);

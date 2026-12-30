@@ -67,7 +67,9 @@ TEST(rpmCondition, launchRetardContributesToSparkEfficiency) {
     updateRpm(TEST_LAUNCH_RPM + 1);
     engine->engineState.periodicFastCallback();
     EXPECT_FLOAT_EQ(6, engine->ignitionState.correctedIgnitionAdvance);
+#if EFI_TORQUE_ESTIMATOR
     EXPECT_FLOAT_EQ(0.9f, engine->module<TorqueEstimator>()->sparkEfficiency);
+#endif
 
     IgnitionReference reference;
     engine->ignitionState.getWrappedAdvance(TEST_LAUNCH_RPM + 1, 100, &reference);

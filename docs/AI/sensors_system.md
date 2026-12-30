@@ -99,6 +99,15 @@ too late for this lookup. After cylinder timing trims, the estimator applies
 spark and cut efficiencies and subtracts the full mechanical loss. All five
 live channels update independently of CAN transmission.
 
+`EFI_TORQUE_ESTIMATOR=FALSE` omits the running module, its SD fields and
+its Lua output lookups. The shared calibration pages stay in place for the
+table generator, the Lua `getTorque()` lookup and manual shift control.
+The UI uses `torqueEstimatorUnavailable` to distinguish a build without
+the estimator from a tune with `enableTorqueEstimator` switched off.
+CAN TX and Purple check the enable bit directly because a tune change
+can precede the next fast callback. Keep brake data independent of both
+switches.
+
 BASE11 adjusted torque is signed in tenths of Nm. Preserve negative
 overrun torque and use its valid bit even for -1 Nm. The other BASE11
 torques and BASE12 loss are unsigned. Both frames share one snapshot. Invalid MAP

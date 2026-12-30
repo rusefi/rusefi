@@ -439,6 +439,7 @@ float mapFast
 	bit dashParkingBrake;Dash: Parking brake
 	! not a dash light: set by firmware, shares the dash bit word to avoid a separate 4-byte word
 	bit transmissionSlipPercentValid;Transmission slip valid
+	bit torqueEstimatorUnavailable;Torque estimator unavailable
 
 	float outputShaftSpeed;Output Shaft Speed;"RPM", 1, 0, 0, 30000, 0
 	float transmissionSlipPercent;@@GAUGE_NAME_TRANS_SLIP@@;"%", 1, 0, -100, 1000, 1

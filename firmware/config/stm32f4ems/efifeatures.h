@@ -66,6 +66,10 @@
 #define EFI_STORAGE_SD TRUE
 #endif
 
+#ifndef EFI_TORQUE_ESTIMATOR
+#define EFI_TORQUE_ESTIMATOR TRUE
+#endif
+
 #ifndef EFI_ANTILAG_SYSTEM
 #define EFI_ANTILAG_SYSTEM TRUE
 #endif

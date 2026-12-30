@@ -68,11 +68,15 @@ void EngineState::periodicFastCallback() {
 	updateBrakePressure();
 
 #if EFI_ENGINE_CONTROL
-	// Automatic shift reduction needs the current indicated torque before timing is calculated.
+#if EFI_TORQUE_ESTIMATOR || EFI_SHAFT_POSITION_INPUT
 	const float rpm = Sensor::getOrZero(SensorType::Rpm);
+#endif
+#if EFI_TORQUE_ESTIMATOR
+	// Automatic shift reduction needs the current indicated torque before timing is calculated.
 	auto& torque = *engine->module<TorqueEstimator>();
-	torque.updateIndicatedTorque(rpm);
+	const bool estimateTorque = torque.updateIndicatedTorque(rpm);
 	float meanSparkEfficiency = NAN;
+#endif
 
 #if EFI_SHAFT_POSITION_INPUT
 	if (!engine->slowCallBackWasInvoked) {
@@ -143,7 +147,9 @@ void EngineState::periodicFastCallback() {
 	engine->ignitionState.updateAdvanceCorrections(l_ignitionLoad);
 	IgnitionReference reference;
 	float baseAdvance = engine->ignitionState.getWrappedAdvance(rpm, l_ignitionLoad, &reference);
+#if EFI_LAUNCH_CONTROL || EFI_TORQUE_ESTIMATOR
 	const angle_t tableAdvance = reference.tableAdvance;
+#endif
 	float corrections = engineConfiguration->timingMode == TM_DYNAMIC ?
 			// Pull any extra timing for knock retard
 			- engine->module<KnockController>()->getKnockRetard()
@@ -167,10 +173,12 @@ void EngineState::periodicFastCallback() {
 		engine->engineState.stftCorrection[bankIndex] = clResult.banks[bankIndex];
 	}
 
-	const bool estimateEfficiency = std::isfinite(tableAdvance);
+#if EFI_TORQUE_ESTIMATOR
+	const bool estimateEfficiency = estimateTorque && std::isfinite(tableAdvance);
 	float efficiencySum = 0;
 	angle_t previousAdvance = NAN;
 	float efficiency = NAN;
+#endif
 
 	// Now apply that to per-cylinder fueling and timing
 	for (size_t cylinderIndex = 0; cylinderIndex < engineConfiguration->cylindersCount; cylinderIndex++) {
@@ -190,6 +198,7 @@ void EngineState::periodicFastCallback() {
 
 		angle_t cylinderIgnitionAdvance = correctedIgnitionAdvance
 									+ getCylinderIgnitionTrim(cylinderIndex, rpm, l_ignitionLoad);
+#if EFI_TORQUE_ESTIMATOR
 		// Latency compensates the hardware delay and does not change combustion timing.
 		if (estimateEfficiency) {
 			if (previousAdvance != cylinderIgnitionAdvance) {
@@ -199,6 +208,7 @@ void EngineState::periodicFastCallback() {
 			}
 			efficiencySum += efficiency;
 		}
+#endif
 
 		// https://github.com/rusefi/rusefi/issues/6832
 		cylinderIgnitionAdvance += engine->ignitionState.getSparkHardwareLatencyCorrection();
@@ -207,9 +217,11 @@ void EngineState::periodicFastCallback() {
 		timingAdvance[cylinderIndex] = cylinderIgnitionAdvance;
 	}
 
+#if EFI_TORQUE_ESTIMATOR
 	if (estimateEfficiency && engineConfiguration->cylindersCount) {
 		meanSparkEfficiency = efficiencySum / engineConfiguration->cylindersCount;
 	}
+#endif
 
 	shouldUpdateInjectionTiming = getInjectorDutyCycle(rpm) < 90;
 
@@ -222,7 +234,11 @@ void EngineState::periodicFastCallback() {
 #endif //EFI_ANTILAG_SYSTEM
 #endif // EFI_SHAFT_POSITION_INPUT
 
-	torque.updateAdjustedTorque(rpm, meanSparkEfficiency);
+#if EFI_TORQUE_ESTIMATOR
+	if (estimateTorque) {
+		torque.updateAdjustedTorque(rpm, meanSparkEfficiency);
+	}
+#endif
 #endif // EFI_ENGINE_CONTROL
 }
 
