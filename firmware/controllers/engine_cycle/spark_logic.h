@@ -14,4 +14,6 @@ int getNumberOfSparks(ignition_mode_e mode);
 // fact: getInjectorDutyCycle is used by limpManager as cut reason but coil duty cycle is only logged not considered for control strategy
 // see also maxAllowedDwellAngle which only produces a warning without cutting spark
 percent_t getCoilDutyCycle(float rpm);
+// [tag:coil_duty_limit] true, with configError() raised, while the dwell curve leaves a coil no time to fire
+bool checkCoilDutyCycle();
 void initializeIgnitionActions();

@@ -15,6 +15,7 @@
 #include "rusefi/efistring.h"
 #include "board_overrides.h"
 #include "flash_main.h"
+#include "spark_logic.h"
 
 #if EFI_USE_OPENBLT
 /* communication with OpenBLT that is plain C, not to modify external file */
@@ -775,6 +776,11 @@ void refreshConfigErrorState() {
 	// Showing a message is all this does. A condition which must also stop the engine needs
 	// its own cut in LimpManager::updateState(), reading the same state.
 	bool active = checkSettingsWriteFailure();
+#if EFI_ENGINE_CONTROL
+	if (!active) {
+		active = checkCoilDutyCycle();
+	}
+#endif // EFI_ENGINE_CONTROL
 	if (!active) {
 		active = get_board_override_result(custom_board_updateConfigError, false);
 	}

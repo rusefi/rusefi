@@ -64,6 +64,7 @@ table, decay and ignition integration.
 
 ## Implementation Notes
 - **BTDC vs ATDC**: Advance is typically measured in degrees Before Top Dead Center (BTDC). Internal math may use 0-720° cycle coordinates.
+- **Coil duty limit** `[tag:coil_duty_limit]`: `checkCoilDutyCycle()` in `spark_logic.cpp` is a config-error producer run by `refreshConfigErrorState()`. It walks the dwell curve up to the rev limit (constant limit, or the highest value of the CLT limit curve) and reports the lowest RPM where dwell times sparks per coil reaches 100% of the engine cycle. Dwell uses the voltage correction at 12 V, or at the measured battery voltage while the engine runs below 12 V; the Dwell MAP adjustment is not applied. Dwell duty mode is exempt. Past that point each spark ends the charge which the next spark has already started, so a shared coil only charges for dwell minus the gap between sparks (0.5 ms for 10.5 ms dwell in a 10 ms gap): the spark collapses just above 100%, while 95% still delivers full dwell. The runtime `CUSTOM_DWELL_TOO_LONG` warning in `prepareIgnitionSchedule()` only warns, nothing cuts spark. Tests: `ConfigErrorRefresh.distributorDwell*`.
 - **Dwell Overlap**: rusEFI supports overlapping dwell events (where one coil starts charging before another finishes firing).
 - **Wasted Spark on Odd Fire**: Specialized logic in `spark_logic.cpp` handles uneven firing intervals.
 
