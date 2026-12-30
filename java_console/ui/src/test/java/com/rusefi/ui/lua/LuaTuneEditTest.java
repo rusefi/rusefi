@@ -145,7 +145,7 @@ class LuaTuneEditTest {
             verify(protocol, never()).writeInBlocks(any(byte[].class), anyInt(), anyInt(), anyInt(), anyInt());
             assertTrue(resets.isEmpty(), "A failed pre-write page read must not reset Lua");
             SwingUtilities.invokeAndWait(() -> {});
-            assertEquals("Failed to write Lua: Unable to read the Lua calibration page.", reportedFailure.get());
+            assertEquals("Couldn't write the Lua script: The script now on the ECU couldn't be read. Nothing was changed.", reportedFailure.get());
         } finally {
             central.removeListener(listener);
             context.getLinkManager().setNotifyGlobalStatusOnClose(false).close();
@@ -259,7 +259,7 @@ class LuaTuneEditTest {
             }
             SwingUtilities.invokeAndWait(() -> {});
             if (failWrite) {
-                assertEquals("Failed to write Lua: write failed", reportedFailure.get());
+                assertEquals("Couldn't write the Lua script: write failed", reportedFailure.get());
             }
             panel.get().readFromECU();
             SwingUtilities.invokeAndWait(() -> {

@@ -146,7 +146,7 @@ class LuaScriptPanelCharacterizationTest {
         Harness harness = harness(testProtocol.protocol, new Node(), false);
         AtomicReference<String> error = new AtomicReference<>();
         MessagesCentral.MessageListener listener = (source, message) -> {
-            if (source == LuaScriptPanel.class && message.startsWith("Failed to burn Lua:")) {
+            if (source == LuaScriptPanel.class && message.startsWith("Couldn't burn the Lua script:")) {
                 error.set(message);
             }
         };
@@ -157,7 +157,7 @@ class LuaScriptPanelCharacterizationTest {
             harness.runPendingCommunicationTasks();
             flushEdt();
 
-            assertEquals("Failed to burn Lua: The ECU rejected the Lua page burn.", error.get());
+            assertEquals("Couldn't burn the Lua script: The ECU didn't confirm the burn. The script may be lost at power off.", error.get());
             verify(testProtocol.protocol, org.mockito.Mockito.never()).burn();
         } finally {
             central.removeListener(listener);
@@ -432,7 +432,7 @@ class LuaScriptPanelCharacterizationTest {
         Harness harness = harness(testProtocol.protocol, new Node(), true);
         AtomicReference<String> readFailure = new AtomicReference<>();
         MessagesCentral.MessageListener listener = (source, message) -> {
-            if (source == LuaScriptPanel.class && message.startsWith("Failed to read Lua:")) {
+            if (source == LuaScriptPanel.class && message.startsWith("Couldn't read the Lua script:")) {
                 readFailure.set(message);
             }
         };
@@ -452,7 +452,7 @@ class LuaScriptPanelCharacterizationTest {
             SwingUtilities.invokeAndWait(() -> visibleText.set(editor(harness.panel).getText()));
             assertEquals(unsavedEdit, visibleText.get(),
                 "A failed initial read must not make later user edits eligible for replacement");
-            assertEquals("Failed to read Lua: Unable to read the Lua script from the ECU.", readFailure.get());
+            assertEquals("Couldn't read the Lua script: No script was received from the ECU.", readFailure.get());
         } finally {
             central.removeListener(listener);
         }
