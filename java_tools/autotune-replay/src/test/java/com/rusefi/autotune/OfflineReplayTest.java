@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Replays synthetic and recorded logs to check filtering, per-bank proposals and preservation of the input tune. */
 class OfflineReplayTest {
     @TempDir Path temp;
 

@@ -1,7 +1,14 @@
 # VE Autotune in rusEFI Console
 
+VE Autotune uses wideband oxygen readings to estimate how much fuel each
+cell in a volumetric efficiency (VE) table needs to reach the ECU's target.
+Use **Start** to collect evidence without changing the tune. Choose **Live tuning…**
+only when you want the Console to adjust VE in ECU RAM during the run.
+**Burn to ECU** saves the working tune to persistent storage.
+
 Open **VE Autotune** with the working tune synchronized to the ECU. Check
 **Before you start** for the active tables, wideband readings and limits.
+Fix exhaust leaks first. They can make the mixture appear lean.
 Save a copy of the original tune. Keep the firmware INI, tune and log from the
 same session together for [offline replay](../java_tools/autotune-replay/README.md).
 
@@ -12,7 +19,7 @@ same session together for [offline replay](../java_tools/autotune-replay/README.
   applying them. Collection alone leaves the tune unchanged.
 - **Live tuning…** opens a separate confirmation. Select the banks to change,
   review the limits and choose **Start live tuning**. Unselected banks are
-  monitored. Automatic writes require Auto write mode. The console attempts to
+  monitored. Automatic writes require Auto write mode in Tuning. The console attempts to
   save a **Before VE Autotune** restore point. Check for a backup warning.
 - **Lean rescue** requires separate consent. It can clear negative long-term
   fuel trim (LTFT) cells and save the trim page independently of VE Burn.
@@ -22,6 +29,46 @@ The checklist folds after two seconds of readiness. A green cylinder card
 requires sustained readings within the target band. An off-target card shows
 the rich or lean error. The current RPM and load headings follow the live
 cursor. Space cannot trigger a toolbar action. Use Enter on a focused button.
+
+## How a reading becomes a proposal
+
+1. The Console matches each wideband reading to the earlier RPM and load
+   that produced it. The cursor can move on before that point is judged.
+   Display smoothing has no effect on the samples used for learning.
+2. The analysis checks each bank's inputs and filters. It skips points outside
+   the table and conditions such as fuel cuts that make the reading unreliable.
+3. For an accepted point, the Console compares measured lambda with the ECU's
+   target and accounts for closed-loop correction, active trims and temperature
+   enrichment. A lean reading alone does not determine the VE change.
+4. The point contributes to up to four surrounding cells using the ECU's
+   interpolation weights. Halfway between two RPM bins on a load row, each
+   cell gets half the weight. A hit count alone cannot tell you whether a
+   cell has enough evidence.
+5. Each cell filters outliers and combines the remaining evidence. Step limits
+   bound a single adjustment. Session limits bound cumulative changes from
+   the starting tune.
+
+The green cylinder card describes recent operation. **Done** in the **To do**
+grid describes the evidence for a particular cell. They can change at different
+times.
+
+## Review and apply a preview
+
+Pause collection and keep the data feed connected until the last readings
+are judged. Open **Review plan**, select the banks whose ride data you want
+to use and inspect the changed cells. If the connection or tune changes,
+review the plan again.
+
+**Check both banks when moving long-term fuel trims (LTFT) into VE.**
+The ECU reset affects both banks, so a bank excluded from ride corrections
+can still have trim-only changes. The Console verifies the trim page before
+the move. Stop the engine and enable Auto write. Recovery requires a local
+ECU with a USB serial number and a known firmware signature.
+
+Confirm Apply and wait for ECU RAM to match the working tune. For VE-only
+edits in manual upload mode, use **Write to ECU** in Tuning. If a trim move
+is interrupted, reconnect to the same ECU and review the recovery prompt.
+Undo restores VE alone and cannot reverse a trim reset.
 
 ## Inspect a cell
 
@@ -74,12 +121,20 @@ for one confirmed move on the same connection. It includes the trims verified
 at Start and requires a fresh read showing zero trims after Apply. Negative
 trims excluded from the move stay excluded. An intervening hand edit, a second
 move, a run with lean rescue enabled or missing proof can make this unavailable.
-Undo in Tuning restores VE alone and cannot undo the LTFT reset.
 
 **Burn to ECU** saves the working tune, including other pending
 changes. Check the full tune before confirming.
 
-## Physical ECU bench checklist
+## Verification
+
+[Offline replay](../java_tools/autotune-replay/README.md) checks analysis
+against a fixed tune. The read-only `VeSimulatorTest` checks the firmware
+signature and compares preview tables with the simulator's calibration.
+Neither verifies physical writes or persistence. See the
+[Console implementation notes](AI/console-java-notes.md#ve-autotune) for
+session ownership, trim verification and recovery.
+
+### Physical ECU bench checklist
 
 Use a dedicated test ECU on an isolated bench with simulated inputs. Record
 the ECU identity, firmware signature, starting MSQ, initial trim pages and
