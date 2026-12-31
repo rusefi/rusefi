@@ -103,11 +103,15 @@ static void populateFrame(Status11& msg, const torque_estimator_state_s& torque)
 }
 
 struct Status12 {
-	uint8_t reserved;
+	scaled_channel<uint8_t, 2> driverDemandPercent;
 	uint8_t mechanicalTorqueLossValid : 1;
-	uint8_t : 7;
+	uint8_t minimumAvailableTorqueValid : 1;
+	uint8_t maximumAvailableTorqueValid : 1;
+	uint8_t driverDemandValid : 1;
+	uint8_t : 4;
 	scaled_channel<uint16_t, 10> mechanicalTorqueLoss;
-	uint8_t reservedTail[4];
+	scaled_channel<int16_t, 10> minimumAvailableTorque;
+	scaled_channel<uint16_t, 10> maximumAvailableTorque;
 };
 
 static_assert(sizeof(Status12) == 8);
@@ -116,6 +120,18 @@ static void populateFrame(Status12& msg, const torque_estimator_state_s& torque)
 	if (torque.mechanicalTorqueLoss >= 0) {
 		msg.mechanicalTorqueLoss = torque.mechanicalTorqueLoss;
 		msg.mechanicalTorqueLossValid = true;
+	}
+	if (std::isfinite(torque.minimumAvailableTorque)) {
+		msg.minimumAvailableTorque = torque.minimumAvailableTorque;
+		msg.minimumAvailableTorqueValid = true;
+	}
+	if (torque.maximumAvailableTorque >= 0) {
+		msg.maximumAvailableTorque = torque.maximumAvailableTorque;
+		msg.maximumAvailableTorqueValid = true;
+	}
+	if (torque.driverDemandPercent >= 0) {
+		msg.driverDemandPercent = torque.driverDemandPercent;
+		msg.driverDemandValid = true;
 	}
 }
 #endif
@@ -312,6 +328,9 @@ void sendCanVerboseTorque() {
 		torque_estimator_state_s torque;
 		torque.adjustedTorque = NAN;
 		torque.mechanicalTorqueLoss = NAN;
+		torque.minimumAvailableTorque = NAN;
+		torque.maximumAvailableTorque = NAN;
+		torque.driverDemandPercent = NAN;
 #if EFI_TORQUE_ESTIMATOR
 		if (engineConfiguration->enableTorqueEstimator) {
 			chibios_rt::CriticalSectionLocker lock;

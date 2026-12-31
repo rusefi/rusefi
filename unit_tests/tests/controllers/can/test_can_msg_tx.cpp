@@ -450,6 +450,7 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, DisabledEstimatorKeepsBrakeTorqueOn
 	Sensor::setMockValue(SensorType::Map, 100);
 	Sensor::setMockValue(SensorType::Clt, 80);
 	setTable(secondTablesGetState()->torqueTable, 200);
+	Sensor::setInvalidMockValue(SensorType::DriverThrottleIntent);
 	engineConfiguration->enableTorqueEstimator = true;
 	engine->engineState.periodicFastCallback();
 	auto expectBrakeOnly = [] {
@@ -458,7 +459,7 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, DisabledEstimatorKeepsBrakeTorqueOn
 	};
 #if EFI_TORQUE_ESTIMATOR
 	ASSERT_EQ(7, broadcastTorqueFrame(0x20b).data8[1]);
-	ASSERT_EQ(1, broadcastTorqueFrame(0x20c).data8[1]);
+	ASSERT_EQ(7, broadcastTorqueFrame(0x20c).data8[1]);
 #else
 	expectBrakeOnly();
 #endif
@@ -469,12 +470,38 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, DisabledEstimatorKeepsBrakeTorqueOn
 }
 
 #if EFI_TORQUE_ESTIMATOR
+TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastAvailableTorqueAndDemand) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->verboseCanBaseAddress = 0x200;
+	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
+	engineConfiguration->rusefiVerbose29b = false;
+	engine->allowCanTx = true;
+	config->minimumTorqueValues[2] = -36.5f;
+	setTable(secondTablesGetState()->torqueTable, 200);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 50.5f);
+	Sensor::setMockValue(SensorType::Rpm, 2500);
+	Sensor::setMockValue(SensorType::Clt, 0);
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(50.5f, engine->module<TorqueEstimator>()->driverDemandPercent);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 0);
+	// Shared with Purple Base12AvailabilityAndDemand. Use the cached demand.
+	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::ElementsAre(101, 15, 0x44, 2, 0x93, 0xfe, 0x8c, 5));
+	Sensor::setInvalidMockValue(SensorType::Clt);
+	engine->engineState.periodicFastCallback();
+	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::ElementsAre(0, 10, 0, 0, 0x93, 0xfe, 0, 0));
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 102);
+	engine->engineState.periodicFastCallback();
+	EXPECT_EQ(200, broadcastTorqueFrame(0x20c).data8[0]);
+}
+
 TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastMechanicalTorqueLoss) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->verboseCanBaseAddress = 0x200;
 	engineConfiguration->canBroadcastUseChannel = CAN_BUS_FIRST;
 	engineConfiguration->rusefiVerbose29b = false;
 	engine->allowCanTx = true;
+	Sensor::setInvalidMockValue(SensorType::DriverThrottleIntent);
+	setTable(secondTablesGetState()->torqueTable, 0);
 	const auto updateAndBroadcastLoss = [] {
 		engine->engineState.periodicFastCallback();
 		return broadcastTorqueFrame(0x20c);
@@ -483,16 +510,16 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastMechanicalTorqueLoss) {
 	Sensor::setMockValue(SensorType::Rpm, 2500);
 	Sensor::setMockValue(SensorType::Clt, 0);
 	// 36 Nm warm loss plus 22 Nm cold friction, independent of BASE11 or MAP validity.
-	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 1, 0x44, 2, 0, 0, 0, 0));
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 3, 0x44, 2, 0x98, 0xfe, 0, 0));
 	Sensor::setMockValue(SensorType::Clt, 80);
-	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 1, 0x68, 1, 0, 0, 0, 0));
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 3, 0x68, 1, 0x98, 0xfe, 0, 0));
 	config->torqueLossValues[2] = 0;
-	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 1, 0, 0, 0, 0, 0, 0));
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 3, 0, 0, 0x98, 0xfe, 0, 0));
 	config->torqueLossValues[2] = 6500;
 	config->coldFrictionLossAdder[7] = 100;
-	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::Each(0));
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 2, 0, 0, 0x98, 0xfe, 0, 0));
 	Sensor::setInvalidMockValue(SensorType::Clt);
-	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::Each(0));
+	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::ElementsAre(0, 2, 0, 0, 0x98, 0xfe, 0, 0));
 	Sensor::setMockValue(SensorType::Clt, 20);
 	Sensor::setMockValue(SensorType::Rpm, 0);
 	EXPECT_THAT(updateAndBroadcastLoss().data8, testing::Each(0));
@@ -508,6 +535,7 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndAdjustedTorque
 	engineConfiguration->enableVerboseCanTx = true;
 	engine->allowCanTx = true;
 
+	Sensor::setInvalidMockValue(SensorType::DriverThrottleIntent);
 	auto* page = secondTablesGetState();
 	setLinearCurve(page->torqueLoadBins, 0, 250, 1);
 	setLinearCurve(page->torqueRpmBins, 1000, 6000, 1);
@@ -529,11 +557,11 @@ TEST_F(DualCanWithDisconnectedSecondaryTest, BroadcastIndicatedAndAdjustedTorque
 	Sensor::setInvalidMockValue(SensorType::Map);
 	Sensor::setInvalidMockValue(SensorType::Clt);
 	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 3, 0xd0, 7, 0x4c, 4, 0, 0));
-	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::ElementsAre(0, 1, 0x90, 1, 0, 0, 0, 0));
+	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::ElementsAre(0, 7, 0x90, 1, 0x70, 0xfe, 0x40, 6));
 	Sensor::setMockValue(SensorType::Map, 100);
 	engine->engineState.periodicFastCallback();
 	EXPECT_THAT(broadcastTorqueFrame(0x20b).data8, testing::ElementsAre(1, 1, 0xd0, 7, 0, 0, 0, 0));
-	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::Each(0));
+	EXPECT_THAT(broadcastTorqueFrame(0x20c).data8, testing::ElementsAre(0, 2, 0, 0, 0x70, 0xfe, 0, 0));
 	Sensor::setMockValue(SensorType::Clt, 80);
 
 	// The brake request occupies the last two bytes even with both engine torques present.
