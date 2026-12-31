@@ -325,6 +325,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x1FE54374, // hpfpPid_iTermMin
 		[]() -> float { return engineConfiguration->hpfpPid_iTermMin; },
 		[](float value) { engineConfiguration->hpfpPid_iTermMin = static_cast<int16_t>(value); } },
+	{ 0x1FF5CE44, // enableTorqueEstimator
+		[]() -> float { return engineConfiguration->enableTorqueEstimator; },
+		[](float value) { engineConfiguration->enableTorqueEstimator = value != 0; } },
 	{ 0x210E4FB0, // wizardMapSensorType
 		[]() -> float { return config->wizardMapSensorType; },
 		[](float value) { config->wizardMapSensorType = value != 0; } },

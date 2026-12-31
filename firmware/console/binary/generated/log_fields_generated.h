@@ -435,6 +435,7 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->outputChannels), 816, 3, "Dash: High beams", ""},
 	{MLG_SOURCE(engine->outputChannels), 816, 4, "Dash: Parking brake", ""},
 	{MLG_SOURCE(engine->outputChannels), 816, 5, "Transmission slip valid", ""},
+	{MLG_SOURCE(engine->outputChannels), 816, 6, "Torque estimator unavailable", ""},
 	{MLG_SOURCE(engine->outputChannels.outputShaftSpeed), "Output Shaft Speed", "RPM", 0},
 	{MLG_SOURCE(engine->outputChannels.transmissionSlipPercent), "Transmission Slip", "%", 1},
 	{MLG_SOURCE(engine->outputChannels.rawPpsPrimary), "RAW: PPS Primary (smoothed)", "V", 3},
@@ -793,11 +794,6 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<wot_enrichment_state_s&>(*engine->module<WotEnrichment>())), 0, 0, "WOT Enrichment: active", ""},
 	{MLG_SOURCE(static_cast<wot_enrichment_state_s&>(*engine->module<WotEnrichment>()).wotEnrichmentTimer), "WOT Enrichment: time at WOT", "s", 1},
 	{MLG_SOURCE(static_cast<wot_enrichment_state_s&>(*engine->module<WotEnrichment>()).wotEnrichmentAfrAdder), "WOT Enrichment: AFR adder", "afr", 2},
-	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).indicatedTorque), "Torque: Indicated torque", "Nm", 1},
-	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).adjustedTorque), "Torque: Adjusted torque", "Nm", 1},
-	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).mechanicalTorqueLoss), "Torque: Mechanical loss", "Nm", 1},
-	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).sparkEfficiency), "Torque: Spark efficiency", "%", 1, "none", 100.0f},
-	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).cutEfficiency), "Torque: Cut efficiency", "%", 1, "none", 100.0f},
 #endif
 #if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
 	{MLG_SOURCE(static_cast<purple_8hp_state_s&>(*engine->module<Purple8hpGateway>()).transmissionTorqueRequest), "Purple 8HP: Torque request", "Nm", 0},
@@ -858,6 +854,18 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(engine->lambdaMonitor.lambdaTimeSinceGood), "Lambda Monitor: Time since good", "sec", 2},
 	{MLG_SOURCE(engine->lambdaMonitor), 4, 0, "Lambda Monitor: Good", ""},
 	{MLG_SOURCE(engine->lambdaMonitor), 4, 1, "Lambda Monitor: lambdaMonitorCut", ""},
+#endif
+#if EFI_ENGINE_CONTROL && EFI_TORQUE_ESTIMATOR
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).indicatedTorque), "Torque: Indicated torque", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).adjustedTorque), "Torque: Adjusted torque", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).mechanicalTorqueLoss), "Torque: Mechanical loss", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).sparkEfficiency), "Torque: Spark efficiency", "%", 1, "none", 100.0f},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).cutEfficiency), "Torque: Cut efficiency", "%", 1, "none", 100.0f},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).minimumAvailableTorque), "Torque: Minimum available", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).maximumAvailableTorque), "Torque: Maximum available", "Nm", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).driverDemandPercent), "Torque: Driver demand", "%", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>()).maximumTorqueMap), "Torque: Full load MAP", "kPa", 1},
+	{MLG_SOURCE(static_cast<torque_estimator_state_s&>(*engine->module<TorqueEstimator>())), 36, 0, "Torque: Maximum extrapolated", ""},
 #endif
 #if EFI_HPFP && EFI_ENGINE_CONTROL
 	{MLG_SOURCE(static_cast<high_pressure_fuel_pump_s&>(*engine->module<HpfpController>()).m_requested_pump), "GDI: HPFP duration", "", 0},
@@ -1150,89 +1158,91 @@ static LOG_FIELD_CONSTNESS_SPECIFIER_STORAGE MLG::Entries::Field fields[] = {
 	{MLG_SOURCE(static_cast<live_data_rotational_idle_s&>(engine->rotationalIdleController)), 0, 5, "Rot Idle: tps too high", ""},
 #endif
 };
-static_assert(1099 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
-static constexpr uint32_t sdLoggingSchemaId = 1248468193;
+static_assert(1105 <= SD_LOGGING_FIELD_MASK_SIZE * 8, "SD logging mask capacity exceeded");
+static constexpr uint32_t sdLoggingSchemaId = 1367322253;
 static constexpr SdLoggingRange sdLoggingRanges[] = { {UINT16_MAX, 1},
 {0, 32},
 {UINT16_MAX, 1},
-{33, 485},
-{690, 114},
-{985, 3},
-{1055, 24},
+{33, 486},
+{691, 114},
+{986, 3},
+{1056, 24},
 #if EFI_ANTILAG_SYSTEM && FULL_SD_LOGS
-{638, 14},
+{639, 14},
 #endif
 #if EFI_ENGINE_CONTROL
-{518, 77},
-{804, 18},
-{901, 2},
-{1022, 7},
-{1041, 1},
-{1052, 3},
-{1079, 3},
-{1094, 5},
+{519, 77},
+{805, 18},
+{902, 2},
+{1023, 7},
+{1042, 1},
+{1053, 3},
+{1080, 3},
 #endif
 #if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
-{1082, 12},
+{1083, 12},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_BOOST_CONTROL
-{652, 19},
+{653, 19},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_LAUNCH_CONTROL
-{682, 8},
+{683, 8},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_MISFIRE_DETECTION
-{905, 8},
+{906, 8},
 #endif
 #if EFI_ENGINE_CONTROL && EFI_SHAFT_POSITION_INPUT
-{994, 3},
+{995, 3},
+#endif
+#if EFI_ENGINE_CONTROL && EFI_TORQUE_ESTIMATOR
+{1095, 10},
 #endif
 #if EFI_HPFP && EFI_ENGINE_CONTROL
-{595, 14},
+{596, 14},
 #endif
 #if EFI_IDLE_CONTROL
-{903, 2},
-{913, 30},
+{904, 2},
+{914, 30},
 #endif
 #if EFI_LAUNCH_CONTROL
-{613, 25},
-{1042, 10},
+{614, 25},
+{1043, 10},
 #endif
 #if EFI_LTFT_CONTROL
-{1009, 13},
+{1010, 13},
 #endif
 #if EFI_PROD_CODE && (BOARD_ADS7128_COUNT > 0)
-{1001, 8},
+{1002, 8},
 #endif
 #if EFI_PROD_CODE && (BOARD_MC33810_COUNT > 0)
-{997, 4},
+{998, 4},
 #endif
 #if EFI_PROD_CODE && EFI_ELECTRONIC_THROTTLE_BODY && FULL_SD_LOGS
-{943, 42},
+{944, 42},
 #endif
 #if EFI_PROD_CODE && EFI_IDLE_CONTROL
-{609, 4},
+{610, 4},
 #endif
 #if EFI_SENT_SUPPORT
-{988, 3},
+{989, 3},
 #endif
 #if EFI_SHAFT_POSITION_INPUT
-{822, 25},
-{897, 4},
+{823, 25},
+{898, 4},
 #endif
 #if EFI_SHAFT_POSITION_INPUT && FULL_SD_LOGS
-{847, 50},
+{848, 50},
 #endif
 #if EFI_VVT_PID
-{991, 3},
+{992, 3},
 #endif
 #if FULL_SD_LOGS
-{671, 11},
+{672, 11},
 #endif
 #if MODULE_VVL_CONTROLLER
-{1029, 6},
+{1030, 6},
 #endif
 #if ROTATIONAL_IDLE_CONTROLLER
-{1035, 6},
+{1036, 6},
 #endif
 };

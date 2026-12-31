@@ -6268,8 +6268,9 @@ struct engine_configuration_s {
 	offset 3616 bit 5 */
 	bool stepperFlipDirection : 1 {};
 	/**
+	 * Estimate engine torque from MAP, RPM, ignition timing and friction losses. Required for automatic TCU torque reduction. Manual shift reduction and brake torque reporting work independently.
 	offset 3616 bit 6 */
-	bool unusedBit_Fancy7 : 1 {};
+	bool enableTorqueEstimator : 1 {};
 	/**
 	 * Check engine light with the key on and the engine stopped. On: lit, to show that the light works. Off: stays dark. Active error codes are shown either way.
 	offset 3616 bit 7 */
@@ -10149,8 +10150,19 @@ struct persistent_config_s {
 	 * offset 17224
 	 */
 	scaled_channel<uint16_t, 10, 1> coldFrictionLossAdder[TORQUE_LOSS_CURVE_SIZE] = {};
+	/**
+	 * units: RPM
+	 * offset 17240
+	 */
+	uint16_t minimumTorqueRpmBins[TORQUE_LOSS_CURVE_SIZE] = {};
+	/**
+	 * Minimum available net crankshaft torque at this RPM.
+	 * units: Nm
+	 * offset 17256
+	 */
+	scaled_channel<int16_t, 10, 1> minimumTorqueValues[TORQUE_LOSS_CURVE_SIZE] = {};
 };
-static_assert(sizeof(persistent_config_s) == 17240);
+static_assert(sizeof(persistent_config_s) == 17272);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition-all.jar based on (unknown script) integration/rusefi_config.txt

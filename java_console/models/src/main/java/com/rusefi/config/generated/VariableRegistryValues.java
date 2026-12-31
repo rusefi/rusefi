@@ -1460,7 +1460,7 @@ public class VariableRegistryValues {
 	public static final int PEDAL_TO_TPS_SIZE = 8;
 	public static final String pedalSensor_NAME = "Accelerator pedal";
 	public static final String pedalToTpsTbl_NAME = "ETB pedal target";
-	public static final int persistent_config_s_size = 18196;
+	public static final int persistent_config_s_size = 18228;
 	public static final int pid_s_size = 20;
 	public static final int pin_input_mode_e_PI_DEFAULT = 0;
 	public static final int pin_input_mode_e_PI_INVERTED_DEFAULT = 4;
@@ -1565,6 +1565,7 @@ public class VariableRegistryValues {
 	public static final int SentInput_INPUT7 = 7;
 	public static final int SentInput_NONE = 0;
 	public static final int SHIFT_MIN_ADVANCE_CURVE_SIZE = 4;
+	public static final int SIGNATURE_HASH = 1053549601;
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME = "generated/simulator_tune_image.bin";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX = "generated/simulator_tune_image";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX = ".bin";
@@ -1645,7 +1646,7 @@ public class VariableRegistryValues {
 	public static final int TorqueReductionIgnitionMode_FixedAdvance = 0;
 	public static final int TorqueReductionIgnitionMode_Retard = 1;
 	public static final int TorqueReductionIgnitionMode_TargetSparkEfficiency = 2;
-	public static final int TOTAL_CONFIG_SIZE = 18196;
+	public static final int TOTAL_CONFIG_SIZE = 18228;
 	public static final int TPS_2_BYTE_PACKING_MULT = 100;
 	public static final String TPS_ACCEL_UNITS = "ms/frac";
 	public static final int TPS_PPS_TOO_HIGH_THRESHOLD = 110;
@@ -1916,10 +1917,10 @@ public class VariableRegistryValues {
 	public static final char TS_SAVE_STATUS_V1 = 'v';
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2026.12.31.frankenso_na6.2963874575";
+	public static final String TS_SIGNATURE = "rusEFI master.2026.12.31.frankenso_na6.1053549601";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
-	public static final int TS_TOTAL_OUTPUT_SIZE = 2304;
+	public static final int TS_TOTAL_OUTPUT_SIZE = 2324;
 	public static final String TS_TRIGGER_SCOPE_CHANNEL_1_NAME = "Channel 1";
 	public static final String TS_TRIGGER_SCOPE_CHANNEL_2_NAME = "Channel 2";
 	public static final int TS_TRIGGER_SCOPE_DISABLE = 5;

@@ -1978,6 +1978,9 @@ float getConfigValueByHash(const int hash) {
 // stepperFlipDirection
 		case 831059732:
 			return engineConfiguration->stepperFlipDirection;
+// enableTorqueEstimator
+		case 536202820:
+			return engineConfiguration->enableTorqueEstimator;
 // malfunctionIndicatorKeyOnDisabled
 		case 1779985888:
 			return engineConfiguration->malfunctionIndicatorKeyOnDisabled;
@@ -5807,6 +5810,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case 831059732:
 	{
 		engineConfiguration->stepperFlipDirection = (int)value;
+		return 1;
+	}
+		case 536202820:
+	{
+		engineConfiguration->enableTorqueEstimator = (int)value;
 		return 1;
 	}
 		case 1779985888:

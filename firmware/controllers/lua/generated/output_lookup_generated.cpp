@@ -838,6 +838,9 @@ float getOutputValueByHash(const int hash) {
 // transmissionSlipPercentValid
 		case 2048488:
 			return engine->outputChannels.transmissionSlipPercentValid;
+// torqueEstimatorUnavailable
+		case 1298193377:
+			return engine->outputChannels.torqueEstimatorUnavailable;
 // outputShaftSpeed
 		case 1934602685:
 			return engine->outputChannels.outputShaftSpeed;
@@ -1735,21 +1738,6 @@ float getOutputValueByHash(const int hash) {
 // wotEnrichmentAfrAdder
 		case -1996371419:
 			return engine->module<WotEnrichment>()->wotEnrichmentAfrAdder;
-// indicatedTorque
-		case 1570863978:
-			return engine->module<TorqueEstimator>()->indicatedTorque;
-// adjustedTorque
-		case -1333157447:
-			return engine->module<TorqueEstimator>()->adjustedTorque;
-// mechanicalTorqueLoss
-		case 1237974155:
-			return engine->module<TorqueEstimator>()->mechanicalTorqueLoss;
-// sparkEfficiency
-		case 547926939:
-			return engine->module<TorqueEstimator>()->sparkEfficiency * 100.0f;
-// cutEfficiency
-		case -1859527514:
-			return engine->module<TorqueEstimator>()->cutEfficiency * 100.0f;
 #endif
 #if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
 // transmissionTorqueRequest
@@ -1910,6 +1898,38 @@ float getOutputValueByHash(const int hash) {
 // lambdaMonitorCut
 		case 1849938842:
 			return engine->lambdaMonitor.lambdaMonitorCut;
+#endif
+#if EFI_ENGINE_CONTROL && EFI_TORQUE_ESTIMATOR
+// indicatedTorque
+		case 1570863978:
+			return engine->module<TorqueEstimator>()->indicatedTorque;
+// adjustedTorque
+		case -1333157447:
+			return engine->module<TorqueEstimator>()->adjustedTorque;
+// mechanicalTorqueLoss
+		case 1237974155:
+			return engine->module<TorqueEstimator>()->mechanicalTorqueLoss;
+// sparkEfficiency
+		case 547926939:
+			return engine->module<TorqueEstimator>()->sparkEfficiency * 100.0f;
+// cutEfficiency
+		case -1859527514:
+			return engine->module<TorqueEstimator>()->cutEfficiency * 100.0f;
+// minimumAvailableTorque
+		case 725306754:
+			return engine->module<TorqueEstimator>()->minimumAvailableTorque;
+// maximumAvailableTorque
+		case -1671739068:
+			return engine->module<TorqueEstimator>()->maximumAvailableTorque;
+// driverDemandPercent
+		case -1836443317:
+			return engine->module<TorqueEstimator>()->driverDemandPercent;
+// maximumTorqueMap
+		case 914584641:
+			return engine->module<TorqueEstimator>()->maximumTorqueMap;
+// maximumTorqueExtrapolated
+		case -1428873296:
+			return engine->module<TorqueEstimator>()->maximumTorqueExtrapolated;
 #endif
 #if EFI_HPFP && EFI_ENGINE_CONTROL
 // m_requested_pump

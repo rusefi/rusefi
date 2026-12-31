@@ -794,3 +794,7 @@ adjustedTorque("Adjusted torque", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2
 mechanicalTorqueLoss("Mechanical loss", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2292, 1.0, 0.0, 6553.5, "Nm"),
 sparkEfficiency("Spark efficiency", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2296, 1.0, 0.0, 100.0, "%"),
 cutEfficiency("Cut efficiency", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2300, 1.0, 0.0, 100.0, "%"),
+minimumAvailableTorque("Minimum available", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2304, 1.0, -3276.8, 0.0, "Nm"),
+maximumAvailableTorque("Maximum available", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2308, 1.0, 0.0, 2550.0, "Nm"),
+driverDemandPercent("Driver demand", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2312, 1.0, 0.0, 100.0, "%"),
+maximumTorqueMap("Full load MAP", SensorCategory.SENSOR_INPUTS, FieldType.INT, 2316, 1.0, 0.0, 1000.0, "kPa"),

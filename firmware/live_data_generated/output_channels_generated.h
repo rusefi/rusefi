@@ -1401,83 +1401,84 @@ struct output_channels_s {
 	offset 816 bit 5 */
 	bool transmissionSlipPercentValid : 1 {};
 	/**
+	 * Torque estimator unavailable
 	offset 816 bit 6 */
-	bool unusedBit_288_6 : 1 {};
+	bool torqueEstimatorUnavailable : 1 {};
 	/**
 	offset 816 bit 7 */
-	bool unusedBit_288_7 : 1 {};
+	bool unusedBit_289_7 : 1 {};
 	/**
 	offset 816 bit 8 */
-	bool unusedBit_288_8 : 1 {};
+	bool unusedBit_289_8 : 1 {};
 	/**
 	offset 816 bit 9 */
-	bool unusedBit_288_9 : 1 {};
+	bool unusedBit_289_9 : 1 {};
 	/**
 	offset 816 bit 10 */
-	bool unusedBit_288_10 : 1 {};
+	bool unusedBit_289_10 : 1 {};
 	/**
 	offset 816 bit 11 */
-	bool unusedBit_288_11 : 1 {};
+	bool unusedBit_289_11 : 1 {};
 	/**
 	offset 816 bit 12 */
-	bool unusedBit_288_12 : 1 {};
+	bool unusedBit_289_12 : 1 {};
 	/**
 	offset 816 bit 13 */
-	bool unusedBit_288_13 : 1 {};
+	bool unusedBit_289_13 : 1 {};
 	/**
 	offset 816 bit 14 */
-	bool unusedBit_288_14 : 1 {};
+	bool unusedBit_289_14 : 1 {};
 	/**
 	offset 816 bit 15 */
-	bool unusedBit_288_15 : 1 {};
+	bool unusedBit_289_15 : 1 {};
 	/**
 	offset 816 bit 16 */
-	bool unusedBit_288_16 : 1 {};
+	bool unusedBit_289_16 : 1 {};
 	/**
 	offset 816 bit 17 */
-	bool unusedBit_288_17 : 1 {};
+	bool unusedBit_289_17 : 1 {};
 	/**
 	offset 816 bit 18 */
-	bool unusedBit_288_18 : 1 {};
+	bool unusedBit_289_18 : 1 {};
 	/**
 	offset 816 bit 19 */
-	bool unusedBit_288_19 : 1 {};
+	bool unusedBit_289_19 : 1 {};
 	/**
 	offset 816 bit 20 */
-	bool unusedBit_288_20 : 1 {};
+	bool unusedBit_289_20 : 1 {};
 	/**
 	offset 816 bit 21 */
-	bool unusedBit_288_21 : 1 {};
+	bool unusedBit_289_21 : 1 {};
 	/**
 	offset 816 bit 22 */
-	bool unusedBit_288_22 : 1 {};
+	bool unusedBit_289_22 : 1 {};
 	/**
 	offset 816 bit 23 */
-	bool unusedBit_288_23 : 1 {};
+	bool unusedBit_289_23 : 1 {};
 	/**
 	offset 816 bit 24 */
-	bool unusedBit_288_24 : 1 {};
+	bool unusedBit_289_24 : 1 {};
 	/**
 	offset 816 bit 25 */
-	bool unusedBit_288_25 : 1 {};
+	bool unusedBit_289_25 : 1 {};
 	/**
 	offset 816 bit 26 */
-	bool unusedBit_288_26 : 1 {};
+	bool unusedBit_289_26 : 1 {};
 	/**
 	offset 816 bit 27 */
-	bool unusedBit_288_27 : 1 {};
+	bool unusedBit_289_27 : 1 {};
 	/**
 	offset 816 bit 28 */
-	bool unusedBit_288_28 : 1 {};
+	bool unusedBit_289_28 : 1 {};
 	/**
 	offset 816 bit 29 */
-	bool unusedBit_288_29 : 1 {};
+	bool unusedBit_289_29 : 1 {};
 	/**
 	offset 816 bit 30 */
-	bool unusedBit_288_30 : 1 {};
+	bool unusedBit_289_30 : 1 {};
 	/**
 	offset 816 bit 31 */
-	bool unusedBit_288_31 : 1 {};
+	bool unusedBit_289_31 : 1 {};
 	/**
 	 * Output Shaft Speed
 	 * units: RPM
