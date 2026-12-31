@@ -101,8 +101,12 @@ public class SettingsHelpToolTest {
         assertTrue(starter.contains("\n# 32Curve\n"));
 
         String filled = starter.replaceAll("(?m)^(# .*)$", "$1\n\nHelp text.");
-        // current behavior (bug #10984): none of it is read
-        assertTrue(ExtraHelp.parse(filled, null).isEmpty());
+        List<String> keys = new ArrayList<>();
+        for (ExtraHelp.Entry entry : ExtraHelp.parse(filled, null)) {
+            keys.add(entry.key);
+            assertEquals("Help text.", entry.summary().plain);
+        }
+        assertEquals(Arrays.asList("32Dialog", "32Curve"), keys);
     }
 
     /** A help file with unfilled sections, such as a starter, keeps the INI tooltip for those. */

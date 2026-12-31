@@ -65,18 +65,19 @@ public class ExtraHelpTest {
     /** INI names can start with a digit, such as the 3-2 shift dialog and curve. */
     @Test
     public void headingsWithNamesThatStartWithADigit() {
-        // current behavior (bug #10984): such a heading is not recognized
         List<ExtraHelp.Entry> first = ExtraHelp.parse("# 32Dialog\n\nThe 3-2 shift.\n", null);
-        assertTrue(first.isEmpty(), "help dropped");
+        assertEquals(1, first.size());
+        assertEquals("32Dialog", first.get(0).key);
+        assertEquals("The 3-2 shift.", first.get(0).summary().plain);
 
         List<ExtraHelp.Entry> entries = ExtraHelp.parse(
             "## tcu_shiftTime\n\nShift time.\n\n# 32Dialog\n\nThe 3-2 shift.\n", null);
-        assertEquals(1, entries.size());
+        assertEquals(2, entries.size());
         ExtraHelp.Entry shiftTime = entries.get(0);
         assertEquals("tcu_shiftTime", shiftTime.key);
-        assertEquals(3, shiftTime.blocks.size(), "holds the other section too");
-        assertEquals("# 32Dialog", shiftTime.blocks.get(1).plain);
-        assertEquals("The 3-2 shift.", shiftTime.blocks.get(2).plain);
+        assertEquals(1, shiftTime.blocks.size(), "holds only its own text");
+        assertEquals("Shift time.", shiftTime.summary().plain);
+        assertEquals("32Dialog", entries.get(1).key);
     }
 
     /** A number alone is no INI name. */
