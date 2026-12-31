@@ -31,4 +31,5 @@ public:
 
 private:
   void reset();
+  void updateMaximumTorque(float rpm);
 };

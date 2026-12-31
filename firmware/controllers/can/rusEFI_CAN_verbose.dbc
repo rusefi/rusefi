@@ -206,5 +206,5 @@ CM_ SG_ 523 RequestedBrakeTorque "Positive braking torque magnitude from the bra
 CM_ BO_ 524 "BASE12 follows the BASE11 broadcast interval.";
 CM_ SG_ 524 DriverDemandPercent "Driver throttle intent as a percentage of maximum available torque. Check DriverDemandValid.";
 CM_ SG_ 524 MinimumAvailableTorque "Calibrated minimum net torque at current RPM. Check MinimumAvailableTorqueValid.";
-CM_ SG_ 524 MaximumAvailableTorque "Net torque at reference MAP and current RPM. Check MaximumAvailableTorqueValid.";
+CM_ SG_ 524 MaximumAvailableTorque "Net torque at full-load target MAP and current RPM. Check MaximumAvailableTorqueValid.";
 CM_ SG_ 524 MechanicalTorqueLoss "Warm engine loss at current RPM plus the cold friction adder at current coolant temperature. Check MechanicalTorqueLossValid.";

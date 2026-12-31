@@ -100,8 +100,14 @@ TCU request before dividing by indicated torque. Missing loss falls back
 to the indicated-only ratio. The generic module `onFastCallback()` runs
 too late for this lookup. After cylinder timing trims, the estimator applies
 spark and cut efficiencies and subtracts the full mechanical loss. The minimum
-comes from its own RPM curve. Maximum torque uses the indicated table
-at reference MAP minus the same loss, independent of live MAP and spark.
+comes from its own RPM curve. Maximum torque uses the closed-loop boost
+target table at 100% driver demand and current RPM, or Reference MAP when
+closed-loop boost control is disabled. Read the base target directly to
+avoid current pedal input and boost controller side effects. Only the
+maximum lookup extends the nearest two MAP rows outside the torque table
+and sets `maximumTorqueExtrapolated`. RPM, live indicated torque and Lua
+lookups still clamp at the edges. Subtract the same mechanical loss and
+limit maximum torque to 0-2550 Nm before BASE12 encoding.
 All channels update independently of CAN transmission.
 
 `EFI_TORQUE_ESTIMATOR=FALSE` omits the running module, its SD fields and

@@ -26,6 +26,8 @@ void TorqueEstimator::reset() {
   mechanicalTorqueLoss = NAN;
   minimumAvailableTorque = NAN;
   maximumAvailableTorque = NAN;
+  maximumTorqueMap = NAN;
+  maximumTorqueExtrapolated = false;
   driverDemandPercent = NAN;
   sparkEfficiency = NAN;
   cutEfficiency = 1.0f;
@@ -52,19 +54,55 @@ bool TorqueEstimator::updateBeforeIgnition(float rpm) {
 
   minimumAvailableTorque = rpm > 0 && ensureArrayIsAscending("Minimum torque", config->minimumTorqueRpmBins, false)
       ? interpolate2d(rpm, config->minimumTorqueRpmBins, config->minimumTorqueValues) : NAN;
-  maximumAvailableTorque = NAN;
-  // Look up full load independently of current MAP and any active spark reduction.
-  const float fullLoadMap = engineConfiguration->referenceMapForGenerator;
-  if (mechanicalTorqueLoss >= 0 && fullLoadMap > 0 && std::isfinite(fullLoadMap)) {
-    const float fullLoad = getIndicatedTorque(fullLoadMap, rpm);
-    if (fullLoad > 0) {
-      maximumAvailableTorque = std::max(0.0f, fullLoad - mechanicalTorqueLoss);
-    }
-  }
+  updateMaximumTorque(rpm);
 
   const auto driver = Sensor::get(SensorType::DriverThrottleIntent);
   driverDemandPercent = rpm > 0 && driver ? clampF(0, driver.Value, 100) : NAN;
   return true;
+}
+
+static float fullLoadMap(float rpm) {
+#if EFI_BOOST_CONTROL
+  if (engineConfiguration->isBoostControlEnabled && engineConfiguration->boostType == CLOSED_LOOP) {
+    // Use the calibrated absolute target at full demand, independent of the current pedal.
+    return interpolate3d(config->boostTableClosedLoop, config->boostClosedLoopLoadBins, 100,
+                         config->boostRpmBins, rpm);
+  }
+#endif
+  return engineConfiguration->referenceMapForGenerator;
+}
+
+void TorqueEstimator::updateMaximumTorque(float rpm) {
+  maximumAvailableTorque = NAN;
+  maximumTorqueExtrapolated = false;
+  maximumTorqueMap = rpm > 0 ? fullLoadMap(rpm) : NAN;
+  if (!(maximumTorqueMap > 0) || !std::isfinite(maximumTorqueMap) || !(mechanicalTorqueLoss >= 0)) {
+    return;
+  }
+
+  const auto& page = *secondTablesGetState();
+  const auto& bins = page.torqueLoadBins;
+  if (!ensureArrayIsAscending("Torque MAP", bins, false)) {
+    return;
+  }
+
+  constexpr size_t last = TORQUE_CURVE_SIZE - 1;
+  float fullLoad;
+  if (maximumTorqueMap < bins[0] || maximumTorqueMap > bins[last]) {
+    // Extend only the MAP axis. Both edge rows still clamp RPM to the calibrated range.
+    const size_t row = maximumTorqueMap < bins[0] ? 0 : last - 1;
+    const float lower = interpolate2d(rpm, page.torqueRpmBins, page.torqueTable[row]);
+    const float upper = interpolate2d(rpm, page.torqueRpmBins, page.torqueTable[row + 1]);
+    fullLoad = interpolateMsg("Maximum torque", bins[row], lower, bins[row + 1], upper, maximumTorqueMap);
+    maximumTorqueExtrapolated = true;
+  } else {
+    fullLoad = getIndicatedTorque(maximumTorqueMap, rpm);
+  }
+
+  if (fullLoad > 0) {
+    // Keep an extrapolated result within the BASE12 maximum torque range.
+    maximumAvailableTorque = clampF(0, fullLoad - mechanicalTorqueLoss, 2550);
+  }
 }
 
 float TorqueEstimator::calcCurrentIndicatedTorque(float rpm) {

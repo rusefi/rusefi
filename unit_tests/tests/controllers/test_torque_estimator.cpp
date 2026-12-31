@@ -88,6 +88,102 @@ TEST(TorqueEstimator, AvailableTorqueIsIndependentOfLoadAndIgnition) {
 	EXPECT_TRUE(std::isnan(torque.minimumAvailableTorque));
 }
 
+#if EFI_BOOST_CONTROL
+TEST(TorqueEstimator, MaximumTorqueUsesFullDemandBoostAtCurrentRpm) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& torque = *engine->module<TorqueEstimator>();
+	auto* page = secondTablesGetState();
+	copyArray(page->torqueLoadBins, { 40, 60, 80, 100, 120, 140 });
+	setLinearCurve(page->torqueRpmBins, 1000, 6000, 1);
+	setTable(page->torqueTable, 200);
+	// At 2500 RPM the first two rows give 110 and 150 Nm, the last two 260 and 320 Nm.
+	page->torqueTable[0][1] = 100;
+	page->torqueTable[0][2] = 120;
+	page->torqueTable[1][1] = 140;
+	page->torqueTable[1][2] = 160;
+	page->torqueTable[4][1] = 240;
+	page->torqueTable[4][2] = 280;
+	page->torqueTable[5][1] = 300;
+	page->torqueTable[5][2] = 340;
+	engineConfiguration->isBoostControlEnabled = true;
+	engineConfiguration->boostType = CLOSED_LOOP;
+	engineConfiguration->referenceMapForGenerator = 100;
+	setLinearCurve(config->boostRpmBins, 1000, 8000, 1);
+	setLinearCurve(config->boostClosedLoopLoadBins, 0, 140, 1);
+	setTable(config->boostTableClosedLoop, 80);
+	config->boostTableClosedLoop[5][1] = 140;
+	config->boostTableClosedLoop[5][2] = 180;
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::Clt, 80);
+	Sensor::setMockValue(SensorType::Map, 160);
+	Sensor::setMockValue(SensorType::Rpm, 2500);
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(160, getOutputValueByName("maximumTorqueMap"));
+	EXPECT_FLOAT_EQ(1, getOutputValueByName("maximumTorqueExtrapolated"));
+	EXPECT_FLOAT_EQ(344, torque.maximumAvailableTorque); // 320 + 60 - 36
+	EXPECT_TRUE(torque.maximumTorqueExtrapolated);
+	EXPECT_FLOAT_EQ(320, torque.indicatedTorque); // live MAP lookup still clamps
+	EXPECT_FLOAT_EQ(320, TorqueEstimator::getIndicatedTorque(160, 2500));
+
+	torque.updateBeforeIgnition(3000);
+	EXPECT_FLOAT_EQ(180, torque.maximumTorqueMap);
+	EXPECT_FLOAT_EQ(420, torque.maximumAvailableTorque);
+
+	// Only targets strictly outside the calibrated MAP axis require extrapolation.
+	constexpr struct {
+		int target;
+		int expectedTorque;
+		bool extrapolated;
+	} points[] = { {140, 284, false}, {130, 254, false}, {40, 74, false}, {20, 34, true} };
+	for (const auto& point : points) {
+		setTable(config->boostTableClosedLoop, point.target);
+		torque.updateBeforeIgnition(2500);
+		EXPECT_FLOAT_EQ(point.expectedTorque, torque.maximumAvailableTorque);
+		EXPECT_EQ(point.extrapolated, torque.maximumTorqueExtrapolated);
+	}
+
+	engineConfiguration->boostType = OPEN_LOOP;
+	torque.updateBeforeIgnition(2500);
+	EXPECT_FLOAT_EQ(100, torque.maximumTorqueMap);
+	EXPECT_FLOAT_EQ(164, torque.maximumAvailableTorque);
+	EXPECT_FALSE(torque.maximumTorqueExtrapolated);
+	engineConfiguration->boostType = CLOSED_LOOP;
+	engineConfiguration->isBoostControlEnabled = false;
+	torque.updateBeforeIgnition(2500);
+	EXPECT_FLOAT_EQ(164, torque.maximumAvailableTorque);
+}
+#endif
+
+TEST(TorqueEstimator, MaximumTorqueExtrapolationClearsAndRespectsCanRange) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& torque = *engine->module<TorqueEstimator>();
+	auto* page = secondTablesGetState();
+	engineConfiguration->isBoostControlEnabled = false;
+	engineConfiguration->referenceMapForGenerator = 200;
+	Sensor::setMockValue(SensorType::Clt, 80);
+	setTable(page->torqueTable, 100);
+	setArrayValues(page->torqueTable[5], 2000);
+	torque.updateBeforeIgnition(2500);
+	EXPECT_TRUE(torque.maximumTorqueExtrapolated);
+	EXPECT_FLOAT_EQ(2550, torque.maximumAvailableTorque);
+
+	page->torqueLoadBins[5] = page->torqueLoadBins[4];
+	torque.updateBeforeIgnition(2500);
+	EXPECT_FALSE(torque.maximumTorqueExtrapolated);
+	EXPECT_TRUE(std::isnan(torque.maximumAvailableTorque));
+	page->torqueLoadBins[5] = 100;
+	torque.updateBeforeIgnition(2500);
+	EXPECT_TRUE(torque.maximumTorqueExtrapolated);
+	engine->onEngineStopped();
+	EXPECT_FALSE(torque.maximumTorqueExtrapolated);
+	EXPECT_TRUE(std::isnan(torque.maximumTorqueMap));
+	torque.updateBeforeIgnition(2500);
+	engineConfiguration->enableTorqueEstimator = false;
+	EXPECT_FALSE(torque.updateBeforeIgnition(2500));
+	EXPECT_FALSE(torque.maximumTorqueExtrapolated);
+	EXPECT_TRUE(std::isnan(torque.maximumAvailableTorque));
+}
+
 TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->enableVerboseCanTx = false;
