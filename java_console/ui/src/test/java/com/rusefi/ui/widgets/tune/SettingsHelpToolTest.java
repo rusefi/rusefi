@@ -89,6 +89,22 @@ public class SettingsHelpToolTest {
         assertEquals(Arrays.asList("idleGating", "idlePidDeactivationTpsThreshold", "idlePidRpmUpperLimit", "maxIdleVss"), keys);
     }
 
+    /** Filling in a starter gives help for each of its headings, also for names that start with a digit. */
+    @Test
+    public void filledStarterForNamesThatStartWithADigit() throws Exception {
+        // the default INI has this page in no menu
+        List<SettingsHelpTool.Row> tcuRows = SettingsHelpTool.rows(IniFileReaderUtil.readIniFile(
+            repositoryFile("firmware/tunerstudio/generated/rusefi_alphax-4chan.ini").getPath()));
+        SettingsHelpTool.Row part = only(SettingsHelpTool.findParts(tcuRows, "32Dialog"));
+        String starter = SettingsHelpTool.starter(tcuRows, part, Collections.emptyMap());
+        assertTrue(starter.contains("\n# 32Dialog\n"));
+        assertTrue(starter.contains("\n# 32Curve\n"));
+
+        String filled = starter.replaceAll("(?m)^(# .*)$", "$1\n\nHelp text.");
+        // current behavior (bug #10984): none of it is read
+        assertTrue(ExtraHelp.parse(filled, null).isEmpty());
+    }
+
     /** A help file with unfilled sections, such as a starter, keeps the INI tooltip for those. */
     @Test
     public void unfilledSectionsAreNoHelp(@TempDir Path dir) throws Exception {
@@ -115,12 +131,16 @@ public class SettingsHelpToolTest {
     }
 
     private static File simulatorIni() {
+        return repositoryFile(SettingsHelpTool.DEFAULT_INI);
+    }
+
+    private static File repositoryFile(String path) {
         for (File dir = new File("").getAbsoluteFile(); dir != null; dir = dir.getParentFile()) {
-            File file = new File(dir, SettingsHelpTool.DEFAULT_INI);
+            File file = new File(dir, path);
             if (file.isFile()) {
                 return file;
             }
         }
-        throw new IllegalStateException("cannot find " + SettingsHelpTool.DEFAULT_INI);
+        throw new IllegalStateException("cannot find " + path);
     }
 }

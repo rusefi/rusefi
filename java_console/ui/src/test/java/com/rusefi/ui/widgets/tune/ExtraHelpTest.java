@@ -62,6 +62,31 @@ public class ExtraHelpTest {
         assertEquals("Start at 0 &amp; raise.", field.blocks.get(3).html, "text is escaped");
     }
 
+    /** INI names can start with a digit, such as the 3-2 shift dialog and curve. */
+    @Test
+    public void headingsWithNamesThatStartWithADigit() {
+        // current behavior (bug #10984): such a heading is not recognized
+        List<ExtraHelp.Entry> first = ExtraHelp.parse("# 32Dialog\n\nThe 3-2 shift.\n", null);
+        assertTrue(first.isEmpty(), "help dropped");
+
+        List<ExtraHelp.Entry> entries = ExtraHelp.parse(
+            "## tcu_shiftTime\n\nShift time.\n\n# 32Dialog\n\nThe 3-2 shift.\n", null);
+        assertEquals(1, entries.size());
+        ExtraHelp.Entry shiftTime = entries.get(0);
+        assertEquals("tcu_shiftTime", shiftTime.key);
+        assertEquals(3, shiftTime.blocks.size(), "holds the other section too");
+        assertEquals("# 32Dialog", shiftTime.blocks.get(1).plain);
+        assertEquals("The 3-2 shift.", shiftTime.blocks.get(2).plain);
+    }
+
+    /** A number alone is no INI name. */
+    @Test
+    public void aHeadingWithOnlyANumberIsText() {
+        List<ExtraHelp.Entry> entries = ExtraHelp.parse("## x\n\n# 32\n", null);
+        assertEquals(1, entries.size());
+        assertEquals("# 32", entries.get(0).summary().plain);
+    }
+
     /** The packaged tuner reads the help from inside its jar. */
     @Test
     public void helpFilesAreListedInsideAJar(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
