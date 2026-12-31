@@ -279,8 +279,8 @@ public class LuaScriptPanel {
                 return;
             }
 
-            if (newLua.length() >= luaScript.getSize()) {
-                setText(newLua.length() + " bytes would not fit sorry current limit " + luaScript.getSize());
+            if (newLua.length() > maxScriptLength(luaScript)) {
+                setText(newLua.length() + " bytes would not fit sorry current limit " + maxScriptLength(luaScript));
             } else {
                 setText(newLua);
                 // and send to ECU (without burn!)
@@ -481,6 +481,11 @@ public class LuaScriptPanel {
             .orElse(null);
     }
 
+    /** The firmware finds the end of the script by its zero byte, which takes the last byte of the field. */
+    static int maxScriptLength(StringIniField luaScript) {
+        return luaScript.getSize() - 1;
+    }
+
     @SuppressWarnings("StatementWithEmptyBody")
     private static int findNullTerminator(byte[] scriptArr) {
         int i;
@@ -501,6 +506,12 @@ public class LuaScriptPanel {
         if (field == null) {
             postLuaError("Couldn't write the Lua script: ",
                 new IllegalStateException("This ECU's settings file (INI) has no place for a Lua script."));
+            return;
+        }
+        // possible for text typed before connecting, or read from an ECU that has no end marker
+        if (script.length() > maxScriptLength(field)) {
+            postLuaError("Couldn't write the Lua script: ", new IllegalStateException(
+                "It has " + script.length() + " bytes, and this ECU can store " + maxScriptLength(field) + "."));
             return;
         }
         byte[] paddedScript = getScriptBytes(field, script);

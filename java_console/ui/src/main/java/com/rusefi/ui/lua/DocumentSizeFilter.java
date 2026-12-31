@@ -77,8 +77,9 @@ public class DocumentSizeFilter extends DocumentFilter {
         StringIniField field = LuaScriptPanel.getLuaScriptField(bp);
         if (field == null)
             return true; // no image from controller yet
-        int limit = field.getSize();
-        return (document.getLength() + str.length() + delta) <= limit;
+        // text that is already too long can still be shortened by replacing part of it
+        return str.length() + delta <= 0
+            || document.getLength() + str.length() + delta <= LuaScriptPanel.maxScriptLength(field);
     }
 
     public void replace(FilterBypass fb, int offs,
