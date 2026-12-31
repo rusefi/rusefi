@@ -11,10 +11,10 @@ public:
   void setDefaultConfiguration() override;
   void onEngineStop() override;
 
-  // Shift reduction needs indicated torque before timing, adjusted torque needs final cylinder timing.
-  bool updateIndicatedTorque(float rpm);
+  // Shift reduction needs indicated torque and mechanical loss before timing.
+  bool updateBeforeIgnition(float rpm);
   // Treat fuel and spark cuts as 100% efficient until their effect is modeled.
-  void updateAdjustedTorque(float rpm, float meanSparkEfficiency, float cutFractionRemaining = 1.0f);
+  void updateAdjustedTorque(float meanSparkEfficiency, float cutFractionRemaining = 1.0f);
 
   // Zero if the engine is stopped, a sensor is unavailable or the table has no torque.
   static float calcCurrentIndicatedTorque(float rpm);

@@ -72,9 +72,9 @@ void EngineState::periodicFastCallback() {
 	const float rpm = Sensor::getOrZero(SensorType::Rpm);
 #endif
 #if EFI_TORQUE_ESTIMATOR
-	// Automatic shift reduction needs the current indicated torque before timing is calculated.
+	// Automatic shift reduction needs the current indicated torque and loss before timing is calculated.
 	auto& torque = *engine->module<TorqueEstimator>();
-	const bool estimateTorque = torque.updateIndicatedTorque(rpm);
+	const bool estimateTorque = torque.updateBeforeIgnition(rpm);
 	float meanSparkEfficiency = NAN;
 #endif
 
@@ -236,7 +236,7 @@ void EngineState::periodicFastCallback() {
 
 #if EFI_TORQUE_ESTIMATOR
 	if (estimateTorque) {
-		torque.updateAdjustedTorque(rpm, meanSparkEfficiency);
+		torque.updateAdjustedTorque(meanSparkEfficiency);
 	}
 #endif
 #endif // EFI_ENGINE_CONTROL

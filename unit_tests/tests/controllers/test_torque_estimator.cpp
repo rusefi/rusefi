@@ -118,10 +118,12 @@ TEST(TorqueEstimator, AppliesCutsBeforeMechanicalLoss) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	Sensor::setMockValue(SensorType::Clt, 0);
 	auto& torque = *engine->module<TorqueEstimator>();
-	torque.indicatedTorque = 200;
-	torque.updateAdjustedTorque(2500, 0.75f, 0.5f);
+	Sensor::setMockValue(SensorType::Map, 100);
+	setTable(secondTablesGetState()->torqueTable, 200);
+	ASSERT_TRUE(torque.updateBeforeIgnition(2500));
+	torque.updateAdjustedTorque(0.75f, 0.5f);
 	EXPECT_FLOAT_EQ(17, torque.adjustedTorque); // 200 * 0.75 * 0.5 - 58
-	torque.updateAdjustedTorque(2500, 0.75f, 0.25f);
+	torque.updateAdjustedTorque(0.75f, 0.25f);
 	EXPECT_FLOAT_EQ(-20.5f, getOutputValueByName("adjustedTorque"));
 	EXPECT_FLOAT_EQ(25, getOutputValueByName("cutEfficiency"));
 
