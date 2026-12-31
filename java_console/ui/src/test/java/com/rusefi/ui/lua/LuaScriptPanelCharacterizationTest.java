@@ -533,6 +533,70 @@ class LuaScriptPanelCharacterizationTest {
             testProtocol.field.getPageIndex(), testProtocol.field.getOffset(), testProtocol.field.getSize());
     }
 
+    /** The firmware finds the end of the script by its zero byte, so the field always has to end in one. */
+    @Test
+    void scriptThatFillsTheWholeField() throws Exception {
+        TestProtocol testProtocol = new TestProtocol();
+        when(testProtocol.ini.getMetaInfo()).thenReturn(mock(IniFileMetaInfo.class));
+        Harness harness = harness(testProtocol.protocol, new Node(), false);
+        int size = testProtocol.field.getSize();
+        SwingUtilities.invokeAndWait(() -> {
+            editor(harness.panel).setText(spaces(size - 1));
+            editor(harness.panel).append(" ");
+            // current behavior (bug #10986): the character that takes the end marker's place is accepted
+            assertEquals(size, editor(harness.panel).getText().length());
+            button(harness.panel, LuaScriptPanel.WRITE).doClick(0);
+        });
+        harness.runPendingCommunicationTasks();
+
+        byte[] sent = writtenField(testProtocol);
+        assertEquals(size, sent.length);
+        assertEquals(' ', sent[size - 1], "no end marker");
+    }
+
+    /** Without a connection the editor does not know the size of the field. */
+    @Test
+    void writeOfAScriptTypedBeforeConnectingThatIsTooLong() throws Exception {
+        TestProtocol testProtocol = new TestProtocol();
+        when(testProtocol.ini.getMetaInfo()).thenReturn(mock(IniFileMetaInfo.class));
+        Harness harness = harness(null, new Node(), false);
+        String script = spaces(testProtocol.field.getSize() + 1);
+        SwingUtilities.invokeAndWait(() -> {
+            editor(harness.panel).setText(script);
+            harness.context.getLinkManager().setBinaryProtocolForTests(testProtocol.protocol);
+            // current behavior (bug #10986)
+            org.junit.jupiter.api.Assertions.assertThrows(ArrayIndexOutOfBoundsException.class,
+                () -> button(harness.panel, LuaScriptPanel.WRITE).doClick(0));
+        });
+    }
+
+    /** An ECU can hold a script without an end marker. It has to show, or a Write would erase it. */
+    @Test
+    void fullFieldOnTheEcuIsShown() throws Exception {
+        TestProtocol testProtocol = new TestProtocol();
+        String script = spaces(testProtocol.field.getSize());
+        when(testProtocol.protocol.readFromPage(eq(testProtocol.field.getPageIndex()),
+            eq(testProtocol.field.getOffset()), eq(testProtocol.field.getSize())))
+            .thenReturn(script.getBytes(StandardCharsets.US_ASCII));
+        Harness harness = harness(testProtocol.protocol, new Node(), true);
+        harness.runPendingCommunicationTasks();
+        flushEdt();
+        SwingUtilities.invokeAndWait(() -> assertEquals(script, editor(harness.panel).getText()));
+    }
+
+    private static String spaces(int length) {
+        char[] text = new char[length];
+        java.util.Arrays.fill(text, ' ');
+        return new String(text);
+    }
+
+    private static byte[] writtenField(TestProtocol testProtocol) {
+        org.mockito.ArgumentCaptor<byte[]> sent = org.mockito.ArgumentCaptor.forClass(byte[].class);
+        verify(testProtocol.protocol).writeInBlocks(sent.capture(), eq(0), eq(testProtocol.field.getOffset()),
+            eq(testProtocol.field.getSize()), eq(testProtocol.field.getPageIndex()));
+        return sent.getValue();
+    }
+
     private static UIContext contextWithProtocol(BinaryProtocol protocol) {
         UIContext context = new UIContext();
         context.getLinkManager().setBinaryProtocolForTests(protocol);
