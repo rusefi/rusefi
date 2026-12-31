@@ -96,6 +96,34 @@ TEST_F(Purple8hp, AutomaticShiftRequiresEnabledEstimator) {
 }
 
 #if EFI_TORQUE_ESTIMATOR
+TEST_F(Purple8hp, ContinuousDecreaseTimesOutUntilReleaseOrGap) {
+	enableAutomaticShift();
+	auto& shift = engine->shiftTorqueReductionController;
+	const auto decrease = purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 120, 0});
+	for (int cycle = 0; cycle < 2; ++cycle) {
+		for (int ms = 0; ms < 600; ms += 40) {
+			receive(decrease);
+			eth.moveTimeForwardMs(40);
+		}
+		receive(decrease);
+		engine->engineState.periodicFastCallback();
+		EXPECT_FALSE(shift.isFlatShiftConditionSatisfied);
+		EXPECT_EQ(120, gateway.transmissionTorqueRequest);
+		eth.moveTimeForwardMs(10);
+		receive(decrease);
+		EXPECT_FALSE(gateway.getTargetSparkEfficiency());
+
+		if (cycle == 0) {
+			receive(purpleFrame(0x720, {3, 4, 3, 0, 0, 0, 0, 0}));
+		} else {
+			eth.moveTimeForwardMs(50);
+		}
+		receive(decrease);
+		engine->engineState.periodicFastCallback();
+		EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
+	}
+}
+
 TEST_F(Purple8hp, AutomaticShiftUsesTorqueRequestAndCurves) {
 	EXPECT_FALSE(engineConfiguration->torqueReductionAutomatic);
 	enableAutomaticShift();

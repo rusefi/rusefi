@@ -88,7 +88,9 @@ temperature uses -41 C, and unavailable status codes use -1 (-2 for
 shift direction). A torque request is meaningful only in raise or cut
 mode. Automatic shift reduction uses only cut requests. It checks the
 50 ms deadline at the point of use, independently of live data cleanup
-in the slow callback. The fan request is informational.
+in the slow callback. A continuous decrease expires after 600 ms even
+with fresh frames. Only a mode change or a gap of at least 50 ms rearms
+reduction. The fan request is informational.
 
 The active gateway sends BASE11 and BASE12 every 10 ms from `request(CanCycle)`.
 The normal broadcast includes both only while the gateway is inactive.

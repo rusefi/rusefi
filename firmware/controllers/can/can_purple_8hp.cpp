@@ -21,6 +21,7 @@ void Purple8hpGateway::clearGear() {
 
 void Purple8hpGateway::clearTorque() {
 	m_torqueDeadline = 0;
+	m_reductionDeadline = 0;
 	transmissionTorqueMode = -1;
 	transmissionTorqueRequest = 0;
 }
@@ -111,9 +112,9 @@ expected<float> Purple8hpGateway::getTargetSparkEfficiency() const {
 	{
 		// Read the request and its deadline from the same CAN frame.
 		chibios_rt::CriticalSectionLocker lock;
-		constexpr int8_t decreaseFast = 2;
-		if (!sendsTorque() || transmissionTorqueMode != decreaseFast
-			|| !m_torqueDeadline || getTimeNowNt() >= m_torqueDeadline) {
+		const auto nowNt = getTimeNowNt();
+		if (!sendsTorque() || transmissionTorqueMode != DecreaseFast
+			|| nowNt >= m_torqueDeadline || nowNt >= m_reductionDeadline) {
 			return unexpected;
 		}
 		requestedTorque = transmissionTorqueRequest;
@@ -191,7 +192,12 @@ void Purple8hpGateway::decodeFrame(const CANRxFrame& frame, efitick_t nowNt) {
 	const uint32_t id = CAN_ID(frame);
 	const uint32_t baseId = engineConfiguration->purple8hpBaseAddress;
 	if (id == baseId) {
+		// A stream of fresh requests must not extend one continuous intervention.
+		const bool continuing = transmissionTorqueMode == DecreaseFast && nowNt < m_torqueDeadline;
 		decodeGear(frame);
+		if (transmissionTorqueMode == DecreaseFast && !continuing) {
+			m_reductionDeadline = nowNt + MaxReductionDuration;
+		}
 		m_gearDeadline = nowNt + Timeout;
 		m_torqueDeadline = nowNt + TorqueTimeout;
 	} else if (id == baseId + 1) {

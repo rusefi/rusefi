@@ -36,6 +36,8 @@ private:
 	void decodeTransmission(const CANRxFrame& frame, efitick_t nowNt);
 
 	// Five missed 10 ms requests end intervention independently of gear and shaft telemetry.
+	static constexpr int8_t DecreaseFast = 2;
+	static constexpr auto MaxReductionDuration = MS2NT(600);
 	static constexpr auto TorqueTimeout = MS2NT(50);
 	static constexpr auto Timeout = MS2NT(300);
 	StoredValueSensor m_inputRpm{SensorType::InputShaftSpeed, Timeout};
@@ -43,6 +45,7 @@ private:
 	StoredValueSensor m_oilTemperature{SensorType::TransmissionOilTemperature, Timeout};
 	efitick_t m_gearDeadline = 0;
 	efitick_t m_torqueDeadline = 0;
+	efitick_t m_reductionDeadline = 0;
 	efitick_t m_transmissionDeadline = 0;
 	bool m_active = false;
 };
