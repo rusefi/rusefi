@@ -74,6 +74,9 @@ Undo restores VE alone and cannot reverse a trim reset.
 
 Use the arrow keys in the table. Right-click a cell for lock options, or use
 **Ctrl+L** to toggle the selected cell's lock when editing is available.
+The bank tab and selected cell stay when you edit the tune in Tuning. If the
+edit is not in ECU RAM right away, sample collection stops and a message below
+the table says so. Press **Start** to continue once the tune matches ECU RAM.
 A locked cell is excluded from automatic corrections. The first column is
 the load axis. **Tab** and **Shift+Tab** leave the table.
 

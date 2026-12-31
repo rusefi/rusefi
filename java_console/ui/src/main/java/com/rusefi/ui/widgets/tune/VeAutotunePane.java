@@ -194,6 +194,7 @@ public final class VeAutotunePane extends JPanel {
     private ConfigurationImage beforeApply;
     private ApplyReview pendingFuel;
     private AutotuneSession suspendedPreview;
+    private VeViewState viewState;
     private boolean tuneMissing;
     private ConfigurationImage confirmedFuelImage;
     private AutotuneSession fuelSource;
@@ -348,6 +349,9 @@ public final class VeAutotunePane extends JPanel {
                 reviewingStop = false;
                 displaySnapshot();
             }
+            if (collect.isSelected() && COLLECTION_STOPPED.equals(applyState.getText())) {
+                applyState.setText("");
+            }
             if (pending != null) {
                 pending.setCollecting(collect.isSelected());
             }
@@ -447,6 +451,8 @@ public final class VeAutotunePane extends JPanel {
         return toolbar;
     }
 
+    static final String COLLECTION_STOPPED =
+        "Sample collection stopped because the tune changed. Press Start to continue once it matches ECU RAM.";
     private static final String START_HINT = "Pause collection, apply pending limits and sync ECU RAM in Auto write mode.";
     final JButton runLive = new JButton("Live tuning…");
     private final JButton reset = new JButton("Reset", CommandIcon.RESET);
@@ -1113,8 +1119,14 @@ public final class VeAutotunePane extends JPanel {
             acceptEdit(image);
         }
         if (!configured || bp != protocol || ini != model || !matches(image) || synced != ready) {
+            // not configured: a live run just ended and said why; no baseline: Reset; no RAM or another link: disconnected
+            boolean stoppedByEdit = configured && collect.isSelected() && baseline != null && image != null && ram != null
+                && protocol == bp && ini == model;
             configured = true;
             unsubscribe();
+            if (stoppedByEdit) {
+                applyState.setText(COLLECTION_STOPPED);
+            }
             tuneMissing |= image == null || bp == null || bp.isClosed();
             if (!ready && session != null && sequence == null && !applyTimer.isRunning()) {
                 suspendedPreview = session;
@@ -1301,6 +1313,15 @@ public final class VeAutotunePane extends JPanel {
         filterRow = 0;
         cockpit.setArrangement(true, false);
         cockpit.setVisible(false);
+        int focused = -1;
+        if (!previews.isEmpty()) {
+            viewState = VeViewState.of(tables, previews, joint);
+            for (int bank = 0; bank < previews.size(); bank++) {
+                if (previews.get(bank).grid.isFocusOwner()) {
+                    focused = bank;
+                }
+            }
+        }
         joint = null;
         tables.removeAll();
         checks.clear();
@@ -1371,6 +1392,12 @@ public final class VeAutotunePane extends JPanel {
                     VeTableView.cylinderName(initial.tables.get(1).title))) {
                 joint = new VeJointGrid(previews.get(0), previews.get(1));
                 tables.addTab("Both", joint.panel);
+            }
+            if (viewState != null) {
+                viewState.restore(tables, previews, joint);
+            }
+            if (focused >= 0 && focused < previews.size()) {
+                previews.get(focused).grid.requestFocusInWindow();
             }
             saveMarks(true);
             addFilterHeader();

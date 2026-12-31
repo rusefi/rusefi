@@ -66,6 +66,12 @@ final class VeTableView {
         results.setBorder(BorderFactory.createEmptyBorder(4, 12, 8, 12));
     }
 
+    /** As if the user pressed the button for {@code view}. */
+    void show(VeTableCells.View view) {
+        ((JToggleButton) buttons.getComponent(view.ordinal())).setSelected(true);
+        mode = view;
+    }
+
     void sample(double time, double speed, double currentLoad) {
         if (VeCellAim.notRunning(speed) != null) {
             steady.clear();
