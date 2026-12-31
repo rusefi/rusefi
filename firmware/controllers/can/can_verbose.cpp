@@ -71,6 +71,7 @@ void populateFrame(Status& msg) {
 #endif // MODULE_ODOMETER
 }
 
+#if EFI_ENGINE_CONTROL
 struct Status11 {
 	uint8_t brakePedal : 1;
 	uint8_t : 7;
@@ -117,6 +118,7 @@ static void populateFrame(Status12& msg, const torque_estimator_state_s& torque)
 		msg.mechanicalTorqueLossValid = true;
 	}
 }
+#endif
 
 struct Speeds {
 	uint16_t rpm;
@@ -300,6 +302,7 @@ static bool boardAllowsVerboseCan() {
 #endif
 }
 
+#if EFI_ENGINE_CONTROL
 void sendCanVerboseTorque() {
 	if (boardAllowsVerboseCan()) {
 		const auto base = engineConfiguration->verboseCanBaseAddress;
@@ -321,6 +324,7 @@ void sendCanVerboseTorque() {
 		}
 	}
 }
+#endif
 
 void sendCanVerbose() {
 	if (!boardAllowsVerboseCan()) {
@@ -342,10 +346,13 @@ void sendCanVerbose() {
 
 	transmitStruct<Egts>	(CanCategory::VERBOSE, base + 9, isExt, canChannel);
 	transmitStruct<PerCylinderKnock>	(CanCategory::VERBOSE, base + 10, isExt, canChannel);
+
+#if EFI_ENGINE_CONTROL
 	// An active Purple listener owns BASE11 and BASE12 even on ticks shared with the verbose burst.
 	if (!engine->module<Purple8hpGateway>()->sendsTorque()) {
 		sendCanVerboseTorque();
 	}
+#endif
 }
 
 #endif // EFI_CAN_SUPPORT || EFI_UNIT_TEST

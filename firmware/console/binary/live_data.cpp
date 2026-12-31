@@ -390,7 +390,7 @@ const wot_enrichment_state_s* getLiveData(size_t) {
 
 template<>
 const purple_8hp_state_s* getLiveData(size_t) {
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
 	return &engine->module<Purple8hpGateway>().unmock();
 #else
 	return nullptr;
@@ -399,5 +399,9 @@ const purple_8hp_state_s* getLiveData(size_t) {
 
 template<>
 const torque_estimator_state_s* getLiveData(size_t) {
+#if EFI_ENGINE_CONTROL
 	return &engine->module<TorqueEstimator>().unmock();
+#else
+	return nullptr;
+#endif
 }

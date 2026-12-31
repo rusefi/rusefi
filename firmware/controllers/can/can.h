@@ -50,7 +50,9 @@ void resetCanWriteCycle();
 
 #if EFI_CAN_SUPPORT || EFI_UNIT_TEST
 void sendCanVerbose();
+#if EFI_ENGINE_CONTROL
 void sendCanVerboseTorque();
+#endif
 #endif
 
 // 11 bit (CAN 2.0A)

@@ -2,7 +2,8 @@
 
 #include "purple_8hp_state_generated.h"
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+// The ECU receives Purple status. The gateway itself sends it and owns its shaft sensors.
+#if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
 #include "can_listener.h"
 #include "stored_value_sensor.h"
 

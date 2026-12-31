@@ -226,8 +226,10 @@ public:
         EngineStateMachine,
         GhostCam,
         WotEnrichment,
+#if EFI_ENGINE_CONTROL
         TorqueEstimator,
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#endif
+#if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
         Purple8hpGateway,
 #endif
 

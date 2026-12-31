@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "can_purple_8hp.h"
 
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
 #include "can_rx.h"
 
 void Purple8hpGateway::setDefaultConfiguration() {

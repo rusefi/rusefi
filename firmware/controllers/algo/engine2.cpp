@@ -67,13 +67,14 @@ void EngineState::periodicFastCallback() {
 
 	updateBrakePressure();
 
+#if EFI_ENGINE_CONTROL
 	// Automatic shift reduction needs the current indicated torque before timing is calculated.
 	const float rpm = Sensor::getOrZero(SensorType::Rpm);
 	auto& torque = *engine->module<TorqueEstimator>();
 	torque.updateIndicatedTorque(rpm);
 	float meanSparkEfficiency = NAN;
 
-#if EFI_SHAFT_POSITION_INPUT && EFI_ENGINE_CONTROL
+#if EFI_SHAFT_POSITION_INPUT
 	if (!engine->slowCallBackWasInvoked) {
 		warning(ObdCode::CUSTOM_SLOW_NOT_INVOKED, "Slow not invoked yet");
 	}
@@ -219,9 +220,10 @@ void EngineState::periodicFastCallback() {
 #if EFI_ANTILAG_SYSTEM
 	engine->antilagController.update();
 #endif //EFI_ANTILAG_SYSTEM
-#endif // EFI_SHAFT_POSITION_INPUT && EFI_ENGINE_CONTROL
+#endif // EFI_SHAFT_POSITION_INPUT
 
 	torque.updateAdjustedTorque(rpm, meanSparkEfficiency);
+#endif // EFI_ENGINE_CONTROL
 }
 
 #if EFI_ENGINE_CONTROL

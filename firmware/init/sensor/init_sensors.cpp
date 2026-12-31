@@ -114,7 +114,7 @@ static void sensorStartUpOrReconfiguration(bool isFirstTime) {
 	initTurbochargerSpeedSensor();
 	initAuxSensors();
 	initAuxSpeedSensors();
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
 	if (!engine->module<Purple8hpGateway>()->startSensors())
 #endif
 	{
@@ -183,7 +183,7 @@ void stopSensors() {
 	deinitMap();
 	deinitFuelLevel();
 	deinitMaf();
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
 	engine->module<Purple8hpGateway>()->stopSensors();
 #endif
 	deinitInputShaftSpeedSensor();

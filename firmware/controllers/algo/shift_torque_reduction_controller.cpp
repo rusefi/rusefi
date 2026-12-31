@@ -18,7 +18,7 @@ void ShiftTorqueReductionController::update() {
     if (engineConfiguration->torqueReductionAutomatic) {
         // Clear manual trigger, arming and table indicators when switching modes.
         static_cast<shift_torque_reduction_state_s&>(*this) = {};
-#if EFI_CAN_SUPPORT || EFI_UNIT_TEST
+#if EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)
         if (engineConfiguration->torqueReductionEnabled) {
             const auto target = engine->module<Purple8hpGateway>()->getTargetSparkEfficiency();
             if (target) {

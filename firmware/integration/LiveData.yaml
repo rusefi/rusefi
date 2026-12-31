@@ -34,18 +34,21 @@ Usages:
     folder: controllers/algo/ignition
     java: IgnitionState.java
     constexpr: "engine->ignitionState"
+    conditional_compilation: "EFI_ENGINE_CONTROL"
 
   - name: knock_controller
     java: KnockController.java
     folder: controllers/engine_cycle
     output_name: knock
     engineModule: KnockController
+    conditional_compilation: "EFI_ENGINE_CONTROL"
 
   - name: prime_injection
     cppFileName: prime_injection
     java: PrimeController.java
     folder: controllers/engine_cycle
     engineModule: PrimeController
+    conditional_compilation: "EFI_ENGINE_CONTROL"
 
   - name: tcu_controller
     java: TcuController.java
@@ -151,6 +154,7 @@ Usages:
 
   - name: tps_accel_state
     engineModule: TpsAccelEnrichment
+    conditional_compilation: "EFI_ENGINE_CONTROL"
     cppFileName: accel_enrichment
     java: TpsAccelState.java
     folder: controllers/algo
@@ -316,6 +320,7 @@ Usages:
     folder: controllers/modules/burst_knock
     output_name: burst_knock
     engineModule: BurstKnock
+    conditional_compilation: "EFI_ENGINE_CONTROL"
 
   - name: ghost_cam_state
     java: GhostCam.java
@@ -334,16 +339,18 @@ Usages:
     folder: controllers/modules/wot_enrichment
     output_name: wot_enrichment
     engineModule: WotEnrichment
+    conditional_compilation: "EFI_ENGINE_CONTROL"
 
   - name: purple_8hp_state
     java: Purple8hp.java
     folder: controllers/can
     output_name: purple_8hp
     engineModule: Purple8hpGateway
-    conditional_compilation: "EFI_CAN_SUPPORT || EFI_UNIT_TEST"
+    conditional_compilation: "EFI_ENGINE_CONTROL && (EFI_CAN_SUPPORT || EFI_UNIT_TEST)"
 
   - name: torque_estimator_state
     java: TorqueEstimator.java
     folder: controllers/math
     output_name: torque_estimator
     engineModule: TorqueEstimator
+    conditional_compilation: "EFI_ENGINE_CONTROL"
