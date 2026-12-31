@@ -22,12 +22,12 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | main/process | 1536 | - | - | - | 784 | NOT REVIEWED: 70 unknown, 35 indirect |
 | firmware | MAX3185x | 400 | 192 | normal sensor read | 216 | 192 | PROXY -24; partial proxy: 8 unknown |
 | firmware | PCA9685 | 784 | - | - | - | 120 | NOT REVIEWED: 6 unknown, 2 indirect |
-| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 52 unknown, 20 indirect, recursion |
+| firmware | SD/MMC | 1600 | 1432 | exFAT log creation | 1504 | 1504 | PROXY +0; partial proxy: 51 unknown, 20 indirect, recursion |
 | firmware | software knock | 400 | 144 | normal RMS processing | 260 | 260 | PROXY +0; partial proxy: 16 unknown, 1 indirect |
 | firmware | stepper | 400 | 280 | dual H-bridge stepping | 228 | 228 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 17 unknown, 5 indirect |
 | firmware | storage manager | 1200 | 1032 | SD extra-page burn | 344 | 440 | REVIEW PROXY +96, PROXY BELOW REVIEWED; partial proxy: 26 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 104 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 992 | REVIEW PROXY +84; partial proxy: 66 unknown, 44 indirect |
+| firmware | TunerStudio | 1200 | 824 | normal communication | 908 | 992 | REVIEW PROXY +84; partial proxy: 65 unknown, 44 indirect |
 | firmware | USB mass storage | 256 | 240 | SD block read | 216 | 216 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 8 unknown, 3 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
@@ -80,7 +80,7 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | Image | Stack / entry | Nominal | Reviewed | Scenario | Proxy snapshot | Current proxy | Result |
 |---|---|---:|---:|---|---:|---:|---|
 | firmware | bench test | 1600 | - | - | - | 360 | NOT REVIEWED: 16 unknown, 2 indirect |
-| firmware | CAN RX | 768 | 296 | normal IOBox receive | 848 | 920 | REVIEW PROXY +72; partial proxy: 50 unknown, 36 indirect |
+| firmware | CAN RX | 768 | 296 | normal IOBox receive | 848 | 912 | REVIEW PROXY +64; partial proxy: 49 unknown, 36 indirect |
 | firmware | CAN TX | 1536 | - | - | - | 772 | NOT REVIEWED: 22 unknown, 9 indirect |
 | firmware | electronic throttle | 512 | 256 | normal ETB update | 8 | 8 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 1 indirect |
 | firmware | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
@@ -88,13 +88,13 @@ Reviewed bytes are one manually traced realistic scenario, not a root-wide maxim
 | firmware | Lua | 4096 | - | - | - | 2864 | NOT REVIEWED: 30 unknown, 14 indirect, recursion |
 | firmware | lwIP driver | 672 | 240 | normal Ethernet delivery | 300 | 292 | PROXY -8; partial proxy: 26 unknown, 4 indirect |
 | firmware | lwIP TCP/IP | 1024 | - | - | - | 148 | NOT REVIEWED: 8 unknown, 3 indirect |
-| firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 8 unknown, 3 indirect |
-| firmware | main/process | 1536 | - | - | - | 760 | NOT REVIEWED: 56 unknown, 35 indirect |
+| firmware | main loop | 1024 | - | - | - | 360 | NOT REVIEWED: 9 unknown, 3 indirect |
+| firmware | main/process | 1536 | - | - | - | 752 | NOT REVIEWED: 56 unknown, 35 indirect |
 | firmware | PCA9685 | 816 | - | - | - | 124 | NOT REVIEWED: 6 unknown, 2 indirect |
 | firmware | stepper | 400 | 220 | normal startup positioning | 212 | 212 | PROXY +0, PROXY BELOW REVIEWED; partial proxy: 9 unknown, 5 indirect |
 | firmware | storage manager | 400 | 308 | internal-flash tune burn | 320 | 416 | REVIEW PROXY +96; partial proxy: 16 unknown, 4 indirect |
 | firmware | timer watchdog | 256 | 112 | normal watchdog sleep | 4 | 4 | PROXY +0, PROXY BELOW REVIEWED |
-| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 984 | REVIEW PROXY +80; partial proxy: 52 unknown, 42 indirect |
+| firmware | TunerStudio | 1200 | 804 | normal tune burn | 904 | 976 | REVIEW PROXY +72; partial proxy: 52 unknown, 42 indirect |
 | bootloader | exception/ISR | 4096 | - | - | - | - | NOT REVIEWED |
 | bootloader | idle | 32 | - | - | - | 0 | NOT REVIEWED: direct graph resolved |
 | bootloader | LED | 256 | - | - | - | 80 | NOT REVIEWED: 3 unknown |
@@ -106,8 +106,8 @@ Calls into these functions are not followed in the table above: they are entered
 
 | Image | Entry | Direct proxy | Result |
 |---|---|---:|---|
-| firmware | firmwareError(ObdCode, char const*, ...) | 292 | 9 unknown, 2 indirect |
-| firmware | chSysHalt | 316 | 11 unknown, 2 indirect |
+| firmware | firmwareError(ObdCode, char const*, ...) | 284 | 9 unknown, 2 indirect |
+| firmware | chSysHalt | 308 | 11 unknown, 2 indirect |
 | bootloader | chSysHalt | 0 | direct graph resolved |
 
 ## Largest Post-LTO Frames
@@ -116,11 +116,11 @@ Calls into these functions are not followed in the table above: they are entered
 |---|---:|---|---|
 | firmware | 400 | canDashboardHondaK(CanCycle) | controllers/can/can_dash_honda.cpp:46:6 |
 | firmware | 256 | CanWrite::ThreadTask() | controllers/can/can_tx.cpp:35:6 |
+| firmware | 248 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:644:6 |
 | firmware | 248 | luaO_pushvfstring | ext/lua/lobject.c:480:13 |
-| firmware | 240 | Engine::periodicFastCallback() | controllers/algo/engine.cpp:644:6 |
 | firmware | 240 | TunerstudioThread::ThreadTask() | console/binary/tunerstudio.cpp:1135:6 |
 | firmware | 240 | luaO_str2num | ext/lua/lobject.c:308:8 |
-| firmware | 216 | handleShaftSignal(int, bool, long long) | controllers/trigger/trigger_central.cpp:596:6 |
+| firmware | 224 | handleShaftSignal(int, bool, long long) | controllers/trigger/trigger_central.cpp:596:6 |
 | firmware | 200 | luaD_rawrunprotected | ext/lua/ldo.c:135:5 |
 | firmware | 192 | f_parser | ext/lua/ldo.c:999:13 |
 | firmware | 192 | luaH_newkey | ext/lua/ltable.c:665:13 |
