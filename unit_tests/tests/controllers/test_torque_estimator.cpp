@@ -46,6 +46,48 @@ TEST(TorqueEstimator, TorqueLossInterpolatesAndClampsBothCurves) {
 	EXPECT_FLOAT_EQ(52.7f, TorqueEstimator::calcTorqueLoss(1500, 0));
 }
 
+TEST(TorqueEstimator, AvailableTorqueIsIndependentOfLoadAndIgnition) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	auto& torque = *engine->module<TorqueEstimator>();
+	auto* page = secondTablesGetState();
+	setLinearCurve(page->torqueLoadBins, 0, 250, 1);
+	setLinearCurve(page->torqueRpmBins, 1000, 6000, 1);
+	setTable(page->torqueTable, 0);
+	page->torqueTable[2][2] = 200;
+	engineConfiguration->referenceMapForGenerator = 100;
+	Sensor::setInvalidMockValue(SensorType::Map);
+	Sensor::setMockValue(SensorType::Clt, 80);
+	torque.updateBeforeIgnition(3000);
+	EXPECT_FLOAT_EQ(0, torque.indicatedTorque);
+	EXPECT_FLOAT_EQ(-40, torque.minimumAvailableTorque);
+	EXPECT_FLOAT_EQ(160, torque.maximumAvailableTorque);
+
+	Sensor::setMockValue(SensorType::Clt, 0);
+	Sensor::setMockValue(SensorType::Map, 100);
+	config->minimumTorqueValues[2] = -36.5f;
+	torque.updateBeforeIgnition(3000);
+	torque.updateAdjustedTorque(0.75f);
+	EXPECT_FLOAT_EQ(88, torque.adjustedTorque);
+	EXPECT_FLOAT_EQ(-40.25f, torque.minimumAvailableTorque);
+	EXPECT_FLOAT_EQ(138, torque.maximumAvailableTorque);
+
+	page->torqueTable[2][2] = 10;
+	torque.updateBeforeIgnition(3000);
+	EXPECT_FLOAT_EQ(0, torque.maximumAvailableTorque);
+	engineConfiguration->referenceMapForGenerator = 0;
+	torque.updateBeforeIgnition(3000);
+	EXPECT_TRUE(std::isnan(torque.maximumAvailableTorque));
+	Sensor::setInvalidMockValue(SensorType::Clt);
+	torque.updateBeforeIgnition(800);
+	EXPECT_FLOAT_EQ(0, torque.minimumAvailableTorque);
+	config->minimumTorqueRpmBins[1] = 0;
+	torque.updateBeforeIgnition(800);
+	EXPECT_TRUE(std::isnan(torque.minimumAvailableTorque));
+	EXPECT_TRUE(std::isnan(torque.maximumAvailableTorque));
+	torque.updateBeforeIgnition(0);
+	EXPECT_TRUE(std::isnan(torque.minimumAvailableTorque));
+}
+
 TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->enableVerboseCanTx = false;
@@ -72,6 +114,8 @@ TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
 	EXPECT_FLOAT_EQ(200, getOutputValueByName("indicatedTorque"));
 	EXPECT_FLOAT_EQ(92, getOutputValueByName("adjustedTorque"));
 	EXPECT_FLOAT_EQ(58, getOutputValueByName("mechanicalTorqueLoss"));
+	EXPECT_FLOAT_EQ(-36, getOutputValueByName("minimumAvailableTorque"));
+	EXPECT_FLOAT_EQ(142, getOutputValueByName("maximumAvailableTorque"));
 
 	constexpr struct {
 		const char* name;
@@ -81,6 +125,8 @@ TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
 		{ "Torque: Indicated torque", "Nm", 200 },
 		{ "Torque: Adjusted torque", "Nm", 92 },
 		{ "Torque: Mechanical loss", "Nm", 58 },
+		{ "Torque: Minimum available", "Nm", -36 },
+		{ "Torque: Maximum available", "Nm", 142 },
 		{ "Torque: Spark efficiency", "%", 75 },
 		{ "Torque: Cut efficiency", "%", 100 },
 	};
@@ -94,13 +140,15 @@ TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
 			}
 		}
 	});
-	EXPECT_EQ(5, matches);
+	EXPECT_EQ(7, matches);
 
 	engineConfiguration->enableTorqueEstimator = false;
 	engine->engineState.periodicFastCallback();
 	EXPECT_FLOAT_EQ(0, live->indicatedTorque);
 	EXPECT_TRUE(std::isnan(live->adjustedTorque));
 	EXPECT_TRUE(std::isnan(live->mechanicalTorqueLoss));
+	EXPECT_TRUE(std::isnan(live->minimumAvailableTorque));
+	EXPECT_TRUE(std::isnan(live->maximumAvailableTorque));
 	EXPECT_TRUE(std::isnan(live->sparkEfficiency));
 	EXPECT_TRUE(std::isnan(live->cutEfficiency));
 
@@ -112,6 +160,8 @@ TEST(TorqueEstimator, FastCallbackLogsTorqueAndEfficienciesEvenWithoutCan) {
 	EXPECT_FLOAT_EQ(0, live->indicatedTorque);
 	EXPECT_TRUE(std::isnan(live->adjustedTorque));
 	EXPECT_TRUE(std::isnan(live->mechanicalTorqueLoss));
+	EXPECT_TRUE(std::isnan(live->minimumAvailableTorque));
+	EXPECT_TRUE(std::isnan(live->maximumAvailableTorque));
 }
 
 TEST(TorqueEstimator, AppliesCutsBeforeMechanicalLoss) {

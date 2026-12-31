@@ -2648,6 +2648,8 @@ include_file controllers/actuators/vvt_advanced_tables.txt
     uint16_t[TORQUE_LOSS_CURVE_SIZE] autoscale torqueLossValues;Torque loss at normal operating temperature.;"Nm", 0.1, 0, 0, 6553.5, 1
     int16_t[TORQUE_LOSS_CURVE_SIZE] coldFrictionCltBins;;{bitStringValue(unitsLabels, useMetricOnInterface)}, {useMetricOnInterface ? 1 : 1.8}, {useMetricOnInterface ? 0 : 17.77777}, {useMetricOnInterface ? -40 : -40}, {useMetricOnInterface ? @@CLT_UPPER_LIMIT@@ : @@CLT_UPPER_LIMIT@@ * 1.8 + 32}, 0
     uint16_t[TORQUE_LOSS_CURVE_SIZE] autoscale coldFrictionLossAdder;Additional torque loss due to cold engine friction.;"Nm", 0.1, 0, 0, 6553.5, 1
+    uint16_t[TORQUE_LOSS_CURVE_SIZE] minimumTorqueRpmBins;;"RPM", 1, 0, 0, 20000, 0
+    int16_t[TORQUE_LOSS_CURVE_SIZE] autoscale minimumTorqueValues;Minimum available net crankshaft torque at this RPM.;"Nm", 0.1, 0, -3276.8, 0, 1
 end_struct
 
 #define PPS_OK_INDICATOR "Pedal OK"

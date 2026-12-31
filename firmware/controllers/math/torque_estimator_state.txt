@@ -8,4 +8,6 @@ struct_no_prefix torque_estimator_state_s
 	! Stored as torque fractions and logged as percentages.
 	float sparkEfficiency;Spark efficiency;"%", 100, 0, 0, 100, 1
 	float cutEfficiency;Cut efficiency;"%", 100, 0, 0, 100, 1
+	float minimumAvailableTorque;Minimum available;"Nm", 1, 0, -3276.8, 0, 1
+	float maximumAvailableTorque;Maximum available;"Nm", 1, 0, 0, 2550, 1
 end_struct

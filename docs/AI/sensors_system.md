@@ -99,8 +99,10 @@ stages. Automatic reduction adds the current mechanical loss to the net
 TCU request before dividing by indicated torque. Missing loss falls back
 to the indicated-only ratio. The generic module `onFastCallback()` runs
 too late for this lookup. After cylinder timing trims, the estimator applies
-spark and cut efficiencies and subtracts the full mechanical loss. All five
-live channels update independently of CAN transmission.
+spark and cut efficiencies and subtracts the full mechanical loss. The minimum
+comes from its own RPM curve. Maximum torque uses the indicated table
+at reference MAP minus the same loss, independent of live MAP and spark.
+All channels update independently of CAN transmission.
 
 `EFI_TORQUE_ESTIMATOR=FALSE` omits the running module, its SD fields and
 its Lua output lookups. The shared calibration pages stay in place for the

@@ -24,6 +24,8 @@ void TorqueEstimator::reset() {
   indicatedTorque = 0;
   adjustedTorque = NAN;
   mechanicalTorqueLoss = NAN;
+  minimumAvailableTorque = NAN;
+  maximumAvailableTorque = NAN;
   sparkEfficiency = NAN;
   cutEfficiency = 1.0f;
 }
@@ -44,6 +46,18 @@ bool TorqueEstimator::updateBeforeIgnition(float rpm) {
     // Each curve can span the whole unsigned 0.1 Nm signal range.
     if (loss >= 0 && loss <= 6553.5f) {
       mechanicalTorqueLoss = loss;
+    }
+  }
+
+  minimumAvailableTorque = rpm > 0 && ensureArrayIsAscending("Minimum torque", config->minimumTorqueRpmBins, false)
+      ? interpolate2d(rpm, config->minimumTorqueRpmBins, config->minimumTorqueValues) : NAN;
+  maximumAvailableTorque = NAN;
+  // Look up full load independently of current MAP and any active spark reduction.
+  const float fullLoadMap = engineConfiguration->referenceMapForGenerator;
+  if (mechanicalTorqueLoss >= 0 && fullLoadMap > 0 && std::isfinite(fullLoadMap)) {
+    const float fullLoad = getIndicatedTorque(fullLoadMap, rpm);
+    if (fullLoad > 0) {
+      maximumAvailableTorque = std::max(0.0f, fullLoad - mechanicalTorqueLoss);
     }
   }
   return true;
