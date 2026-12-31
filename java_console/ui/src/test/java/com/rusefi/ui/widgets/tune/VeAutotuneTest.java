@@ -401,11 +401,81 @@ class VeAutotuneTest {
         });
     }
 
+    /** An edit that reaches ECU RAM after the pane looks rebuilds the grids. */
+    @Test
+    void lateHandEditRebuildsTheGrids() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            VeAutotunePane pane = connected(context, ini, ecu);
+            try {
+                pane.pending.offer(1000, System.nanoTime(), poll());
+                pane.refresh();
+                pane.collect.doClick(0);
+                pane.tables.setSelectedIndex(1);
+                VeCellGrid old = pane.previews.get(1);
+                old.grid.changeSelection(1, 2, false, false);
+                ((JToggleButton) old.view.buttons.getComponent(VeTableCells.View.TODO.ordinal())).doClick(0);
+
+                ConfigurationImage edit = image();
+                edit.getContent()[5]++;
+                context.fireConfigImageChanged(edit);
+                pane.refresh();
+                assertNull(pane.session, "the working tune is ahead of RAM");
+                when(ecu.getControllerConfiguration()).thenReturn(edit);
+                pane.refresh();
+                assertNotNull(pane.session);
+
+                VeCellGrid rebuilt = pane.previews.get(1);
+                assertNotSame(old, rebuilt);
+                // current behavior (bug #10985): the view starts over and nothing says why collection stopped
+                assertEquals(0, pane.tables.getSelectedIndex());
+                assertEquals(-1, rebuilt.grid.getSelectedRow());
+                assertEquals(-1, rebuilt.grid.getSelectedColumn());
+                assertEquals(VeTableCells.View.VE, rebuilt.view.mode);
+                assertFalse(pane.collect.isSelected());
+                assertEquals("", pane.applyState.getText());
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
+    @Test
+    void lateHandEditLeavesTheBothTab() throws Exception, IniParsingException {
+        IniFileModel ini = model("", "VE Front", "VE Rear");
+        SwingUtilities.invokeAndWait(() -> {
+            UIContext context = new UIContext();
+            BinaryProtocol ecu = mock(BinaryProtocol.class);
+            VeAutotunePane pane = connected(context, ini, ecu);
+            try {
+                assertNotNull(pane.joint);
+                pane.tables.setSelectedComponent(pane.joint.panel);
+                ConfigurationImage edit = image();
+                edit.getContent()[5]++;
+                context.fireConfigImageChanged(edit);
+                pane.refresh();
+                when(ecu.getControllerConfiguration()).thenReturn(edit);
+                pane.refresh();
+                assertNotNull(pane.session);
+                // current behavior (bug #10985)
+                assertEquals(0, pane.tables.getSelectedIndex());
+            } finally {
+                pane.pauseFeed();
+            }
+        });
+    }
+
     static IniFileModel model() throws IniParsingException {
         return model("");
     }
 
     private static IniFileModel model(String extraConstants) throws IniParsingException {
+        return model(extraConstants, "Test", "Test");
+    }
+
+    private static IniFileModel model(String extraConstants, String firstBank, String secondBank) throws IniParsingException {
         String text = "signature = \"test\"\n[Constants]\npage = 1\n"
             + "useAfr = bits, U08, 16, [0:0], \"Lambda\", \"AFR\"\n"
             + "rpmBins = array, U08, 0, [2], \"\", 1, 0, 0, 255, 0\n"
@@ -415,7 +485,7 @@ class VeAutotuneTest {
             + "lambda = array, U08, 12, [2x2], \"\", { useAfr ? 0.1 : 0.01 }, 0, 0, 2, 2\n"
             + extraConstants
             + "[OutputChannels]\nochBlockSize = 2\nRPMValue = scalar, U16, 0, \"rpm\", 1, 0\n"
-            + "[TableEditor]\n" + table("ve", "load") + table("ve2", "load") + table("lambda", "targetLoad")
+            + "[TableEditor]\n" + table("ve", firstBank, "load") + table("ve2", secondBank, "load") + table("lambda", "Test", "targetLoad")
             + "[VeAnalyze]\nveAnalyzeMap = veTbl, lambdaTbl, afr1, ego1, { 1 }\n"
             + "veAnalyzeMap = ve2Tbl, lambdaTbl, afr2, ego2, { 1 }\n"
             + "veAnalyzeMap = missing, lambdaTbl, afr3, ego3, { 0 }\n"
@@ -733,8 +803,8 @@ class VeAutotuneTest {
         return texts;
     }
 
-    private static String table(String name, String load) {
-        return "table = " + name + "Tbl, map, \"Test\", 1\nxBins = rpmBins, rpm\nyBins = loadBins, " + load
+    private static String table(String name, String title, String load) {
+        return "table = " + name + "Tbl, map, \"" + title + "\", 1\nxBins = rpmBins, rpm\nyBins = loadBins, " + load
             + "\nzBins = " + name + "\n";
     }
 

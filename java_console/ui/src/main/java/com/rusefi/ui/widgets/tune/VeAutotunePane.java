@@ -150,7 +150,7 @@ public final class VeAutotunePane extends JPanel {
     private final List<Filter> checks = new ArrayList<>();
     private final Map<String, Double> filterLimits = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     final VeCockpit cockpit = new VeCockpit(new VeStatusStrip());
-    private final List<VeCellGrid> previews = new ArrayList<>();
+    final List<VeCellGrid> previews = new ArrayList<>();
     private boolean configured;
     private boolean synced;
     private boolean fresh;
