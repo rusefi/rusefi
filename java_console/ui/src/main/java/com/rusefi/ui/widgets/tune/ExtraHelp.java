@@ -34,7 +34,8 @@ final class ExtraHelp {
     private static final Logging log = getLogging(ExtraHelp.class);
     static final String FOLDER = "settings_help";
     private static final Pattern COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
-    private static final Pattern KEY_HEADING = Pattern.compile("#{1,2}\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*");
+    /** INI names can start with a digit (32Dialog), but a number alone is text. */
+    private static final Pattern KEY_HEADING = Pattern.compile("#{1,2}\\s+([0-9]*[A-Za-z_][A-Za-z0-9_]*)\\s*");
     private static final Pattern SUB_HEADING = Pattern.compile("#{3,6}\\s+(.+)");
     private static final Pattern IMAGE = Pattern.compile("!\\[([^\\]]*)]\\(([^)\\s]+)\\)");
     private static final Pattern BULLET = Pattern.compile("[-*]\\s+(.*)");
