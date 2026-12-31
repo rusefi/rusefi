@@ -9268,891 +9268,903 @@ struct persistent_config_s {
 	 */
 	uint16_t injectorStagingRpmBins[INJ_STAGING_RPM_SIZE] = {};
 	/**
-	 * units: {bitStringValue(unitsLabels, useMetricOnInterface)}
+	 * Injector open time before the correction, without dead time. No correction is applied from the last value up.
+	 * units: ms
 	 * offset 14560
+	 */
+	scaled_channel<uint16_t, 1000, 1> injectorSmallPulseCurveBins[INJECTOR_SMALL_PULSE_CURVE_SIZE] = {};
+	/**
+	 * Change to the injector open time. For example 40 turns 0.25 ms into 0.35 ms, before dead time is added.
+	 * units: %
+	 * offset 14584
+	 */
+	scaled_channel<int16_t, 10, 1> injectorSmallPulseCurve[INJECTOR_SMALL_PULSE_CURVE_SIZE] = {};
+	/**
+	 * units: {bitStringValue(unitsLabels, useMetricOnInterface)}
+	 * offset 14608
 	 */
 	int16_t wwCltBins[WWAE_TABLE_SIZE] = {};
 	/**
-	 * offset 14576
+	 * offset 14624
 	 */
 	scaled_channel<uint8_t, 100, 1> wwTauCltValues[WWAE_TABLE_SIZE] = {};
 	/**
-	 * offset 14584
+	 * offset 14632
 	 */
 	scaled_channel<uint8_t, 100, 1> wwBetaCltValues[WWAE_TABLE_SIZE] = {};
 	/**
 	 * units: {bitStringValue(pressureUnitsLabels, useMetricOnInterface)}
-	 * offset 14592
+	 * offset 14640
 	 */
 	uint8_t wwMapBins[WWAE_TABLE_SIZE] = {};
 	/**
-	 * offset 14600
+	 * offset 14648
 	 */
 	scaled_channel<uint8_t, 100, 1> wwTauMapValues[WWAE_TABLE_SIZE] = {};
 	/**
-	 * offset 14608
+	 * offset 14656
 	 */
 	scaled_channel<uint8_t, 100, 1> wwBetaMapValues[WWAE_TABLE_SIZE] = {};
 	/**
 	 * units: %
-	 * offset 14616
+	 * offset 14664
 	 */
 	scaled_channel<uint8_t, 2, 1> hpfpLobeProfileQuantityBins[HPFP_LOBE_PROFILE_SIZE] = {};
 	/**
 	 * units: deg
-	 * offset 14632
+	 * offset 14680
 	 */
 	scaled_channel<uint8_t, 2, 1> hpfpLobeProfileAngle[HPFP_LOBE_PROFILE_SIZE] = {};
 	/**
 	 * units: volts
-	 * offset 14648
+	 * offset 14696
 	 */
 	uint8_t hpfpDeadtimeVoltsBins[HPFP_DEADTIME_SIZE] = {};
 	/**
 	 * units: ms
-	 * offset 14656
+	 * offset 14704
 	 */
 	scaled_channel<uint16_t, 1000, 1> hpfpDeadtimeMS[HPFP_DEADTIME_SIZE] = {};
 	/**
 	 * units: kPa
-	 * offset 14672
+	 * offset 14720
 	 */
 	uint16_t hpfpTarget[HPFP_TARGET_SIZE][HPFP_TARGET_SIZE] = {};
 	/**
 	 * units: load
-	 * offset 14872
+	 * offset 14920
 	 */
 	scaled_channel<uint16_t, 10, 1> hpfpTargetLoadBins[HPFP_TARGET_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 14892
+	 * offset 14940
 	 */
 	scaled_channel<uint8_t, 1, 50> hpfpTargetRpmBins[HPFP_TARGET_SIZE] = {};
 	/**
 	 * units: %
-	 * offset 14902
+	 * offset 14950
 	 */
 	int8_t hpfpCompensation[HPFP_COMPENSATION_SIZE][HPFP_COMPENSATION_RPM_SIZE] = {};
 	/**
 	 * units: cc/lobe
-	 * offset 15002
+	 * offset 15050
 	 */
 	scaled_channel<uint16_t, 1000, 1> hpfpCompensationLoadBins[HPFP_COMPENSATION_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 15022
+	 * offset 15070
 	 */
 	scaled_channel<uint8_t, 1, 50> hpfpCompensationRpmBins[HPFP_COMPENSATION_RPM_SIZE] = {};
 	/**
 	 * units: %
-	 * offset 15032
+	 * offset 15080
 	 */
 	scaled_channel<uint16_t, 100, 1> hpfpFuelMassCompensation[HPFP_FUEL_MASS_COMPENSATION_SIZE][HPFP_FUEL_MASS_COMPENSATION_SIZE] = {};
 	/**
 	 * units: fuel mass/mg
-	 * offset 15160
+	 * offset 15208
 	 */
 	scaled_channel<uint16_t, 100, 1> hpfpFuelMassCompensationFuelMass[HPFP_FUEL_MASS_COMPENSATION_SIZE] = {};
 	/**
 	 * units: bar
-	 * offset 15176
+	 * offset 15224
 	 */
 	scaled_channel<uint16_t, 10, 1> hpfpFuelMassCompensationFuelPressure[HPFP_FUEL_MASS_COMPENSATION_SIZE] = {};
 	/**
 	 * units: ms
-	 * offset 15192
+	 * offset 15240
 	 */
 	scaled_channel<uint16_t, 100, 1> injectorFlowLinearization[FLOW_LINEARIZATION_PRESSURE_SIZE][FLOW_LINEARIZATION_MASS_SIZE] = {};
 	/**
 	 * units: fuel mass/mg
-	 * offset 15200
+	 * offset 15248
 	 */
 	scaled_channel<uint16_t, 100, 1> injectorFlowLinearizationFuelMassBins[FLOW_LINEARIZATION_MASS_SIZE] = {};
 	/**
 	 * units: bar
-	 * offset 15204
+	 * offset 15252
 	 */
 	scaled_channel<uint16_t, 10, 1> injectorFlowLinearizationPressureBins[FLOW_LINEARIZATION_PRESSURE_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 15208
+	 * offset 15256
 	 */
 	uint16_t knockNoiseRpmBins[ENGINE_NOISE_CURVE_SIZE] = {};
 	/**
 	 * Knock sensor output knock detection threshold depending on current RPM.
 	 * units: dB
-	 * offset 15240
+	 * offset 15288
 	 */
 	scaled_channel<int8_t, 2, 1> knockBaseNoise[ENGINE_NOISE_CURVE_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 15256
+	 * offset 15304
 	 */
 	scaled_channel<uint8_t, 1, 50> tpsTspCorrValuesBins[TPS_TPS_ACCEL_CLT_CORR_TABLE] = {};
 	/**
 	 * Multiplier applied to additive TPS enrichment at each RPM. 1.00 is neutral, 0.50 halves and 2.00 doubles. Ignored by MAP Prediction and Lua.
 	 * units: multiplier
-	 * offset 15260
+	 * offset 15308
 	 */
 	scaled_channel<uint8_t, 50, 1> tpsTspCorrValues[TPS_TPS_ACCEL_CLT_CORR_TABLE] = {};
 	/**
 	 * units: RPM
-	 * offset 15264
+	 * offset 15312
 	 */
 	scaled_channel<uint8_t, 1, 50> predictiveMapBlendDurationBins[TPS_TPS_ACCEL_CLT_CORR_TABLE] = {};
 	/**
 	 * Transition duration and total event time limit from estimated MAP toward current measured MAP, interpolated at current RPM. Rising estimated MAP restarts blending without extending the event time limit. Prediction may exit earlier. The largest duration in this curve also sizes TPS history. Used only by MAP Prediction.
 	 * units: second
-	 * offset 15268
+	 * offset 15316
 	 */
 	scaled_channel<uint8_t, 50, 1> predictiveMapBlendDurationValues[TPS_TPS_ACCEL_CLT_CORR_TABLE] = {};
 	/**
 	 * Coolant temperature axis for the flex-fuel transient compensation tables
 	 * units: C
-	 * offset 15272
+	 * offset 15320
 	 */
 	int16_t flexTransientCltBins[FLEX_TRANSIENT_CLT_SIZE] = {};
 	/**
 	 * Ethanol percentage axis for the flex-fuel transient compensation tables
 	 * units: %
-	 * offset 15288
+	 * offset 15336
 	 */
 	uint8_t flexTransientEthanolBins[FLEX_TRANSIENT_ETH_SIZE] = {};
 	/**
 	 * Additive TPS AE multiplier over CLT (X) and ethanol (Y), enabled by Flex fuel transient compensation. 1.00 is neutral. Ignored by MAP Prediction and Lua. CLT/ethanol bins are shared with both wall-film flex tables.
 	 * units: mult
-	 * offset 15296
+	 * offset 15344
 	 */
 	scaled_channel<uint8_t, 50, 1> flexAeMult[FLEX_TRANSIENT_ETH_SIZE][FLEX_TRANSIENT_CLT_SIZE] = {};
 	/**
 	 * Multiplier of wall-film evaporation time constant over CLT (X) and ethanol (Y). Above 1 makes evaporation slower. Applies with every AE strategy and Basic/Advanced. CLT/ethanol bins are shared with the other flex transient tables.
 	 * units: mult
-	 * offset 15360
+	 * offset 15408
 	 */
 	scaled_channel<uint8_t, 50, 1> flexWwTauMult[FLEX_TRANSIENT_ETH_SIZE][FLEX_TRANSIENT_CLT_SIZE] = {};
 	/**
 	 * Multiplier of wall-film deposition fraction over CLT (X) and ethanol (Y). Above 1 increases modeled deposition. Applies with every AE strategy and Basic/Advanced. CLT/ethanol bins are shared with the other flex transient tables.
 	 * units: mult
-	 * offset 15424
+	 * offset 15472
 	 */
 	scaled_channel<uint8_t, 50, 1> flexWwBetaMult[FLEX_TRANSIENT_ETH_SIZE][FLEX_TRANSIENT_CLT_SIZE] = {};
 	/**
 	 * units: {bitStringValue(unitsLabels, useMetricOnInterface)}
-	 * offset 15488
+	 * offset 15536
 	 */
 	scaled_channel<int16_t, 1, 1> cltRevLimitRpmBins[CLT_LIMITER_CURVE_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 15496
+	 * offset 15544
 	 */
 	uint16_t cltRevLimitRpm[CLT_LIMITER_CURVE_SIZE] = {};
 	/**
 	 * units: volt
-	 * offset 15504
+	 * offset 15552
 	 */
 	scaled_channel<uint16_t, 1000, 1> fuelLevelBins[FUEL_LEVEL_TABLE_COUNT] = {};
 	/**
 	 * units: %
-	 * offset 15520
+	 * offset 15568
 	 */
 	uint8_t fuelLevelValues[FUEL_LEVEL_TABLE_COUNT] = {};
 	/**
 	 * units: volts
-	 * offset 15528
+	 * offset 15576
 	 */
 	scaled_channel<uint8_t, 10, 1> dwellVoltageCorrVoltBins[DWELL_CURVE_SIZE] = {};
 	/**
 	 * units: multiplier
-	 * offset 15536
+	 * offset 15584
 	 */
 	scaled_channel<uint8_t, 50, 1> dwellVoltageCorrValues[DWELL_CURVE_SIZE] = {};
 	/**
 	 * units: %
-	 * offset 15544
+	 * offset 15592
 	 */
 	scaled_channel<uint8_t, 1, 1> tcu_shiftTpsBins[TCU_TABLE_WIDTH] = {};
 	/**
 	 * units: {bitStringValue(velocityUnitsLabels, useMetricOnInterface)}
-	 * offset 15552
+	 * offset 15600
 	 */
 	uint8_t tcu_shiftSpeed12[TCU_TABLE_WIDTH] = {};
 	/**
 	 * units: {bitStringValue(velocityUnitsLabels, useMetricOnInterface)}
-	 * offset 15560
+	 * offset 15608
 	 */
 	uint8_t tcu_shiftSpeed23[TCU_TABLE_WIDTH] = {};
 	/**
 	 * units: {bitStringValue(velocityUnitsLabels, useMetricOnInterface)}
-	 * offset 15568
+	 * offset 15616
 	 */
 	uint8_t tcu_shiftSpeed34[TCU_TABLE_WIDTH] = {};
 	/**
 	 * units: {bitStringValue(velocityUnitsLabels, useMetricOnInterface)}
-	 * offset 15576
+	 * offset 15624
 	 */
 	uint8_t tcu_shiftSpeed21[TCU_TABLE_WIDTH] = {};
 	/**
 	 * units: {bitStringValue(velocityUnitsLabels, useMetricOnInterface)}
-	 * offset 15584
+	 * offset 15632
 	 */
 	uint8_t tcu_shiftSpeed32[TCU_TABLE_WIDTH] = {};
 	/**
 	 * units: {bitStringValue(velocityUnitsLabels, useMetricOnInterface)}
-	 * offset 15592
+	 * offset 15640
 	 */
 	uint8_t tcu_shiftSpeed43[TCU_TABLE_WIDTH] = {};
 	/**
 	 * units: ms
-	 * offset 15600
+	 * offset 15648
 	 */
 	float tcu_shiftTime;
 	/**
 	 * units: volts
-	 * offset 15604
+	 * offset 15652
 	 */
 	scaled_channel<int16_t, 10, 1> alternatorVoltageTargetTable[ALTERNATOR_VOLTAGE_TARGET_SIZE][ALTERNATOR_VOLTAGE_RPM_SIZE] = {};
 	/**
 	 * units: Load
-	 * offset 15636
+	 * offset 15684
 	 */
 	uint16_t alternatorVoltageTargetLoadBins[ALTERNATOR_VOLTAGE_TARGET_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 15644
+	 * offset 15692
 	 */
 	uint16_t alternatorVoltageTargetRpmBins[ALTERNATOR_VOLTAGE_RPM_SIZE] = {};
 	/**
 	 * units: C
-	 * offset 15652
+	 * offset 15700
 	 */
 	float cltBoostCorrBins[BOOST_CURVE_SIZE] = {};
 	/**
 	 * units: ratio
-	 * offset 15672
+	 * offset 15720
 	 */
 	float cltBoostCorr[BOOST_CURVE_SIZE] = {};
 	/**
 	 * units: C
-	 * offset 15692
+	 * offset 15740
 	 */
 	float iatBoostCorrBins[BOOST_CURVE_SIZE] = {};
 	/**
 	 * units: ratio
-	 * offset 15712
+	 * offset 15760
 	 */
 	float iatBoostCorr[BOOST_CURVE_SIZE] = {};
 	/**
 	 * units: C
-	 * offset 15732
+	 * offset 15780
 	 */
 	float cltBoostAdderBins[BOOST_CURVE_SIZE] = {};
 	/**
-	 * offset 15752
+	 * offset 15800
 	 */
 	float cltBoostAdder[BOOST_CURVE_SIZE] = {};
 	/**
 	 * units: C
-	 * offset 15772
+	 * offset 15820
 	 */
 	float iatBoostAdderBins[BOOST_CURVE_SIZE] = {};
 	/**
-	 * offset 15792
+	 * offset 15840
 	 */
 	float iatBoostAdder[BOOST_CURVE_SIZE] = {};
 	/**
 	 * "Minimum Battery Voltage"
 	 * units: V
-	 * offset 15812
+	 * offset 15860
 	 */
 	scaled_channel<uint8_t, 10, 1> cel_battery_min_v;
 	/**
 	 * "Maximum Battery Voltage"
 	 * units: V
-	 * offset 15813
+	 * offset 15861
 	 */
 	scaled_channel<uint8_t, 10, 1> cel_battery_max_v;
 	/**
 	 * "Minimum MAP V"
 	 * units: V
-	 * offset 15814
+	 * offset 15862
 	 */
 	scaled_channel<uint8_t, 50, 1> cel_map_min_v;
 	/**
 	 * "Maximum MAP V"
 	 * units: V
-	 * offset 15815
+	 * offset 15863
 	 */
 	scaled_channel<uint8_t, 50, 1> cel_map_max_v;
 	/**
 	 * "Minimum IAT V"
 	 * units: V
-	 * offset 15816
+	 * offset 15864
 	 */
 	scaled_channel<uint8_t, 50, 1> cel_iat_min_v;
 	/**
 	 * "Maximum IAT V"
 	 * units: V
-	 * offset 15817
+	 * offset 15865
 	 */
 	scaled_channel<uint8_t, 50, 1> cel_iat_max_v;
 	/**
 	 * "Minimum TPS V"
 	 * units: V
-	 * offset 15818
+	 * offset 15866
 	 */
 	scaled_channel<uint8_t, 50, 1> cel_tps_min_v;
 	/**
 	 * "Maximum TPS V"
 	 * units: V
-	 * offset 15819
+	 * offset 15867
 	 */
 	scaled_channel<uint8_t, 50, 1> cel_tps_max_v;
 	/**
 	 * units: RPM
-	 * offset 15820
+	 * offset 15868
 	 */
 	scaled_channel<uint8_t, 1, 100> minimumOilPressureBins[8] = {};
 	/**
 	 * units: {bitStringValue(pressureUnitsLabels, useMetricOnInterface)}
-	 * offset 15828
+	 * offset 15876
 	 */
 	scaled_channel<uint8_t, 1, 10> minimumOilPressureValues[8] = {};
 	/**
-	 * offset 15836
+	 * offset 15884
 	 */
 	blend_table_s_TARGET_AFR_BLEND_PRECISION targetAfrBlends[TARGET_AFR_BLEND_COUNT] = {};
 	/**
 	 * @@DYNO_RPM_STEP_TOOLTIP@@
 	 * units: Rpm
-	 * offset 16212
+	 * offset 16260
 	 */
 	scaled_channel<uint8_t, 1, 1> dynoRpmStep;
 	/**
 	 * @@DYNO_SAE_TEMPERATURE_C_TOOLTIP@@
 	 * units: C
-	 * offset 16213
+	 * offset 16261
 	 */
 	scaled_channel<int8_t, 1, 1> dynoSaeTemperatureC;
 	/**
 	 * @@DYNO_SAE_RELATIVE_HUMIDITY_TOOLTIP@@
 	 * units: %
-	 * offset 16214
+	 * offset 16262
 	 */
 	scaled_channel<uint8_t, 1, 1> dynoSaeRelativeHumidity;
 	/**
 	 * need 4 byte alignment
 	 * units: units
-	 * offset 16215
+	 * offset 16263
 	 */
-	uint8_t alignmentFill_at_16215[1] = {};
+	uint8_t alignmentFill_at_16263[1] = {};
 	/**
 	 * @@DYNO_SAE_BARO_TOOLTIP@@
 	 * units: KPa
-	 * offset 16216
+	 * offset 16264
 	 */
 	scaled_channel<float, 1, 1> dynoSaeBaro;
 	/**
 	 * @@DYNO_CAR_WHEEL_DIA_INCH_TOOLTIP@@
 	 * units: Inch
-	 * offset 16220
+	 * offset 16268
 	 */
 	scaled_channel<int8_t, 1, 1> dynoCarWheelDiaInch;
 	/**
 	 * @@DYNO_CAR_WHEEL_ASPECT_RATIO_TOOLTIP@@
 	 * units: Aspect Ratio (height)
-	 * offset 16221
+	 * offset 16269
 	 */
 	scaled_channel<int8_t, 1, 1> dynoCarWheelAspectRatio;
 	/**
 	 * @@DYNO_CAR_WHEEL_TIRE_WIDTH_TOOLTIP@@
 	 * units: Width mm
-	 * offset 16222
+	 * offset 16270
 	 */
 	scaled_channel<int16_t, 1, 1> dynoCarWheelTireWidthMm;
 	/**
 	 * @@DYNO_CAR_GEAR_PRIMARY_REDUCTION_TOOLTIP@@
 	 * units: Units
-	 * offset 16224
+	 * offset 16272
 	 */
 	scaled_channel<float, 1, 1> dynoCarGearPrimaryReduction;
 	/**
 	 * @@DYNO_CAR_GEAR_RATIO_TOOLTIP@@
 	 * units: Units
-	 * offset 16228
+	 * offset 16276
 	 */
 	scaled_channel<float, 1, 1> dynoCarGearRatio;
 	/**
 	 * @@DYNO_CAR_GEAR_FINAL_DRIVE_TOOLTIP@@
 	 * units: Units
-	 * offset 16232
+	 * offset 16280
 	 */
 	scaled_channel<float, 1, 1> dynoCarGearFinalDrive;
 	/**
 	 * @@DYNO_CAR_CAR_MASS_TOOLTIP@@
 	 * units: Kg
-	 * offset 16236
+	 * offset 16284
 	 */
 	scaled_channel<int16_t, 1, 1> dynoCarCarMassKg;
 	/**
 	 * @@DYNO_CAR_CARGO_MASS_TOOLTIP@@
 	 * units: Kg
-	 * offset 16238
+	 * offset 16286
 	 */
 	scaled_channel<int16_t, 1, 1> dynoCarCargoMassKg;
 	/**
 	 * @@DYNO_CAR_COEFF_OF_DRAG_TOOLTIP@@
 	 * units: Coeff
-	 * offset 16240
+	 * offset 16288
 	 */
 	scaled_channel<float, 1, 1> dynoCarCoeffOfDrag;
 	/**
 	 * @@DYNO_CAR_FRONTAL_AREA_TOOLTIP@@
 	 * units: m2
-	 * offset 16244
+	 * offset 16292
 	 */
 	scaled_channel<float, 1, 1> dynoCarFrontalAreaM2;
 	/**
 	 * units: deg
-	 * offset 16248
+	 * offset 16296
 	 */
 	scaled_channel<uint8_t, 10, 1> trailingSparkTable[TRAILING_SPARK_SIZE][TRAILING_SPARK_RPM_SIZE] = {};
 	/**
 	 * units: rpm
-	 * offset 16264
+	 * offset 16312
 	 */
 	scaled_channel<uint8_t, 1, 50> trailingSparkRpmBins[TRAILING_SPARK_RPM_SIZE] = {};
 	/**
 	 * units: {bitStringValue(pressureUnitsLabels, useMetricOnInterface)}
-	 * offset 16268
+	 * offset 16316
 	 */
 	scaled_channel<uint8_t, 1, 5> trailingSparkLoadBins[TRAILING_SPARK_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 16272
+	 * offset 16320
 	 */
 	scaled_channel<uint8_t, 1, 100> maximumOilPressureBins[4] = {};
 	/**
 	 * units: {bitStringValue(pressureUnitsLabels, useMetricOnInterface)}
-	 * offset 16276
+	 * offset 16324
 	 */
 	scaled_channel<uint8_t, 1, 10> maximumOilPressureValues[4] = {};
 	/**
 	 * Selects the X axis to use for the table.
-	 * offset 16280
+	 * offset 16328
 	 */
 	gppwm_channel_e torqueReductionCutXaxis;
 	/**
 	 * How many % of ignition events will be cut
 	 * units: %
-	 * offset 16281
+	 * offset 16329
 	 */
 	int8_t torqueReductionIgnitionCutTable[TORQUE_TABLE_Y_SIZE][TORQUE_TABLE_X_SIZE] = {};
 	/**
 	 * need 4 byte alignment
 	 * units: units
-	 * offset 16293
+	 * offset 16341
 	 */
-	uint8_t alignmentFill_at_16293[1] = {};
+	uint8_t alignmentFill_at_16341[1] = {};
 	/**
-	 * offset 16294
+	 * offset 16342
 	 */
 	int16_t torqueReductionCutXBins[TORQUE_TABLE_X_SIZE] = {};
 	/**
 	 * units: gear N°
-	 * offset 16306
+	 * offset 16354
 	 */
 	int8_t torqueReductionCutGearBins[TORQUE_TABLE_Y_SIZE] = {};
 	/**
 	 * Selects the X axis to use for the table.
-	 * offset 16308
+	 * offset 16356
 	 */
 	gppwm_channel_e torqueReductionTimeXaxis;
 	/**
 	 * need 4 byte alignment
 	 * units: units
-	 * offset 16309
+	 * offset 16357
 	 */
-	uint8_t alignmentFill_at_16309[3] = {};
+	uint8_t alignmentFill_at_16357[3] = {};
 	/**
 	 * For how long after the pin has been triggered will the cut/reduction stay active. After that, even if the pin is still triggered, torque is re-introduced
 	 * units: ms
-	 * offset 16312
+	 * offset 16360
 	 */
 	float torqueReductionTimeTable[TORQUE_TABLE_Y_SIZE][TORQUE_TABLE_X_SIZE] = {};
 	/**
-	 * offset 16360
+	 * offset 16408
 	 */
 	int16_t torqueReductionTimeXBins[TORQUE_TABLE_X_SIZE] = {};
 	/**
 	 * units: gear N°
-	 * offset 16372
+	 * offset 16420
 	 */
 	int8_t torqueReductionTimeGearBins[TORQUE_TABLE_Y_SIZE] = {};
 	/**
 	 * Selects the X axis to use for the table.
-	 * offset 16374
+	 * offset 16422
 	 */
 	gppwm_channel_e torqueReductionIgnitionRetardXaxis;
 	/**
 	 * Fixed Advance and Retard share a table in degrees. Target Spark Efficiency uses a separate percentage table with the same axes.
-	 * offset 16375
+	 * offset 16423
 	 */
 	TorqueReductionIgnitionMode torqueReductionIgnitionMode;
 	/**
 	 * Fixed advance in degrees BTDC or retard from base advance in degrees.
 	 * units: deg
-	 * offset 16376
+	 * offset 16424
 	 */
 	float torqueReductionIgnitionRetardTable[TORQUE_TABLE_Y_SIZE][TORQUE_TABLE_X_SIZE] = {};
 	/**
-	 * offset 16424
+	 * offset 16472
 	 */
 	int16_t torqueReductionIgnitionRetardXBins[TORQUE_TABLE_X_SIZE] = {};
 	/**
 	 * units: gear N°
-	 * offset 16436
+	 * offset 16484
 	 */
 	int8_t torqueReductionIgnitionRetardGearBins[TORQUE_TABLE_Y_SIZE] = {};
 	/**
 	 * need 4 byte alignment
 	 * units: units
-	 * offset 16438
+	 * offset 16486
 	 */
-	uint8_t alignmentFill_at_16438[2] = {};
+	uint8_t alignmentFill_at_16486[2] = {};
 	/**
-	offset 16440 bit 0 */
+	offset 16488 bit 0 */
 	bool wizardNumberOfCylinders : 1 {};
 	/**
-	offset 16440 bit 1 */
+	offset 16488 bit 1 */
 	bool wizardFiringOrder : 1 {};
 	/**
-	offset 16440 bit 2 */
+	offset 16488 bit 2 */
 	bool wizardMapSensorType : 1 {};
 	/**
-	offset 16440 bit 3 */
+	offset 16488 bit 3 */
 	bool wizardCrankTrigger : 1 {};
 	/**
-	offset 16440 bit 4 */
+	offset 16488 bit 4 */
 	bool wizardCamTrigger : 1 {};
 	/**
-	offset 16440 bit 5 */
+	offset 16488 bit 5 */
 	bool wizardInjectorFlow : 1 {};
 	/**
-	offset 16440 bit 6 */
+	offset 16488 bit 6 */
 	bool wizardDisplacement : 1 {};
 	/**
-	offset 16440 bit 7 */
+	offset 16488 bit 7 */
 	bool wizardCltSensor : 1 {};
 	/**
-	offset 16440 bit 8 */
+	offset 16488 bit 8 */
 	bool wizardTps : 1 {};
 	/**
-	offset 16440 bit 9 */
+	offset 16488 bit 9 */
 	bool wizardIgnitionOutputs : 1 {};
 	/**
-	offset 16440 bit 10 */
+	offset 16488 bit 10 */
 	bool wizardInjectorOutputs : 1 {};
 	/**
-	offset 16440 bit 11 */
+	offset 16488 bit 11 */
 	bool wizardVeTable : 1 {};
 	/**
-	offset 16440 bit 12 */
-	bool unusedBit_299_12 : 1 {};
+	offset 16488 bit 12 */
+	bool unusedBit_301_12 : 1 {};
 	/**
-	offset 16440 bit 13 */
-	bool unusedBit_299_13 : 1 {};
+	offset 16488 bit 13 */
+	bool unusedBit_301_13 : 1 {};
 	/**
-	offset 16440 bit 14 */
-	bool unusedBit_299_14 : 1 {};
+	offset 16488 bit 14 */
+	bool unusedBit_301_14 : 1 {};
 	/**
-	offset 16440 bit 15 */
-	bool unusedBit_299_15 : 1 {};
+	offset 16488 bit 15 */
+	bool unusedBit_301_15 : 1 {};
 	/**
-	offset 16440 bit 16 */
-	bool unusedBit_299_16 : 1 {};
+	offset 16488 bit 16 */
+	bool unusedBit_301_16 : 1 {};
 	/**
-	offset 16440 bit 17 */
-	bool unusedBit_299_17 : 1 {};
+	offset 16488 bit 17 */
+	bool unusedBit_301_17 : 1 {};
 	/**
-	offset 16440 bit 18 */
-	bool unusedBit_299_18 : 1 {};
+	offset 16488 bit 18 */
+	bool unusedBit_301_18 : 1 {};
 	/**
-	offset 16440 bit 19 */
-	bool unusedBit_299_19 : 1 {};
+	offset 16488 bit 19 */
+	bool unusedBit_301_19 : 1 {};
 	/**
-	offset 16440 bit 20 */
-	bool unusedBit_299_20 : 1 {};
+	offset 16488 bit 20 */
+	bool unusedBit_301_20 : 1 {};
 	/**
-	offset 16440 bit 21 */
-	bool unusedBit_299_21 : 1 {};
+	offset 16488 bit 21 */
+	bool unusedBit_301_21 : 1 {};
 	/**
-	offset 16440 bit 22 */
-	bool unusedBit_299_22 : 1 {};
+	offset 16488 bit 22 */
+	bool unusedBit_301_22 : 1 {};
 	/**
-	offset 16440 bit 23 */
-	bool unusedBit_299_23 : 1 {};
+	offset 16488 bit 23 */
+	bool unusedBit_301_23 : 1 {};
 	/**
-	offset 16440 bit 24 */
-	bool unusedBit_299_24 : 1 {};
+	offset 16488 bit 24 */
+	bool unusedBit_301_24 : 1 {};
 	/**
-	offset 16440 bit 25 */
-	bool unusedBit_299_25 : 1 {};
+	offset 16488 bit 25 */
+	bool unusedBit_301_25 : 1 {};
 	/**
-	offset 16440 bit 26 */
-	bool unusedBit_299_26 : 1 {};
+	offset 16488 bit 26 */
+	bool unusedBit_301_26 : 1 {};
 	/**
-	offset 16440 bit 27 */
-	bool unusedBit_299_27 : 1 {};
+	offset 16488 bit 27 */
+	bool unusedBit_301_27 : 1 {};
 	/**
-	offset 16440 bit 28 */
-	bool unusedBit_299_28 : 1 {};
+	offset 16488 bit 28 */
+	bool unusedBit_301_28 : 1 {};
 	/**
-	offset 16440 bit 29 */
-	bool unusedBit_299_29 : 1 {};
+	offset 16488 bit 29 */
+	bool unusedBit_301_29 : 1 {};
 	/**
-	offset 16440 bit 30 */
-	bool unusedBit_299_30 : 1 {};
+	offset 16488 bit 30 */
+	bool unusedBit_301_30 : 1 {};
 	/**
-	offset 16440 bit 31 */
-	bool unusedBit_299_31 : 1 {};
+	offset 16488 bit 31 */
+	bool unusedBit_301_31 : 1 {};
 	/**
-	 * offset 16444
+	 * offset 16492
 	 */
 	scaled_channel<uint8_t, 1, 10> knockGainLoadBins[6] = {};
 	/**
 	 * units: RPM
-	 * offset 16450
+	 * offset 16498
 	 */
 	scaled_channel<uint8_t, 1, 100> knockGainRpmBins[6] = {};
 	/**
-	 * offset 16456
+	 * offset 16504
 	 */
 	KnockGain knockGains[MAX_CYLINDER_COUNT] = {};
 	/**
 	 * Low fuel pressure target using the same pressure reference as the low-pressure sensor.
 	 * units: kPa
-	 * offset 16888
+	 * offset 16936
 	 */
 	scaled_channel<uint16_t, 10, 1> fuelPressureTargetTable[FP_PRESSURE_TABLE_SIZE][FP_PRESSURE_RPM_SIZE] = {};
 	/**
 	 * Fueling-load axis. Speed Density uses MAP in kPa.
 	 * units: load
-	 * offset 16920
+	 * offset 16968
 	 */
 	uint16_t fuelPressureTargetLoadBins[FP_PRESSURE_TABLE_SIZE] = {};
 	/**
 	 * units: rpm
-	 * offset 16928
+	 * offset 16976
 	 */
 	uint16_t fuelPressureTargetRpmBins[FP_PRESSURE_RPM_SIZE] = {};
 	/**
 	 * Base duty before PID correction. Also used without pressure feedback when the sensor is absent or invalid.
 	 * units: %
-	 * offset 16936
+	 * offset 16984
 	 */
 	scaled_channel<uint16_t, 10, 1> fuelPumpBaseDutyTable[FP_DUTY_TABLE_SIZE][FP_DUTY_RPM_SIZE] = {};
 	/**
 	 * Target-pressure axis for the base-duty map.
 	 * units: kPa
-	 * offset 16968
+	 * offset 17016
 	 */
 	uint16_t fuelPumpBaseDutyFpBins[FP_DUTY_TABLE_SIZE] = {};
 	/**
 	 * units: rpm
-	 * offset 16976
+	 * offset 17024
 	 */
 	uint16_t fuelPumpBaseDutyRpmBins[FP_DUTY_RPM_SIZE] = {};
 	/**
-	 * offset 16984
+	 * offset 17032
 	 */
 	gppwm_note_t gpPwmNote[GPPWM_CHANNELS] = {};
 	/**
-	 * offset 17048
+	 * offset 17096
 	 */
 	gppwm_note_t scriptCurveName[SCRIPT_CURVE_COUNT] = {};
 	/**
-	 * offset 17144
+	 * offset 17192
 	 */
 	gppwm_note_t scriptTableName[SCRIPT_TABLE_COUNT] = {};
 	/**
-	 * offset 17208
+	 * offset 17256
 	 */
 	gppwm_note_t scriptSettingName[SCRIPT_SETTING_COUNT] = {};
 	/**
 	 * units: rpm
-	 * offset 17336
+	 * offset 17384
 	 */
 	float burstKnockRpmBins[BURST_KNOCK_RPM_SIZE] = {};
 	/**
 	 * TPS acceleration-enrichment delta divided by its configured lookback (minimum 0.001 seconds).
 	 * units: %/s
-	 * offset 17368
+	 * offset 17416
 	 */
 	float burstKnockTpsRateBins[BURST_KNOCK_TPS_RATE_SIZE] = {};
 	/**
 	 * Ignition timing to remove during the transient. Zero disables retard for that cell.
 	 * units: deg
-	 * offset 17400
+	 * offset 17448
 	 */
 	float burstKnockRetardTable[BURST_KNOCK_TPS_RATE_SIZE][BURST_KNOCK_RPM_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: intake signed target-minus-position axis after control-direction inversion, shared by the P factor curve below.
 	 * units: deg
-	 * offset 17656
+	 * offset 17704
 	 */
 	float vvtAdvDistanceBinsIntake[VVT_ADV_DISTANCE_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: intake PID P factor at each distance from target (curve Y). Replaces the fixed Intake PID "P factor" field. Entered/displayed x100 for friendlier decimal precision (e.g. 100 = 1.000 actual P factor, 0.1 = 0.001 actual).
 	 * units: x100
-	 * offset 17692
+	 * offset 17740
 	 */
 	float vvtAdvPFactorIntake[VVT_ADV_DISTANCE_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: intake oil pressure axis (curve X), shared by the base duty curve below.
 	 * units: kPa
-	 * offset 17728
+	 * offset 17776
 	 */
 	float vvtAdvOilPressureBinsIntake[VVT_ADV_OILP_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: intake base duty cycle at each oil pressure (curve Y). Evaluated at 0 kPa if oil pressure is unavailable.
 	 * units: %
-	 * offset 17752
+	 * offset 17800
 	 */
 	float vvtAdvDutyIntake[VVT_ADV_OILP_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: exhaust signed target-minus-position axis after control-direction inversion, shared by the P factor curve below.
 	 * units: deg
-	 * offset 17776
+	 * offset 17824
 	 */
 	float vvtAdvDistanceBinsExhaust[VVT_ADV_DISTANCE_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: exhaust PID P factor at each distance from target (curve Y). Replaces the fixed Exhaust PID "P factor" field. Entered/displayed x100 for friendlier decimal precision (e.g. 100 = 1.000 actual P factor, 0.1 = 0.001 actual).
 	 * units: x100
-	 * offset 17812
+	 * offset 17860
 	 */
 	float vvtAdvPFactorExhaust[VVT_ADV_DISTANCE_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: exhaust oil pressure axis (curve X), shared by the base duty curve below.
 	 * units: kPa
-	 * offset 17848
+	 * offset 17896
 	 */
 	float vvtAdvOilPressureBinsExhaust[VVT_ADV_OILP_SIZE] = {};
 	/**
 	 * VVT Advanced Mode: exhaust base duty cycle at each oil pressure (curve Y). Evaluated at 0 kPa if oil pressure is unavailable.
 	 * units: %
-	 * offset 17872
+	 * offset 17920
 	 */
 	float vvtAdvDutyExhaust[VVT_ADV_OILP_SIZE] = {};
 	/**
-	 * offset 17896
+	 * offset 17944
 	 */
 	uint8_t sdLoggingFieldMask[SD_LOGGING_FIELD_MASK_SIZE] = {};
 	/**
-	 * offset 18152
+	 * offset 18200
 	 */
 	uint32_t sdLoggingSchemaId;
 	/**
 	 * units: kPa
-	 * offset 18156
+	 * offset 18204
 	 */
 	uint16_t dwellMapBins[DWELL_CURVE_SIZE] = {};
 	/**
 	 * Percentage of voltage-corrected dwell in 5% steps
 	 * units: %
-	 * offset 18172
+	 * offset 18220
 	 */
 	scaled_channel<uint8_t, 1, 5> dwellMapValues[DWELL_CURVE_SIZE] = {};
 	/**
 	 * Target spark efficiency during a shift, converted to retard by the Target Spark Efficiency curve.
 	 * units: %
-	 * offset 18180
+	 * offset 18228
 	 */
 	scaled_channel<uint8_t, 2, 1> torqueReductionTargetEfficiencyTable[TORQUE_TABLE_Y_SIZE][TORQUE_TABLE_X_SIZE] = {};
 	/**
 	 * units: %
-	 * offset 18192
+	 * offset 18240
 	 */
 	scaled_channel<uint8_t, 2, 1> targetSparkEfficiencyBins[SPARK_EFFICIENCY_CURVE_SIZE] = {};
 	/**
 	 * need 4 byte alignment
 	 * units: units
-	 * offset 18199
+	 * offset 18247
 	 */
-	uint8_t alignmentFill_at_18199[1] = {};
+	uint8_t alignmentFill_at_18247[1] = {};
 	/**
 	 * Retard from base ignition advance for each target spark efficiency.
 	 * units: deg
-	 * offset 18200
+	 * offset 18248
 	 */
 	scaled_channel<uint16_t, 10, 1> targetSparkEfficiencyRetard[SPARK_EFFICIENCY_CURVE_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 18214
+	 * offset 18262
 	 */
 	uint16_t shiftMinAdvanceRpmBins[SHIFT_MIN_ADVANCE_CURVE_SIZE] = {};
 	/**
 	 * Minimum advance during shifts in Target Spark Efficiency mode, applied after timing corrections.
 	 * units: deg
-	 * offset 18222
+	 * offset 18270
 	 */
 	scaled_channel<int16_t, 10, 1> shiftMinAdvance[SHIFT_MIN_ADVANCE_CURVE_SIZE] = {};
 	/**
 	 * need 4 byte alignment
 	 * units: units
-	 * offset 18230
+	 * offset 18278
 	 */
-	uint8_t alignmentFill_at_18230[2] = {};
+	uint8_t alignmentFill_at_18278[2] = {};
 	/**
-	 * offset 18232
+	 * offset 18280
 	 */
 	linear_sensor_s brakePressure;
 	/**
 	 * Brake line pressure in ascending order.
 	 * units: kPa
-	 * offset 18252
+	 * offset 18300
 	 */
 	uint16_t brakePressureBins[BRAKE_TORQUE_CURVE_SIZE] = {};
 	/**
 	 * Positive magnitude of the requested braking torque for the rusEFI CAN broadcast.
 	 * units: Nm
-	 * offset 18260
+	 * offset 18308
 	 */
 	scaled_channel<uint16_t, 10, 1> requestedBrakeTorque[BRAKE_TORQUE_CURVE_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 18268
+	 * offset 18316
 	 */
 	uint16_t torqueLossRpmBins[TORQUE_LOSS_CURVE_SIZE] = {};
 	/**
 	 * Torque loss at normal operating temperature.
 	 * units: Nm
-	 * offset 18284
+	 * offset 18332
 	 */
 	scaled_channel<uint16_t, 10, 1> torqueLossValues[TORQUE_LOSS_CURVE_SIZE] = {};
 	/**
 	 * units: {bitStringValue(unitsLabels, useMetricOnInterface)}
-	 * offset 18300
+	 * offset 18348
 	 */
 	int16_t coldFrictionCltBins[TORQUE_LOSS_CURVE_SIZE] = {};
 	/**
 	 * Additional torque loss due to cold engine friction.
 	 * units: Nm
-	 * offset 18316
+	 * offset 18364
 	 */
 	scaled_channel<uint16_t, 10, 1> coldFrictionLossAdder[TORQUE_LOSS_CURVE_SIZE] = {};
 	/**
 	 * units: RPM
-	 * offset 18332
+	 * offset 18380
 	 */
 	uint16_t minimumTorqueRpmBins[TORQUE_LOSS_CURVE_SIZE] = {};
 	/**
 	 * Minimum available net crankshaft torque at this RPM.
 	 * units: Nm
-	 * offset 18348
+	 * offset 18396
 	 */
 	scaled_channel<int16_t, 10, 1> minimumTorqueValues[TORQUE_LOSS_CURVE_SIZE] = {};
 };
-static_assert(sizeof(persistent_config_s) == 18364);
+static_assert(sizeof(persistent_config_s) == 18412);
 
 // end
 // this section was generated automatically by rusEFI tool config_definition-all.jar based on (unknown script) integration/rusefi_config.txt

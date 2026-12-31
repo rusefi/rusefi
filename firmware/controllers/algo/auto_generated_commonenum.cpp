@@ -1,6 +1,6 @@
 #include "global.h"
 #include "rusefi_enums.h"
-// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Tue Dec 29 13:07:49 UTC 2026
+// was generated automatically by rusEFI tool  from rusefi_enums.h // by enum_to_string.jar tool on Thu Dec 31 23:54:23 UTC 2026
 // see also gen_config_and_enums.bat
 
 
@@ -46,6 +46,8 @@ const char *getInjectorNonlinearMode(InjectorNonlinearMode value) {
 			return "INJ_FordModel";
 		case INJ_None:
 			return "INJ_None";
+		case INJ_PercentCurve:
+			return "INJ_PercentCurve";
 		case INJ_PolynomialAdder:
 			return "INJ_PolynomialAdder";
 	}
