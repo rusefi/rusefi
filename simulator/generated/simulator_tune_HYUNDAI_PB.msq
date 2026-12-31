@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17240">
+    <page number="0" size="17272">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
@@ -610,7 +610,7 @@
          1050
 </constant>
         <constant digits="0" name="byFirmwareVersion" units="index">0</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261230</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20261231</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -1104,6 +1104,7 @@
         <constant name="enableOilPressureProtect">"no"</constant>
         <constant name="enableSoftwareKnock">"enabled"</constant>
         <constant name="enableStagedInjection">"disabled"</constant>
+        <constant name="enableTorqueEstimator">"enabled"</constant>
         <constant name="enableTrailingSparks">"no"</constant>
         <constant name="enableVerboseCanTx">"no"</constant>
         <constant digits="0" name="engineChartSize" units="count">400</constant>
@@ -3337,6 +3338,26 @@
          0
          0
          0
+</constant>
+        <constant cols="1" digits="0" name="minimumTorqueRpmBins" rows="8" units="RPM">
+         800
+         1500
+         2500
+         3500
+         4500
+         5500
+         6500
+         7500
+</constant>
+        <constant cols="1" digits="1" name="minimumTorqueValues" rows="8" units="Nm">
+         0.0
+         -30.0
+         -36.0
+         -44.0
+         -53.0
+         -64.0
+         -76.0
+         -90.0
 </constant>
         <constant digits="0" name="minOilPressureAfterStart" units="{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}">0</constant>
         <constant digits="0" name="misfireConsecutiveCount" units="events">0</constant>
@@ -5920,7 +5941,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.30.f407-discovery.2261231635" version="5.0"/>
+    <versionInfo firmwareInfo="20261228" nPages="1" signature="rusEFI master.2026.12.31.f407-discovery.535587082" version="5.0"/>
     <bibliography author="rusEFI 20261228" writeDate="date"/>
     <settings/>
     <userComments/>
