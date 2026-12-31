@@ -543,15 +543,15 @@ class LuaScriptPanelCharacterizationTest {
         SwingUtilities.invokeAndWait(() -> {
             editor(harness.panel).setText(spaces(size - 1));
             editor(harness.panel).append(" ");
-            // current behavior (bug #10986): the character that takes the end marker's place is accepted
-            assertEquals(size, editor(harness.panel).getText().length());
+            assertEquals(size - 1, editor(harness.panel).getText().length(), "the last byte is the end marker's");
             button(harness.panel, LuaScriptPanel.WRITE).doClick(0);
         });
         harness.runPendingCommunicationTasks();
 
         byte[] sent = writtenField(testProtocol);
         assertEquals(size, sent.length);
-        assertEquals(' ', sent[size - 1], "no end marker");
+        assertEquals(' ', sent[size - 2]);
+        assertEquals(0, sent[size - 1], "end marker");
     }
 
     /** Without a connection the editor does not know the size of the field. */
@@ -561,13 +561,12 @@ class LuaScriptPanelCharacterizationTest {
         when(testProtocol.ini.getMetaInfo()).thenReturn(mock(IniFileMetaInfo.class));
         Harness harness = harness(null, new Node(), false);
         String script = spaces(testProtocol.field.getSize() + 1);
-        SwingUtilities.invokeAndWait(() -> {
-            editor(harness.panel).setText(script);
-            harness.context.getLinkManager().setBinaryProtocolForTests(testProtocol.protocol);
-            // current behavior (bug #10986)
-            org.junit.jupiter.api.Assertions.assertThrows(ArrayIndexOutOfBoundsException.class,
-                () -> button(harness.panel, LuaScriptPanel.WRITE).doClick(0));
-        });
+        assertEquals("Couldn't write the Lua script: It has 4097 bytes, and this ECU can store 4095.",
+            refusedWrite(harness, () -> {
+                editor(harness.panel).setText(script);
+                harness.context.getLinkManager().setBinaryProtocolForTests(testProtocol.protocol);
+            }));
+        assertNothingWritten(testProtocol);
     }
 
     /** An ECU can hold a script without an end marker. It has to show, or a Write would erase it. */
@@ -582,6 +581,44 @@ class LuaScriptPanelCharacterizationTest {
         harness.runPendingCommunicationTasks();
         flushEdt();
         SwingUtilities.invokeAndWait(() -> assertEquals(script, editor(harness.panel).getText()));
+
+        assertEquals("Couldn't write the Lua script: It has 4096 bytes, and this ECU can store 4095.",
+            refusedWrite(harness, () -> {}));
+        assertNothingWritten(testProtocol);
+        SwingUtilities.invokeAndWait(() -> {
+            editor(harness.panel).append("x");
+            assertEquals(script, editor(harness.panel).getText(), "nothing can be added");
+            editor(harness.panel).replaceRange("x", 0, 3);
+            assertEquals(script.length() - 2, editor(harness.panel).getText().length(), "but it can be shortened");
+        });
+    }
+
+    /** Clicks Write after {@code before} and returns the message for the user. */
+    private static String refusedWrite(Harness harness, Runnable before) throws Exception {
+        AtomicReference<String> message = new AtomicReference<>();
+        MessagesCentral.MessageListener listener = (source, text) -> {
+            if (source == LuaScriptPanel.class) {
+                message.set(text);
+            }
+        };
+        MessagesCentral.getInstance().addListener(listener);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                before.run();
+                button(harness.panel, LuaScriptPanel.WRITE).doClick(0);
+            });
+            harness.runPendingCommunicationTasks();
+            flushEdt();
+        } finally {
+            MessagesCentral.getInstance().removeListener(listener);
+        }
+        return message.get();
+    }
+
+    private static void assertNothingWritten(TestProtocol testProtocol) {
+        verify(testProtocol.protocol, org.mockito.Mockito.never()).writeInBlocks(org.mockito.ArgumentMatchers.any(byte[].class),
+            org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt(),
+            org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
     }
 
     private static String spaces(int length) {

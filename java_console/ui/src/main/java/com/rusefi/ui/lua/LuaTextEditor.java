@@ -26,6 +26,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Document;
+import javax.swing.text.DocumentFilter;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 import javax.swing.undo.UndoManager;
@@ -163,7 +164,7 @@ public class LuaTextEditor {
         // on every document change (see #9709).
         if (field == null)
             return;
-        showSize(textArea.getText().length(), field.getSize());
+        showSize(textArea.getText().length(), LuaScriptPanel.maxScriptLength(field));
     }
 
     // Package-private so tests check the status text users see.
@@ -308,7 +309,16 @@ public class LuaTextEditor {
         if (textRevision.get() != expectedRevision || !cleanText.equals(textArea.getText())) {
             return;
         }
-        textArea.setText(text);
+        // The ECU's script always shows, even one that fills the field without an end marker: refusing it
+        // would leave the old text here, and Write would then replace a script the user never saw.
+        AbstractDocument document = (AbstractDocument) textArea.getDocument();
+        DocumentFilter sizeFilter = document.getDocumentFilter();
+        document.setDocumentFilter(null);
+        try {
+            textArea.setText(text);
+        } finally {
+            document.setDocumentFilter(sizeFilter);
+        }
         cleanText = textArea.getText();
     }
 
