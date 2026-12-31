@@ -28,7 +28,7 @@ void TorqueEstimator::reset() {
   cutEfficiency = 1.0f;
 }
 
-bool TorqueEstimator::updateIndicatedTorque(float rpm) {
+bool TorqueEstimator::updateBeforeIgnition(float rpm) {
   if (!engineConfiguration->enableTorqueEstimator) {
     reset();
     cutEfficiency = NAN;
@@ -36,6 +36,16 @@ bool TorqueEstimator::updateIndicatedTorque(float rpm) {
   }
 
   indicatedTorque = calcCurrentIndicatedTorque(rpm);
+  // A missing MAP reading does not prevent estimating mechanical loss.
+  mechanicalTorqueLoss = NAN;
+  const auto clt = Sensor::get(SensorType::Clt);
+  if (rpm > 0 && clt) {
+    const float loss = calcTorqueLoss(rpm, clt.Value);
+    // Each curve can span the whole unsigned 0.1 Nm signal range.
+    if (loss >= 0 && loss <= 6553.5f) {
+      mechanicalTorqueLoss = loss;
+    }
+  }
   return true;
 }
 
@@ -50,28 +60,14 @@ float TorqueEstimator::calcTorqueLoss(float rpm, float clt) {
   return warmLoss + coldAdder;
 }
 
-void TorqueEstimator::updateAdjustedTorque(float rpm, float meanSparkEfficiency, float cutFractionRemaining) {
+void TorqueEstimator::updateAdjustedTorque(float meanSparkEfficiency, float cutFractionRemaining) {
   sparkEfficiency = meanSparkEfficiency;
   cutEfficiency = cutFractionRemaining;
   adjustedTorque = NAN;
-  mechanicalTorqueLoss = NAN;
-
-  // BASE12 is independent of the MAP and ignition inputs used for BASE11.
-  const auto clt = Sensor::get(SensorType::Clt);
-  if (!(rpm > 0) || !clt) {
-    return;
-  }
-
-  const float loss = calcTorqueLoss(rpm, clt.Value);
-  // Each curve can span the whole unsigned 0.1 Nm signal range.
-  if (!(loss >= 0 && loss <= 6553.5f)) {
-    return;
-  }
-  mechanicalTorqueLoss = loss;
-
-  if (indicatedTorque > 0 && sparkEfficiency >= 0 && sparkEfficiency <= 1 && cutEfficiency >= 0 && cutEfficiency <= 1) {
+  if (indicatedTorque > 0 && mechanicalTorqueLoss >= 0
+      && sparkEfficiency >= 0 && sparkEfficiency <= 1 && cutEfficiency >= 0 && cutEfficiency <= 1) {
     // Mechanical friction remains even when no cylinders are firing.
-    adjustedTorque = indicatedTorque * sparkEfficiency * cutEfficiency - loss;
+    adjustedTorque = indicatedTorque * sparkEfficiency * cutEfficiency - mechanicalTorqueLoss;
   }
 }
 

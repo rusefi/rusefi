@@ -120,12 +120,15 @@ expected<float> Purple8hpGateway::getTargetSparkEfficiency() const {
 		requestedTorque = transmissionTorqueRequest;
 	}
 
-	const float indicatedTorque = engine->module<TorqueEstimator>()->indicatedTorque;
+	const auto& torque = *engine->module<TorqueEstimator>();
+	const float indicatedTorque = torque.indicatedTorque;
 	if (!(indicatedTorque > 0)) {
 		return unexpected;
 	}
 
-	return clampF(50, 100.0f * requestedTorque / indicatedTorque, 100);
+	// Invert the net torque calculation. Missing CLT leaves only indicated torque available.
+	const float loss = torque.mechanicalTorqueLoss >= 0 ? torque.mechanicalTorqueLoss : 0;
+	return clampF(50, 100.0f * (requestedTorque + loss) / indicatedTorque, 100);
 #else
 	return unexpected;
 #endif

@@ -42,6 +42,7 @@ struct Purple8hp : testing::Test {
 	void enableAutomaticShift() {
 		engineConfiguration->torqueReductionEnabled = true;
 		engineConfiguration->torqueReductionAutomatic = true;
+		Sensor::setInvalidMockValue(SensorType::Clt);
 		Sensor::setMockValue(SensorType::Map, 100);
 		Sensor::setMockValue(SensorType::Rpm, 3000);
 		auto* page = secondTablesGetState();
@@ -122,6 +123,24 @@ TEST_F(Purple8hp, ContinuousDecreaseTimesOutUntilReleaseOrGap) {
 		engine->engineState.periodicFastCallback();
 		EXPECT_TRUE(shift.isFlatShiftConditionSatisfied);
 	}
+}
+
+TEST_F(Purple8hp, NetTorqueTargetUsesCurrentLossBeforeIgnition) {
+	enableAutomaticShift();
+	setTable(config->ignitionTable, 30);
+	Sensor::setMockValue(SensorType::Clt, 80);
+	receive(purpleFrame(0x720, {3, 4, 3, 1, 1, 2, 110, 0}));
+	engine->engineState.periodicFastCallback();
+	// 200 Nm indicated at 75% minus 40 Nm warm loss delivers 110 Nm.
+	EXPECT_FLOAT_EQ(75, gateway.getTargetSparkEfficiency().Value);
+	EXPECT_FLOAT_EQ(110, engine->module<TorqueEstimator>()->adjustedTorque);
+
+	Sensor::setMockValue(SensorType::Clt, 0);
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(86, gateway.getTargetSparkEfficiency().Value);
+	Sensor::setInvalidMockValue(SensorType::Clt);
+	engine->engineState.periodicFastCallback();
+	EXPECT_FLOAT_EQ(55, gateway.getTargetSparkEfficiency().Value);
 }
 
 TEST_F(Purple8hp, AutomaticShiftUsesTorqueRequestAndCurves) {

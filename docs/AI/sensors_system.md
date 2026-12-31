@@ -95,8 +95,9 @@ reduction. The fan request is informational.
 The active gateway sends BASE11 and BASE12 every 10 ms from `request(CanCycle)`.
 The normal broadcast includes both only while the gateway is inactive.
 `EngineState::periodicFastCallback()` updates `TorqueEstimator` in two
-stages. Automatic shift reduction uses the current indicated torque as the
-denominator for a TCU request. The generic module `onFastCallback()` runs
+stages. Automatic reduction adds the current mechanical loss to the net
+TCU request before dividing by indicated torque. Missing loss falls back
+to the indicated-only ratio. The generic module `onFastCallback()` runs
 too late for this lookup. After cylinder timing trims, the estimator applies
 spark and cut efficiencies and subtracts the full mechanical loss. All five
 live channels update independently of CAN transmission.
