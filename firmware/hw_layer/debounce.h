@@ -26,6 +26,10 @@ public:
     static void startConfigurationList();
     static void debug();
     bool getPhysicalState();
+    // Accept a new press right away, for a press which had no effect
+    void clearTimeout() {
+        timeLast.init();
+    }
 #if EFI_UNIT_TEST
     static void resetForUnitTests() {
       s_firstDebounce = nullptr;

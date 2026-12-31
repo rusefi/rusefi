@@ -379,6 +379,7 @@ void Engine::resetLua() {
 	module<RollingLaunchControl>().unmock().luaRollingLaunchState = false;
 #endif // EFI_LAUNCH_CONTROL
 	module<GhostCam>().unmock().luaGhostCamState = false;
+	startStopState.resetLua();
 	ignitionState.luaTimingAdd = 0;
 	ignitionState.luaTimingMult = 1;
 #if EFI_IDLE_CONTROL

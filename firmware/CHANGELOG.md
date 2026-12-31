@@ -59,6 +59,7 @@ Release template (copy/paste this for new release):
  - updater: keyboard table operation
  - Option to keep the check engine light off with the key on and the engine stopped
  - 36-2-2 Suzuki trigger
+ - Lua 'startDisabled' method blocks the start button until the script allows cranking
  - Stepper idle: option to park at the fully open end of travel
  - better MLVLG v2 support: logs have embedded tune
  - Optional hold of the cranking idle position before the crank-to-run taper, by coolant temperature

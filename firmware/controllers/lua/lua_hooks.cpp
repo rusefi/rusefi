@@ -640,6 +640,14 @@ static void enumerateMainRusefiLuaHooks(LuaHookRegistry& hooks) {
 		doStartCranking();
 		return 0;
 	});
+	// startDisabled(true): ignore the start button on a stopped engine. The block expires one
+	// second after the last call, so the script has to keep calling it. startDisabled(false)
+	// allows starting again, including a press made during the last second.
+	// Stopping the engine with the button and startCrankingEngine() are not affected.
+	hooks.add( "startDisabled", [](lua_State* l) {
+		setStartDisabledByLua(lua_toboolean(l, 1));
+		return 0;
+	});
 #endif // (EFI_PROD_CODE || EFI_UNIT_TEST) && EFI_SHAFT_POSITION_INPUT
 	hooks.add( "vin", lua_vin);
 

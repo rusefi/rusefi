@@ -305,6 +305,96 @@ TEST_F(StartStopTest, ReleasingClutchDownDoesNotBypassStarterCrankingTimeout) {
 	EXPECT_FALSE(enginePins.starterControl.getLogicValue());
 }
 
+static void prepareLuaStartDisabledTest(EngineTestHelper& eth) {
+	engineConfiguration->startButtonSuppressOnStartUpMs = 0;
+	Sensor::setMockValue(SensorType::BatteryVoltage, 15);
+	eth.moveTimeForwardSec(1);
+}
+
+static void pressAndReleaseStartButton() {
+	// PI_PULLUP: the button pulls the pin low
+	setMockState(engineConfiguration->startStopButtonPin, false);
+	slowStartStopButtonCallback();
+	setMockState(engineConfiguration->startStopButtonPin, true);
+	slowStartStopButtonCallback();
+}
+
+TEST_F(StartStopTest, luaStartDisabledBlocksButton) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
+	prepareLuaStartDisabledTest(eth);
+
+	testLuaExecString("startDisabled(true)");
+	pressAndReleaseStartButton();
+	EXPECT_FALSE(isStarterEngaged());
+
+	// Too late: the press is forgotten, only a new one starts
+	for (int i = 0; i < 15; i++) {
+		eth.moveTimeForwardMs(100);
+		testLuaExecString("startDisabled(true)");
+		slowStartStopButtonCallback();
+	}
+	testLuaExecString("startDisabled(false)");
+	slowStartStopButtonCallback();
+	EXPECT_FALSE(isStarterEngaged());
+	pressAndReleaseStartButton();
+	EXPECT_TRUE(isStarterEngaged());
+}
+
+TEST_F(StartStopTest, luaStartPermissionJustAfterPress) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
+	prepareLuaStartDisabledTest(eth);
+
+	testLuaExecString("startDisabled(true)");
+	pressAndReleaseStartButton();
+	eth.moveTimeForwardMs(500);
+	slowStartStopButtonCallback();
+	ASSERT_FALSE(isStarterEngaged());
+	testLuaExecString("startDisabled(false)");
+	slowStartStopButtonCallback();
+	EXPECT_TRUE(isStarterEngaged());
+}
+
+TEST_F(StartStopTest, luaStartDisabledExpires) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
+	prepareLuaStartDisabledTest(eth);
+
+	testLuaExecString("startDisabled(true)");
+	eth.moveTimeForwardMs(900);
+	EXPECT_TRUE(isStartDisabledByLua());
+	eth.moveTimeForwardMs(200);
+	EXPECT_FALSE(isStartDisabledByLua());
+	pressAndReleaseStartButton();
+	EXPECT_TRUE(isStarterEngaged());
+}
+
+TEST_F(StartStopTest, luaRestartClearsStartDisabled) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
+	prepareLuaStartDisabledTest(eth);
+
+	setStartDisabledByLua(true);
+	pressAndReleaseStartButton();
+	ASSERT_FALSE(isStarterEngaged());
+	engine->resetLua();
+	EXPECT_FALSE(isStartDisabledByLua());
+	// The rejected press is dropped too: a script restart must not crank the engine
+	slowStartStopButtonCallback();
+	EXPECT_FALSE(isStarterEngaged());
+	pressAndReleaseStartButton();
+	EXPECT_TRUE(isStarterEngaged());
+}
+
+TEST_F(StartStopTest, luaStartDisabledKeepsButtonStop) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE, setStartStopButtonPins);
+	prepareLuaStartDisabledTest(eth);
+	engineConfiguration->engineShutDownPeriod = 3;
+	engine->rpmCalculator.setRpmValue(1000);
+
+	setStartDisabledByLua(true);
+	pressAndReleaseStartButton();
+	EXPECT_TRUE(getLimpManager()->shutdownController.isEngineStop(getTimeNowNt()));
+	EXPECT_FALSE(isStarterEngaged());
+}
+
 TEST_F(StartStopTest, luaStartPreservesOtherFuelCuts) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->rpmHardLimit = 2500;
