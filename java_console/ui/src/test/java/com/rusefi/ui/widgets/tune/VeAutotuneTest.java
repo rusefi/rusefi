@@ -401,9 +401,9 @@ class VeAutotuneTest {
         });
     }
 
-    /** An edit that reaches ECU RAM after the pane looks rebuilds the grids. */
+    /** An edit that reaches ECU RAM after the pane looks rebuilds the grids. The user's view stays. */
     @Test
-    void lateHandEditRebuildsTheGrids() throws Exception, IniParsingException {
+    void lateHandEditKeepsTheViewAndSaysWhyCollectionStopped() throws Exception, IniParsingException {
         IniFileModel ini = model();
         SwingUtilities.invokeAndWait(() -> {
             UIContext context = new UIContext();
@@ -429,13 +429,23 @@ class VeAutotuneTest {
 
                 VeCellGrid rebuilt = pane.previews.get(1);
                 assertNotSame(old, rebuilt);
-                // current behavior (bug #10985): the view starts over and nothing says why collection stopped
-                assertEquals(0, pane.tables.getSelectedIndex());
-                assertEquals(-1, rebuilt.grid.getSelectedRow());
-                assertEquals(-1, rebuilt.grid.getSelectedColumn());
-                assertEquals(VeTableCells.View.VE, rebuilt.view.mode);
+                assertEquals(1, pane.tables.getSelectedIndex());
+                assertEquals(1, rebuilt.grid.getSelectedRow());
+                assertEquals(2, rebuilt.grid.getSelectedColumn());
+                assertEquals(-1, pane.previews.get(0).grid.getSelectedRow(), "each bank keeps its own cell");
+                assertEquals(VeTableCells.View.TODO, rebuilt.view.mode);
+                assertTrue(((JToggleButton) rebuilt.view.buttons.getComponent(VeTableCells.View.TODO.ordinal())).isSelected());
                 assertFalse(pane.collect.isSelected());
-                assertEquals("", pane.applyState.getText());
+                assertEquals(VeAutotunePane.COLLECTION_STOPPED, pane.applyState.getText());
+
+                pane.pending.offer(2000, System.nanoTime(), poll());
+                pane.refresh();
+                pane.collect.doClick(0);
+                assertTrue(pane.collect.isSelected());
+                assertEquals("", pane.applyState.getText(), "the message goes once collection runs again");
+                pane.resetSession();
+                assertEquals("", pane.applyState.getText(), "Reset needs no explanation");
+                assertEquals(1, pane.tables.getSelectedIndex());
             } finally {
                 pane.pauseFeed();
             }
@@ -443,7 +453,7 @@ class VeAutotuneTest {
     }
 
     @Test
-    void lateHandEditLeavesTheBothTab() throws Exception, IniParsingException {
+    void lateHandEditKeepsTheBothTab() throws Exception, IniParsingException {
         IniFileModel ini = model("", "VE Front", "VE Rear");
         SwingUtilities.invokeAndWait(() -> {
             UIContext context = new UIContext();
@@ -459,8 +469,7 @@ class VeAutotuneTest {
                 when(ecu.getControllerConfiguration()).thenReturn(edit);
                 pane.refresh();
                 assertNotNull(pane.session);
-                // current behavior (bug #10985)
-                assertEquals(0, pane.tables.getSelectedIndex());
+                assertSame(pane.joint.panel, pane.tables.getSelectedComponent());
             } finally {
                 pane.pauseFeed();
             }
