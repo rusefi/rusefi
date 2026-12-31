@@ -26,6 +26,7 @@ void TorqueEstimator::reset() {
   mechanicalTorqueLoss = NAN;
   minimumAvailableTorque = NAN;
   maximumAvailableTorque = NAN;
+  driverDemandPercent = NAN;
   sparkEfficiency = NAN;
   cutEfficiency = 1.0f;
 }
@@ -60,6 +61,9 @@ bool TorqueEstimator::updateBeforeIgnition(float rpm) {
       maximumAvailableTorque = std::max(0.0f, fullLoad - mechanicalTorqueLoss);
     }
   }
+
+  const auto driver = Sensor::get(SensorType::DriverThrottleIntent);
+  driverDemandPercent = rpm > 0 && driver ? clampF(0, driver.Value, 100) : NAN;
   return true;
 }
 

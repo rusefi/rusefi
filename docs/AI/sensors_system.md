@@ -115,9 +115,12 @@ switches.
 
 BASE11 adjusted torque is signed in tenths of Nm. Preserve negative
 overrun torque and use its valid bit even for -1 Nm. The other BASE11
-torques and BASE12 loss are unsigned. Both frames share one snapshot. Invalid MAP
-or spark timing leaves BASE12 available. Missing CLT invalidates both the
-loss and adjusted torque while leaving indicated torque available.
+torques, BASE12 loss and maximum are unsigned. BASE12 minimum is signed.
+Byte 0 carries driver throttle intent in half-percent steps. Byte 1 bits
+0 through 3 indicate loss, minimum, maximum and demand independently.
+Both frames share one snapshot. Invalid MAP or spark timing leaves BASE12
+available. Missing CLT invalidates loss, maximum and adjusted torque
+while leaving indicated torque, minimum and demand available.
 Only listeners with a nonzero `requestDelayMs()` share the diagnostic
 polling delay. Delaying the entire list stalls periodic torque frames.
 
