@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises the slow-data warning with sustained low rates and irregular frame spacing. */
 class VeFrameRateTest {
     @Test
     void theFrameRateSaysSlowDataOnlyAfterAFewSeconds() {

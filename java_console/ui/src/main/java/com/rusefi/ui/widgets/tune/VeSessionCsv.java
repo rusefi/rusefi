@@ -18,7 +18,10 @@ import java.nio.file.StandardOpenOption;
 import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 
-/** Freeze confirmed RAM at Stop. Preview proposals and later edits never replace the saved values. */
+/**
+ * Captures per-cell changes from starting VE to confirmed RAM at Stop. Later edits and unconfirmed proposals
+ * cannot change the exported report.
+ */
 final class VeSessionCsv {
     private final String csv;
 

@@ -10,6 +10,7 @@ import java.util.Map;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Drives two banks with opposite fueling errors and checks that both settle inside the target band. */
 class LiveConvergenceTest {
     // One exact bin per bank. The simulated mixture responds to acknowledged RAM, never a proposal.
     private static double ve(ConfigurationImage image, int bank) {

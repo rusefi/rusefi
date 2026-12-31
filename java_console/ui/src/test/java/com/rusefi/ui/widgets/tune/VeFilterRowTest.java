@@ -8,6 +8,7 @@ import javax.swing.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks filter units, editable thresholds and removal of stale verdicts when data disappears. */
 class VeFilterRowTest {
     static VeFilterRow throttle(Node settings, boolean editable) {
         return new VeFilterRow(new VeAnalyzeFilter("maxChange", "Maximum change", "deltaTps", ">", 5, editable),

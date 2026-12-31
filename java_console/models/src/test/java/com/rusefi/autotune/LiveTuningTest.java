@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks bank selection, detector availability and the boundary between proposed and confirmed live writes. */
 class LiveTuningTest {
     @Test
     void tuningFlagNeedsAnActiveFirmwareSourceAndCurrentReading() throws IniParsingException {

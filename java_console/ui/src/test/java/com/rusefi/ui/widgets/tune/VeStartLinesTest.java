@@ -12,6 +12,7 @@ import java.util.List;
 import static java.util.Collections.singletonList;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks target summaries for shared, varying and unreadable tables before live tuning starts. */
 class VeStartLinesTest {
     private static Double[] row(double... values) {
         return Arrays.stream(values).boxed().toArray(Double[]::new);

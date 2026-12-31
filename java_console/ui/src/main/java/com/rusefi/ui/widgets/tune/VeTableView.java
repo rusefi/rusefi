@@ -9,7 +9,10 @@ import javax.swing.*;
 import java.awt.*;
 import java.util.Locale;
 
-/** Presentation for one bank. Live position and delayed measurements have different clocks. */
+/**
+ * Presents one bank's VE values, cell evidence and cursor. The cursor tracks the current operating point while
+ * wideband feedback describes an earlier one.
+ */
 final class VeTableView {
     final int[] counts = new int[3];
     int empty;

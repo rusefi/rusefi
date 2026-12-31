@@ -10,6 +10,7 @@ import static com.rusefi.autotune.AutotuneTestModel.*;
 import static com.rusefi.autotune.Limits.Setting.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks validation and persistence of change limits and the high-load constraints on band edits. */
 class VeLimitsPanelTest {
     @Test
     void liveBandChangesDoNotAlterOtherLimitsOrRelaxGuardedLeanRows() throws Exception, IniParsingException {

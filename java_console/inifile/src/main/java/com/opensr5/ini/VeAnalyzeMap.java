@@ -2,6 +2,10 @@ package com.opensr5.ini;
 
 import java.util.Objects;
 
+/**
+ * One INI analysis rule pairing a VE table with its target table, wideband and EGO channels. The active
+ * condition determines when the rule applies.
+ */
 public class VeAnalyzeMap {
     private final String tableName;
     private final String lambdaTargetTableName;

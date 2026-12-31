@@ -4,7 +4,10 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 
-/** One sensor subscription. The connection thread copies each poll and the EDT consumes complete batches. */
+/**
+ * Buffers sensor polls between the connection thread and Swing's event dispatch thread. Each poll retains its
+ * acquisition time and collection state even when several arrive between repaints.
+ */
 final class VeSampleQueue {
     static final int CAPACITY = 4096;
 

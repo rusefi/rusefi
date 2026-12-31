@@ -8,6 +8,7 @@ import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks stable cylinder card layout and removal of stale target text when readings clear. */
 class VeStatusStripTest {
     private static final String NOT_CONNECTED = "Not connected: connect the ECU.";
 

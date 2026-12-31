@@ -10,6 +10,7 @@ import java.util.Map;
 import static com.rusefi.autotune.AutotuneTestModel.frame;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks when a written cell can show fresh error statistics and how hand edits invalidate nearby evidence. */
 class WrittenCellNumbersTest {
     private static final boolean METRIC = true;
     private static final int REAR = 0;

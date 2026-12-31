@@ -21,8 +21,9 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 
 /**
- * A single writer feeds one fixed calibration in time order. The session uses INI filter defaults,
- * the standard delay model and default change limits. Immutable snapshots can be passed to other threads for display.
+ * Entry point for VE analysis against one INI and working tune. Feed polls in acquisition order on one thread
+ * and share immutable snapshots with the display. Preview and review leave the ECU unchanged. Explicit Apply
+ * and live tuning use separate write sequences.
  */
 public final class AutotuneSession {
     private final List<Autotune> tables = new ArrayList<>();

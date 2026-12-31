@@ -11,6 +11,7 @@ import static com.rusefi.ui.widgets.tune.VeCellNeed.Look;
 import static com.rusefi.ui.widgets.tune.VeSessionResult.Line;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks that result actions select the displayed cells and stay unavailable for empty results. */
 class VeResultCardTest {
     private static VeSessionResult result(boolean atLimit, Look state) {
         VeSessionResult result = new VeSessionResult(new String[]{"Rear"}, new boolean[]{true},

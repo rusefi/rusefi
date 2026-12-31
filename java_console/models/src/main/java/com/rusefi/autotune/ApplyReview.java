@@ -9,7 +9,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/** Immutable dry run against working pages. A working page cannot establish what is currently in ECU RAM. */
+/**
+ * Immutable preview of the VE values and warnings for each bank before Apply. Working trim pages describe the
+ * proposed move but cannot prove the current contents of ECU RAM.
+ */
 public final class ApplyReview {
     final ApplyPlan plan;
     final double[][][] trims;

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** Checks nearest-cell selection, interpolation weight and guidance toward neighbouring cells. */
 public class VeCellAimTest {
     private static final VeCellAim.Axis RPM = VeCellAim.Axis.rpm(new Double[]{1000.0, 1500.0, 2000.0, 2500.0}, 4);
     private static final VeCellAim.Axis LOAD = VeCellAim.Axis.load(new Double[]{30.0, 40.0, 50.0}, 3, "kPa", 1);

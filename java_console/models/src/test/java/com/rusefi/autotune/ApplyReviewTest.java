@@ -9,6 +9,7 @@ import java.util.Collections;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks that review uses the supplied working trims and rejects unusable pages and empty bank selections. */
 class ApplyReviewTest {
     @Test
     void workingTrimsAreUsedOnlyForTheReview() throws com.rusefi.ini.reader.IniParsingException {

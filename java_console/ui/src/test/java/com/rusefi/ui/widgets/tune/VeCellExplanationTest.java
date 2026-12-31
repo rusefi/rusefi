@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks how cell evidence, clipping, locks and limits translate into operator guidance. */
 class VeCellExplanationTest {
     @Test
     void reversionNotesDistinguishLearnedReadingsFromFuelAlreadyAdded() {

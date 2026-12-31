@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Owned by one session on the consumer thread. Only the immutable read request crosses to the link thread. */
+/**
+ * Tracks which ECU trim readings the session can use for corrections and Restore. The consumer thread owns this
+ * state and sends immutable read requests to the link thread.
+ */
 public final class LiveTrims {
     private static final long REFRESH_MS = 2000;
     private static final long MAX_AGE_MS = 5000;

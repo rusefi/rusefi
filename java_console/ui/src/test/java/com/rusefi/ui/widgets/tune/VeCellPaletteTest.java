@@ -10,6 +10,7 @@ import java.util.Properties;
 import static com.rusefi.ui.widgets.tune.VeTableCells.View.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks the error and change colour scales, neutral band and disabled controls across themes. */
 class VeCellPaletteTest {
     @Test
     void changesAndErrorsShareTheScaleButInBandErrorsStayNeutral() {

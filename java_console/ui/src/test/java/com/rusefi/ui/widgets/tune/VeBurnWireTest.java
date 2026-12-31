@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises Burn refusals and retries at the protocol boundary, including a subsequent explicit Burn. */
 class VeBurnWireTest {
     static final class Wire extends AbstractIoStream {
         final IncomingDataBuffer buffer = createDataBuffer();

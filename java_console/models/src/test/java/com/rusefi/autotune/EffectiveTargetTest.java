@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Verifies how intake temperature and warm-up enrichment combine to shift the effective target. */
 class EffectiveTargetTest {
     @Test
     void correctionsWithinHalfAPercentChangeNothing() {

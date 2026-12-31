@@ -10,6 +10,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks snapshot isolation, delayed frame ownership and how pauses and limit changes affect accumulated evidence. */
 class AutotuneSessionTest {
     private static Map<String, Double> frame() {
         return AutotuneTestModel.frame(true, 2000, 50, 1.08, 0.94);

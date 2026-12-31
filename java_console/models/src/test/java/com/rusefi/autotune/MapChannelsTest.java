@@ -14,6 +14,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks how INI expressions identify each bank's wideband and trims, including ambiguous inputs. */
 class MapChannelsTest {
     private static IniFileModel ini(String maps) throws IniParsingException {
         String text = "signature = \"autotune-test\"\nnPages = 1\npageSize = 32\npageReadCommand = \"X\"\n"

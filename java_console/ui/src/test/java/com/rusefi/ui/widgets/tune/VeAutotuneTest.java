@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/** Exercises the Swing pane from filter and readiness checks through collection and review. */
 class VeAutotuneTest {
     @Test
     void filtersRejectOnlyOnTheSpecifiedSide() {

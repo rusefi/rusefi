@@ -9,6 +9,7 @@ import java.util.Map;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises live bank readiness, invalid polls and correction limits at extreme sensor values. */
 class LiveInputSafetyTest {
     @Test
     void missingReadinessBlocksOnlyTheAffectedLiveBankAndStillAllowsLogReplay() throws IniParsingException {

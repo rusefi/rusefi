@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks that the shared target uses each bank's own position and avoids hold requests in guarded rows. */
 class VeBothCellsTest {
     private VeTableView view(AutotuneSession.Table table, double rpm, double load) {
         VeTableView view = new VeTableView(table, () -> {});

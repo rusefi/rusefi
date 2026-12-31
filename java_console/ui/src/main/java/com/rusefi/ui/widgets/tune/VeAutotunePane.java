@@ -30,7 +30,10 @@ import java.awt.event.HierarchyEvent;
 import java.util.*;
 import java.util.List;
 
-/** VE analysis, confirmed manual Apply and automatic live tuning. Every sensor poll goes to the session, and Swing renders one snapshot per batch. */
+/**
+ * Coordinates preview, manual Apply and live tuning in the Console. The session processes every queued poll in
+ * order, while Swing refreshes from one snapshot per batch.
+ */
 public final class VeAutotunePane extends JPanel {
     private final UIContext context;
     final StatusChip status = new StatusChip();

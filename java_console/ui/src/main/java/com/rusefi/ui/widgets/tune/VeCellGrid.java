@@ -10,6 +10,10 @@ import java.awt.*;
 import java.util.Locale;
 import java.util.Map;
 
+/**
+ * Swing table model for one VE bank. Connects cell selection and locking to the bank view and maintains the
+ * smoothed readout and on-target indicator separately from the samples used for learning.
+ */
 final class VeCellGrid extends AbstractTableModel {
     AutotuneSession.Table tune;
     final JLabel readings = new JLabel();

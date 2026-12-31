@@ -8,7 +8,10 @@ import java.awt.*;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Review exactly the proposal shown, even while the sensor timer continues to run. */
+/**
+ * Presents a fixed proposal for bank selection and confirmation. Incoming polls must never silently replace the
+ * values the operator reviewed.
+ */
 final class VeApplyWindow {
     private final VeAutotunePane pane;
     private final AutotuneSession owner;

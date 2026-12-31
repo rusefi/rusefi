@@ -7,6 +7,7 @@ import java.awt.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks that live values use the table's units and that cockpit resizing leaves room for the grid. */
 class VeCockpitTest {
     private static void sized(JComponent c, int width, int height) {
         c.setSize(width, height);

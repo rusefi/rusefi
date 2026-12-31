@@ -17,6 +17,7 @@ import java.util.TreeMap;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Compares live corrections with replay of the same polls at each confirmed RAM change. */
 class LiveOfflineParityTest {
     @Test
     void continuousLiveRunMatchesReplaysAtSuccessiveRamBoundaries(@TempDir Path folder)

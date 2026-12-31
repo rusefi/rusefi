@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks which displayed target changes when temperature compensation is active. */
 class VeEffectiveTargetTest {
     @Test
     void temperatureChangesTheDisplayedAimOnly() throws IniParsingException {

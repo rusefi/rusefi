@@ -17,7 +17,10 @@ import javax.swing.SwingUtilities;
 import java.util.Arrays;
 import java.util.function.Consumer;
 
-/** Bound to the reviewed connection. All edits use Tuning's undo and upload machinery. */
+/**
+ * Adapts the reviewed ECU connection to the Autotune write sequences. Routes VE edits through Tuning so uploads
+ * and undo history stay consistent with the working tune.
+ */
 final class VeLiveEcu implements ApplySequence.Ecu {
     private final UIContext context;
     private final BinaryProtocol link;

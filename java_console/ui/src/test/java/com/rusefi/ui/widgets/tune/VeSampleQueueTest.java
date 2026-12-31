@@ -9,6 +9,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Verifies poll timing and collection state across batched drains and continuity breaks after overflow. */
 class VeSampleQueueTest {
     @Test
     void remoteSamplesKeepTheOwnersTiming() {

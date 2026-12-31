@@ -6,7 +6,10 @@ import com.opensr5.ini.IniFileModel;
 import java.util.Arrays;
 import java.util.List;
 
-/** One run, with independent bank clocks and a fixed starting image for cumulative limits. */
+/**
+ * Coordinates bank selection, safety checks and write confirmation for one live run. Each bank advances
+ * independently, while cumulative limits use the fixed starting tune.
+ */
 public final class LiveTuning {
     public static final long CONFIRM_MILLIS = (long) (LiveWriter.CONFIRM_SECONDS * 1000);
     private final AutotuneEngine engine;

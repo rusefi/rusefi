@@ -12,6 +12,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks that legend symbols stay distinct and cell outlines leave status marks visible. */
 class VeCellMarksTest {
     private static String pixels(Icon icon) {
         int w = icon.getIconWidth();

@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks saved filter settings, edit permissions and layout at narrow panel widths. */
 class VeSettingsSectionTest {
     @Test
     void reopeningRestoresSettingsWithoutSavingDuringConstruction() throws Exception {

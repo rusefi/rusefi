@@ -10,6 +10,7 @@ import java.util.Map;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises delayed and missing trim replies so stale reads cannot authorize corrections or Restore. */
 class LiveTrimsTest {
     private final AutotuneSession session = new AutotuneSession(ini(), ltftCorrecting(image(true)));
     private final LiveTrims live = session.enableLiveTrims();

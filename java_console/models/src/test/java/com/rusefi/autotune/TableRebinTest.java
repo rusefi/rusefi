@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks that changing breakpoints preserves interpolated table values and clamps beyond the old axes. */
 class TableRebinTest {
     private static final Double[] RPM = {1000.0, 4000.0, 4700.0, 7000.0};
     private static final Double[] LOAD = {20.0, 100.0};

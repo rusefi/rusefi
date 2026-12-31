@@ -5,7 +5,10 @@ import com.rusefi.autotune.CellProposal;
 
 import java.util.Locale;
 
-/** Read only the displayed snapshot. Full evidence alone does not schedule a write. */
+/**
+ * Builds cell status and tooltip text from the displayed snapshot. Distinguishes evidence for a correction from
+ * permission to write it.
+ */
 final class VeCellExplanation {
     private VeCellExplanation() {
     }

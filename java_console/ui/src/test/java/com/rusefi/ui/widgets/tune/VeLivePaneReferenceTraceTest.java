@@ -19,6 +19,10 @@ import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Drives the Swing pane against a simulated link to compare live edits with reference traces and exercise Stop,
+ * Restore and connection changes.
+ */
 class VeLivePaneReferenceTraceTest {
     private static void onLink(UIContext context, Runnable task) {
         try {

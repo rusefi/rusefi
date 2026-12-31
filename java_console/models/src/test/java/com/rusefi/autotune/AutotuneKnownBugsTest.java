@@ -12,6 +12,7 @@ import static com.rusefi.autotune.AutotuneTestModel.feed;
 import static com.rusefi.autotune.AutotuneTestModel.frame;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Regression cases for HD81 bank mapping, load units, axis boundaries and target selection. */
 class AutotuneKnownBugsTest {
     private static final boolean METRIC = true;
     private static final boolean IMPERIAL = false;

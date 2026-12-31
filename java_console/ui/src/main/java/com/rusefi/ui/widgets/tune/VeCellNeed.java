@@ -3,7 +3,10 @@ package com.rusefi.ui.widgets.tune;
 import com.rusefi.autotune.AutotuneSession.Cell;
 import com.rusefi.autotune.CellProposal;
 
-/** Display categories shared by the cell legend and session summary. */
+/**
+ * Classifies a cell for the To do view and session summary. Several distinct blockers share a display category
+ * but keep their individual reasons.
+ */
 enum VeCellNeed {
     DONE(Look.DONE), STILL_OFF(Look.STILL_OFF), RIDE_MORE(Look.RIDE_MORE), NONE(Look.NO_DATA),
     LOCKED(Look.CANNOT), UNAVAILABLE(Look.CANNOT), MONITOR(Look.CANNOT),

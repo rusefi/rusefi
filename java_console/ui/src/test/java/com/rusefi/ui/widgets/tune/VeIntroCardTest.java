@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks readiness timing, accessible status and the difference between temporary and saved visibility. */
 class VeIntroCardTest {
     @Test
     void foldsOnlyAfterContinuousReadinessAndOpensForFailures() throws Exception {

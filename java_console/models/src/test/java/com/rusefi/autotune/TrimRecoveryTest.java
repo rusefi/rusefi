@@ -15,6 +15,7 @@ import java.util.Map;
 import static com.rusefi.autotune.AutotuneTestModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises interrupted trim moves, reconnects and the confirmations required to recover starting fuel. */
 class TrimRecoveryTest {
     private static final double[][][] OLD = {TrimDebtTest.learned(0.08), TrimDebtTest.learned(-0.04)};
 

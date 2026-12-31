@@ -13,7 +13,7 @@ import java.util.Locale;
 import java.util.Set;
 
 
-/** Shared review for the readiness tab and confirmation dialog. */
+/** Formats the target ranges, trim status and warnings shared by the readiness checklist and live tuning confirmation. */
 final class VeStartLines {
     static final String NO_TARGET = "Your target table could not be read.";
 

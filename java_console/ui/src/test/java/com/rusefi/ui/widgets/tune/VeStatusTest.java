@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+/** Checks that transient waiting messages are delayed while urgent warnings appear immediately. */
 class VeStatusTest {
     private static VeStatus.Line waiting(String why) {
         return new VeStatus.Line(VeStatus.Level.WAITING, "waiting: " + why);

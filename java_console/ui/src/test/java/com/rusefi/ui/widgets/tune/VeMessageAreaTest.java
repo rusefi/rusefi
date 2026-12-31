@@ -10,6 +10,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Checks message wrapping and sizing so long warnings and units remain readable. */
 class VeMessageAreaTest {
     @Test
     void messagesKeepTheirSpaceAndGrowInsteadOfCuttingALongOne() throws Exception {
