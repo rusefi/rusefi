@@ -50,7 +50,7 @@ import java.util.function.Function;
 final class PinAssignPanel extends JPanel {
     final JTextField search = new JTextField();
     final DefaultListModel<Object> model = new DefaultListModel<>();
-    final JList<Object> list = new JList<>(model);
+    final JList<Object> list = new PickerList(model, item -> true);
     final JTextArea effect = new JTextArea(3, 20);
     /** Shown when the Lua script reads pins directly ({@link LuaReadPins}); arrives after the panel opens. */
     final JTextArea luaNote = noteArea();
@@ -184,7 +184,6 @@ final class PinAssignPanel extends JPanel {
     }
 
     private JComponent createList() {
-        list.setSelectionModel(new SkipHeaders(model, item -> true));
         list.setCellRenderer(new Renderer());
         list.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
@@ -448,8 +447,44 @@ final class PinAssignPanel extends JPanel {
     }
 
     /**
-     * Clicks and arrows land on choosable items, never on section titles or items {@code selectable} refuses:
-     * a step onto one moves on in the same direction.
+     * A list whose section titles and items {@code selectable} refuses cannot be chosen: arrows step over them
+     * ({@link SkipHeaders}), and the mouse does nothing there or in the empty space below the last row. A click
+     * must not move on to another row like an arrow does, because a double-click applies the selected row.
+     */
+    static final class PickerList extends JList<Object> {
+        private final SkipHeaders selection;
+
+        PickerList(DefaultListModel<Object> model, java.util.function.Predicate<Object> selectable) {
+            super(model);
+            selection = new SkipHeaders(model, selectable);
+            setSelectionModel(selection);
+        }
+
+        private boolean isOnChoosableRow(MouseEvent e) {
+            int index = locationToIndex(e.getPoint());
+            return index >= 0 && getCellBounds(index, index).contains(e.getPoint()) && !selection.skipped(index);
+        }
+
+        @Override
+        protected void processMouseEvent(MouseEvent e) {
+            // a release always goes through: it ends a drag that started on a choosable row
+            boolean chooses = e.getID() == MouseEvent.MOUSE_PRESSED || e.getID() == MouseEvent.MOUSE_CLICKED;
+            if (!chooses || isOnChoosableRow(e)) {
+                super.processMouseEvent(e);
+            }
+        }
+
+        @Override
+        protected void processMouseMotionEvent(MouseEvent e) {
+            if (e.getID() != MouseEvent.MOUSE_DRAGGED || isOnChoosableRow(e)) {
+                super.processMouseMotionEvent(e);
+            }
+        }
+    }
+
+    /**
+     * Arrows land on choosable items, never on section titles or items {@code selectable} refuses: a step onto
+     * one moves on in the same direction.
      */
     static final class SkipHeaders extends DefaultListSelectionModel {
         private final DefaultListModel<Object> model;
