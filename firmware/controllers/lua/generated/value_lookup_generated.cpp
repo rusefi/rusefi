@@ -1990,6 +1990,9 @@ float getConfigValueByHash(const int hash) {
 // gearDetectionRpmSourceIsInputShaftSpeed
 		case -97064362:
 			return engineConfiguration->gearDetectionRpmSourceIsInputShaftSpeed;
+// useAcIdlePressureCurve
+		case -2138012462:
+			return engineConfiguration->useAcIdlePressureCurve;
 // transmissionSlipDetectionEnabled
 		case 1972642993:
 			return engineConfiguration->transmissionSlipDetectionEnabled;
@@ -5830,6 +5833,11 @@ bool setConfigValueByName(const char *name, float value) {
 		case -97064362:
 	{
 		engineConfiguration->gearDetectionRpmSourceIsInputShaftSpeed = (int)value;
+		return 1;
+	}
+		case -2138012462:
+	{
+		engineConfiguration->useAcIdlePressureCurve = (int)value;
 		return 1;
 	}
 		case 1972642993:

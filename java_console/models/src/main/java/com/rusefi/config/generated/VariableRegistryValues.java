@@ -6,6 +6,7 @@ package com.rusefi.config.generated;
 import com.rusefi.config.*;
 
 public class VariableRegistryValues {
+	public static final int AC_IDLE_PRESSURE_CURVE_SIZE = 8;
 	public static final int accel_enrichment_mode_e_AE_MODE_LUA = 3;
 	public static final int accel_enrichment_mode_e_AE_MODE_MS_ADDER = 0;
 	public static final int accel_enrichment_mode_e_AE_MODE_PERCENT_ADDER = 1;
@@ -607,7 +608,7 @@ public class VariableRegistryValues {
 	public static final int fan_ac_mode_e_Pressure = 2;
 	public static final int fan_ac_mode_e_Relay = 1;
 	public static final int FAN_PWM_CURVE_SIZE = 8;
-	public static final int FLASH_DATA_VERSION = 261231;
+	public static final int FLASH_DATA_VERSION = 270101;
 	public static final int FLEX_TRANSIENT_CLT_SIZE = 8;
 	public static final int FLEX_TRANSIENT_ETH_SIZE = 8;
 	public static final int FLOW_LINEARIZATION_MASS_SIZE = 2;
@@ -1462,7 +1463,7 @@ public class VariableRegistryValues {
 	public static final int PEDAL_TO_TPS_SIZE = 8;
 	public static final String pedalSensor_NAME = "Accelerator pedal";
 	public static final String pedalToTpsTbl_NAME = "ETB pedal target";
-	public static final int persistent_config_s_size = 18276;
+	public static final int persistent_config_s_size = 18300;
 	public static final int pid_s_size = 20;
 	public static final int pin_input_mode_e_PI_DEFAULT = 0;
 	public static final int pin_input_mode_e_PI_INVERTED_DEFAULT = 4;
@@ -1567,6 +1568,7 @@ public class VariableRegistryValues {
 	public static final int SentInput_INPUT7 = 7;
 	public static final int SentInput_NONE = 0;
 	public static final int SHIFT_MIN_ADVANCE_CURVE_SIZE = 4;
+	public static final int SIGNATURE_HASH = 482472988;
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME = "generated/simulator_tune_image.bin";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_PREFIX = "generated/simulator_tune_image";
 	public static final String SIMULATOR_TUNE_BIN_FILE_NAME_SUFFIX = ".bin";
@@ -1647,7 +1649,7 @@ public class VariableRegistryValues {
 	public static final int TorqueReductionIgnitionMode_FixedAdvance = 0;
 	public static final int TorqueReductionIgnitionMode_Retard = 1;
 	public static final int TorqueReductionIgnitionMode_TargetSparkEfficiency = 2;
-	public static final int TOTAL_CONFIG_SIZE = 18276;
+	public static final int TOTAL_CONFIG_SIZE = 18300;
 	public static final int TPS_2_BYTE_PACKING_MULT = 100;
 	public static final String TPS_ACCEL_UNITS = "ms/frac";
 	public static final int TPS_PPS_TOO_HIGH_THRESHOLD = 110;
@@ -1918,7 +1920,7 @@ public class VariableRegistryValues {
 	public static final char TS_SAVE_STATUS_V1 = 'v';
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2027.01.01.frankenso_na6.3583493875";
+	public static final String TS_SIGNATURE = "rusEFI master.2027.01.01.frankenso_na6.482472988";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
 	public static final int TS_TOTAL_OUTPUT_SIZE = 2324;

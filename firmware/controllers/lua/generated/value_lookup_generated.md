@@ -1984,6 +1984,9 @@ Driveshaft reference for gear detection. Main Vehicle Speed uses wheel revolutio
 ### gearDetectionRpmSourceIsInputShaftSpeed
 RPM source when Speed Source is Output Shaft Speed. Main Vehicle Speed retains automatic input-shaft selection when that sensor is registered.
 
+### useAcIdlePressureCurve
+How much idle air to add while the A/C is on: a fixed amount, or a curve by A/C pressure.
+
 ### transmissionSlipDetectionEnabled
 Compare the selected Slip RPM Source with expected RPM for the detected gear. Requires Speed Source = Output Shaft Speed, a valid gear and the minimum vehicle speed. Wheel-based references cannot identify transmission slip.
 

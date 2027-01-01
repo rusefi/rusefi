@@ -1153,6 +1153,9 @@ const ConfigParameter allParameters[] = {
 	{ 0x80906CC9, // acLowRpmLimit
 		[]() -> float { return engineConfiguration->acLowRpmLimit; },
 		[](float value) { engineConfiguration->acLowRpmLimit = value; } },
+	{ 0x809084D2, // useAcIdlePressureCurve
+		[]() -> float { return engineConfiguration->useAcIdlePressureCurve; },
+		[](float value) { engineConfiguration->useAcIdlePressureCurve = value != 0; } },
 	{ 0x80A0FC44, // calibrationBirthday
 		[]() -> float { return engineConfiguration->calibrationBirthday; },
 		[](float value) { engineConfiguration->calibrationBirthday = static_cast<int>(value); } },
