@@ -76,7 +76,8 @@ final class PinSwapPanel extends JPanel {
 
     final JTextField search = new JTextField();
     final DefaultListModel<Object> model = new DefaultListModel<>();
-    final JList<Object> list = new JList<>(model);
+    final JList<Object> list = new PinAssignPanel.PickerList(model,
+        item -> item instanceof Target && ((Target) item).canSwap());
     final JTextArea effect = new JTextArea(3, 20);
     /** Shown when the Lua script reads pins directly ({@link LuaReadPins}); arrives after the panel opens. */
     final JTextArea luaNote = PinAssignPanel.noteArea();
@@ -165,8 +166,6 @@ final class PinSwapPanel extends JPanel {
     }
 
     private JComponent createList() {
-        list.setSelectionModel(new PinAssignPanel.SkipHeaders(model,
-            item -> item instanceof Target && ((Target) item).canSwap()));
         list.setCellRenderer(new Renderer());
         list.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {

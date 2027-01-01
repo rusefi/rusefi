@@ -28,37 +28,46 @@ class PinPickerClickTest {
     }
 
     @Test
-    void doubleClickOnAGreyedPin() throws Exception {
+    void doubleClickOnAGreyedPinDoesNothing() throws Exception {
         SwingUtilities.invokeAndWait(() -> doubleClick(swapPanel().list, 2));
-        // wrong: swaps with the pin above the greyed one
-        assertEquals(Collections.singletonList("B7"), applied);
+        assertEquals(Collections.emptyList(), applied);
     }
 
     @Test
-    void doubleClickOnASectionTitle() throws Exception {
+    void doubleClickOnASectionTitleDoesNothing() throws Exception {
         SwingUtilities.invokeAndWait(() -> doubleClick(assignPanel().list, 2));
-        // wrong: assigns the setting above the title
-        assertEquals(Collections.singletonList("fuelPumpPin"), applied);
+        assertEquals(Collections.emptyList(), applied);
     }
 
     @Test
-    void doubleClickBelowTheLastRow() throws Exception {
+    void doubleClickBelowTheLastRowDoesNothing() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             doubleClick(swapPanel().list, -1);
             doubleClick(assignPanel().list, -1);
         });
-        // wrong: applies the last row
-        assertEquals(Arrays.asList("B8", "fanPin"), applied);
+        assertEquals(Collections.emptyList(), applied);
     }
 
     @Test
-    void clickOnAGreyedPinWithAnotherSelected() throws Exception {
+    void clickOnAGreyedPinKeepsTheSelection() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             PinSwapPanel panel = swapPanel();
             assertTrue(panel.select("B7"));
             click(panel.list, 2, 1);
-            // wrong: the selection moves on to the pin below the greyed one
-            assertEquals("B8", panel.selected().pin.name);
+            assertEquals("B7", panel.selected().pin.name);
+        });
+    }
+
+    @Test
+    void dragEndingOnAGreyedPinStillShowsTheChosenPin() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            PinSwapPanel panel = swapPanel();
+            send(panel.list, MouseEvent.MOUSE_PRESSED, 1, 1);
+            send(panel.list, MouseEvent.MOUSE_DRAGGED, 2, 0);
+            send(panel.list, MouseEvent.MOUSE_RELEASED, 2, 1);
+            assertEquals("B7", panel.selected().pin.name);
+            assertEquals("Fuel Pump output moves to B7; Fan output moves to B6.", panel.effect.getText());
+            assertTrue(panel.swapButton.isEnabled());
         });
     }
 
@@ -99,15 +108,19 @@ class PinPickerClickTest {
         click(list, row, 2);
     }
 
-    /** Presses, releases and clicks the middle of {@code row}, or the empty space below the rows for -1. */
     private static void click(JList<?> list, int row, int clickCount) {
+        send(list, MouseEvent.MOUSE_PRESSED, row, clickCount);
+        send(list, MouseEvent.MOUSE_RELEASED, row, clickCount);
+        send(list, MouseEvent.MOUSE_CLICKED, row, clickCount);
+    }
+
+    /** Sends a mouse event to the middle of {@code row}, or to the empty space below the rows for -1. */
+    private static void send(JList<?> list, int id, int row, int clickCount) {
         Rectangle cell = list.getCellBounds(Math.max(row, 0), row < 0 ? list.getModel().getSize() - 1 : row);
         Point at = new Point(cell.x + cell.width / 2, row < 0 ? cell.y + cell.height + 20 : cell.y + cell.height / 2);
         assertTrue(list.contains(at));
-        for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
-            list.dispatchEvent(new MouseEvent(list, id, System.currentTimeMillis(),
-                id == MouseEvent.MOUSE_PRESSED ? MouseEvent.BUTTON1_DOWN_MASK : 0, at.x, at.y, clickCount, false,
-                MouseEvent.BUTTON1));
-        }
+        boolean down = id == MouseEvent.MOUSE_PRESSED || id == MouseEvent.MOUSE_DRAGGED;
+        list.dispatchEvent(new MouseEvent(list, id, System.currentTimeMillis(),
+            down ? MouseEvent.BUTTON1_DOWN_MASK : 0, at.x, at.y, clickCount, false, MouseEvent.BUTTON1));
     }
 }
