@@ -1861,7 +1861,7 @@ struct output_channels_s {
 	offset 924 bit 6 */
 	bool vehicleSpeedKphValid : 1 {};
 	/**
-	 * WastegatePosition
+	 * @#WG_NAME#@Position
 	offset 924 bit 7 */
 	bool wastegatePositionSensorValid : 1 {};
 	/**
