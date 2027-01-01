@@ -1,13 +1,33 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <msq xmlns="http://www.msefi.com/:msq">
     <page/>
-    <page number="0" size="17320">
+    <page number="0" size="17344">
         <constant name="accelEnrichmentMode">"MS Adder"</constant>
         <constant name="accelerometerCsPin">"NONE"</constant>
         <constant name="accelerometerCsPinMode">"default"</constant>
         <constant name="accelerometerSpiDevice">"Off"</constant>
         <constant digits="1" name="acDelay" units="sec">0.5</constant>
         <constant digits="0" name="acIdleExtraOffset" units="%">15</constant>
+        <constant cols="1" digits="1" name="acIdlePressureAdder" rows="8" units="%">
+         15.0
+         15.0
+         15.0
+         15.0
+         15.0
+         15.0
+         15.0
+         15.0
+</constant>
+        <constant cols="1" digits="0" name="acIdlePressureBins" rows="8" units="{bitStringValue(pressureUnitsLabels, useMetricOnInterface)}">
+         0
+         400
+         800
+         1200
+         1600
+         2000
+         2400
+         2800
+</constant>
         <constant digits="0" name="acIdleRpmTarget" units="RPM">900</constant>
         <constant digits="0" name="acLowRpmLimit" units="RPM">500</constant>
         <constant name="acPressure_hwChannel">"Disabled"</constant>
@@ -609,7 +629,7 @@
          900
          1050
 </constant>
-        <constant digits="0" name="byFirmwareVersion" units="index">20261231</constant>
+        <constant digits="0" name="byFirmwareVersion" units="index">20270101</constant>
         <constant digits="0" name="calibrationBirthday" units="">20270101</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
@@ -5311,6 +5331,7 @@
          0.0
 </constant>
         <constant name="useAbsolutePressureForLagTime">"no"</constant>
+        <constant name="useAcIdlePressureCurve">"Fixed"</constant>
         <constant name="useAdvanceCorrectionsForCranking">"no"</constant>
         <constant name="useAuxSpeedForSlipRatio">"no"</constant>
         <constant name="useBiQuadOnAuxSpeedSensors">"no"</constant>
@@ -5967,7 +5988,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261230" nPages="1" signature="rusEFI master.2027.01.01.f407-discovery.4105194456" version="5.0"/>
+    <versionInfo firmwareInfo="20261230" nPages="1" signature="rusEFI master.2027.01.01.f407-discovery.1038514487" version="5.0"/>
     <bibliography author="rusEFI 20261230" writeDate="date"/>
     <settings/>
     <userComments/>
