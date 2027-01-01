@@ -531,7 +531,7 @@ bit TPSValueValid;Tps1
 bit TPS2ValueValid;Tps2
 bit turboSpeedValid;TurbochargerSpeed
 bit vehicleSpeedKphValid;VehicleSpeed
-bit wastegatePositionSensorValid;WastegatePosition
+bit wastegatePositionSensorValid;@#WG_NAME#@Position
 bit wheelSlipRatioValid;WheelSlipRatio
 bit vvtPositionB1IValid;VvtB1I
 bit vvtPositionB1EValid;VvtB1E
