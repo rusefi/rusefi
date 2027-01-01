@@ -782,4 +782,56 @@ percent_t getCoilDutyCycle(float rpm) {
 	return 100 * totalPerCycle / engineCycleDuration;
 }
 
+// dwell at the given RPM, times sparks per coil, takes the whole engine cycle or more
+static bool isDwellFillingCycle(float rpm, float voltageCorrection) {
+	// the configured mode: individual coils briefly run as wasted spark while phase is unknown
+	return voltageCorrection * interpolate2d(rpm, config->sparkDwellRpmBins, config->sparkDwellValues)
+		* getNumberOfSparks(engineConfiguration->ignitionMode) >= getEngineCycleDuration(rpm);
+}
+
+/**
+ * [tag:coil_duty_limit] Config-error producer, see refreshConfigErrorState(). Coils which fire
+ * several times per engine cycle (a distributor fires once per cylinder) share that cycle
+ * between their sparks. Once dwell is longer than the gap between two sparks, each spark cuts
+ * the next charge short: the coil only charges for dwell minus the gap, close to nothing just
+ * past that point. The engine stops revving higher, which looks like a rev limiter (#8131).
+ *
+ * Kept small on purpose, flash is tight: judges the points of the dwell curve below the rev
+ * limit and the rev limit itself, with the voltage correction at 12 V (battery alone, no
+ * charging). No Dwell MAP adjustment, no CLT rev limit, no live battery voltage.
+ */
+bool checkCoilDutyCycle() {
+#if EFI_UNIT_TEST
+	if (engine == nullptr) {
+		// host tests refresh config errors without an EngineTestHelper
+		return false;
+	}
+#endif // EFI_UNIT_TEST
+	float rpm = engineConfiguration->rpmHardLimit;
+	// duty mode sets dwell as a fixed share of the time between sparks
+	if (!engineConfiguration->isIgnitionEnabled || engineConfiguration->dwellDutyModeEnabled || rpm <= 0) {
+		return false;
+	}
+
+	float voltageCorrection = interpolate2d(12.0f, config->dwellVoltageCorrVoltBins, config->dwellVoltageCorrValues);
+	// for compat (table full of zeroes), same as IgnitionState::getSparkDwell()
+	if (voltageCorrection < 0.1f) {
+		voltageCorrection = 1;
+	}
+
+	// lowest point of the curve where dwell no longer fits, else the rev limit
+	for (float binRpm : config->sparkDwellRpmBins) {
+		if (binRpm > 0 && binRpm < rpm && isDwellFillingCycle(binRpm, voltageCorrection)) {
+			rpm = binRpm;
+			break;
+		}
+	}
+	if (!isDwellFillingCycle(rpm, voltageCorrection)) {
+		return false;
+	}
+
+	configError("Dwell time too long to charge and fire coil at %d RPM", (int)rpm);
+	return true;
+}
+
 #endif // EFI_ENGINE_CONTROL

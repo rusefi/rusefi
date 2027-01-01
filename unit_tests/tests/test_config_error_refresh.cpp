@@ -215,10 +215,10 @@ TEST_F(ConfigErrorRefresh, settingsWriteFailureForgottenWhenRequestDropped) {
 	EXPECT_FALSE(hasConfigError());
 }
 
-// #8131: a distributor fires every cylinder from the same coil, so the dwell curve can ask for
-// more charging time than there is between two sparks. The engine then stops revving higher,
-// which looks like an unexplained rev limiter, and the tune raises no message about it.
-TEST_F(ConfigErrorRefresh, distributorDwellExceedingSparkIntervalIsNotReported) {
+// [tag:coil_duty_limit] #8131: a distributor fires every cylinder from the same coil, so the dwell
+// curve can ask for more charging time than there is between two sparks. The engine then stops
+// revving higher, which looks like an unexplained rev limiter.
+TEST_F(ConfigErrorRefresh, distributorDwellExceedingSparkIntervalIsReported) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->ignitionMode = IM_ONE_COIL;
 	engineConfiguration->cylindersCount = 4;
@@ -230,7 +230,82 @@ TEST_F(ConfigErrorRefresh, distributorDwellExceedingSparkIntervalIsNotReported) 
 	ASSERT_NEAR(5, engine->ignitionState.getDwell(), EPS2D);
 	ASSERT_NEAR(100, getCoilDutyCycle(6000), EPS2D);
 
-	// current bad behavior: nothing tells the user that this tune cannot reach its rev limit
+	engine->periodicSlowCallback();
+	ASSERT_TRUE(hasConfigError());
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 6000 RPM",
+		getConfigErrorMessage());
+
+	// a rev limit below the point where dwell fills the gap clears the message
+	engineConfiguration->rpmHardLimit = 5500;
+	engine->periodicSlowCallback();
+	EXPECT_FALSE(hasConfigError());
+
+	// the same curve on individual coils: one spark per coil per cycle
+	engineConfiguration->rpmHardLimit = 7000;
+	engineConfiguration->ignitionMode = IM_INDIVIDUAL_COILS;
+	engine->periodicSlowCallback();
+	EXPECT_FALSE(hasConfigError());
+}
+
+// the curve only s// the curve only stops fitting between its last point and the rev limit
+TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtRevLimit) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->cylindersCount = 4;
+	// setConstantDwell() spreads the curve over 0..7000 RPM: 3 ms fills the gap at 10000 RPM
+	setConstantDwell(3);
+	engineConfiguration->rpmHardLimit = 9900;
+	engine->periodicSlowCallback();
+	EXPECT_FALSE(hasConfigError());
+
+	// no curve point up there: the rev limit is the RPM which gets reported
+	engineConfiguration->rpmHardLimit = 11000;
+	engine->periodicSlowCallback();
+	ASSERT_TRUE(hasConfigError());
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 11000 RPM", getConfigErrorMessage());
+}
+
+// a hump in the middle of the curve, while dwell fits again at the rev limit
+TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtCurvePoints) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->cylindersCount = 4;
+	engineConfiguration->rpmHardLimit = 7000;
+	setConstantDwell(3);
+	engine->periodicSlowCallback();
+	ASSERT_FALSE(hasConfigError());
+
+	// 5000 RPM: 24 ms engine cycle, four sparks of 6.5 ms do not fit
+	config->sparkDwellValues[5] = 6.5f;
+	engine->periodicSlowCallback();
+	ASSERT_TRUE(hasConfigError());
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 5000 RPM", getConfigErrorMessage());
+}
+
+// a weak battery lengthens dwell through the voltage correction: the reporter's case
+TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtBatteryVoltage) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->cylindersCount = 4;
+	engineConfiguration->rpmHardLimit = 6000;
+	setLinearCurve(config->dwellVoltageCorrVoltBins, 8, 15, 0.1f);
+	// 8 V..15 V: no correction at charging voltage, longer dwell below it
+	static const float correction[] = { 2.0f, 1.8f, 1.5f, 1.3f, 1.16f, 1.06f, 1.0f, 1.0f };
+	copyArray(config->dwellVoltageCorrValues, correction);
+
+	// 4 ms of the 5 ms between sparks at the rev limit: 4.64 ms at 12 V still fits
+	setConstantDwell(4);
+	engine->periodicSlowCallback();
+	EXPECT_FALSE(hasConfigError());
+
+	// 4.5 ms fits at 14 V, 5.22 ms at 12 V does not
+	setConstantDwell(4.5f);
+	engine->periodicSlowCallback();
+	ASSERT_TRUE(hasConfigError());
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 6000 RPM", getConfigErrorMessage());
+
+	// duty mode ignores the dwell curve
+	engineConfiguration->dwellDutyModeEnabled = true;
 	engine->periodicSlowCallback();
 	EXPECT_FALSE(hasConfigError());
 }

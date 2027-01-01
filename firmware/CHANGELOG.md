@@ -39,6 +39,7 @@ Release template (copy/paste this for new release):
 ### Added
  - Bench test buttons for trailing spark outputs #5191 #6398
  - Injector small pulse correction by a percent curve
+ - Config error when the dwell curve leaves a shared coil (distributor, wasted spark) no time to fire below the rev limit #8131
  - dwell correction by MAP #10673
  - Ghost Cam idle lope mode activated by a switch or the Lua 'setGhostCamTrigger' method. kudos AlphaX!
  - Optional engine state machine, clutch-based shift recognition and state-based STFT regions. kudos AlphaX!
