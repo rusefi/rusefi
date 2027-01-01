@@ -154,12 +154,43 @@ class VeAutotuneTest {
     }
 
     @Test
+    void collectionSurvivesTabSwitchAndStopsOnDisposal() throws Exception, IniParsingException {
+        IniFileModel ini = model();
+        SwingUtilities.invokeAndWait(() -> {
+            VeAutotunePane pane = connected(new UIContext(), ini, mock(BinaryProtocol.class));
+            JTabbedPane tabs = new JTabbedPane();
+            tabs.addTab("VE Autotune", pane);
+            tabs.addTab("Tuning", new JPanel());
+            tabs.addNotify();
+            try {
+                pane.pending.offer(1000, System.nanoTime(), poll());
+                pane.refresh();
+                pane.collect.doClick(0);
+                assertTrue(pane.collect.isSelected());
+                VeSampleQueue feed = pane.pending;
+                tabs.setSelectedIndex(1);
+                assertFalse(pane.isShowing());
+                assertTrue(pane.pollingForUnitTest());
+                assertTrue(pane.collect.isSelected());
+                tabs.setSelectedIndex(0);
+                assertSame(feed, pane.pending);
+                assertTrue(pane.collect.isSelected());
+                tabs.setSelectedIndex(1);
+            } finally {
+                tabs.removeNotify();
+            }
+            assertFalse(pane.pollingForUnitTest());
+            assertNull(pane.pending);
+        });
+    }
+
+    @Test
     void stopDuringUploadWaitsEvenWhenHidden() throws Exception, IniParsingException {
         exerciseLive(EndRun.STOP_EARLY);
     }
 
     @Test
-    void liveWritesOnlySelectedBankWaitsForRamAndStopsOnHide() throws Exception, IniParsingException {
+    void liveWritesOnlySelectedBankWaitsForRamAndStopsOnClose() throws Exception, IniParsingException {
         exerciseLive(EndRun.BURN);
     }
 
@@ -181,6 +212,12 @@ class VeAutotuneTest {
             UIContext context = new UIContext();
             BinaryProtocol ecu = mock(BinaryProtocol.class);
             VeAutotunePane pane = connected(context, ini, ecu);
+            JTabbedPane tabs = new JTabbedPane();
+            if (end == EndRun.EDIT) {
+                tabs.addTab("VE Autotune", pane);
+                tabs.addTab("Tuning", new JPanel());
+                tabs.addNotify();
+            }
             List<ConfigurationImage> edits = new ArrayList<>();
             List<Object> undo = new ArrayList<>();
             context.setGroupedTuneEditor((edit, group) -> {
@@ -210,6 +247,10 @@ class VeAutotuneTest {
                 assertTrue(edits.isEmpty());
                 assertFalse(pane.review.isEnabled());
                 AutotuneSession active = pane.session;
+                if (end == EndRun.EDIT) {
+                    tabs.setSelectedIndex(1);
+                    assertTrue(pane.pollingForUnitTest());
+                }
                 for (int i = 0; i < 400; i++) {
                     pane.pending.offer(2000 + i * 40, System.nanoTime(), poll());
                 }
@@ -260,6 +301,9 @@ class VeAutotuneTest {
                     pane.refresh();
                     assertSame(active, pane.session);
                     assertTrue(pane.applyState.getText().contains("Edit confirmed"));
+                    tabs.setSelectedIndex(0);
+                    assertSame(active, pane.session);
+                    assertEquals("Stop live tuning", pane.runLive.getText());
                 }
                 assertEquals(1, edits.size());
                 pane.pauseFeed();
@@ -302,6 +346,7 @@ class VeAutotuneTest {
                 assertNull(pane.previousRun);
                 assertTrue(pane.burn.liveDue(), "restoring burned changes also needs a burn");
             } finally {
+                tabs.removeNotify();
                 pane.pauseFeed();
             }
         });

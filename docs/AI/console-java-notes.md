@@ -898,8 +898,11 @@ previously confirmed stopped may be running after confirmation, review again.
 LiveWriter groups automatic VE edits through Tuning. LiveSession uses the original
 VE for cumulative limits, the sample clock for delayed readings and the monotonic
 request time for LTFT freshness. KeepArmed rechecks the same RAM bytes on the link
-thread and drains late answers before releasing the link. Hiding the tab, losing
-fresh data or changing the connection ends the run. Stop does not undo changes
+thread and drains late answers before releasing the link. Switching console tabs
+keeps the same feed and polling timer during live tuning or sample collection.
+Swing can dispose an already hidden pane without a showing change, so also watch
+displayability. Closing the pane, losing fresh data or changing the connection
+ends the run. Stop does not undo changes
 or cancel an upload already sent. A separate timer watches that last upload even
 when the tab is hidden. Restore starting VE reuses the live undo group only when
 the working image and RAM still match the confirmed result on the original link.
@@ -938,8 +941,8 @@ Each subscription owns its queue. Stamp collection state and acquisition time at
 poll boundary so Start/Pause cannot reclassify buffered readings. The EDT drains the
 batch outside the queue lock. Preserve remote acquisition intervals across network
 bursts. Queue overflow and resubscription start a fresh timing segment to avoid
-interpolating across lost readings. Hiding the tab preserves evidence while pausing
-collection. Reset, changed link, disconnect, RAM mismatch or a different working tune
+interpolating across lost readings. A paused tab releases its feed when hidden and retains
+its evidence. Reset, changed link, disconnect, RAM mismatch or a different working tune
 discards the delayed session. A fresh session starts paused.
 
 The active INI maps can share a target table while using distinct measured mixture and EGO

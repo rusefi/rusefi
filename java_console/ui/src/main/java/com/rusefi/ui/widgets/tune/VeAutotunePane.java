@@ -154,7 +154,7 @@ public final class VeAutotunePane extends JPanel {
     private boolean configured;
     private boolean synced;
     private boolean fresh;
-    private final javax.swing.Timer timer = new javax.swing.Timer(100, e -> refresh());
+    private final javax.swing.Timer timer = new javax.swing.Timer(100, e -> pollFeed());
     private SensorCentral.ResponseListenerToken listener;
     private LiveTrims trims;
     private ApplySequence sequence;
@@ -365,12 +365,11 @@ public final class VeAutotunePane extends JPanel {
             resetSession();
         });
         addHierarchyListener(e -> {
-            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+            if ((e.getChangeFlags() & (HierarchyEvent.SHOWING_CHANGED | HierarchyEvent.DISPLAYABILITY_CHANGED)) != 0) {
                 if (isShowing()) {
                     refresh();
                     timer.start();
-                } else {
-                    timer.stop();
+                } else if (!keepPolling()) {
                     pauseFeed();
                 }
             }
@@ -558,7 +557,7 @@ public final class VeAutotunePane extends JPanel {
 
     private LiveTuning live;
     private VeLiveEcu liveEcu;
-    // A hidden tab stops its feed timer, but Tuning can still be uploading the final edit.
+    // After the feed timer stops, Tuning can still be uploading the final edit.
     private final javax.swing.Timer finalUpload = new javax.swing.Timer(100, e -> pollFinalUpload());
     private long finalDeadline;
 
@@ -1025,8 +1024,30 @@ public final class VeAutotunePane extends JPanel {
         refresh();
     }
 
-    /** Hiding pauses the same tune. A later subscription starts a new timing segment. */
+    // Switching tabs hides this pane while its tabbed parent stays visible.
+    private boolean keepPolling() {
+        return isDisplayable() && getParent() != null && getParent().isShowing()
+            && (live != null || collect.isSelected());
+    }
+
+    private void pollFeed() {
+        if (!timer.isRunning()) {
+            return;
+        }
+        if (!isShowing() && !keepPolling()) {
+            pauseFeed();
+            return;
+        }
+        refresh();
+    }
+
+    boolean pollingForUnitTest() {
+        return timer.isRunning();
+    }
+
+    /** A later subscription starts a new timing segment. */
     void pauseFeed() {
+        timer.stop();
         stopLive("Live tuning stopped when the tab closed.");
         saveMarks(true);
         VeSampleQueue previous = pending;
