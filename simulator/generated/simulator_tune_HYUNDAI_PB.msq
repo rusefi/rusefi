@@ -610,7 +610,7 @@
          1050
 </constant>
         <constant digits="0" name="byFirmwareVersion" units="index">0</constant>
-        <constant digits="0" name="calibrationBirthday" units="">20261231</constant>
+        <constant digits="0" name="calibrationBirthday" units="">20270101</constant>
         <constant digits="0" name="camDecoder2jzPosition" units="angle">95</constant>
         <constant digits="0" name="camDecoder2jzPrecision" units="">40</constant>
         <constant name="camInputs1">"NONE"</constant>
@@ -5182,7 +5182,7 @@
          1.15
          1.2
 </constant>
-        <constant cols="1" digits="0" name="tractionControlSpeedBins" rows="6" units="RPM">
+        <constant cols="1" digits="0" name="tractionControlSpeedBins" rows="6" units="{bitStringValue(velocityUnitsLabels, useMetricOnInterface)}">
          10
          30
          55
@@ -5969,7 +5969,7 @@
 </constant>
         <constant name="yesUnderstandLocking">"no"</constant>
     </page>
-    <versionInfo firmwareInfo="20261230" nPages="1" signature="rusEFI master.2026.12.31.f407-discovery.3024130982" version="5.0"/>
+    <versionInfo firmwareInfo="20261230" nPages="1" signature="rusEFI master.2027.01.01.f407-discovery.4105194456" version="5.0"/>
     <bibliography author="rusEFI 20261230" writeDate="date"/>
     <settings/>
     <userComments/>
