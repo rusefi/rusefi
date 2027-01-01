@@ -782,21 +782,11 @@ percent_t getCoilDutyCycle(float rpm) {
 	return 100 * totalPerCycle / engineCycleDuration;
 }
 
-// [tag:coil_duty_limit] Lowest battery voltage the dwell curve is always judged at: an engine
-// running on the battery alone, without a charging alternator. The voltage correction lengthens
-// dwell as voltage drops, so judging at charging voltage only would accept tunes which run out
-// of time between sparks with a weak battery - the original report in #8131.
-static constexpr float COIL_DUTY_CHECK_VOLTAGE = 12.0f;
-
-static floatms_t getConfiguredDwell(float rpm, float voltageCorrection) {
-	return voltageCorrection * interpolate2d(rpm, config->sparkDwellRpmBins, config->sparkDwellValues);
-}
-
-// share of the time between two sparks of the same coil which is spent charging it
-static percent_t getConfiguredCoilDutyCycle(float rpm, float voltageCorrection) {
+// dwell at the given RPM, times sparks per coil, takes the whole engine cycle or more
+static bool isDwellFillingCycle(float rpm, float voltageCorrection) {
 	// the configured mode: individual coils briefly run as wasted spark while phase is unknown
-	return 100 * getConfiguredDwell(rpm, voltageCorrection)
-		* getNumberOfSparks(engineConfiguration->ignitionMode) / getEngineCycleDuration(rpm);
+	return voltageCorrection * interpolate2d(rpm, config->sparkDwellRpmBins, config->sparkDwellValues)
+		* getNumberOfSparks(engineConfiguration->ignitionMode) >= getEngineCycleDuration(rpm);
 }
 
 /**
@@ -806,9 +796,9 @@ static percent_t getConfiguredCoilDutyCycle(float rpm, float voltageCorrection) 
  * the next charge short: the coil only charges for dwell minus the gap, close to nothing just
  * past that point. The engine stops revving higher, which looks like a rev limiter (#8131).
  *
- * Walks the dwell curve up to the rev limit, without the Dwell MAP adjustment. Dwell is taken
- * with the voltage correction at 12 V, or at the measured battery voltage while the engine
- * runs below that.
+ * Kept small on purpose, flash is tight: judges the points of the dwell curve below the rev
+ * limit and the rev limit itself, with the voltage correction at 12 V (battery alone, no
+ * charging). No Dwell MAP adjustment, no CLT rev limit, no live battery voltage.
  */
 bool checkCoilDutyCycle() {
 #if EFI_UNIT_TEST
@@ -817,66 +807,30 @@ bool checkCoilDutyCycle() {
 		return false;
 	}
 #endif // EFI_UNIT_TEST
-	if (!engineConfiguration->isIgnitionEnabled || engineConfiguration->dwellDutyModeEnabled) {
-		// duty mode sets dwell as a fixed share of the time between sparks
+	float rpm = engineConfiguration->rpmHardLimit;
+	// duty mode sets dwell as a fixed share of the time between sparks
+	if (!engineConfiguration->isIgnitionEnabled || engineConfiguration->dwellDutyModeEnabled || rpm <= 0) {
 		return false;
 	}
 
-	float revLimit = engineConfiguration->rpmHardLimit;
-	if (engineConfiguration->useCltBasedRpmLimit) {
-		revLimit = 0;
-		for (auto rpm : config->cltRevLimitRpm) {
-			revLimit = std::max(revLimit, static_cast<float>(rpm));
-		}
-	}
-	if (revLimit <= 0) {
-		return false;
-	}
-
-	// a battery sagging below 12 V only counts while running: cranking has its own dwell
-	float voltage = COIL_DUTY_CHECK_VOLTAGE;
-	auto battery = Sensor::get(SensorType::BatteryVoltage);
-	if (battery && battery.Value < voltage && engine->rpmCalculator.isRunning()) {
-		voltage = battery.Value;
-	}
-	float voltageCorrection = interpolate2d(voltage, config->dwellVoltageCorrVoltBins, config->dwellVoltageCorrValues);
+	float voltageCorrection = interpolate2d(12.0f, config->dwellVoltageCorrVoltBins, config->dwellVoltageCorrValues);
 	// for compat (table full of zeroes), same as IgnitionState::getSparkDwell()
 	if (voltageCorrection < 0.1f) {
 		voltageCorrection = 1;
 	}
 
-	// lowest point of the curve, or the rev limit itself, where dwell no longer fits
-	float passingRpm = 0;
-	float failingRpm = 0;
+	// lowest point of the curve where dwell no longer fits, else the rev limit
 	for (float binRpm : config->sparkDwellRpmBins) {
-		if (binRpm <= 0 || binRpm >= revLimit) {
-			continue;
-		}
-		if (getConfiguredCoilDutyCycle(binRpm, voltageCorrection) >= 100) {
-			failingRpm = binRpm;
+		if (binRpm > 0 && binRpm < rpm && isDwellFillingCycle(binRpm, voltageCorrection)) {
+			rpm = binRpm;
 			break;
 		}
-		passingRpm = binRpm;
 	}
-	if (failingRpm == 0) {
-		if (getConfiguredCoilDutyCycle(revLimit, voltageCorrection) < 100) {
-			return false;
-		}
-		failingRpm = revLimit;
+	if (!isDwellFillingCycle(rpm, voltageCorrection)) {
+		return false;
 	}
 
-	// narrow down the RPM where dwell starts to fill the whole gap; only runs for a bad tune
-	for (int i = 0; i < 10; i++) {
-		float middleRpm = (passingRpm + failingRpm) / 2;
-		if (getConfiguredCoilDutyCycle(middleRpm, voltageCorrection) >= 100) {
-			failingRpm = middleRpm;
-		} else {
-			passingRpm = middleRpm;
-		}
-	}
-
-	configError("Dwell time too long to charge and fire coil at %d RPM (%.1f ms at %.1f V)",
-		10 * (int)(failingRpm / 10 + 0.5f), getConfiguredDwell(failingRpm, voltageCorrection), voltage);
+	configError("Dwell time too long to charge and fire coil at %d RPM", (int)rpm);
 	return true;
 }
 

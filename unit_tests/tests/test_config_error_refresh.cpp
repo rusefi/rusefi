@@ -232,7 +232,7 @@ TEST_F(ConfigErrorRefresh, distributorDwellExceedingSparkIntervalIsReported) {
 
 	engine->periodicSlowCallback();
 	ASSERT_TRUE(hasConfigError());
-	EXPECT_STREQ("Dwell time too long to charge and fire coil at 6000 RPM (5.0 ms at 12.0 V)",
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 6000 RPM",
 		getConfigErrorMessage());
 
 	// a rev limit below the point where dwell fills the gap clears the message
@@ -247,7 +247,7 @@ TEST_F(ConfigErrorRefresh, distributorDwellExceedingSparkIntervalIsReported) {
 	EXPECT_FALSE(hasConfigError());
 }
 
-// the curve only stops fitting between its last point and the rev limit
+// the curve only s// the curve only stops fitting between its last point and the rev limit
 TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtRevLimit) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->ignitionMode = IM_ONE_COIL;
@@ -258,15 +258,32 @@ TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtRevLimit) {
 	engine->periodicSlowCallback();
 	EXPECT_FALSE(hasConfigError());
 
+	// no curve point up there: the rev limit is the RPM which gets reported
 	engineConfiguration->rpmHardLimit = 11000;
 	engine->periodicSlowCallback();
 	ASSERT_TRUE(hasConfigError());
-	EXPECT_STREQ("Dwell time too long to charge and fire coil at 10000 RPM (3.0 ms at 12.0 V)",
-		getConfigErrorMessage());
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 11000 RPM", getConfigErrorMessage());
+}
+
+// a hump in the middle of the curve, while dwell fits again at the rev limit
+TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtCurvePoints) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->ignitionMode = IM_ONE_COIL;
+	engineConfiguration->cylindersCount = 4;
+	engineConfiguration->rpmHardLimit = 7000;
+	setConstantDwell(3);
+	engine->periodicSlowCallback();
+	ASSERT_FALSE(hasConfigError());
+
+	// 5000 RPM: 24 ms engine cycle, four sparks of 6.5 ms do not fit
+	config->sparkDwellValues[5] = 6.5f;
+	engine->periodicSlowCallback();
+	ASSERT_TRUE(hasConfigError());
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 5000 RPM", getConfigErrorMessage());
 }
 
 // a weak battery lengthens dwell through the voltage correction: the reporter's case
-TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtWeakBatteryVoltage) {
+TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtBatteryVoltage) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->ignitionMode = IM_ONE_COIL;
 	engineConfiguration->cylindersCount = 4;
@@ -285,25 +302,7 @@ TEST_F(ConfigErrorRefresh, distributorDwellJudgedAtWeakBatteryVoltage) {
 	setConstantDwell(4.5f);
 	engine->periodicSlowCallback();
 	ASSERT_TRUE(hasConfigError());
-	EXPECT_STREQ("Dwell time too long to charge and fire coil at 5750 RPM (5.2 ms at 12.0 V)",
-		getConfigErrorMessage());
-
-	setConstantDwell(4);
-	engine->periodicSlowCallback();
-	ASSERT_FALSE(hasConfigError());
-
-	// a battery sagging further while stopped is not reported: cranking has its own dwell
-	Sensor::setMockValue(SensorType::BatteryVoltage, 10);
-	engine->periodicSlowCallback();
-	EXPECT_FALSE(hasConfigError());
-
-	// running at 10 V: 4 ms x 1.5 no longer fits
-	engine->rpmCalculator.setRpmValue(3000);
-	ASSERT_TRUE(engine->rpmCalculator.isRunning());
-	engine->periodicSlowCallback();
-	ASSERT_TRUE(hasConfigError());
-	EXPECT_STREQ("Dwell time too long to charge and fire coil at 5000 RPM (6.0 ms at 10.0 V)",
-		getConfigErrorMessage());
+	EXPECT_STREQ("Dwell time too long to charge and fire coil at 6000 RPM", getConfigErrorMessage());
 
 	// duty mode ignores the dwell curve
 	engineConfiguration->dwellDutyModeEnabled = true;
