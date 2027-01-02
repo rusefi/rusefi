@@ -323,27 +323,30 @@ TEST_F(Purple8hp, IndependentTimeoutsAndRecovery) {
 }
 
 TEST_F(Purple8hp, AddressFormatBusAndLength) {
+	constexpr auto bus = EFI_CAN_BUS_COUNT > 1 ? CAN_BUS_SECOND : CAN_BUS_FIRST;
+	constexpr auto otherBus = bus == CAN_BUS_FIRST ? CAN_BUS_SECOND : CAN_BUS_FIRST;
+
 	gateway.stopSensors();
-	engineConfiguration->canBroadcastUseChannel = CAN_BUS_SECOND;
+	engineConfiguration->canBroadcastUseChannel = bus;
 	engineConfiguration->purple8hpBaseAddress = 0x7FF;
 	ASSERT_TRUE(gateway.startSensors());
 	auto gear = purpleFrame(0x7FF, {3, 4, 3, 1, 1, 2, 120, 0});
-	receive(gear);
+	receive(gear, otherBus);
 	auto invalid = gear;
 	invalid.DLC = 7;
-	receive(invalid, 1);
+	receive(invalid, bus);
 	invalid = gear;
 	invalid.RTR = 1;
-	receive(invalid, 1);
+	receive(invalid, bus);
 	invalid = gear;
 	invalid.IDE = CAN_IDE_EXT;
 	invalid.EID = 0x7FF;
-	receive(invalid, 1);
-	receive(purpleFrame(0x720, {4, 4, 3, 0, 0, 0, 0, 0}), 1);
+	receive(invalid, bus);
+	receive(purpleFrame(0x720, {4, 4, 3, 0, 0, 0, 0, 0}), bus);
 	EXPECT_EQ(0, gateway.transmissionGear);
-	receive(gear, 1);
+	receive(gear, bus);
 	EXPECT_EQ(3, gateway.transmissionGear);
-	receive(purpleFrame(0x800, {0xDC, 5, 0, 0, 40, 0, 0, 0}), 1);
+	receive(purpleFrame(0x800, {0xDC, 5, 0, 0, 40, 0, 0, 0}), bus);
 	EXPECT_EQ(1500, Sensor::get(SensorType::InputShaftSpeed).Value);
 }
 
