@@ -1919,7 +1919,7 @@ public class VariableRegistryValues {
 	public static final char TS_SAVE_STATUS_V1 = 'v';
 	public static final int TS_SCATTER_OFFSETS_COUNT = 128;
 	public static final char TS_SET_LOGGER_SWITCH = 'l';
-	public static final String TS_SIGNATURE = "rusEFI master.2027.01.01.frankenso_na6.4164888317";
+	public static final String TS_SIGNATURE = "rusEFI master.2027.01.02.frankenso_na6.4164888317";
 	public static final char TS_SIMULATE_CAN = '>';
 	public static final char TS_TEST_COMMAND = 't';
 	public static final int TS_TOTAL_OUTPUT_SIZE = 2324;
