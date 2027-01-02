@@ -769,6 +769,10 @@ public class BinaryProtocol {
      * the separately cached loaded image remains unchanged.
      */
     public void uploadChangesWithoutBurn(ConfigurationImage newVersion) {
+        uploadChangesWithoutBurn(newVersion, false);
+    }
+
+    public void uploadChangesWithoutBurn(ConfigurationImage newVersion, boolean exactRanges) {
         ConfigurationImage current = getControllerConfiguration();
         if (current == null) {
             throw new IllegalStateException(
@@ -783,7 +787,7 @@ public class BinaryProtocol {
         newVersion = newVersion.clone();
         int offset = 0;
         while (offset < current.getSize()) {
-            Pair<Integer, Integer> range = ConfigurationImageDiff.findDifferences(current, newVersion, offset);
+            Pair<Integer, Integer> range = ConfigurationImageDiff.findDifferences(current, newVersion, offset, exactRanges);
             if (range == null)
                 break;
             int size = range.second - range.first;

@@ -38,6 +38,7 @@ final class VeLiveWindow {
         rescue.setEnabled(false);
         panel.add(rescue);
         panel.add(new JLabel("Optional rescue adds fuel. It saves trims separately from VE Burn. Restore VE cannot undo it."));
+        panel.add(new JLabel(VeStartLines.STOP_BURN));
         start.setEnabled(false);
         start.addActionListener(e -> {
             confirmed = selection() != null;

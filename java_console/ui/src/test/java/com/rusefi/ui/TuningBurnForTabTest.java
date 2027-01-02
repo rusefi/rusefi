@@ -50,6 +50,7 @@ class TuningBurnForTabTest {
         volatile int packets;
         /** Uploads that changed the RAM. */
         volatile int writes;
+        volatile int exactUploads;
         volatile String failure;
         volatile byte burned;
         private volatile ConfigurationImage ram;
@@ -85,6 +86,14 @@ class TuningBurnForTabTest {
                 writes++;
             }
             ram = image.clone();
+        }
+
+        @Override
+        public void uploadChangesWithoutBurn(ConfigurationImage image, boolean exactRanges) {
+            if (exactRanges) {
+                exactUploads++;
+            }
+            uploadChangesWithoutBurn(image);
         }
 
         @Override
@@ -164,6 +173,27 @@ class TuningBurnForTabTest {
     private static IniFileModel ini() throws Throwable {
         RawIniFile raw = IniFileReaderUtil.read(new ByteArrayInputStream(INI.getBytes(StandardCharsets.UTF_8)));
         return IniFileReaderUtil.readIniFile(raw, "burn-test.ini", new IniFileMetaInfoImpl(raw));
+    }
+
+    @Test
+    void groupedVeEditsAutomaticallyUploadExactRangesWithoutBurn(@TempDir Path points) throws Throwable {
+        try (Rig rig = new Rig(points)) {
+            Ecu ecu = new Ecu(rig.context);
+            Object group = new Object();
+            onEdt(() -> {
+                rig.link(ecu);
+                rig.build();
+                rig.context.setGroupedTuneEditor(rig.tuning::applyEdit);
+            });
+            rig.connected();
+            for (byte value : new byte[]{42, 43}) {
+                onEdt(() -> assertTrue(rig.context.applyTuneEdit(image -> image.getContent()[0] = value, group)));
+                await(() -> ecu.ram.getContent()[0] == value, "automatic RAM upload");
+            }
+            assertEquals(2, ecu.exactUploads);
+            assertEquals(0, ecu.packets);
+            assertEquals(0, ecu.burns);
+        }
     }
 
     @Test

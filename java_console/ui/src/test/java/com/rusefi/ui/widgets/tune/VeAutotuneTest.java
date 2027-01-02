@@ -266,12 +266,16 @@ class VeAutotuneTest {
                 pane.refresh();
                 assertSame(active, pane.session);
                 if (end == EndRun.STOP_EARLY || end == EndRun.TIMEOUT) {
+                    List<ConfigurationImage> stopBurns = new ArrayList<>();
+                    context.setTuneBurner(failed -> stopBurns.add(context.getCurrentConfigurationImage()),
+                        () -> false, () -> true);
                     pane.runLive.doClick(0);
                     pane.pauseFeed();
                     assertNull(pane.pending);
                     assertFalse(pane.runLive.isEnabled());
                     assertTrue(pane.applyState.getText().contains("Waiting for ECU RAM"));
                     if (end == EndRun.TIMEOUT) {
+                        assertTrue(stopBurns.isEmpty());
                         pane.pollFinalUpload(System.nanoTime() / 1_000_000 + 11000);
                         assertTrue(pane.applyState.getText().contains("unconfirmed"));
                         assertFalse(pane.burn.liveDue());
@@ -281,7 +285,9 @@ class VeAutotuneTest {
                     }
                     when(ecu.getControllerConfiguration()).thenReturn(target.clone());
                     pane.refresh();
-                    assertTrue(pane.applyState.getText().contains("RAM confirmed"));
+                    assertEquals(1, stopBurns.size());
+                    assertArrayEquals(target.getContent(), stopBurns.get(0).getContent());
+                    assertTrue(pane.applyState.getText().contains("acknowledge Burn"));
                     assertNotSame(active, pane.session);
                     assertEquals(1, edits.size());
                     return;

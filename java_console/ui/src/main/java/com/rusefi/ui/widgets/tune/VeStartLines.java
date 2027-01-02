@@ -15,6 +15,7 @@ import java.util.Set;
 
 /** Formats the target ranges, trim status and warnings shared by the readiness checklist and live tuning confirmation. */
 final class VeStartLines {
+    static final String STOP_BURN = "Stop automatically burns the whole working tune after live VE changes, including other pending edits.";
     static final String NO_TARGET = "Your target table could not be read.";
 
     private VeStartLines() {
@@ -51,7 +52,7 @@ final class VeStartLines {
         }
         lines.add("Fix exhaust leaks first. They can cause false lean readings.");
         lines.add("Start uses fresh samples and writes VE automatically to ECU RAM. " + VeStartCopy.START_LINE);
-        lines.add("Stop leaves changes in RAM. Review and Burn the whole tune separately.");
+        lines.add(STOP_BURN);
         return lines;
     }
 

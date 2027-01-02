@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.function.Consumer;
 
-/** Burn is an explicit second action. Only the toolbar's acknowledged main page can settle a move. */
+/** Live Stop and explicit Burn share the same checks. Only the toolbar's acknowledged main page can settle a move. */
 final class VeBurn {
     final JButton button = new JButton("Burn to ECU");
     private final UIContext context;
@@ -94,9 +94,23 @@ final class VeBurn {
     }
 
     void confirm(BinaryProtocol before, ConfigurationImage reviewed) {
+        if (!button.isEnabled()) {
+            message.accept("The tune or connection changed. Review it before burning.");
+            return;
+        }
+        submit(before, reviewed);
+    }
+
+    void burnOnStop(BinaryProtocol before, ConfigurationImage reviewed) {
+        if (matchesLive(reviewed)) {
+            submit(before, reviewed);
+        }
+    }
+
+    private void submit(BinaryProtocol before, ConfigurationImage reviewed) {
         ConfigurationImage working = context.getCurrentConfigurationImage();
         ConfigurationImage ram = connected() ? link.getControllerConfiguration() : null;
-        if (before != link || reviewed == null || working == null || ram == null || !button.isEnabled() || !ready()
+        if (before != link || reviewed == null || working == null || ram == null || !ready()
                 || !Arrays.equals(reviewed.getContent(), working.getContent())
                 || !Arrays.equals(reviewed.getContent(), ram.getContent())) {
             message.accept("The tune or connection changed. Review it before burning.");

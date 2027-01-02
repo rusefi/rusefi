@@ -22,6 +22,7 @@ class VeBurnWireTest {
         final ExecutorService replies = Executors.newSingleThreadExecutor();
         DataListener listener;
         int writes;
+        int unchangedBytes;
         boolean rejectFirstWrite;
         boolean disconnectOnRejection;
         final java.util.concurrent.CountDownLatch awaitingAck = new java.util.concurrent.CountDownLatch(1);
@@ -68,6 +69,11 @@ class VeBurnWireTest {
                             close();
                         }
                     } else {
+                        for (int i = 0; i < count; i++) {
+                            if (ram[offset + i] == bytes[9 + i]) {
+                                unchangedBytes++;
+                            }
+                        }
                         System.arraycopy(bytes, 9, ram, offset, count);
                     }
                 } else {

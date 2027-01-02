@@ -78,7 +78,7 @@ class VeStartLinesTest {
         assertTrue(preview.contains("LTFT correction off"));
         assertTrue(preview.contains(session.rescueBlocker()));
         assertTrue(preview.contains(VeStartCopy.START_LINE));
-        assertTrue(preview.contains("Stop leaves changes in RAM"));
+        assertTrue(preview.contains("Stop automatically burns the whole working tune"));
         session.add(1, AutotuneTestModel.frame(true, 2000, 50, 1, 1), false);
         assertTrue(VeStartLines.review(session, null, true, null).contains("Waiting for a valid wideband"));
         for (int i = 1; i <= 30; i++) {

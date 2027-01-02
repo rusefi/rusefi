@@ -783,7 +783,7 @@ samples settle before confirming Apply. Review uses the selected banks for ride
 data. The changed cells tab shows the complete proposal, including trim-only cells.
 Tuning owns the working image, undo grouping and RAM uploads. A proposed edit
 is confirmed only once the ECU RAM image matches. Manual upload mode requires
-Write to ECU in Tuning. Burn is separate and covers the working tune.
+Write to ECU in Tuning. Preview Apply requires a separate Burn of the working tune.
 
 When LTFT correction is enabled the live grid and Review plan share a verified
 secondary-page read. The link queue reads at most once every two seconds in
@@ -895,7 +895,9 @@ failure warns the operator without stopping the run. Restore compares actual
 restore bytes against RAM and reports the largest VE reduction. If an engine
 previously confirmed stopped may be running after confirmation, review again.
 
-LiveWriter groups automatic VE edits through Tuning. LiveSession uses the original
+LiveWriter groups automatic VE edits through Tuning. Grouped uploads use exact
+byte ranges because bulk uploads include nearby unchanged bytes and the firmware
+detects a rear VE write by address. LiveSession uses the original
 VE for cumulative limits, the sample clock for delayed readings and the monotonic
 request time for LTFT freshness. KeepArmed rechecks the same RAM bytes on the link
 thread and drains late answers before releasing the link. Switching console tabs
@@ -909,9 +911,11 @@ the working image and RAM still match the confirmed result on the original link.
 LiveTuning.restore rejects active and pending writes even after Stop. RAM can
 still hold the starting bytes while the first upload is on its way, so comparing
 those bytes alone can falsely confirm a restore.
-Burn requires a separate confirmation of the whole tune. Only the ECU's main-page
-acknowledgement settles it. A falling ECU uptime or a new LTFT load invalidates
-the result and ends live writing.
+Only an operator Stop requests an automatic Burn of outstanding live edits.
+The original upload deadline still applies while stopping. Interruptions and
+Restore never request Burn. A mid-run Burn pauses writes until Tuning finishes.
+Only the ECU's main-page acknowledgement settles it. A falling ECU uptime or
+a new LTFT load invalidates the result and ends live writing.
 
 TuneChange classifies a synced edit before reusing evidence. VE hand edits clear
 the edited cells and their interpolation neighbors and become those cells' new

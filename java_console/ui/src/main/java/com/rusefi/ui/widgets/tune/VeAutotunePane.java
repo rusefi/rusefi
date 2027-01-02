@@ -39,7 +39,7 @@ public final class VeAutotunePane extends JPanel {
     final StatusChip status = new StatusChip();
     final JButton review = new JButton("Review plan");
     final JLabel summary = new JLabel();
-    final JToggleButton collect = new JToggleButton("Start", CommandIcon.PLAY);
+    final JToggleButton collect = new JToggleButton("Preview", CommandIcon.PLAY);
     final VeLimitsPanel limits;
     private final JPanel filters = new JPanel(new GridBagLayout());
     private int filterRow;
@@ -170,6 +170,8 @@ public final class VeAutotunePane extends JPanel {
     private boolean restarted;
     private boolean restoring;
     private boolean burnDueAtStart;
+    private boolean burnOnStop;
+    private ConfigurationImage burnedDuringRun;
     private double latestRpm = Double.NaN;
     java.nio.file.Path recoveryDirectory = java.nio.file.Paths.get(System.getProperty("user.home"), ".rusefi", "ve-trims");
     final JTextArea applyState = new JTextArea(2, 40);
@@ -221,12 +223,21 @@ public final class VeAutotunePane extends JPanel {
         this.context = context;
         limits = new VeLimitsPanel(this::drainAnalysis, this::displaySnapshot, preferences, savePreferences);
         burn = new VeBurn(context, applyState::setText);
+        // A Burn mid-run changes what Restore needs to persist, even if more edits follow.
+        context.addTuneBurnTakenListener(image -> {
+            if (live != null && !restoring && image != null && liveEcu.connection() != null && matches(image)) {
+                burnedDuringRun = image.clone();
+                burnDueAtStart = true;
+            }
+        });
         recover.setVisible(false);
         recover.addActionListener(e -> confirmRecovery());
         runLive.setEnabled(false);
         runLive.setToolTipText(START_HINT);
         runLive.addActionListener(e -> {
             if (live != null) {
+                drainAnalysis();
+                burnOnStop = !restarted && canWrite() && !feedExpired();
                 stopLive("Live tuning stopped.");
                 refresh();
                 return;
@@ -357,7 +368,7 @@ public final class VeAutotunePane extends JPanel {
             }
             updateStatus();
             updateGlide();
-            collect.setText(collect.isSelected() ? "Pause" : "Start");
+            collect.setText(collect.isSelected() ? "Pause" : "Preview");
             collect.setIcon(collect.isSelected() ? CommandIcon.PAUSE : CommandIcon.PLAY);
         });
         reset.addActionListener(e -> {
@@ -376,13 +387,15 @@ public final class VeAutotunePane extends JPanel {
         });
     }
 
-    /** Start/Pause and Reset on the left, status chip and sample counts on the right, like Knock Analyzer's toolbar. */
+    /** Live tuning, Preview/Pause and Reset on the left, status chip and sample counts on the right, like Knock Analyzer's toolbar. */
     private JComponent createToolbar(JButton reset) {
         // light accent tint while collecting, instead of the toolbar's grey selected fill
         collect.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE,
             "toolbar.selectedBackground: $Console.Status.accent.background");
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, JoinedButtons.ROW_GAP, 0));
         left.setOpaque(false);
+        left.add(new JoinedButtons(runLive));
+        collect.setToolTipText("Collect samples for review without writing to the ECU.");
         left.add(new JoinedButtons(collect));
         left.add(new JoinedButtons(reset));
         review.setEnabled(false);
@@ -393,7 +406,6 @@ public final class VeAutotunePane extends JPanel {
             }
         });
         left.add(new JoinedButtons(review));
-        left.add(new JoinedButtons(runLive));
         restore.setVisible(false);
         restore.addActionListener(e -> restoreStart(previousRun, message ->
             JOptionPane.showConfirmDialog(this, message, "Restore starting VE",
@@ -451,7 +463,7 @@ public final class VeAutotunePane extends JPanel {
     }
 
     static final String COLLECTION_STOPPED =
-        "Sample collection stopped because the tune changed. Press Start to continue once it matches ECU RAM.";
+        "Sample collection stopped because the tune changed. Press Preview to continue once it matches ECU RAM.";
     private static final String START_HINT = "Pause collection, apply pending limits and sync ECU RAM in Auto write mode.";
     final JButton runLive = new JButton("Live tuning…");
     private final JButton reset = new JButton("Reset", CommandIcon.RESET);
@@ -557,9 +569,9 @@ public final class VeAutotunePane extends JPanel {
 
     private LiveTuning live;
     private VeLiveEcu liveEcu;
-    // After the feed timer stops, Tuning can still be uploading the final edit.
     private final javax.swing.Timer finalUpload = new javax.swing.Timer(100, e -> pollFinalUpload());
-    private long finalDeadline;
+    // Stop waits out the original upload deadline, even when the feed timer stops.
+    private long uploadDeadline;
 
     private boolean canWrite() {
         return protocol != null && protocol == context.getBinaryProtocol() && !protocol.isClosed()
@@ -718,6 +730,7 @@ public final class VeAutotunePane extends JPanel {
             applyState.setText("Tune or connection changed. Review live tuning again.");
             return;
         }
+        burnedDuringRun = null;
         burnDueAtStart = burn.liveDue();
         forgetRun();
         clearReport();
@@ -775,7 +788,7 @@ public final class VeAutotunePane extends JPanel {
         }
         runLive.setText("Stop live tuning");
         updateReadiness();
-        runLive.setToolTipText("End automatic edits. Changes already sent stay in RAM.");
+        runLive.setToolTipText("Stop and burn the working tune after ECU RAM confirms the last VE change.");
         applyState.setText("Live tuning started. Waiting for fresh samples.");
     }
 
@@ -789,9 +802,12 @@ public final class VeAutotunePane extends JPanel {
 
     private void awaitFinalUpload(String reason) {
         unsubscribe();
+        burn.update(false);
         runLive.setEnabled(false);
         if (live.inFlight()) {
-            finalDeadline = monotonicMillis() + LiveTuning.CONFIRM_MILLIS;
+            if (restoring) {
+                uploadDeadline = monotonicMillis() + LiveTuning.CONFIRM_MILLIS;
+            }
             applyState.setText(reason + " Waiting for ECU RAM confirmation.");
             finalUpload.start();
             pollFinalUpload();
@@ -812,7 +828,7 @@ public final class VeAutotunePane extends JPanel {
             finishLive("Connection or tune changed. Last upload unconfirmed.");
             return;
         }
-        if (nowMillis >= finalDeadline) {
+        if (nowMillis >= uploadDeadline) {
             finishLive("Timed out waiting for ECU RAM. Last upload unconfirmed.");
             return;
         }
@@ -825,6 +841,8 @@ public final class VeAutotunePane extends JPanel {
     }
 
     private void finishLive(String reason) {
+        boolean requestBurn = burnOnStop;
+        burnOnStop = false;
         saveMarks(true);
         finalUpload.stop();
         editDeadline = 0;
@@ -835,10 +853,12 @@ public final class VeAutotunePane extends JPanel {
             try {
                 recovery.checkpoint();
             } catch (java.io.IOException failure) {
+                requestBurn = false;
                 reason += " Could not save trim recovery state. Verify LTFT before switching off.";
             }
         }
-        if (confirmed && (restoring || live.canRestore(baseline))) {
+        boolean changed = confirmed && !restoring && live.canRestore(baseline) && !matches(burnedDuringRun);
+        if (confirmed && (restoring || changed)) {
             burn.bind(protocol, null, recovery);
             // Restoring an unburned run returns to the original flash state unless an earlier run was pending.
             boolean backToFlash = restoring && burn.liveDue() && !burnDueAtStart;
@@ -879,6 +899,9 @@ public final class VeAutotunePane extends JPanel {
         runLive.setToolTipText(START_HINT);
         runLive.setEnabled(false);
         reset.setEnabled(true);
+        if (requestBurn && changed && canWrite()) {
+            burn.burnOnStop(protocol, baseline);
+        }
     }
 
     private long editDeadline;
@@ -944,6 +967,10 @@ public final class VeAutotunePane extends JPanel {
     private void recordLiveWrite() {
         if (beforeLiveWrite != null && live.inFlight() && matches(liveEcu.ram())) {
             recordWrite(beforeLiveWrite, baseline);
+            if (!restoring) {
+                burn.bind(protocol, null, recovery);
+                burn.trackLive(baseline);
+            }
             if (recovery != null && recoveryLink == protocol) {
                 recovery.confirmedWrite(beforeLiveWrite, baseline);
             }
@@ -951,7 +978,25 @@ public final class VeAutotunePane extends JPanel {
         }
     }
 
+    private boolean feedExpired() {
+        return System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS
+            || fresh && (System.nanoTime() - pending.lastArrival()) / 1_000_000 > LiveChannelFeed.STALE_MILLIS;
+    }
+
     private void pollLive() {
+        if (live.inFlight() && monotonicMillis() >= uploadDeadline) {
+            live.stop("ECU RAM confirmation timed out.");
+            finishLive("Timed out waiting for ECU RAM. Last upload unconfirmed.");
+            return;
+        }
+        if (burn.busy() && liveEcu.connection() != null && matches(liveEcu.working()) && !live.inFlight()) {
+            burn.update(false);
+            drainAnalysis();
+            if (restarted || feedExpired()) {
+                stopLive("ECU restarted or live data expired during Burn.");
+            }
+            return;
+        }
         if (editDeadline != 0 && monotonicMillis() >= editDeadline) {
             stopLive("Live tuning stopped because the Tuning edit timed out. Verify ECU RAM.");
             return;
@@ -992,8 +1037,7 @@ public final class VeAutotunePane extends JPanel {
             finishLive("ECU restarted. Verify VE and LTFT before starting again.");
             return;
         }
-        if (System.currentTimeMillis() - lastFrame > LiveChannelFeed.STALE_MILLIS
-                || fresh && (System.nanoTime() - pending.lastArrival()) / 1_000_000 > LiveChannelFeed.STALE_MILLIS) {
+        if (feedExpired()) {
             stopLive("Live tuning stopped because live data expired.");
             return;
         }
@@ -1008,7 +1052,9 @@ public final class VeAutotunePane extends JPanel {
             if (!matches(liveEcu.working())) {
                 beforeLiveWrite = baseline;
                 baseline = liveEcu.working().clone();
+                uploadDeadline = monotonicMillis() + LiveTuning.CONFIRM_MILLIS;
             }
+            burn.update(!live.inFlight() && !live.clearing());
             displaySnapshot();
             if (settings.getSelectedIndex() == 2) {
                 updateDiagnostics();

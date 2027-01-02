@@ -2,9 +2,9 @@
 
 VE Autotune uses wideband oxygen readings to estimate how much fuel each
 cell in a volumetric efficiency (VE) table needs to reach the ECU's target.
-Use **Start** to collect evidence without changing the tune. Choose **Live tuning…**
+Use **Preview** to collect evidence without changing the tune. Choose **Live tuning…**
 only when you want the Console to adjust VE in ECU RAM during the run.
-**Burn to ECU** saves the working tune to persistent storage.
+**Stop live tuning** automatically burns the whole working tune after confirmed live changes.
 
 Open **VE Autotune** with the working tune synchronized to the ECU. Check
 **Before you start** for the active tables, wideband readings and limits.
@@ -14,7 +14,7 @@ same session together for [offline replay](../java_tools/autotune-replay/README.
 
 ## Choose how to collect corrections
 
-- **Start** collects samples for preview. **Pause** stops collection. Allow delayed
+- **Preview** collects samples for preview. **Pause** stops collection. Allow delayed
   readings to settle, then use **Review plan** to inspect proposed changes before
   applying them. Collection alone leaves the tune unchanged.
 - **Live tuning…** opens a separate confirmation. Select the banks to change,
@@ -29,6 +29,23 @@ The checklist folds after two seconds of readiness. A green cylinder card
 requires sustained readings within the target band. An off-target card shows
 the rich or lean error. The current RPM and load headings follow the live
 cursor. Space cannot trigger a toolbar action. Use Enter on a focused button.
+
+## Live writes
+
+With **Live tuning…**, Tuning uploads changed VE bytes to RAM automatically.
+Only one upload runs at a time. Normal corrections are spaced at least one
+second apart. High-load additions can go on the next free tick. The Console
+checks its copy of RAM after the ECU accepts the upload. It stops live tuning
+if confirmation takes more than ten seconds.
+
+The learner skips a reading if reported VE differs from the table lookup
+by both more than 2% and more than 0.5 VE. When LTFT is enabled, fuel removal
+waits for verified trims so it cannot compound a negative trim. Additions
+can proceed while trims are pending.
+
+With **Suspend corrections after VE edits** enabled, the Console resends
+one unchanged rear VE cell after five seconds without a rear-table write
+to maintain the ECU's 20-second suspension. Corrections can resume after Stop.
 
 ## How a reading becomes a proposal
 
@@ -76,7 +93,7 @@ Use the arrow keys in the table. Right-click a cell for lock options, or use
 **Ctrl+L** to toggle the selected cell's lock when editing is available.
 The bank tab and selected cell stay when you edit the tune in Tuning. If the
 edit is not in ECU RAM right away, sample collection stops and a message below
-the table says so. Press **Start** to continue once the tune matches ECU RAM.
+the table says so. Press **Preview** to continue once the tune matches ECU RAM.
 A locked cell is excluded from automatic corrections. The first column is
 the load axis. **Tab** and **Shift+Tab** leave the table.
 
@@ -102,10 +119,16 @@ the wideband delay and can belong to an earlier RPM and load than the cursor.
 
 ## Stop, save and restore
 
-**Stop live tuning** ends automatic writes. Hiding the tab also stops live
-tuning. A replacement link or structural tune change requires a new review and
-Start. If the final upload is unconfirmed, compare the working tune with ECU
-RAM before proceeding.
+Switching tabs keeps live tuning running. **Burn to ECU** lets you save
+confirmed edits during a run. **Stop live tuning** waits for the last upload
+and automatically burns outstanding live changes, including other pending
+edits in the working tune. Check the whole tune before starting and wait for
+the ECU to acknowledge Burn before powering off.
+
+Closing the pane or an interruption such as a disconnect ends the run without
+an automatic Burn. A replacement link or structural tune change requires a new
+review and Start. If the final upload is unconfirmed, compare the working tune
+with ECU RAM before proceeding.
 
 After a confirmed Stop, use **Session result → Save CSV** before starting another
 run or restoring. Choose a new filename. The report contains every cell of each
@@ -148,8 +171,8 @@ expected writable bank. Keep the original files separate from test results.
 - [ ] Select one bank. Compare the first confirmed write with an independent
       RAM read. Verify the monitored bank and unrelated bytes are unchanged.
 - [ ] Stop and export the CSV. Check the recorded start and stop values against
-      the two reads. Confirm no automatic Burn occurred.
-- [ ] Test Restore before Burn. Check hand edits and locked cells. Verify the
+      the two reads. Confirm the first automatic Burn occurs only on Stop.
+- [ ] Test Restore after Stop. Burn separately to persist Restore. Check hand edits and locked cells. Verify the
       restored image by reading RAM again.
 - [ ] In a separate run, explicitly Burn a known test change. Wait for completion,
       power cycle the bench ECU and compare the reloaded page with the saved

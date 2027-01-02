@@ -15,6 +15,19 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class ConfigurationImageDiffTest {
     @Test
+    void exactRangesKeepAdjacentChangesTogetherAndSkipUnchangedBytes() {
+        ConfigurationImage old = ConfigurationImageTestHelper.newLittleEndian(new byte[5]);
+        ConfigurationImage next = ConfigurationImageTestHelper.newLittleEndian(new byte[]{0, 1, 2, 0, 3});
+        Pair<Integer, Integer> first = findDifferences(old, next, 0, true);
+        assertEquals(1, (int) first.first);
+        assertEquals(3, (int) first.second);
+        Pair<Integer, Integer> second = findDifferences(old, next, first.second, true);
+        assertEquals(4, (int) second.first);
+        assertEquals(5, (int) second.second);
+        assertNull(findDifferences(old, next, second.second, true));
+    }
+
+    @Test
     public void testCompare() {
         {
             byte[] data1 = {1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6};

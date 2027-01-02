@@ -1172,8 +1172,16 @@ public class TuningToolbarWidget {
 
     /** On the link's thread: {@link BinaryProtocol#uploadChangesWithoutBurn}, noting that the ECU took a write. */
     private void uploadMain(BinaryProtocol bp, ConfigurationImage image) {
+        uploadMain(bp, image, false);
+    }
+
+    private void uploadMain(BinaryProtocol bp, ConfigurationImage image, boolean exactRanges) {
         boolean writes = !sameImage(bp.getControllerConfiguration(), image);
-        bp.uploadChangesWithoutBurn(image);
+        if (exactRanges) {
+            bp.uploadChangesWithoutBurn(image, true);
+        } else {
+            bp.uploadChangesWithoutBurn(image);
+        }
         if (writes) {
             unburnedWriteOn = bp;
         }
@@ -1637,6 +1645,8 @@ public class TuningToolbarWidget {
             return false;
         }
         final ConfigurationImage snapshot = image.clone();
+        // [tag:grouped_tune_edit] Avoid touching adjacent fields or banks on automatic VE writes.
+        boolean grouped = currentGroupedStep();
         long connection = connectionGeneration;
         uploadsInProgress.incrementAndGet();
         try {
@@ -1645,7 +1655,7 @@ public class TuningToolbarWidget {
                     if (!sameLiveConnection(bp, connection) || loadInProgress) {
                         return;
                     }
-                    uploadMain(bp, snapshot);
+                    uploadMain(bp, snapshot, grouped);
                     SwingUtilities.invokeLater(onWritten);
                 } catch (RuntimeException ex) {
                     SwingUtilities.invokeLater(() -> {
@@ -3396,14 +3406,17 @@ public class TuningToolbarWidget {
     private Object groupedStepOwner;
     private TuneSnapshot groupedStep;
 
+    private boolean currentGroupedStep() {
+        return groupedStep != null && undoStack.peek() == groupedStep && undoBaseline.get() == null;
+    }
+
     /**
      * An edit of a group whose step is still the newest undo step joins that step: no new undo step, sent to the
      * ECU like any edit.
      * @return false when the edit needs a step of its own
      */
     public boolean joinGroupedStep(Object group) {
-        if (group == null || group != groupedStepOwner || groupedStep == null || undoStack.peek() != groupedStep
-                || undoBaseline.get() != null) {
+        if (group == null || group != groupedStepOwner || !currentGroupedStep()) {
             return false;
         }
         // A new edit, as any other: what was undone before it cannot be redone on top of it, and [tag:undo_timeline]
@@ -3415,7 +3428,7 @@ public class TuningToolbarWidget {
         updateUndoButtons();
         editGeneration++;
         if (!loadInProgress && !manualWrite) {
-            uploadTimer.restart();
+            scheduleUpload();
         }
         refreshState();
         return true;

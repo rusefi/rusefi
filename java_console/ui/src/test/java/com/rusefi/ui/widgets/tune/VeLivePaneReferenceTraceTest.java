@@ -72,6 +72,68 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
+    void stopWaitsForLastRamUploadBeforeBurn() throws Exception, IniParsingException {
+        ride(r -> {
+            r.pauseAtEdit = true;
+            r.begin();
+            assertTrue(r.editedAt > 0);
+            assertSame(r.start, r.ram);
+            r.pane.runLive.doClick(0);
+            assertEquals(0, r.burns);
+            r.ram = r.context.getCurrentConfigurationImage();
+            r.pane.refresh();
+            assertTrue(r.pane.burn.liveDue());
+            assertEquals(1, r.burns);
+            r.context.publishTuneBurn(r.ram, true);
+            r.pane.refresh();
+            assertFalse(r.pane.burn.liveDue());
+            assertEquals(1, r.burns);
+        });
+    }
+
+    @Test
+    void manualBurnDuringLiveRunDoesNotRepeatOnStop() throws Exception, IniParsingException {
+        ride(r -> {
+            boolean[] busy = {false};
+            r.context.setTuneBurner(failure -> {
+                r.burns++;
+                busy[0] = true;
+            }, () -> busy[0], () -> true);
+            r.begin();
+            r.onTarget = true;
+            r.hold(2000, 50, 3);
+            assertEquals(0, r.burns);
+            assertTrue(r.pane.burn.button.isEnabled());
+            r.pane.burn.confirm(r.ecu, r.ram);
+            r.tick(2000, 50);
+            assertEquals("Stop live tuning", r.pane.runLive.getText());
+            assertEquals(1, r.burns);
+            busy[0] = false;
+            r.context.publishTuneBurn(r.ram, true);
+            r.pane.runLive.doClick(0);
+            assertFalse(r.pane.burn.liveDue());
+            assertEquals(1, r.burns);
+        });
+    }
+
+    @Test
+    void noBurnForUnchangedRunOrClosedPane() throws Exception, IniParsingException {
+        ride(r -> {
+            r.onTarget = true;
+            r.begin();
+            r.pane.runLive.doClick(0);
+            assertEquals(0, r.burns);
+        });
+        ride(r -> {
+            r.begin();
+            r.hold(2000, 50, 4);
+            assertTrue(r.editedAt > 0);
+            r.pane.pauseFeed();
+            assertEquals(0, r.burns);
+        });
+    }
+
+    @Test
     void lockedFitAfterAnEditIsLabelledAndNeverReusedAsData() throws Exception, IniParsingException {
         ride(r -> {
             r.pane.collect.setSelected(true);
@@ -153,7 +215,7 @@ class VeLivePaneReferenceTraceTest {
             pump(r, 10, 0, 50);
             assertEquals(54, Ride.ve(r.ram, 0, 2000, 50), .01);
             assertEquals(64.8, Ride.ve(r.ram, 1, 2000, 50), .01);
-            assertEquals(0, r.burns);
+            assertEquals(1, r.burns);
         } finally {
             SwingUtilities.invokeAndWait(r.pane::pauseFeed);
         }
@@ -374,7 +436,7 @@ class VeLivePaneReferenceTraceTest {
             r.hold(2000, 50, 1);
             assertNull(r.pane.report.export);
             assertEquals(50, Ride.ve(r.ram, 0, 2000, 50), .01);
-            assertEquals(0, r.burns);
+            assertEquals(1, r.burns);
         });
         java.nio.file.Path file = folder.resolve("run.csv");
         report[0].write(file);
@@ -427,7 +489,7 @@ class VeLivePaneReferenceTraceTest {
                 r.pane.runLive.doClick(0);
                 r.hold(2000, 50, 1);
                 assertNotNull(r.pane.previousRun);
-                assertEquals(0, r.burns);
+                assertEquals(1, r.burns);
             });
         } finally {
             SwingUtilities.invokeAndWait(r.pane::pauseFeed);
@@ -512,7 +574,7 @@ class VeLivePaneReferenceTraceTest {
                 assertTrue(prompted[0]);
                 assertEquals(edit, r.editedAt);
                 assertArrayEquals(before.getContent(), r.context.getCurrentConfigurationImage().getContent());
-                assertEquals(0, r.burns);
+                assertEquals(1, r.burns);
             });
         }
     }
@@ -546,7 +608,6 @@ class VeLivePaneReferenceTraceTest {
                 pump(r, 10, 3000, 50);
                 SwingUtilities.invokeAndWait(() -> {
                     assertNotNull(r.pane.previousRun);
-                    r.pane.burn.confirm(r.ecu, r.ram);
                     assertEquals(1, r.burns);
                     r.context.publishTuneBurn(r.ram, true);
                     r.rearTrim = .04;
@@ -679,7 +740,7 @@ class VeLivePaneReferenceTraceTest {
                 });
                 pump(r, 12, 3000, 70);
                 assertArrayEquals(before.getContent(), r.ram.getContent());
-                assertEquals(0, r.burns);
+                assertEquals(2, r.burns);
             } finally {
                 SwingUtilities.invokeAndWait(r.pane::pauseFeed);
             }
@@ -724,7 +785,7 @@ class VeLivePaneReferenceTraceTest {
                     r.pane.restoreStart(r.pane.previousRun, message -> true);
                     r.hold(4000, 70, 1);
                     assertArrayEquals(edited.getContent(), r.ram.getContent());
-                    assertEquals(0, r.burns);
+                    assertEquals(1, r.burns);
                 });
             }
         }
@@ -758,7 +819,7 @@ class VeLivePaneReferenceTraceTest {
                     r.pane.runLive.doClick(0);
                     r.hold(2000, 50, 6);
                     r.checkEndpoint("keep-armed", band);
-                    assertEquals(0, r.burns);
+                    assertEquals(1, r.burns);
                 });
                 onLink(r.context, () -> {});
                 org.mockito.ArgumentCaptor<byte[]> sent = org.mockito.ArgumentCaptor.forClass(byte[].class);
@@ -912,7 +973,7 @@ class VeLivePaneReferenceTraceTest {
         r.context.setGroupedTuneEditor((edit, group) -> {
             ConfigurationImage next = r.context.getCurrentConfigurationImage().clone();
             edit.accept(next);
-            onLink(r.context, () -> link.uploadChangesWithoutBurn(next));
+            onLink(r.context, () -> link.uploadChangesWithoutBurn(next, true));
             r.context.fireConfigImageChanged(next);
             return true;
         });
@@ -923,7 +984,7 @@ class VeLivePaneReferenceTraceTest {
     }
 
     @Test
-    void liveWritesReachSerialRamAndOnlyExplicitBurnSurvivesReconnect() throws Exception, IniParsingException {
+    void liveWritesReachSerialRamAndStopBurnSurvivesReconnect() throws Exception, IniParsingException {
         ride(r -> {
             VeBurnWireTest.Wire first = new VeBurnWireTest.Wire();
             VeBurnWireTest.Wire second = new VeBurnWireTest.Wire();
@@ -935,13 +996,13 @@ class VeLivePaneReferenceTraceTest {
                 r.hold(2000, 50, 2);
                 r.pane.startLive(r.pane.session, new boolean[]{true, false});
                 r.hold(2000, 50, 6);
-                r.pane.runLive.doClick(0);
-                r.hold(2000, 50, 1);
                 assertEquals(0, first.packets);
+                assertEquals(0, first.unchangedBytes);
                 assertArrayEquals(r.start.getContent(), first.flash);
                 assertFalse(java.util.Arrays.equals(first.ram, first.flash));
                 assertArrayEquals(r.start.getRange(58, 40), java.util.Arrays.copyOfRange(first.ram, 58, 98));
-                r.pane.burn.confirm(link, r.ram);
+                r.pane.runLive.doClick(0);
+                r.hold(2000, 50, 1);
                 assertEquals(1, first.accepted);
                 assertArrayEquals(first.ram, first.flash);
                 first.close();
@@ -959,16 +1020,17 @@ class VeLivePaneReferenceTraceTest {
                 r.pane.runLive.doClick(0);
                 r.hold(3000, 70, 1);
                 assertNotNull(r.pane.previousRun);
-                assertArrayEquals(first.flash, second.flash);
-                assertFalse(java.util.Arrays.equals(second.flash, second.ram));
+                assertFalse(java.util.Arrays.equals(first.flash, second.flash));
+                assertArrayEquals(second.flash, second.ram);
+                assertEquals(0, second.unchangedBytes);
                 assertArrayEquals(java.util.Arrays.copyOfRange(first.flash, 18, 58), r.ram.getRange(18, 40));
                 r.pane.restoreStart(r.pane.previousRun, message -> true);
                 r.hold(3000, 70, 1);
                 assertArrayEquals(first.flash, second.ram);
                 assertArrayEquals(first.flash, next.getControllerConfiguration().getContent());
                 assertArrayEquals(first.flash, r.context.getCurrentConfigurationImage().getContent());
-                assertEquals(0, second.packets);
-                assertFalse(r.pane.burn.liveDue());
+                assertEquals(1, second.accepted);
+                assertTrue(r.pane.burn.liveDue(), "Restore needs an explicit Burn");
             } finally {
                 first.close();
                 second.close();
@@ -1001,7 +1063,7 @@ class VeLivePaneReferenceTraceTest {
             r.pane.startLive(r.pane.session, new boolean[]{true, false});
             assertEquals(VeStartCopy.FAILED, r.pane.copyState.getText());
             assertEquals("Stop live tuning", r.pane.runLive.getText());
-            assertEquals(0, r.burns);
+            assertEquals(1, r.burns, "only the first Stop burns");
         });
     }
 
@@ -1063,8 +1125,9 @@ class VeLivePaneReferenceTraceTest {
             r.pauseAtEdit = true;
             r.begin();
             assertTrue(r.editedAt > 0);
+            r.millis += 9000;
             r.pane.runLive.doClick(0);
-            r.millis += 11000;
+            r.millis += 2000;
             r.ram = r.context.getCurrentConfigurationImage();
             r.pane.pollFinalUpload(r.millis);
             r.pane.refresh();
@@ -1506,7 +1569,6 @@ class VeLivePaneReferenceTraceTest {
             hold(2000, 50, 5);
             pane.runLive.doClick(0);
             hold(3000, 50, 1);
-            pane.burn.confirm(ecu, ram);
             assertEquals(1, burns);
             context.publishTuneBurn(ram, true);
             hold(3000, 50, 3);
@@ -1518,8 +1580,6 @@ class VeLivePaneReferenceTraceTest {
             hold(3000, 70, 1);
             assertTrue(ve(ram, 0, 3000, 70) > ve(first, 0, 3000, 70));
             assertTrue(ve(ram, 1, 3000, 70) < ve(first, 1, 3000, 70));
-            assertEquals(1, burns);
-            pane.burn.confirm(ecu, ram);
             assertEquals(2, burns);
             checkEndpoint("second-start", band);
             assertEquals(2, copies.size());
@@ -1561,8 +1621,6 @@ class VeLivePaneReferenceTraceTest {
             assertEquals(band == 2 ? 63.7 : 63, ve(ram, 0, 3000, 70), .11);
             assertEquals(74.7, ve(ram, 0, 3000, 90), .11);
             assertEquals(71.8, ve(ram, 1, 3000, 90), .11);
-            assertEquals(0, burns);
-            pane.burn.confirm(ecu, ram);
             assertEquals(1, burns);
             context.publishTuneBurn(ram, true);
             pane.restoreStart(pane.previousRun, message -> {
