@@ -98,6 +98,55 @@ TEST(BoostControl, OpenLoop) {
 	EXPECT_FLOAT_EQ(bc.getOpenLoop(0).value_or(-1), 47.0f);
 }
 
+// [tag:boost_target_axis] see BoostController::getOpenLoop()
+TEST(BoostControl, BoostTargetAsOpenLoopAxis) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 50);
+	Sensor::setMockValue(SensorType::Tps1, 47);
+	MockVp3d openMap;
+	MockVp3d targetMap;
+	// the open loop table returns its Y axis
+	EXPECT_CALL(openMap, getValue(_, _)).WillRepeatedly([](float, float y) { return y; });
+	EXPECT_CALL(targetMap, getValue(_, _)).WillRepeatedly(testing::Return(180.0f));
+
+	BoostController bc;
+	testBoostCltCorr.initTable(config->cltBoostCorr, config->cltBoostCorrBins);
+	testBoostIatCorr.initTable(config->iatBoostCorr, config->iatBoostCorrBins);
+	testBoostCltAdder.initTable(config->cltBoostAdder, config->cltBoostAdderBins);
+	testBoostIatAdder.initTable(config->iatBoostAdder, config->iatBoostAdderBins);
+	bc.init(nullptr, &openMap, &targetMap, testBoostCltCorr, testBoostIatCorr,
+		testBoostCltAdder, testBoostIatAdder, nullptr);
+
+	// other axes ignore the target, and open loop mode does not compute it
+	EXPECT_NE(engineConfiguration->boostOpenLoopYAxis, GPPWM_BoostTarget);
+	engineConfiguration->boostOpenLoopYAxis = GPPWM_Tps;
+	engineConfiguration->boostType = OPEN_LOOP;
+	EXPECT_FLOAT_EQ(bc.getSetpoint().value_or(-1), 0);
+	EXPECT_FLOAT_EQ(bc.getOpenLoop(180).value_or(-1), 47);
+
+	engineConfiguration->boostOpenLoopYAxis = GPPWM_BoostTarget;
+	for (const auto type : { OPEN_LOOP, CLOSED_LOOP }) {
+		engineConfiguration->boostType = type;
+		const auto target = bc.getSetpoint();
+		EXPECT_FLOAT_EQ(target.value_or(-1), 180);
+		EXPECT_FLOAT_EQ(bc.getOpenLoop(target.Value).value_or(-1), 180);
+		EXPECT_FLOAT_EQ(bc.openLoopYAxis, 180);
+	}
+
+	// open loop mode still makes no closed loop correction
+	engineConfiguration->boostType = OPEN_LOOP;
+	EXPECT_FLOAT_EQ(bc.getClosedLoop(180, 100).value_or(-1), 0);
+
+	// the target limit by gear also limits the axis
+	Sensor::setMockValue(SensorType::DetectedGear, 1);
+	engineConfiguration->gearBasedClosedLoopBoostLimiter[2] = 150;
+	EXPECT_FLOAT_EQ(bc.getSetpoint().value_or(-1), 150);
+
+	// no target without pedal: the safe duty cycle is used
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	EXPECT_EQ(bc.getSetpoint(), unexpected);
+}
+
 TEST(BoostControl, GearCorrections) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	engineConfiguration->boostType = CLOSED_LOOP;

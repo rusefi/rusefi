@@ -48,6 +48,7 @@ Release template (copy/paste this for new release):
  - Burst knock retard with an RPM/TPS-rate table and linear timing recovery. kudos AlphaX!
  - Optional TPS1/TPS2 exponential smoothing with fast-transient reset. kudos AlphaX!
  - Rolling launch control with captured-RPM spark skip, fuel enrichment and timing-retard ramp-out. kudos AlphaX!
+ - Boost target can be the Y axis of the open loop boost table #7102 #8283
  - Output-shaft speed input with configurable tooth count and filtering.
  - Clutch-aware gear detection with selectable engine/input-shaft RPM and vehicle/output-shaft speed sources.. kudos AlphaX!
  - Launch control can be activated by the clutch-up switch #7188

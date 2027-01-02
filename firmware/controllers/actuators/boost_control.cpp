@@ -91,8 +91,10 @@ expected<float> BoostController::observePlant() {
 expected<float> BoostController::getSetpoint() {
 	// If we're in open loop only mode, disregard any target computation.
 	// Open loop needs to work even in case of invalid closed loop config
+	// [tag:boost_target_axis] The exception is an open loop table which uses the target as its Y axis:
+	// then the target is needed in both modes, see getOpenLoop().
 	isNotClosedLoop = engineConfiguration->boostType != CLOSED_LOOP;
-	if (isNotClosedLoop) {
+	if (isNotClosedLoop && engineConfiguration->boostOpenLoopYAxis != GPPWM_BoostTarget) {
 		boostControllerClosedLoopPart = 0;
 		return (float)boostControllerClosedLoopPart;
 	}
@@ -136,12 +138,31 @@ expected<float> BoostController::getSetpoint() {
 	return target;
 }
 
+/**
+ * Open loop duty: boostTableOpenLoop looked up by RPM and the channel selected as boostOpenLoopYAxis.
+ *
+ * [tag:boost_target_axis] With most channels the table answers "what duty for this pedal/TPS/etc?" and the
+ * boost target plays no role. With GPPWM_BoostTarget the table is a feedforward: "I want this much boost (kPa),
+ * what duty gets me there?", and closed loop, if enabled, only has to correct the remaining error.
+ *
+ * What follows from selecting GPPWM_BoostTarget:
+ *  - The axis is the final target from getSetpoint(), after blends, Lua, temperature and per-gear
+ *    adjustments and the per-gear limit, not the raw boostTableClosedLoop value.
+ *  - boostTableClosedLoop is used even if boostType is OPEN_LOOP; there is still no PID correction in that mode.
+ *  - The target needs valid driver intent (pedal or TPS). Without it getSetpoint() fails, this method is
+ *    not called and setOutput() applies boostControlSafeDutyCycle.
+ *  - Open loop blends which do not override their Y axis are looked up by the target as well.
+ *
+ * The target comes in as a parameter, not via readGppwmChannel(), because it is computed by this controller
+ * on every update: a global channel could only offer the value of the previous update, and the target's own
+ * blends read those channels too, so the target could end up depending on itself.
+ */
 expected<percent_t> BoostController::getOpenLoop(float target) {
-	// Boost control open loop doesn't care about target - only TPS/RPM
-	UNUSED(target);
-
 	float rpm = Sensor::getOrZero(SensorType::Rpm);
-	auto driverIntent = readGppwmChannel(engineConfiguration->boostOpenLoopYAxis);
+	// The selected Y axis value; only an actual driver intent if a pedal/TPS channel is selected
+	expected<float> driverIntent = engineConfiguration->boostOpenLoopYAxis == GPPWM_BoostTarget
+		? expected<float>(target)
+		: readGppwmChannel(engineConfiguration->boostOpenLoopYAxis);
 
 	isTpsInvalid = !driverIntent.Valid;
 

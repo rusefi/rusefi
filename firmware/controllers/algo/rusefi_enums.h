@@ -718,7 +718,11 @@ typedef enum __attribute__ ((__packed__)) {
 	GPPWM_OilTemp = 33,
 	GPPWM_FuelPressure = 34,
 	GPPWM_ThrottleRatio = 35,
-	// remember to manually sync 'pwmAxisLabels' in tunerstudio.template.ini
+	// [tag:boost_target_axis] Only valid as boostOpenLoopYAxis, see BoostController::getOpenLoop()
+	GPPWM_BoostTarget = 36,
+	// remember to manually sync 'gppwm_channel_e_enum' and 'pwmAxisLabels' in tunerstudio.template.ini
+	// [tag:ve_blend_default_axis] 'pwmAxisLabels' has extra display-only labels after the last channel. A new
+	// channel shifts them, so the '37 + veLoadSrc' and '37 + afrLoadSrc' offsets there have to grow with it.
 	// todo: rename 'pwmAxisLabels' and maybe even gppwm_channel_e since we now use wider than just 'gppwm'?
 } gppwm_channel_e;
 
