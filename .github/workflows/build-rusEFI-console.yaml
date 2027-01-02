@@ -48,9 +48,9 @@ jobs:
         run: python3 java_tools/autotune-replay/compare_reference.py --pinned
 
       - name: All Java Tests
-        # at the moment 'jar' task does not depend on tests?! maybe because tests take some time?
+        # Swing mouse selection needs a display even for synthetic clicks.
         working-directory: .
-        run: ./gradlew test
+        run: xvfb-run -a ./gradlew test
 
       - name: Report VE autotune parity and replay results
         if: always()

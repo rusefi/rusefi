@@ -118,7 +118,7 @@ The indicator strip has one position for both tabs, although each tab owns its o
   `FloatingStripWindow`, an undecorated non-focusable `JDialog` owned by the console frame, and tells
   that tab to keep polling while it is hidden. It waits for the owner frame to show, so a strip left
   detached does not open an ownerless window during start-up. A tab must unregister in `destroy()`;
-  a rebuilt tab then takes over the window. Window tests need a display and skip on headless CI.
+  a rebuilt tab then takes over the window. Window tests need a display and skip in headless environments.
   Being non-focusable, it never receives keys: Ctrl+Z / Ctrl+Y while using a detached strip reach the
   main window's undo bindings, which is why the strip needs no key bindings of its own.
 - Painting a window into a `BufferedImage` can measure small text wider than the screen does, so a
@@ -249,20 +249,22 @@ Annotate such a test class with `@ExtendWith(RunOnEdtExtension.class)`
 runs every test method on the EDT. Tests in such a class must not call
 `invokeAndWait` or wait on a latch that the EDT releases.
 
-### Java tests run headless on CI
+### Swing tests on CI
 
-The console workflow's `./gradlew test` step runs on Ubuntu without
-`xvfb-run`, so Java reports `GraphicsEnvironment.isHeadless()`; a Windows
-desktop run is not headless. Drag and drop setup differs: headless Swing
-installs no `DropTarget` (`getDropTarget()` returns null after
-`setTransferHandler`), and `JList.setDragEnabled(true)` throws
-`HeadlessException`. A synthetic mouse press on a `JTree` throws too: its
-look and feel reads the toolkit's menu shortcut key, so send test clicks to a
-plain component when only the press itself matters. Guard such calls, and
-reproduce CI locally with `JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew :ui:test`.
-`Component.dispatchEvent` does not deliver key or mouse events to a component that is not
-displayed (key events are retargeted to the absent focus owner), so a test can silently exercise
-nothing. Invoke the component's own listeners or bound actions directly (see
+The console workflow runs `xvfb-run -a ./gradlew test` on Ubuntu. Reproduce
+the pin picker tests with `xvfb-run -a ./gradlew :ui:test --tests com.rusefi.ui.PinPickerClickTest`.
+A synthetic press on a selectable `JList` row reaches Swing's `BasicListUI`,
+which queries the toolkit for the menu shortcut mask. Headless mode throws
+`HeadlessException` here and on similar `JTree` presses. In `PinPickerClickTest`,
+`PickerList` filters rejected presses before they reach Swing.
+
+Headless Swing also installs no `DropTarget` after `setTransferHandler`,
+and `JList.setDragEnabled(true)` throws `HeadlessException`. Guard these
+calls when supporting headless environments.
+
+On an undisplayed component, `Component.dispatchEvent` can silently miss key
+events because there is no focus owner. Invoke the component's own listeners
+or bound actions directly (see
 `SettingsSearchPopupTest.theTabBarBoxOpensTheSearchWithWhatWasTyped`).
 
 ### Native Robot tests on a desktop
