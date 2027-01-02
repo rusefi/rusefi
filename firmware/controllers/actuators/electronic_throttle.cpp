@@ -300,6 +300,54 @@ PUBLIC_API_WEAK float boardAdjustEtbTarget(float currentEtbTarget) {
   return currentEtbTarget;
 }
 
+// Tolerates a stray speed pulse caused by cranking vibration
+static constexpr float CRANKING_TARGET_MAX_KPH = 2;
+
+static bool isStandingStillForCranking() {
+	auto speed = Sensor::get(SensorType::VehicleSpeed);
+	if (speed) {
+		return speed.Value < CRANKING_TARGET_MAX_KPH;
+	}
+
+	// A wired sensor sends no pulses and times out at standstill, so a dead one cannot be told apart.
+	// Any other source, like CAN, reports zero at standstill: invalid means failed or missing.
+	return isBrainPinValid(engineConfiguration->vehicleSpeedSensorInputPin) && !engineConfiguration->enableCanVss;
+}
+
+/**
+ * Cranking "gulp" of air. Idea and in-car use: AlphaX.
+ *
+ * Problem: an engine cranking against a nearly closed throttle pulls the manifold down and gets less air for
+ * its first combustion events, right when it needs torque to accelerate away from starter speed.
+ *
+ * Why the existing cranking air setting does not solve it: cltCrankingCorr is a percentage of
+ * etbIdleThrottleRange, so by default it opens the throttle about 7.5%. Raising that range far enough
+ *  - rescales every other idle position and gives idle control more throttle than it should have, and
+ *  - makes afterCrankingIACtaperDuration start from the large opening. The engine is already running by then,
+ *    so tapering down from e.g. 50% throttle would make RPM flare far beyond a safe level.
+ *
+ * So there are two separate stages, and this one deliberately has no taper:
+ *  1. below cranking.rpm: this target, only to get the engine to fire and accelerate
+ *  2. from cranking.rpm on: this target is gone at once, and the throttle lands on the usual cltCrankingCorr
+ *     position and its taper to idle. RPM sagging after that does not bring this target back, see
+ *     RpmCalculator::isCranking().
+ *
+ * Idle phase, cranking fuel TPS correction and flood clear use DriverThrottleIntent, which is the pedal on
+ * an ETB engine, so they do not mistake this opening for the driver's foot.
+ *
+ * Limits of the approach: the throttle blade needs time to close and the manifold is already full of air, so
+ * some flare remains. Keep cranking.rpm close to real cranking speed and increase the target in steps.
+ */
+static percent_t getCrankingThrottleTarget() {
+	if (engineConfiguration->etbCrankingTarget == 0
+		|| !engine->rpmCalculator.isCranking()
+		|| !isStandingStillForCranking()) {
+		return 0;
+	}
+
+	return engineConfiguration->etbCrankingTarget;
+}
+
 expected<percent_t> EtbController::getSetpointEtb() {
 	// Autotune runs with 50% target position
 	if (m_isAutotune) {
@@ -354,6 +402,9 @@ expected<percent_t> EtbController::getSetpointEtb() {
 	// Clamped to +-10 to prevent anything too wild
 	trim = clampF(-10, getThrottleTrim(rpm, targetPosition), 10);
 	targetPosition += trim + tcEtbDrop;
+
+	// Only ever opens the throttle further, the limits below still apply
+	targetPosition = std::max(targetPosition, getCrankingThrottleTarget());
 
 	// Clamp before rev limiter to avoid ineffective rev limit due to crazy out of range position target
 	targetPosition = clampPercentValue(targetPosition);
