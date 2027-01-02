@@ -595,6 +595,10 @@ final class PinoutConnectorPage extends JPanel {
             setBorder(BorderFactory.createEmptyBorder(0, column == 0 ? 10 : 6, 0, 6));
             setFont(t.getFont());
             setForeground(isSelected ? t.getSelectionForeground() : t.getForeground());
+            // on the selection's own background, link blue and muted grey cannot be read
+            Color link = isSelected ? t.getSelectionForeground()
+                    : PinoutDrawing.themed("Console.Pinout.used", new Color(0x2563eb));
+            Color muted = isSelected ? t.getSelectionForeground() : UIManager.getColor("Label.disabledForeground");
             setToolTipText(null);
             switch (t.convertColumnIndexToModel(column)) {
                 case 0:
@@ -616,23 +620,21 @@ final class PinoutConnectorPage extends JPanel {
                     setIcon(new WireIcon(pin.wire));
                     setText(pin.wire.isEmpty() ? "not listed" : pin.wire);
                     if (pin.wire.isEmpty()) {
-                        setForeground(UIManager.getColor("Label.disabledForeground"));
+                        setForeground(muted);
                     }
                     break;
                 default:
                     setText(useText(pin));
                     if (pin.use() == PinoutPin.Use.USED) {
-                        setForeground(PinoutDrawing.themed("Console.Pinout.used", new Color(0x2563eb)));
+                        setForeground(link);
                         setFont(t.getFont().deriveFont(Font.BOLD));
                         setToolTipText("Open " + pin.tuneUse + " in Tuning");
                     } else if (pin.use() == PinoutPin.Use.FREE && assigner != null) {
-                        if (!isSelected) {
-                            setForeground(PinoutDrawing.themed("Console.Pinout.used", t.getForeground()));
-                        }
+                        setForeground(link);
                         setText("Free · Assign…");
                         setToolTipText("Choose the setting that uses " + pin.name);
                     } else {
-                        setForeground(UIManager.getColor("Label.disabledForeground"));
+                        setForeground(muted);
                     }
             }
             return this;

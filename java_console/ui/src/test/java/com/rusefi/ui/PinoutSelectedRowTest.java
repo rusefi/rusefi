@@ -16,17 +16,14 @@ class PinoutSelectedRowTest {
     private static final int WIRE_COLUMN = 3;
 
     @Test
-    void textColoursOfTheSelectedRow() throws Exception {
+    void everyCellOfTheSelectedRowUsesTheSelectionsTextColour() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             PinoutConnectorPage page = page();
             Color selected = page.table.getSelectionForeground();
-            Color muted = UIManager.getColor("Label.disabledForeground");
-
             assertEquals(selected, foreground(page, "A2", PinoutConnectorPage.TUNE_USE_COLUMN, true), "free pin");
-            // wrong: these keep the colour of a row that is not selected, and the blue is the selection's own
-            assertEquals(new Color(0x2563eb), foreground(page, "A1", PinoutConnectorPage.TUNE_USE_COLUMN, true), "used pin");
-            assertEquals(muted, foreground(page, "A3", PinoutConnectorPage.TUNE_USE_COLUMN, true), "fixed pin");
-            assertEquals(muted, foreground(page, "A3", WIRE_COLUMN, true), "wire colour not listed");
+            assertEquals(selected, foreground(page, "A1", PinoutConnectorPage.TUNE_USE_COLUMN, true), "used pin");
+            assertEquals(selected, foreground(page, "A3", PinoutConnectorPage.TUNE_USE_COLUMN, true), "fixed pin");
+            assertEquals(selected, foreground(page, "A3", WIRE_COLUMN, true), "wire colour not listed");
         });
     }
 
